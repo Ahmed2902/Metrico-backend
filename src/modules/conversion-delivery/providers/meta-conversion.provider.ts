@@ -6,6 +6,7 @@ import { env } from '../../../config/env.js';
 import { prisma } from '../../../lib/prisma.js';
 import { decryptSecret } from '../../integrations/integration.utils.js';
 import { decryptMetaCredentials } from '../../meta/shared/meta-credentials.js';
+import { computeMetaAppSecretProof } from '../../meta/meta.utils.js';
 import type {
   BeforeConversionSend,
   ConversionDestinationConfig,
@@ -30,11 +31,13 @@ async function responseJson(response: Response): Promise<MetaResponse> {
   }
 }
 
-async function resolveMetaAccessToken(delivery: DeliveryClaim): Promise<string> {
+async function resolveMetaCredentials(
+  delivery: DeliveryClaim,
+): Promise<{ accessToken: string; appSecret?: string }> {
   const tokenCiphertext = delivery.destination.accessTokenCiphertext;
   const config = (delivery.destination.configJson ?? {}) as ConversionDestinationConfig;
   if (config.authSource !== 'META_CONNECTION') {
-    if (tokenCiphertext) return decryptSecret(tokenCiphertext);
+    if (tokenCiphertext) return { accessToken: decryptSecret(tokenCiphertext) };
     throw new ConversionProviderError(
       'Meta purchase sharing is not connected to a usable Meta account',
       false,
@@ -80,7 +83,7 @@ async function resolveMetaAccessToken(delivery: DeliveryClaim): Promise<string> 
       false,
       'META_DESTINATION_ACCOUNT_REVOKED',
     );
-  return decryptMetaCredentials(connection.accessTokenCiphertext).accessToken;
+  return decryptMetaCredentials(connection.accessTokenCiphertext);
 }
 
 export async function deliverMetaPurchase(
@@ -149,7 +152,13 @@ export async function deliverMetaPurchase(
       'META_CAPI_WEBSITE_CONTEXT_MISSING',
     );
   }
-  endpoint.searchParams.set('access_token', await resolveMetaAccessToken(delivery));
+  const credentials = await resolveMetaCredentials(delivery);
+  endpoint.searchParams.set('access_token', credentials.accessToken);
+  if (credentials.appSecret)
+    endpoint.searchParams.set(
+      'appsecret_proof',
+      computeMetaAppSecretProof(credentials.accessToken, credentials.appSecret),
+    );
 
   const body: Record<string, unknown> = {
     data: [
