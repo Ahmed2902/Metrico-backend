@@ -60,6 +60,17 @@ export class MetaAuthService {
         ? new Date(Date.now() + exchanged.expiresInSeconds * 1000)
         : null);
 
+    const previous = await this.repository.findConnectionForStore(context.storeId);
+    let resetAssets = Boolean(previous && previous.metaUserId !== inspection.userId);
+    if (previous?.accessTokenCiphertext) {
+      try {
+        resetAssets ||= Boolean(decryptMetaCredentials(previous.accessTokenCiphertext).appId);
+      } catch {
+        // A corrupted old credential should not prevent reconnecting, or preserve its asset scope.
+        resetAssets = true;
+      }
+    }
+
     const connection = await this.repository.upsertConnection({
       storeId: context.storeId,
       metaUserId: inspection.userId,
@@ -67,6 +78,7 @@ export class MetaAuthService {
       tokenExpiresAt: expiresAt,
       scopes: inspection.scopes,
       apiVersion: env.META_API_VERSION,
+      ...(resetAssets ? { resetAssets: true } : {}),
     });
 
     await invalidateStoreDecisionCaches(context.storeId);

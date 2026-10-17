@@ -5,7 +5,10 @@ import type { MetaRepository } from '../../../src/modules/meta/meta.repository.j
 import { MetaAuthService } from '../../../src/modules/meta/shared/meta-auth.service.js';
 import type { MetaApiService } from '../../../src/modules/meta/shared/meta-api.service.js';
 import { createMetaOAuthState } from '../../../src/modules/meta/meta.utils.js';
-import { decryptMetaCredentials } from '../../../src/modules/meta/shared/meta-credentials.js';
+import {
+  decryptMetaCredentials,
+  encryptManualMetaCredentials,
+} from '../../../src/modules/meta/shared/meta-credentials.js';
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const storeId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -167,6 +170,37 @@ describe('MetaAuthService', () => {
     await expect(service.startInstall(userId, storeId)).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });
+  });
+
+  it.each(['different-user', 'manual-source', 'corrupt-credential'])(
+    'resets previous assets when OAuth replaces %s',
+    async (kind) => {
+      const { repository, service } = build();
+      vi.mocked(repository.findConnectionForStore).mockResolvedValue({
+        metaUserId: kind === 'different-user' ? 'previous-user' : 'meta-user-1',
+        accessTokenCiphertext:
+          kind === 'manual-source'
+            ? encryptManualMetaCredentials(manual)
+            : kind === 'corrupt-credential'
+              ? 'invalid-envelope'
+              : encryptSecret('old-oauth-token'),
+      } as never);
+      await service.completeInstall('oauth-code', createMetaOAuthState(userId, storeId));
+      expect(repository.upsertConnection).toHaveBeenCalledWith(
+        expect.objectContaining({ resetAssets: true }),
+      );
+    },
+  );
+
+  it('preserves selected assets when the same OAuth user upgrades permissions', async () => {
+    const { repository, service } = build();
+    vi.mocked(repository.findConnectionForStore).mockResolvedValue({
+      metaUserId: 'meta-user-1',
+      accessTokenCiphertext: encryptSecret('old-oauth-token'),
+    } as never);
+    await service.completeInstall('oauth-code', createMetaOAuthState(userId, storeId));
+    const saved = vi.mocked(repository.upsertConnection).mock.calls[0]![0];
+    expect(saved.resetAssets).not.toBe(true);
   });
 
   it('stores only an encrypted long-lived token after validating Meta token metadata', async () => {
