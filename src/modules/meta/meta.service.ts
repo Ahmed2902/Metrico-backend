@@ -1,6 +1,9 @@
 import { AppError } from '../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../lib/store-decision-cache.js';
-import { integrationService, type IntegrationService } from '../integrations/integration.service.js';
+import {
+  integrationService,
+  type IntegrationService,
+} from '../integrations/integration.service.js';
 import { MetaAdsRepository } from './ads/meta-ads.repository.js';
 import { MetaAdsService } from './ads/meta-ads.service.js';
 import { MetaCatalogRepository } from './catalog/meta-catalog.repository.js';
@@ -35,12 +38,22 @@ export class MetaService {
     return this.authService.completeInstall(code, state);
   }
 
+  connectManualToken(
+    userId: string,
+    storeId: string,
+    input: { accessToken: string; appId: string; appSecret: string },
+  ) {
+    return this.authService.connectManualToken(userId, storeId, input);
+  }
+
   async discoverAssets(storeId: string) {
     const context = await this.authService.getApiContext(storeId);
     const businessDiscoveryAvailable = context.scopes.includes('business_management');
     const catalogDiscoveryAvailable =
       businessDiscoveryAvailable && context.scopes.includes('catalog_management');
-    const businesses = businessDiscoveryAvailable ? await this.apiService.listBusinesses(context) : [];
+    const businesses = businessDiscoveryAvailable
+      ? await this.apiService.listBusinesses(context)
+      : [];
     const [adAccounts, catalogs] = await Promise.all([
       this.apiService.listAdAccounts(context),
       catalogDiscoveryAvailable

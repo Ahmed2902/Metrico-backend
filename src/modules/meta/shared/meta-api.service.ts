@@ -19,11 +19,7 @@ import type {
   MetaTokenExchange,
   MetaTokenInspection,
 } from '../meta.types.js';
-import {
-  computeMetaAppSecretProof,
-  parseMetaMinorAmount,
-  parseMetaRecord,
-} from '../meta.utils.js';
+import { computeMetaAppSecretProof, parseMetaMinorAmount, parseMetaRecord } from '../meta.utils.js';
 
 const MAX_ATTEMPTS = 3;
 const TRANSIENT_META_CODES = new Set([1, 2, 4, 17, 32, 613]);
@@ -92,12 +88,18 @@ export class MetaApiService {
     });
   }
 
-  async inspectAccessToken(accessToken: string): Promise<MetaTokenInspection> {
+  async inspectAccessToken(
+    accessToken: string,
+    appCredentials?: { appId: string; appSecret: string },
+  ): Promise<MetaTokenInspection> {
     const url = this.graphUrl('/debug_token');
     url.searchParams.set('input_token', accessToken);
     const response = await measureRequestPerformanceSpan('meta.graph_api.http', () =>
       fetch(url, {
-        headers: { Authorization: `Bearer ${env.META_APP_ID}|${env.META_APP_SECRET}` },
+        headers: {
+          Authorization: `Bearer ${appCredentials?.appId ?? env.META_APP_ID}|${appCredentials?.appSecret ?? env.META_APP_SECRET}`,
+        },
+        signal: AbortSignal.timeout(10_000),
       }),
     );
     const body = await this.parseResponseBody(response);
@@ -108,11 +110,14 @@ export class MetaApiService {
       body,
       'Meta token debugger returned an unexpected response',
     ).data;
+    const expiration = [data.expires_at, data.data_access_expires_at].filter(
+      (value): value is number => Boolean(value),
+    );
     return {
       appId: data.app_id,
       userId: data.user_id,
       isValid: data.is_valid,
-      expiresAt: data.expires_at ? new Date(data.expires_at * 1000) : null,
+      expiresAt: expiration.length ? new Date(Math.min(...expiration) * 1000) : null,
       scopes: data.scopes,
     };
   }
@@ -146,10 +151,7 @@ export class MetaApiService {
     );
   }
 
-  async getAdAccount(
-    context: MetaApiContext,
-    adAccountId: string,
-  ): Promise<MetaAdAccountAsset> {
+  async getAdAccount(context: MetaApiContext, adAccountId: string): Promise<MetaAdAccountAsset> {
     const account = parseAdAccount(
       await this.requestGraph(context, `/${adAccountId}`, { fields: AD_ACCOUNT_FIELDS }),
     );
@@ -167,13 +169,17 @@ export class MetaApiService {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       const url = this.graphUrl(path, context.apiVersion);
       for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-      url.searchParams.set('appsecret_proof', computeMetaAppSecretProof(context.accessToken));
+      url.searchParams.set(
+        'appsecret_proof',
+        computeMetaAppSecretProof(context.accessToken, context.appSecret),
+      );
 
       let response: Response;
       try {
         response = await measureRequestPerformanceSpan('meta.graph_api.http', () =>
           fetch(url, {
             headers: { Authorization: `Bearer ${context.accessToken}` },
+            signal: AbortSignal.timeout(10_000),
           }),
         );
       } catch {
@@ -190,10 +196,11 @@ export class MetaApiService {
 
       const code = graph.success ? graph.data.error.code : undefined;
       if (code === 190) {
-        await this.repository
-          .markConnectionReauthRequired(context.connectionId)
-          .catch(() => undefined);
-        await invalidateStoreDecisionCaches(context.storeId);
+        if (context.connectionId)
+          await this.repository
+            .markConnectionReauthRequired(context.connectionId)
+            .catch(() => undefined);
+        if (context.connectionId) await invalidateStoreDecisionCaches(context.storeId);
         throw new AppError(
           'Meta access token requires reauthorization',
           401,

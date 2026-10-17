@@ -26,6 +26,8 @@ export interface MetaApiContext {
   connectionId: string;
   accessToken: string;
   apiVersion: string;
+  /** Originating app secret for manually supplied tokens; absent for Metrico OAuth. */
+  appSecret?: string;
 }
 
 export interface MetaBusinessAsset {

@@ -5,6 +5,7 @@ import { metaUserData, sha256 } from '../matching.js';
 import { env } from '../../../config/env.js';
 import { prisma } from '../../../lib/prisma.js';
 import { decryptSecret } from '../../integrations/integration.utils.js';
+import { decryptMetaCredentials } from '../../meta/shared/meta-credentials.js';
 import type {
   BeforeConversionSend,
   ConversionDestinationConfig,
@@ -79,7 +80,7 @@ async function resolveMetaAccessToken(delivery: DeliveryClaim): Promise<string> 
       false,
       'META_DESTINATION_ACCOUNT_REVOKED',
     );
-  return decryptSecret(connection.accessTokenCiphertext);
+  return decryptMetaCredentials(connection.accessTokenCiphertext).accessToken;
 }
 
 export async function deliverMetaPurchase(
@@ -106,9 +107,15 @@ export async function deliverMetaPurchase(
   // using an unmistakably synthetic identity ONLY when real permitted matching is absent.
   // Never synthesize IDs for normal live deliveries or without the provider test code.
   if (
-    delivery.isTestDelivery && delivery.testEventCode && delivery.sourceOrderId &&
-    !delivery.clickId && !userData.fbc && !userData.fbp && !userData.em &&
-    !userData.external_id && !userData.ph &&
+    delivery.isTestDelivery &&
+    delivery.testEventCode &&
+    delivery.sourceOrderId &&
+    !delivery.clickId &&
+    !userData.fbc &&
+    !userData.fbp &&
+    !userData.em &&
+    !userData.external_id &&
+    !userData.ph &&
     !(userData.fn && userData.ln && userData.country && (userData.zp || userData.ct)) &&
     !(userData.client_ip_address && userData.client_user_agent)
   ) {
@@ -193,7 +200,12 @@ export async function deliverMetaPurchase(
       response.status >= 500 ||
       payload.error?.is_transient === true ||
       payload.error?.code === 190;
-    throw new ConversionProviderError(message, retryable, code, retryAfterMs(response.headers.get('retry-after')));
+    throw new ConversionProviderError(
+      message,
+      retryable,
+      code,
+      retryAfterMs(response.headers.get('retry-after')),
+    );
   }
   if ((payload.events_received ?? 0) < 1) {
     throw new ConversionProviderError(

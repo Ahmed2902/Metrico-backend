@@ -40,18 +40,26 @@ export function verifyMetaOAuthState(state: string | undefined): MetaOAuthContex
   if (!state) throw new AppError('Meta OAuth state is missing', 401, 'INVALID_META_OAUTH_STATE');
 
   const [payload, signature, ...extra] = state.split('.');
-  if (!payload || !signature || extra.length > 0 || !safeEqual(signOAuthPayload(payload), signature)) {
+  if (
+    !payload ||
+    !signature ||
+    extra.length > 0 ||
+    !safeEqual(signOAuthPayload(payload), signature)
+  ) {
     throw new AppError('Meta OAuth state is invalid', 401, 'INVALID_META_OAUTH_STATE');
   }
 
   try {
-    const context = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as MetaOAuthContext;
+    const context = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf8'),
+    ) as MetaOAuthContext;
     if (
       typeof context.nonce !== 'string' ||
       context.nonce.length < 32 ||
       typeof context.userId !== 'string' ||
       typeof context.storeId !== 'string' ||
-      (context.authorizationMode !== 'READ_ONLY' && context.authorizationMode !== 'ADS_MANAGEMENT') ||
+      (context.authorizationMode !== 'READ_ONLY' &&
+        context.authorizationMode !== 'ADS_MANAGEMENT') ||
       typeof context.expiresAt !== 'number' ||
       context.expiresAt < Date.now()
     ) {
@@ -82,8 +90,14 @@ export function buildMetaAuthorizationUrl(
   return { authorizationUrl: url.toString(), state, mode };
 }
 
-function metaFrontendRedirect(storeId: string, status: 'connected' | 'error', errorCode?: string): string {
-  const destination = new URL(frontendUrl(env.LEGACY_MERCHANT_AUTH_ENABLED ? '/app/integrations' : '/integrations/complete'));
+function metaFrontendRedirect(
+  storeId: string,
+  status: 'connected' | 'error',
+  errorCode?: string,
+): string {
+  const destination = new URL(
+    frontendUrl(env.LEGACY_MERCHANT_AUTH_ENABLED ? '/app/integrations' : '/integrations/complete'),
+  );
   destination.searchParams.set('meta', status);
   destination.searchParams.set('storeId', storeId);
   if (errorCode) destination.searchParams.set('metaError', errorCode);
@@ -98,8 +112,11 @@ export function buildMetaErrorRedirect(storeId: string, errorCode: string): stri
   return metaFrontendRedirect(storeId, 'error', errorCode);
 }
 
-export function computeMetaAppSecretProof(accessToken: string): string {
-  return createHmac('sha256', env.META_APP_SECRET).update(accessToken).digest('hex');
+export function computeMetaAppSecretProof(
+  accessToken: string,
+  appSecret = env.META_APP_SECRET,
+): string {
+  return createHmac('sha256', appSecret).update(accessToken).digest('hex');
 }
 
 export function normalizeMetaAdAccountId(input: string): string {
@@ -112,7 +129,8 @@ export function normalizeMetaAdAccountId(input: string): string {
 
 export function parseMetaMinorAmount(value: unknown): bigint | null {
   if (value === null || value === undefined || value === '') return null;
-  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'bigint') return null;
+  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'bigint')
+    return null;
   try {
     return BigInt(value);
   } catch {

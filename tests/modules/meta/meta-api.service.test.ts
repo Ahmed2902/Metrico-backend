@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MetaRepository } from '../../../src/modules/meta/meta.repository.js';
 import { MetaApiService } from '../../../src/modules/meta/shared/meta-api.service.js';
 import type { MetaApiContext } from '../../../src/modules/meta/meta.types.js';
+import { computeMetaAppSecretProof } from '../../../src/modules/meta/meta.utils.js';
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -29,6 +30,58 @@ afterEach(() => {
 });
 
 describe('MetaApiService', () => {
+  it('inspects a foreign-app token with its own app credentials and honors the earliest expiry', async () => {
+    const { service } = buildService();
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        data: {
+          app_id: '123456',
+          user_id: 'merchant-user',
+          is_valid: true,
+          scopes: ['ads_read'],
+          expires_at: 2_000_000_000,
+          data_access_expires_at: 1_900_000_000,
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await service.inspectAccessToken('external-token', {
+      appId: '123456',
+      appSecret: 'external-secret',
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.searchParams.get('input_token')).toBe('external-token');
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      'Bearer 123456|external-secret',
+    );
+    expect(result.expiresAt).toEqual(new Date(1_900_000_000_000));
+  });
+
+  it('signs external-app Graph requests with that app secret', async () => {
+    const { service } = buildService();
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: '123' }));
+    vi.stubGlobal('fetch', fetchMock);
+    await service.requestGraph({ ...context, appSecret: 'external-secret' }, '/me');
+    const url = new URL(fetchMock.mock.calls[0]![0] as URL);
+    expect(url.searchParams.get('appsecret_proof')).toBe(
+      computeMetaAppSecretProof(context.accessToken, 'external-secret'),
+    );
+  });
+
+  it('does not invalidate the existing connection when a candidate token fails', async () => {
+    const { repository, service } = buildService();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ error: { message: 'Expired token', code: 190 } }, 400)),
+    );
+    await expect(
+      service.requestGraph({ ...context, connectionId: '' }, '/me'),
+    ).rejects.toMatchObject({ code: 'META_REAUTH_REQUIRED' });
+    expect(repository.markConnectionReauthRequired).not.toHaveBeenCalled();
+  });
+
   it('exchanges the OAuth code for a long-lived token', async () => {
     const { service } = buildService();
     const fetchMock = vi

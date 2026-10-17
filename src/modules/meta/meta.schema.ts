@@ -1,5 +1,39 @@
 import { z } from 'zod';
 
+export const metaManualTokenSchema = z
+  .object({
+    accessToken: z
+      .string()
+      .trim()
+      .min(8)
+      .max(4096)
+      .regex(/^[^\s]+$/),
+    appId: z.string().trim().regex(/^\d+$/).max(64),
+    appSecret: z
+      .string()
+      .trim()
+      .regex(/^[a-fA-F0-9]{32}$/),
+  })
+  .strict();
+
+export const metaManualCapiSchema = z
+  .object({
+    accessToken: z
+      .string()
+      .trim()
+      .min(8)
+      .max(4096)
+      .regex(/^[^\s]+$/),
+    datasetId: z.string().trim().regex(/^\d+$/).max(64),
+    testEventCode: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .regex(/^[A-Za-z0-9_-]+$/),
+  })
+  .strict();
+
 export const metaCallbackSchema = z.object({
   code: z.string().min(1),
   state: z.string().min(1),
@@ -7,17 +41,21 @@ export const metaCallbackSchema = z.object({
 
 export const metaConfigureAssetsSchema = z.object({
   metaBusinessId: z.string().min(1).nullable().optional(),
-  adAccountIds: z.array(z.string().min(1)).min(1).max(50).refine(
-    (values) => new Set(values).size === values.length,
-    'Meta ad account IDs must be unique',
-  ),
+  adAccountIds: z
+    .array(z.string().min(1))
+    .min(1)
+    .max(50)
+    .refine(
+      (values) => new Set(values).size === values.length,
+      'Meta ad account IDs must be unique',
+    ),
 });
 
 export const metaConfigureCatalogsSchema = z.object({
-  catalogIds: z.array(z.string().min(1)).max(50).refine(
-    (values) => new Set(values).size === values.length,
-    'Meta catalog IDs must be unique',
-  ),
+  catalogIds: z
+    .array(z.string().min(1))
+    .max(50)
+    .refine((values) => new Set(values).size === values.length, 'Meta catalog IDs must be unique'),
 });
 
 const pagination = {

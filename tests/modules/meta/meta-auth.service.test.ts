@@ -5,6 +5,7 @@ import type { MetaRepository } from '../../../src/modules/meta/meta.repository.j
 import { MetaAuthService } from '../../../src/modules/meta/shared/meta-auth.service.js';
 import type { MetaApiService } from '../../../src/modules/meta/shared/meta-api.service.js';
 import { createMetaOAuthState } from '../../../src/modules/meta/meta.utils.js';
+import { decryptMetaCredentials } from '../../../src/modules/meta/shared/meta-credentials.js';
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const storeId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -33,6 +34,7 @@ function build(options?: { role?: 'OWNER' | 'ADMIN' | 'MEMBER'; scopes?: string[
   } as unknown as MetaRepository;
 
   const apiService = {
+    listAdAccounts: vi.fn().mockResolvedValue([{ id: 'act_123', name: 'Test account' }]),
     exchangeAuthorizationCode: vi.fn().mockResolvedValue({
       accessToken: 'long-lived-meta-token',
       expiresInSeconds: 5_184_000,
@@ -55,9 +57,116 @@ afterEach(() => {
 });
 
 describe('MetaAuthService', () => {
+  const manual = {
+    accessToken: 'merchant-owned-token',
+    appId: '123456789',
+    appSecret: 'a'.repeat(32),
+  };
+
+  function manualService(options?: { role?: 'OWNER' | 'ADMIN' | 'MEMBER'; scopes?: string[] }) {
+    const result = build(options);
+    vi.mocked(result.apiService.inspectAccessToken).mockResolvedValue({
+      appId: manual.appId,
+      userId: 'merchant-system-user',
+      isValid: true,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      scopes: options?.scopes ?? ['ads_read'],
+    });
+    return result;
+  }
+
+  it('validates external-app credentials before encrypting them and resetting asset selection', async () => {
+    const { service, repository, apiService } = manualService();
+    const result = await service.connectManualToken(userId, storeId, manual);
+    expect(apiService.inspectAccessToken).toHaveBeenCalledWith(manual.accessToken, manual);
+    expect(apiService.listAdAccounts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionId: '',
+        accessToken: manual.accessToken,
+        appSecret: manual.appSecret,
+      }),
+    );
+    const saved = vi.mocked(repository.upsertConnection).mock.calls[0]![0];
+    expect(saved.resetAssets).toBe(true);
+    expect(saved.accessTokenCiphertext).not.toContain(manual.accessToken);
+    expect(saved.accessTokenCiphertext).not.toContain(manual.appSecret);
+    expect(decryptMetaCredentials(saved.accessTokenCiphertext)).toEqual(manual);
+    expect(result).toMatchObject({
+      connectionMethod: 'MANUAL_TOKEN',
+      accessibleAdAccounts: 1,
+      scopes: ['ads_read'],
+    });
+    expect(JSON.stringify(result)).not.toContain(manual.accessToken);
+    expect(JSON.stringify(result)).not.toContain(manual.appSecret);
+    vi.mocked(repository.findConnectionForStore).mockResolvedValue({
+      ...saved,
+      id: connectionId,
+      status: 'ACTIVE',
+      selectedAdAccountIds: [],
+      selectedCatalogIds: [],
+      metaBusinessId: null,
+      adAccounts: [],
+      lastSyncedAt: null,
+    } as never);
+    await expect(service.getApiContext(storeId)).resolves.toMatchObject({
+      accessToken: manual.accessToken,
+      appSecret: manual.appSecret,
+    });
+  });
+
+  it('checks the store role before inspecting a manual token', async () => {
+    const { service, repository, apiService } = manualService({ role: 'MEMBER' });
+    await expect(service.connectManualToken(userId, storeId, manual)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(apiService.inspectAccessToken).not.toHaveBeenCalled();
+    expect(repository.upsertConnection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { change: { isValid: false }, code: 'INVALID_META_ACCESS_TOKEN' },
+    { change: { appId: 'different-app' }, code: 'INVALID_META_ACCESS_TOKEN' },
+    { change: { expiresAt: new Date(Date.now() - 1_000) }, code: 'META_REAUTH_REQUIRED' },
+    { change: { scopes: ['ads_management'] }, code: 'META_ADS_READ_REQUIRED' },
+  ])(
+    'preserves the current connection when manual validation fails: $code',
+    async ({ change, code }) => {
+      const { service, repository, apiService } = manualService();
+      const current = await apiService.inspectAccessToken('unused');
+      vi.mocked(apiService.inspectAccessToken).mockResolvedValue({ ...current, ...change });
+      await expect(service.connectManualToken(userId, storeId, manual)).rejects.toMatchObject({
+        code,
+      });
+      expect(repository.upsertConnection).not.toHaveBeenCalled();
+      expect(repository.markConnectionReauthRequired).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a token with no accessible ad accounts before saving', async () => {
+    const { service, repository, apiService } = manualService();
+    vi.mocked(apiService.listAdAccounts).mockResolvedValue([]);
+    await expect(service.connectManualToken(userId, storeId, manual)).rejects.toMatchObject({
+      code: 'META_NO_AD_ACCOUNTS',
+    });
+    expect(repository.upsertConnection).not.toHaveBeenCalled();
+  });
+
+  it('does not echo a provider failure containing the supplied credentials', async () => {
+    const { service, repository, apiService } = manualService();
+    vi.mocked(apiService.inspectAccessToken).mockRejectedValue(
+      new Error(`Invalid ${manual.accessToken} ${manual.appSecret}`),
+    );
+    const error = await service.connectManualToken(userId, storeId, manual).catch((error) => error);
+    expect(error.message).not.toContain(manual.accessToken);
+    expect(error.message).not.toContain(manual.appSecret);
+    expect(repository.upsertConnection).not.toHaveBeenCalled();
+  });
+
   it('requires an owner or admin before starting OAuth', async () => {
     const { service } = build({ role: 'MEMBER' });
-    await expect(service.startInstall(userId, storeId)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(service.startInstall(userId, storeId)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
   });
 
   it('stores only an encrypted long-lived token after validating Meta token metadata', async () => {
