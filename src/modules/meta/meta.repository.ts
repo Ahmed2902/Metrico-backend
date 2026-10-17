@@ -44,6 +44,7 @@ export class MetaRepository {
     tokenExpiresAt: Date | null;
     scopes: string[];
     apiVersion: string;
+    resetAssets?: boolean;
   }) {
     const data = {
       status: 'ACTIVE' as const,
@@ -53,10 +54,20 @@ export class MetaRepository {
       scopes: input.scopes,
       apiVersion: input.apiVersion,
     };
-    return prisma.metaConnection.upsert({
+    const query = {
       where: { storeId: input.storeId },
       create: { storeId: input.storeId, ...data },
-      update: data,
+      update: {
+        ...data,
+        ...(input.resetAssets
+          ? {
+              metaBusinessId: null,
+              selectedAdAccountIds: [],
+              selectedCatalogIds: [],
+              lastSyncedAt: null,
+            }
+          : {}),
+      },
       select: {
         id: true,
         storeId: true,
@@ -68,6 +79,17 @@ export class MetaRepository {
         apiVersion: true,
         tokenExpiresAt: true,
       },
+    } satisfies Prisma.MetaConnectionUpsertArgs;
+    if (!input.resetAssets) return prisma.metaConnection.upsert(query);
+    return prisma.$transaction(async (tx) => {
+      const connection = await tx.metaConnection.upsert(query);
+      // A replacement identity must not keep sending to the previous identity's pixel.
+      await tx.conversionDestination.updateMany({
+        where: { storeId: input.storeId, provider: 'META' },
+        data: { status: 'DISABLED', accessTokenCiphertext: null },
+      });
+      await enqueueMetaHierarchyPixelRepairs(input.storeId, tx);
+      return connection;
     });
   }
 

@@ -8,7 +8,10 @@ import type { MetaTrackingAd } from './meta-tracking.repository.js';
 const metaIdResponseSchema = z.object({ id: z.string().min(1) });
 const liveAdCreativeSchema = z.object({
   id: z.string().min(1),
-  creative: z.object({ id: z.string().min(1) }).nullable().optional(),
+  creative: z
+    .object({ id: z.string().min(1) })
+    .nullable()
+    .optional(),
 });
 
 export class MetaTrackingProvider {
@@ -61,7 +64,11 @@ export class MetaTrackingProvider {
     }
 
     const created = metaIdResponseSchema.safeParse(
-      await this.requestMutation(context, `/${ad.adAccount.metaAccountId}/adcreatives`, createParams),
+      await this.requestMutation(
+        context,
+        `/${ad.adAccount.metaAccountId}/adcreatives`,
+        createParams,
+      ),
     );
     if (!created.success) {
       throw new AppError(
@@ -106,10 +113,16 @@ export class MetaTrackingProvider {
     return { newCreativeId: created.data.id };
   }
 
-  private async fetchLiveCreativeId(context: MetaApiContext, metaAdId: string): Promise<string | null> {
+  private async fetchLiveCreativeId(
+    context: MetaApiContext,
+    metaAdId: string,
+  ): Promise<string | null> {
     const url = new URL(`https://graph.facebook.com/${context.apiVersion}/${metaAdId}`);
     url.searchParams.set('fields', 'creative{id}');
-    url.searchParams.set('appsecret_proof', computeMetaAppSecretProof(context.accessToken));
+    url.searchParams.set(
+      'appsecret_proof',
+      computeMetaAppSecretProof(context.accessToken, context.appSecret),
+    );
 
     let response: Response;
     try {
@@ -138,7 +151,7 @@ export class MetaTrackingProvider {
     const url = new URL(`https://graph.facebook.com/${context.apiVersion}${normalizedPath}`);
     const body = new URLSearchParams({
       ...params,
-      appsecret_proof: computeMetaAppSecretProof(context.accessToken),
+      appsecret_proof: computeMetaAppSecretProof(context.accessToken, context.appSecret),
     });
 
     let response: Response;

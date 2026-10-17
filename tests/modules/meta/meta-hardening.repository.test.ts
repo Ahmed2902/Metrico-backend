@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { MetaAdsRepository } from '../../../src/modules/meta/ads/meta-ads.repository.js';
 import { MetaInsightsRepository } from '../../../src/modules/meta/insights/meta-insights.repository.js';
+import { MetaRepository } from '../../../src/modules/meta/meta.repository.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const createdStoreIds: string[] = [];
@@ -52,6 +53,7 @@ async function cleanupStore(storeId: string) {
   }
 
   await prisma.metaConnection.deleteMany({ where: { storeId } });
+  await prisma.conversionDestination.deleteMany({ where: { storeId } });
   await prisma.store.deleteMany({ where: { id: storeId } });
 }
 
@@ -62,6 +64,31 @@ afterEach(async () => {
 });
 
 describeDatabase('Meta repository hardening', () => {
+  it('replacing reporting credentials resets asset selections and disables only this store’s Meta destinations', async () => {
+    const { store, connection } = await createStoreWithConnection(['act_old']);
+    const other = await createStoreWithConnection(['act_other']);
+    await prisma.metaConnection.update({ where: { id: connection.id }, data: {
+      selectedCatalogIds: ['catalog-old'], metaBusinessId: 'business-old', lastSyncedAt: new Date(),
+    } });
+    await prisma.conversionDestination.createMany({ data: [
+      { storeId: store.id, provider: 'META', externalId: 'old-pixel', accessTokenCiphertext: 'old-token' },
+      { storeId: store.id, provider: 'TIKTOK', externalId: 'tiktok-pixel', accessTokenCiphertext: 'tiktok-token' },
+      { storeId: other.store.id, provider: 'META', externalId: 'other-pixel', accessTokenCiphertext: 'other-token' },
+    ] });
+    await new MetaRepository().upsertConnection({
+      storeId: store.id, metaUserId: 'new-user', accessTokenCiphertext: 'encrypted-new-token',
+      tokenExpiresAt: null, scopes: ['ads_read'], apiVersion: 'v26.0', resetAssets: true,
+    });
+    expect(await prisma.metaConnection.findUnique({ where: { storeId: store.id } })).toMatchObject({
+      selectedAdAccountIds: [], selectedCatalogIds: [], metaBusinessId: null, lastSyncedAt: null,
+      status: 'ACTIVE', metaUserId: 'new-user',
+    });
+    const rows = await prisma.conversionDestination.findMany({ orderBy: { externalId: 'asc' } });
+    expect(rows.find(row => row.storeId === store.id && row.provider === 'META')).toMatchObject({ status: 'DISABLED', accessTokenCiphertext: null });
+    expect(rows.find(row => row.storeId === store.id && row.provider === 'TIKTOK')).toMatchObject({ status: 'ACTIVE', accessTokenCiphertext: 'tiktok-token' });
+    expect(rows.find(row => row.storeId === other.store.id)).toMatchObject({ status: 'ACTIVE', accessTokenCiphertext: 'other-token' });
+  });
+
   it('preserves locally resolved targeting when an ad hierarchy sync upserts the ad again', async () => {
     const { store, connection } = await createStoreWithConnection(['act_selected']);
     const account = await prisma.metaAdAccount.create({

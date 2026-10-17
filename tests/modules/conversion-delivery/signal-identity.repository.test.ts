@@ -464,6 +464,20 @@ db('durable provider-specific funnel enqueue', () => {
 });
 
 db('separate provider reauthorization from shopper consent', () => {
+  it('allows an explicitly configured manual dataset after an old reporting login was disconnected', async () => {
+    const f = await fixture();
+    const repo = new ConversionDeliveryRepository();
+    vi.spyOn(prisma.metaConnection, 'findUnique').mockResolvedValue({
+      status: 'DISCONNECTED', scopes: [], selectedAdAccountIds: [],
+    } as never);
+    expect(await repo.hasAdvertisingConsent({ ...f.claim, reportConnectionFailure: true })).toBe(true);
+    await new PixelRepository().withdrawAdvertisingConsent(
+      f.store.id, { anonymousVisitorId: 'same-visitor' }, new Date(f.now.getTime() + 1000),
+      new Date(Date.now() + 40 * 86400_000),
+    );
+    expect(await repo.hasAdvertisingConsent({ ...f.claim, reportConnectionFailure: true })).toBe(false);
+  });
+
   it('reports a recoverable connection problem for retained permission, while withdrawal still wins', async () => {
     const f = await fixture();
     const repo = new ConversionDeliveryRepository();

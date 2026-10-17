@@ -479,7 +479,9 @@ export class ConversionDeliveryRepository {
                 where: { storeId: claim.storeId },
                 select: { status: true, scopes: true, selectedCustomerIds: true },
               });
-      if (providerConnection && providerConnection.status !== 'ACTIVE') return unavailable();
+      // A manually configured Meta dataset uses its own token, independently of an old OAuth login.
+      if (providerConnection && providerConnection.status !== 'ACTIVE' &&
+          (claim.provider !== 'META' || config?.authSource === 'META_CONNECTION')) return unavailable();
       if (
         claim.provider === 'META' &&
         config?.authSource === 'META_CONNECTION' &&
