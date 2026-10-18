@@ -1,0 +1,27 @@
+model AutomationMetaConnection {
+  storeId        String    @id @db.Uuid
+  tokenHash      String?   @unique @db.VarChar(64)
+  tokenHint      String?   @db.VarChar(6)
+  lastCheckedAt  DateTime?
+  lastReceivedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  store          Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+model AutomationMetaDaily {
+  storeId      String   @db.Uuid
+  accountId    String   @db.VarChar(40)
+  reportDate   DateTime @db.Date
+  accountName  String   @db.VarChar(200)
+  currency     String   @db.VarChar(3)
+  spend        Decimal  @db.Decimal(20, 6)
+  impressions  BigInt
+  clicks       BigInt
+  observedAt   DateTime
+  receivedAt   DateTime @default(now())
+  store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, accountId, reportDate])
+  @@index([storeId, receivedAt])
+}

@@ -1,4 +1,8 @@
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
+import {
+  metaImportIngressRouter,
+  metaImportStoreRouter,
+} from './modules/automation/meta-import.routes.js';
 import { Router } from 'express';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -37,6 +41,8 @@ router.use('/v1/stores/:storeId/integrations', integrationRouter);
 router.use('/v1/stores/:storeId/analytics', analyticsRouter);
 router.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
 router.use('/v1/stores/:storeId/commerce', commerceRouter);
+router.use('/v1/stores/:storeId/automation/meta-insights', metaImportStoreRouter);
+router.use('/v1/automation/meta-insights', metaImportIngressRouter);
 router.use('/v1/stores', storeRouter);
 
 export { router };
