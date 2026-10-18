@@ -100,6 +100,45 @@ describe('commerce evaluation migration', () => {
         [store],
       );
       expect(inventoryInvalidated.rows[0]?.snapshot).toBeNull();
+
+      const location = '22222222-2222-4222-8222-222222222222';
+      await db.query(
+        `INSERT INTO "Location"("id","storeId","shopifyLocationId","name","updatedAt")
+         VALUES ($1,$2,'location-1','Storefront',now())`,
+        [location, store],
+      );
+      await db.query(
+        `UPDATE "CommerceEvaluation" SET "snapshot"='{"valid":true}',"nextRefreshAt"=now()+interval '1 day' WHERE "storeId"=$1`,
+        [store],
+      );
+      await db.query('UPDATE "Location" SET "fulfillsOnlineOrders"=false WHERE "id"=$1', [
+        location,
+      ]);
+      expect(
+        (
+          await db.query<{ snapshot: unknown }>(
+            'SELECT "snapshot" FROM "CommerceEvaluation" WHERE "storeId"=$1 AND "days"=7',
+            [store],
+          )
+        ).rows[0]?.snapshot,
+      ).toBeNull();
+
+      await db.query(
+        `UPDATE "CommerceEvaluation" SET "snapshot"='{"valid":true}',"nextRefreshAt"=now()+interval '1 day' WHERE "storeId"=$1`,
+        [store],
+      );
+      await db.query('UPDATE "Store" SET "ianaTimezone"=$2 WHERE "id"=$1', [
+        store,
+        'UTC',
+      ]);
+      expect(
+        (
+          await db.query<{ snapshot: unknown }>(
+            'SELECT "snapshot" FROM "CommerceEvaluation" WHERE "storeId"=$1 AND "days"=7',
+            [store],
+          )
+        ).rows[0]?.snapshot,
+      ).toBeNull();
       const otherUnaffected = await db.query<{ snapshot: unknown }>(
         'SELECT "snapshot" FROM "CommerceEvaluation" WHERE "storeId"=$1 AND "days"=7',
         [other],
@@ -115,7 +154,7 @@ describe('commerce evaluation migration', () => {
       ).toHaveLength(0);
       expect(
         (await db.query("SELECT tgname FROM pg_trigger WHERE tgname LIKE 'commerce_%'")).rows,
-      ).toHaveLength(10);
+      ).toHaveLength(12);
     } finally {
       await db.close();
     }
