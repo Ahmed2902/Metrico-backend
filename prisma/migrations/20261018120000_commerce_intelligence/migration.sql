@@ -31,7 +31,7 @@ CREATE FUNCTION invalidate_commerce_evaluation() RETURNS trigger LANGUAGE plpgsq
 DECLARE target_store UUID; record_json JSONB;
 BEGIN
   IF TG_OP = 'DELETE' THEN record_json := to_jsonb(OLD); ELSE record_json := to_jsonb(NEW); END IF;
-  IF TG_TABLE_NAME IN ('Order', 'ProductVariant', 'ShopifyConnection') THEN
+  IF TG_TABLE_NAME IN ('Order', 'Product', 'ProductVariant', 'InventoryItem', 'ShopifyConnection') THEN
     target_store := (record_json->>'storeId')::uuid;
   ELSIF TG_TABLE_NAME = 'OrderLineItem' THEN
     SELECT "storeId" INTO target_store FROM "Order" WHERE "id" = (record_json->>'orderId')::uuid;
@@ -53,7 +53,9 @@ CREATE TRIGGER commerce_orders_dirty AFTER INSERT OR UPDATE OR DELETE ON "Order"
 CREATE TRIGGER commerce_lines_dirty AFTER INSERT OR UPDATE OR DELETE ON "OrderLineItem" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
 CREATE TRIGGER commerce_refunds_dirty AFTER INSERT OR UPDATE OR DELETE ON "Refund" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
 CREATE TRIGGER commerce_refund_lines_dirty AFTER INSERT OR UPDATE OR DELETE ON "RefundLineItem" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
+CREATE TRIGGER commerce_products_dirty AFTER INSERT OR UPDATE OR DELETE ON "Product" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
 CREATE TRIGGER commerce_variants_dirty AFTER INSERT OR UPDATE OR DELETE ON "ProductVariant" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
+CREATE TRIGGER commerce_inventory_items_dirty AFTER INSERT OR UPDATE OR DELETE ON "InventoryItem" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
 CREATE TRIGGER commerce_inventory_dirty AFTER INSERT OR UPDATE OR DELETE ON "InventoryLevelCurrent" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
 CREATE TRIGGER commerce_inventory_history_dirty AFTER INSERT OR UPDATE OR DELETE ON "InventorySnapshot" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
 CREATE TRIGGER commerce_connection_dirty AFTER INSERT OR UPDATE OR DELETE ON "ShopifyConnection" FOR EACH ROW EXECUTE FUNCTION invalidate_commerce_evaluation();
