@@ -20,6 +20,7 @@ const variantSelect = {
     select: {
       id: true,
       tracked: true,
+      deletedAt: true,
       currentLevels: {
         select: {
           available: true,
@@ -276,7 +277,9 @@ export class CommerceService {
           select: variantSelect,
         });
       // Coverage uses actual ingestion timestamps. Source updatedAt may predate installation.
-      const inventoryIds = rows.flatMap((r) => (r.inventoryItem ? [r.inventoryItem.id] : []));
+      const inventoryIds = rows.flatMap((r) =>
+        r.inventoryItem && !r.inventoryItem.deletedAt ? [r.inventoryItem.id] : [],
+      );
       const observations = inventoryIds.length
         ? await prisma.inventorySnapshot.findMany({
             where: {
@@ -310,22 +313,23 @@ export class CommerceService {
         historyMap.set(s.inventoryItemId, h);
       }
       for (const row of rows) {
+        const inventoryItem = row.inventoryItem?.deletedAt ? null : row.inventoryItem;
         const levels =
-          row.inventoryItem?.currentLevels.filter(
+          inventoryItem?.currentLevels.filter(
             (l) =>
               l.location.isActive &&
               !l.location.deletedAt &&
               l.location.fulfillsOnlineOrders === true,
           ) ?? [];
         const times = levels.map((l) => l.lastReconciledAt?.getTime() ?? 0);
-        const h = row.inventoryItem ? historyMap.get(row.inventoryItem.id) : undefined;
+        const h = inventoryItem ? historyMap.get(inventoryItem.id) : undefined;
         variants.push({
           id: row.id,
           productId: row.productId,
           title: row.title,
           productTitle: row.product.title,
           active: row.product.status === 'ACTIVE' && row.product.deletedAt === null,
-          tracked: row.inventoryItem?.tracked ?? false,
+          tracked: inventoryItem?.tracked ?? false,
           backorders: row.inventoryPolicy === 'CONTINUE',
           availableForSale: row.availableForSale,
           available: levels.length ? levels.reduce((sum, l) => sum + l.available, 0) : null,
