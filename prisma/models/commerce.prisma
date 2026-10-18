@@ -5,7 +5,7 @@ model CommerceEvaluation {
   snapshot      Json?
   nextRefreshAt DateTime @default(now())
   claimedAt     DateTime?
-  updatedAt     DateTime @updatedAt
+  updatedAt     DateTime @default(now()) @updatedAt
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
   @@id([storeId, days])
   @@index([nextRefreshAt, claimedAt])

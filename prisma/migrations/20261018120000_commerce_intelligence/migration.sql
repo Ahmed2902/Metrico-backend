@@ -1,6 +1,6 @@
 BEGIN;
 CREATE TABLE "CommerceEvaluation" (
-  "storeId" UUID NOT NULL REFERENCES "Store"("id") ON DELETE CASCADE,
+  "storeId" UUID NOT NULL REFERENCES "Store"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "days" INTEGER NOT NULL,
   "generation" INTEGER NOT NULL DEFAULT 0,
   "snapshot" JSONB,
@@ -12,7 +12,7 @@ CREATE TABLE "CommerceEvaluation" (
 CREATE INDEX "CommerceEvaluation_nextRefreshAt_claimedAt_idx" ON "CommerceEvaluation"("nextRefreshAt", "claimedAt");
 CREATE TABLE "CommerceBrief" (
   "id" UUID NOT NULL PRIMARY KEY,
-  "storeId" UUID NOT NULL REFERENCES "Store"("id") ON DELETE CASCADE,
+  "storeId" UUID NOT NULL REFERENCES "Store"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "week" VARCHAR(10) NOT NULL,
   "snapshot" JSONB NOT NULL,
   "generatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
