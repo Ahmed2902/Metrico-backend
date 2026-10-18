@@ -1,0 +1,23 @@
+model CommerceEvaluation {
+  storeId       String   @db.Uuid
+  generation    Int      @default(0)
+  days          Int
+  snapshot      Json?
+  nextRefreshAt DateTime @default(now())
+  claimedAt     DateTime?
+  updatedAt     DateTime @updatedAt
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  @@id([storeId, days])
+  @@index([nextRefreshAt, claimedAt])
+}
+
+model CommerceBrief {
+  id          String   @id @default(uuid()) @db.Uuid
+  storeId     String   @db.Uuid
+  week        String   @db.VarChar(10)
+  snapshot    Json
+  generatedAt DateTime @default(now())
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  @@unique([storeId, week])
+  @@index([storeId, generatedAt])
+}

@@ -26,8 +26,6 @@ export class IntegrationService {
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     return {
       shopify: store.shopifyConnection,
-      meta: store.metaConnection,
-      tiktok: store.tiktokConnection,
     };
   }
 

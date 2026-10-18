@@ -1,11 +1,8 @@
-import { enqueueFunnelEvents } from './modules/conversion-delivery/funnel.repository.js';
-import { reportDeliveryAlerts } from './modules/conversion-delivery/dispatch-control.js';
+import { commerceService } from './modules/commerce/commerce.service.js';
 import { logger } from './lib/logger.js';
 import { PollingWorker } from './lib/polling-worker.js';
-import { advertisingReconciliationService } from './modules/advertising/reconciliation/advertising-reconciliation.service.js';
 import { authEmailDeliveryService } from './modules/auth/auth.email-delivery.js';
 import { billingReconciliationService } from './modules/billing/billing-reconciliation.service.js';
-import { conversionDeliveryService } from './modules/conversion-delivery/conversion-delivery.service.js';
 import { pixelAttributionService } from './modules/pixel/attribution/pixel-attribution.service.js';
 import { pixelBehaviorService } from './modules/pixel/behavior/pixel-behavior.service.js';
 import { pixelJourneyService } from './modules/pixel/journey/pixel-journey.service.js';
@@ -13,7 +10,6 @@ import { pixelService } from './modules/pixel/pixel.service.js';
 import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
-import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
 
 const shopifyManualSyncWorker = new PollingWorker(
   1_000,
@@ -31,15 +27,6 @@ const shopifyWebhookWorker = new PollingWorker(
     if (result.claimed > 0) logger.debug(result, 'Processed Shopify webhook queue batch');
   },
   'Shopify webhook worker failed',
-);
-
-const tiktokWebhookWorker = new PollingWorker(
-  2_000,
-  async () => {
-    const result = await tiktokWebhookService.processDue();
-    if (result.claimed > 0) logger.debug(result, 'Processed TikTok webhook queue batch');
-  },
-  'TikTok webhook worker failed',
 );
 
 const authEmailWorker = new PollingWorker(
@@ -69,15 +56,6 @@ const reconciliationWorker = new PollingWorker(
   'Scheduled reconciliation worker failed',
 );
 
-const advertisingReconciliationWorker = new PollingWorker(
-  60_000,
-  async () => {
-    const result = await advertisingReconciliationService.processDue(2);
-    if (result.claimed > 0) logger.info(result, 'Processed paid-media reconciliation batch');
-  },
-  'Paid-media reconciliation worker failed',
-);
-
 const pixelJourneyWorker = new PollingWorker(
   30_000,
   async () => {
@@ -90,30 +68,6 @@ const pixelJourneyWorker = new PollingWorker(
     }
   },
   'Metrico Pixel journey reconciliation failed',
-);
-
-const conversionEnqueueWorker = new PollingWorker(
-  30_000,
-  async () => {
-    await enqueueFunnelEvents(200);
-    const result = await conversionDeliveryService.enqueuePurchases(500);
-    if (result.enqueued > 0) {
-      logger.info(result, 'Queued Shopify-backed server-side purchase conversions');
-    }
-  },
-  'Server-side conversion enqueue failed',
-);
-
-const conversionDeliveryWorker = new PollingWorker(
-  2_000,
-  async () => {
-    const result = await conversionDeliveryService.processDue(25);
-    await reportDeliveryAlerts();
-    if (result.claimed > 0) {
-      logger.info(result, 'Processed server-side conversion delivery batch');
-    }
-  },
-  'Server-side conversion delivery failed',
 );
 
 const pixelBehaviorWorker = new PollingWorker(
@@ -164,17 +118,23 @@ const pixelRetentionWorker = new PollingWorker(
   'Metrico Pixel retention cleanup failed',
 );
 
+const commerceWorker = new PollingWorker(
+  60_000,
+  async () => {
+    const result = await commerceService.processDue();
+    if (result.stores) logger.info(result, 'Evaluated Shopify commerce findings');
+  },
+  'Commerce evaluation failed',
+);
+
 const workers = [
+  commerceWorker,
   shopifyManualSyncWorker,
   shopifyWebhookWorker,
-  tiktokWebhookWorker,
   authEmailWorker,
   billingReconciliationWorker,
   reconciliationWorker,
-  advertisingReconciliationWorker,
   pixelJourneyWorker,
-  conversionEnqueueWorker,
-  conversionDeliveryWorker,
   pixelBehaviorWorker,
   pixelAttributionWorker,
   pixelRetentionWorker,

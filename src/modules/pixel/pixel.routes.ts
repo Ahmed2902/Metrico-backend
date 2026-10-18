@@ -10,15 +10,10 @@ import { pixelBehaviorController } from './behavior/pixel-behavior.controller.js
 import { pixelEntityDetailController } from './behavior/pixel-entity-detail.controller.js';
 import { pixelJourneyController } from './journey/pixel-journey.controller.js';
 import { pixelHealthController } from './pixel-health.controller.js';
-import { pixelController, parseCollectorBody } from './pixel.controller.js';
-import { authorizeCartRecovery, cartRecoverySchema } from '../conversion-delivery/cart-recovery.js';
+import { pixelController } from './pixel.controller.js';
 
 export const pixelPublicRouter = Router();
 pixelPublicRouter.post('/events', pixelController.ingest);
-pixelPublicRouter.post('/events/browser', pixelController.browserSignals);
-pixelPublicRouter.post('/events/cart', async (req, res) => {
-  res.json(await authorizeCartRecovery(cartRecoverySchema.parse(parseCollectorBody(req.body))));
-});
 
 export const pixelStoreRouter = Router({ mergeParams: true });
 pixelStoreRouter.use(requireAuth, requireStoreMembership);
@@ -42,25 +37,28 @@ pixelStoreRouter.get(
 
 pixelStoreRouter.get('/analytics/overview', pixelBehaviorController.overview);
 pixelStoreRouter.get('/analytics/products/batch', pixelEntityDetailController.productBatch);
-pixelStoreRouter.get('/analytics/products/:productId/sources', pixelEntityDetailController.productSources);
+pixelStoreRouter.get(
+  '/analytics/products/:productId/sources',
+  pixelEntityDetailController.productSources,
+);
 pixelStoreRouter.get('/analytics/products/:productId', pixelEntityDetailController.product);
 pixelStoreRouter.get('/analytics/products', pixelBehaviorController.products);
 pixelStoreRouter.get('/analytics/collections/batch', pixelEntityDetailController.collectionBatch);
-pixelStoreRouter.get('/analytics/collections/:collectionId/sources', pixelEntityDetailController.collectionSources);
-pixelStoreRouter.get('/analytics/collections/:collectionId', pixelEntityDetailController.collection);
+pixelStoreRouter.get(
+  '/analytics/collections/:collectionId/sources',
+  pixelEntityDetailController.collectionSources,
+);
+pixelStoreRouter.get(
+  '/analytics/collections/:collectionId',
+  pixelEntityDetailController.collection,
+);
 pixelStoreRouter.get('/analytics/collections', pixelBehaviorController.collections);
 pixelStoreRouter.get('/analytics/landing-pages', pixelBehaviorController.landingPages);
 pixelStoreRouter.get('/attribution/sources', pixelAttributionController.sources);
-pixelStoreRouter.get('/attribution/meta-ads', pixelAttributionController.metaAds);
 pixelStoreRouter.get(
   '/attribution/paths',
   requireBillingEntitlement('ADVANCED_ATTRIBUTION'),
   pixelAttributionController.paths,
-);
-pixelStoreRouter.get(
-  '/attribution/mapping-evidence',
-  requireBillingEntitlement('ADVANCED_ATTRIBUTION'),
-  pixelAttributionController.mappingEvidence,
 );
 
 pixelStoreRouter.post('/install', requireRole('OWNER', 'ADMIN'), pixelController.install);

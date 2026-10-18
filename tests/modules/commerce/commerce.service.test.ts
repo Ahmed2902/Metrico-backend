@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const db = vi.hoisted(() => ({
+  store: { findUnique: vi.fn() },
+  syncRun: { findFirst: vi.fn() },
+  order: { findMany: vi.fn() },
+  productVariant: { findMany: vi.fn() },
+  commerceEvaluation: { findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
+}));
+vi.mock('../../../src/lib/prisma.js', () => ({ prisma: db }));
+import { CommerceService } from '../../../src/modules/commerce/commerce.service.js';
+const store = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const now = new Date();
+const sale = new Date(now.getTime() - 2 * 86400000);
+beforeEach(() => {
+  vi.clearAllMocks();
+  db.store.findUnique.mockResolvedValue({
+    id: store,
+    name: 'Shop',
+    currencyCode: 'EGP',
+    ianaTimezone: 'UTC',
+    shopifyConnection: {
+      id: 'connection',
+      status: 'ACTIVE',
+      scopes: ['read_orders', 'read_all_orders'],
+      lastSyncedAt: now,
+    },
+  });
+  db.syncRun.findFirst.mockResolvedValue({ status: 'SUCCEEDED' });
+  db.order.findMany.mockResolvedValue([]);
+  db.productVariant.findMany.mockResolvedValue([]);
+  db.commerceEvaluation.findUnique.mockResolvedValue(null);
+  db.commerceEvaluation.upsert.mockResolvedValue({ generation: 0 });
+  db.commerceEvaluation.updateMany.mockResolvedValue({ count: 1 });
+});
+describe('commerce persistence and normalization', () => {
+  it('coalesces simultaneous reads and only publishes a matching source generation', async () => {
+    const service = new CommerceService();
+    const [a, b] = await Promise.all([service.read(store), service.read(store)]);
+    expect(a).toEqual(b);
+    expect(db.order.findMany).toHaveBeenCalledTimes(1);
+    expect(db.commerceEvaluation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { storeId: store, days: 7, generation: 0 } }),
+    );
+  });
+  it('does not publish a stale snapshot after both generation-guarded writes lose a race', async () => {
+    db.commerceEvaluation.updateMany.mockResolvedValue({ count: 0 });
+    await expect(new CommerceService().read(store)).rejects.toThrow('data changed');
+    expect(db.order.findMany).toHaveBeenCalledTimes(2);
+  });
+  it('preserves an explicit zero allocation rather than falling back to another discount field', async () => {
+    db.order.findMany.mockResolvedValue([
+      {
+        id: 'order',
+        processedAt: sale,
+        shopifyCreatedAt: sale,
+        displayFinancialStatus: 'PAID',
+        lineItems: [
+          {
+            productId: 'p',
+            variantId: 'v',
+            title: 'Product',
+            quantity: 2,
+            currentQuantity: 2,
+            originalTotal: '200',
+            originalUnitPrice: '100',
+            totalDiscount: '50',
+            discountAllocations: [{ allocatedAmountSet: { shopMoney: { amount: '0' } } }],
+            refundLines: [],
+          },
+        ],
+      },
+    ]);
+    const result = await new CommerceService().evaluate(store, 7, now);
+    expect(result.current).toMatchObject({ gross: 200, discounts: 0, net: 200 });
+    expect(result.readiness.complete).toBe(true);
+  });
+  it('withholds findings when required line prices are missing', async () => {
+    db.order.findMany.mockResolvedValue([
+      {
+        id: 'order',
+        processedAt: sale,
+        shopifyCreatedAt: sale,
+        displayFinancialStatus: 'PAID',
+        lineItems: [
+          {
+            productId: 'p',
+            variantId: 'v',
+            title: 'Product',
+            quantity: 1,
+            currentQuantity: 1,
+            originalTotal: null,
+            originalUnitPrice: null,
+            totalDiscount: null,
+            discountAllocations: [],
+            refundLines: [],
+          },
+        ],
+      },
+    ]);
+    const result = await new CommerceService().evaluate(store, 7, now);
+    expect(result.readiness.complete).toBe(false);
+    expect(result.findings).toEqual([]);
+  });
+});

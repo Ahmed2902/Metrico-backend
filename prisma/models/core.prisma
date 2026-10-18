@@ -181,6 +181,8 @@ model StoreSubscription {
 }
 
 model Store {
+  commerceEvaluations CommerceEvaluation[]
+  commerceBriefs CommerceBrief[]
   conversionDispatchBudgets ConversionDispatchBudget[]
   signalIdentityKey            StoreSignalIdentityKey?
   signalCustomerLinks          StorefrontCustomerLink[]

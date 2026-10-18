@@ -374,11 +374,7 @@ register(async ({ analytics, browser, customerPrivacy, init, settings }) => {
   });
 
   function adSharingAllowed() {
-    return (
-      privacy?.analyticsProcessingAllowed === true &&
-      privacy?.marketingAllowed === true &&
-      privacy?.saleOfDataAllowed === true
-    );
+    return false;
   }
 
   async function deliver(events) {

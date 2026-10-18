@@ -415,6 +415,8 @@ export class BillingService {
         storefrontFunnels: plan.storefrontFunnels,
         productAds: plan.productAds,
         inventoryIntelligence: plan.inventoryIntelligence,
+        commerceIntelligence: plan.commerceIntelligence,
+        weeklyBriefs: plan.weeklyBriefs,
         readOnlyMcp: plan.readOnlyMcp,
         visitorJourneys: plan.visitorJourneys,
         advancedAttribution: plan.advancedAttribution,

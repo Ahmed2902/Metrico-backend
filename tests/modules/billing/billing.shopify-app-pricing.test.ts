@@ -169,12 +169,12 @@ describe('BillingService Shopify App Pricing verification', () => {
         stale: false,
       },
       entitlements: {
-        maxAdChannels: null,
+        maxAdChannels: 0,
         recommendationLimit: 50,
         visitorJourneys: true,
         advancedAttribution: true,
-        crossChannelIntelligence: true,
-        serverSideConversions: 'ALL_CONFIGURED_PROVIDERS',
+        crossChannelIntelligence: false,
+        serverSideConversions: 'DISABLED',
       },
     });
   });
@@ -200,12 +200,12 @@ describe('BillingService Shopify App Pricing verification', () => {
       status: 'ACTIVE',
       accessActive: true,
       entitlements: {
-        maxAdChannels: 1,
-        recommendationLimit: 10,
+        maxAdChannels: 0,
+        recommendationLimit: 50,
         visitorJourneys: false,
         advancedAttribution: false,
         crossChannelIntelligence: false,
-        serverSideConversions: 'SELECTED_PROVIDER',
+        serverSideConversions: 'DISABLED',
       },
     });
   });
@@ -228,7 +228,7 @@ describe('BillingService Shopify App Pricing verification', () => {
       selectedPlan: 'ESSENTIALS',
       effectivePlan: 'PRO',
       trial: { active: true, days: 14, grantsProEntitlements: true },
-      entitlements: { maxAdChannels: null, recommendationLimit: 50 },
+      entitlements: { maxAdChannels: 0, recommendationLimit: 50 },
     });
   });
 
