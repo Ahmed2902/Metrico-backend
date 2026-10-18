@@ -74,6 +74,38 @@ describe('commerce persistence and normalization', () => {
     expect(result.current).toMatchObject({ gross: 200, discounts: 0, net: 200 });
     expect(result.readiness.complete).toBe(true);
   });
+  it('treats deleted Shopify inventory items as untracked instead of using stale balances', async () => {
+    db.productVariant.findMany.mockResolvedValue([
+      {
+        id: 'variant-deleted-item',
+        productId: 'product',
+        title: 'Blue / M',
+        availableForSale: true,
+        inventoryPolicy: 'DENY',
+        product: { title: 'Shirt', status: 'ACTIVE', deletedAt: null },
+        inventoryItem: {
+          id: 'inventory-deleted',
+          tracked: true,
+          deletedAt: now,
+          currentLevels: [
+            {
+              available: 30,
+              lastReconciledAt: now,
+              location: { isActive: true, deletedAt: null, fulfillsOnlineOrders: true },
+            },
+          ],
+        },
+      },
+    ]);
+    const result = await new CommerceService().evaluate(store, 7, now);
+    expect(result.variants[0]).toMatchObject({
+      coverage: 'UNTRACKED',
+      available: null,
+      daysCover: null,
+      slow: false,
+    });
+    expect(result.findings).toEqual([]);
+  });
   it('withholds findings when required line prices are missing', async () => {
     db.order.findMany.mockResolvedValue([
       {
