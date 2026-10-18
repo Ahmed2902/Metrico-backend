@@ -54,6 +54,57 @@ describe('commerce evaluation migration', () => {
         generation: 0,
         snapshot: { valid: true },
       });
+      // Product status and inventory tracking affect availability findings.
+      // Their source updates must invalidate the same tenant's cached evaluation.
+      const product = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      const variant = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+      const item = '11111111-1111-4111-8111-111111111111';
+      await db.query(
+        `INSERT INTO "Product"("id","storeId","shopifyProductId","title","status","updatedAt")
+         VALUES ($1,$2,'product-1','A shirt','ACTIVE',now())`,
+        [product, store],
+      );
+      await db.query(
+        `UPDATE "CommerceEvaluation" SET "snapshot"='{"valid":true}',"nextRefreshAt"=now()+interval '1 day' WHERE "storeId"=$1`,
+        [store],
+      );
+      await db.query('UPDATE "Product" SET "status"=$2 WHERE "id"=$1', [
+        product,
+        'DRAFT',
+      ]);
+      const productInvalidated = await db.query<{ snapshot: unknown }>(
+        'SELECT "snapshot" FROM "CommerceEvaluation" WHERE "storeId"=$1 AND "days"=7',
+        [store],
+      );
+      expect(productInvalidated.rows[0]?.snapshot).toBeNull();
+
+      await db.query(
+        `INSERT INTO "ProductVariant"("id","storeId","productId","shopifyVariantId","title","updatedAt")
+         VALUES ($1,$2,$3,'variant-1','Standard',now())`,
+        [variant, store, product],
+      );
+      await db.query(
+        `INSERT INTO "InventoryItem"("id","storeId","variantId","shopifyInventoryItemId","updatedAt")
+         VALUES ($1,$2,$3,'item-1',now())`,
+        [item, store, variant],
+      );
+      await db.query(
+        `UPDATE "CommerceEvaluation" SET "snapshot"='{"valid":true}',"nextRefreshAt"=now()+interval '1 day' WHERE "storeId"=$1`,
+        [store],
+      );
+      await db.query('UPDATE "InventoryItem" SET "tracked"=true WHERE "id"=$1', [
+        item,
+      ]);
+      const inventoryInvalidated = await db.query<{ snapshot: unknown }>(
+        'SELECT "snapshot" FROM "CommerceEvaluation" WHERE "storeId"=$1 AND "days"=7',
+        [store],
+      );
+      expect(inventoryInvalidated.rows[0]?.snapshot).toBeNull();
+      const otherUnaffected = await db.query<{ snapshot: unknown }>(
+        'SELECT "snapshot" FROM "CommerceEvaluation" WHERE "storeId"=$1 AND "days"=7',
+        [other],
+      );
+      expect(otherUnaffected.rows[0]?.snapshot).toEqual({ valid: true });
       await db.query(
         'INSERT INTO "CommerceBrief"("id","storeId","week","snapshot") VALUES ($1,$2,\'2026-10-05\',\'{}\')',
         ['dddddddd-dddd-4ddd-8ddd-dddddddddddd', store],
@@ -64,7 +115,7 @@ describe('commerce evaluation migration', () => {
       ).toHaveLength(0);
       expect(
         (await db.query("SELECT tgname FROM pg_trigger WHERE tgname LIKE 'commerce_%'")).rows,
-      ).toHaveLength(8);
+      ).toHaveLength(10);
     } finally {
       await db.close();
     }
