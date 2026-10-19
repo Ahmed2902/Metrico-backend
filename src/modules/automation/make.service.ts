@@ -335,7 +335,7 @@ export class MakeMetaService {
       throw new AppError('Verify your own Meta assets first.', 409, 'MAKE_VERIFY_REQUIRED');
     if (input.capiEnabled && (!c.capiTestedAt || !input.overlapConfirmed))
       throw new AppError(
-        'Pass a Meta Test Events check and confirm you have disabled other server-side senders for this pixel.',
+        'Pass a Meta Test Events check and confirm you have disabled other browser and server trackers for this pixel.',
         409,
         'MAKE_CAPI_TEST_REQUIRED',
       );
