@@ -24,16 +24,40 @@ const PUBLIC_DESTINATION_SELECT = {
 } satisfies Prisma.ConversionDestinationSelect;
 
 export class ConversionDeliveryRepository {
-  acquireDispatch(storeId: string, provider: AdvertisingProvider) { return acquireDispatch(storeId, provider); }
-  recordProviderOutcome(provider: AdvertisingProvider, failed: boolean) { return recordProviderOutcome(provider, failed); }
+  constructor(private readonly makeOnly = false) {}
+  acquireDispatch(storeId: string, provider: AdvertisingProvider) {
+    return acquireDispatch(storeId, provider);
+  }
+  recordProviderOutcome(provider: AdvertisingProvider, failed: boolean) {
+    return recordProviderOutcome(provider, failed);
+  }
   pauseForDispatch(id: string, nextAttemptAt: Date, reasonCode: string) {
-    return prisma.conversionDelivery.update({ where: { id }, data: { status: 'RETRY',
-      processingStartedAt: null, nextAttemptAt, reasonCode, lastError: 'Delivery is temporarily paused' } });
+    return prisma.conversionDelivery.update({
+      where: { id },
+      data: {
+        status: 'RETRY',
+        processingStartedAt: null,
+        nextAttemptAt,
+        reasonCode,
+        lastError: 'Delivery is temporarily paused',
+      },
+    });
   }
   expirePending(now: Date) {
-    return prisma.conversionDelivery.updateMany({ where: {
-      status: { in: ['PENDING', 'RETRY'] }, eventAt: { lte: new Date(now.getTime() - DELIVERY_AGE_MS.META + DELIVERY_SAFETY_MARGIN_MS) },
-    }, data: { status: 'DEAD', reasonCode: 'EVENT_EXPIRED', processingStartedAt: null, lastError: 'Delivery retention expired' } });
+    return prisma.conversionDelivery.updateMany({
+      where: {
+        status: { in: ['PENDING', 'RETRY'] },
+        eventAt: {
+          lte: new Date(now.getTime() - DELIVERY_AGE_MS.META + DELIVERY_SAFETY_MARGIN_MS),
+        },
+      },
+      data: {
+        status: 'DEAD',
+        reasonCode: 'EVENT_EXPIRED',
+        processingStartedAt: null,
+        lastError: 'Delivery retention expired',
+      },
+    });
   }
   listDestinations(storeId: string) {
     return prisma.conversionDestination.findMany({
@@ -74,7 +98,14 @@ export class ConversionDeliveryRepository {
 
     const previous = existing?.configJson as Record<string, unknown> | null;
     const signalSettings = Object.fromEntries(
-      ['enhancedMatching', 'funnelEvents', 'browserEvents', 'overlapPolicy', 'catalogId', 'deliveryMode']
+      [
+        'enhancedMatching',
+        'funnelEvents',
+        'browserEvents',
+        'overlapPolicy',
+        'catalogId',
+        'deliveryMode',
+      ]
         .filter((key) => previous?.[key] !== undefined)
         .map((key) => [key, previous![key]]),
     );
@@ -105,7 +136,10 @@ export class ConversionDeliveryRepository {
         provider: input.provider,
         externalId: input.externalId,
         ...data,
-        configJson: { ...(data.configJson as Record<string, Prisma.InputJsonValue>), deliveryMode: input.config.deliveryMode ?? 'SHADOW' },
+        configJson: {
+          ...(data.configJson as Record<string, Prisma.InputJsonValue>),
+          deliveryMode: input.config.deliveryMode ?? 'SHADOW',
+        },
         accessTokenCiphertext: accessTokenCiphertext ?? null,
       },
       select: PUBLIC_DESTINATION_SELECT,
@@ -121,7 +155,12 @@ export class ConversionDeliveryRepository {
 
   activeDestinations() {
     return prisma.conversionDestination.findMany({
-      where: { status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        ...(this.makeOnly
+          ? { provider: 'META', configJson: { path: ['authSource'], equals: 'MAKE_CONNECTION' } }
+          : {}),
+      },
       orderBy: [{ storeId: 'asc' }, { provider: 'asc' }],
     });
   }
@@ -352,7 +391,15 @@ export class ConversionDeliveryRepository {
                 storeId: claim.storeId,
                 isTest: claim.isTestDelivery === true,
               },
-              select: { id: true, checkoutTokenHash: true, shopifyOrderId: true, recoveryEventId: true, sourceName: true, isB2B: true, cancelledAt: true },
+              select: {
+                id: true,
+                checkoutTokenHash: true,
+                shopifyOrderId: true,
+                recoveryEventId: true,
+                sourceName: true,
+                isB2B: true,
+                cancelledAt: true,
+              },
             })
           : Promise.resolve(null),
         claim.destinationId
@@ -370,7 +417,11 @@ export class ConversionDeliveryRepository {
       if (!destination && claim.destinationId) return false;
       const config = destination?.configJson as Record<string, unknown> | null;
       if (!claim.isTestDelivery && config?.deliveryMode && config.deliveryMode !== 'LIVE')
-        throw new ConversionProviderError('Sharing is paused for this destination', true, 'CONVERSION_SHARING_PAUSED');
+        throw new ConversionProviderError(
+          'Sharing is paused for this destination',
+          true,
+          'CONVERSION_SHARING_PAUSED',
+        );
       if (claim.eventName && claim.eventName !== 'PURCHASE' && config?.funnelEvents !== true)
         return false;
       const match = claim.match as
@@ -393,7 +444,11 @@ export class ConversionDeliveryRepository {
         return false;
       if (order?.cancelledAt) {
         if (claim.reportConnectionFailure)
-          throw new ConversionProviderError('Shopify order was cancelled before dispatch', false, 'ORDER_CANCELLED');
+          throw new ConversionProviderError(
+            'Shopify order was cancelled before dispatch',
+            false,
+            'ORDER_CANCELLED',
+          );
         return false;
       }
       const privacyPermitted = Boolean(
@@ -411,9 +466,10 @@ export class ConversionDeliveryRepository {
       if (claim.sourceOrderId && order) {
         if (order.sourceName !== 'web' || order.isB2B) return false;
         const canonical =
-          order.recoveryEventId === claim.sourceEventId || (source.checkoutTokenHash &&
-          order.checkoutTokenHash &&
-          source.checkoutTokenHash === order.checkoutTokenHash);
+          order.recoveryEventId === claim.sourceEventId ||
+          (source.checkoutTokenHash &&
+            order.checkoutTokenHash &&
+            source.checkoutTokenHash === order.checkoutTokenHash);
         if (!canonical) {
           const linked = source.sessionId
             ? await prisma.storefrontSession.findFirst({
@@ -433,7 +489,12 @@ export class ConversionDeliveryRepository {
         const at = claim.sourceOrderId
           ? await prisma.order.findFirst({
               where: { id: claim.sourceOrderId, storeId: claim.storeId },
-              select: { processedAt: true, shopifyCreatedAt: true, journeyTouches: true, matchEvidenceExpiresAt: true },
+              select: {
+                processedAt: true,
+                shopifyCreatedAt: true,
+                journeyTouches: true,
+                matchEvidenceExpiresAt: true,
+              },
             })
           : null;
         const input = {
@@ -441,8 +502,12 @@ export class ConversionDeliveryRepository {
           sourceEventId: claim.sourceEventId,
           sourceGenerationAt: claim.sourceGenerationAt,
           eventAt: at?.processedAt ?? at?.shopifyCreatedAt ?? source.eventAt,
-          journeyTouches: at?.matchEvidenceExpiresAt && at.matchEvidenceExpiresAt > new Date() && Array.isArray(at.journeyTouches)
-            ? at.journeyTouches as unknown as RoutingInput['journeyTouches'] : [],
+          journeyTouches:
+            at?.matchEvidenceExpiresAt &&
+            at.matchEvidenceExpiresAt > new Date() &&
+            Array.isArray(at.journeyTouches)
+              ? (at.journeyTouches as unknown as RoutingInput['journeyTouches'])
+              : [],
         };
         const routes = await loadRoutingSummaries([input]);
         if (!routes.get(routingKey(input))?.eligibleProviders.includes(claim.provider)) {
@@ -479,9 +544,39 @@ export class ConversionDeliveryRepository {
                 where: { storeId: claim.storeId },
                 select: { status: true, scopes: true, selectedCustomerIds: true },
               });
+      if (claim.provider === 'META' && config?.authSource === 'MAKE_CONNECTION') {
+        const make = await prisma.makeMetaConnection.findUnique({
+          where: { storeId: claim.storeId },
+          select: {
+            apiTokenCiphertext: true,
+            verifiedAt: true,
+            capiTestedAt: true,
+            capiEnabled: true,
+            accountId: true,
+            pixelId: true,
+          },
+        });
+        const dest = await prisma.conversionDestination.findFirst({
+          where: { id: claim.destinationId, storeId: claim.storeId, provider: 'META' },
+          select: { externalId: true },
+        });
+        if (
+          !make?.apiTokenCiphertext ||
+          !make.verifiedAt ||
+          !make.capiTestedAt ||
+          !make.capiEnabled ||
+          make.accountId !== config.adAccountId ||
+          make.pixelId !== dest?.externalId
+        )
+          return unavailable();
+      }
       // A manually configured Meta dataset uses its own token, independently of an old OAuth login.
-      if (providerConnection && providerConnection.status !== 'ACTIVE' &&
-          (claim.provider !== 'META' || config?.authSource === 'META_CONNECTION')) return unavailable();
+      if (
+        providerConnection &&
+        providerConnection.status !== 'ACTIVE' &&
+        (claim.provider !== 'META' || config?.authSource === 'META_CONNECTION')
+      )
+        return unavailable();
       if (
         claim.provider === 'META' &&
         config?.authSource === 'META_CONNECTION' &&
@@ -602,8 +697,14 @@ export class ConversionDeliveryRepository {
   }) {
     const { skipReason, ...facts } = input;
     const result = await prisma.conversionDelivery.createMany({
-      data: [{ ...facts, eventName: 'PURCHASE', nextAttemptAt: new Date(Date.now() + 15_000),
-        ...(skipReason ? { status: 'SKIPPED', reasonCode: skipReason } : {}) }],
+      data: [
+        {
+          ...facts,
+          eventName: 'PURCHASE',
+          nextAttemptAt: new Date(Date.now() + 15_000),
+          ...(skipReason ? { status: 'SKIPPED', reasonCode: skipReason } : {}),
+        },
+      ],
       skipDuplicates: true,
     });
     if (result.count > 0) return { created: true };
@@ -611,12 +712,26 @@ export class ConversionDeliveryRepository {
       // A pre-upgrade order can await canonical reconciliation. No purchase was sent;
       // promote only that specific exclusion after facts become available, never a terminal send.
       if (input.purchaseFacts && (!skipReason || skipReason === 'SHADOW_MODE')) {
-        const ready = await prisma.conversionDelivery.updateMany({ where: {
-          storeId: input.storeId, destinationId: input.destinationId, sourceOrderId: input.sourceOrderId,
-          eventName: 'PURCHASE', isTestDelivery: false, status: 'SKIPPED', reasonCode: 'PURCHASE_FACTS_UNAVAILABLE',
-          attempts: 0, providerRequestId: null, deliveredAt: null,
-        }, data: { ...facts, status: skipReason ? 'SKIPPED' : 'PENDING', reasonCode: skipReason ?? null,
-          nextAttemptAt: new Date(Date.now() + 15_000) } });
+        const ready = await prisma.conversionDelivery.updateMany({
+          where: {
+            storeId: input.storeId,
+            destinationId: input.destinationId,
+            sourceOrderId: input.sourceOrderId,
+            eventName: 'PURCHASE',
+            isTestDelivery: false,
+            status: 'SKIPPED',
+            reasonCode: 'PURCHASE_FACTS_UNAVAILABLE',
+            attempts: 0,
+            providerRequestId: null,
+            deliveredAt: null,
+          },
+          data: {
+            ...facts,
+            status: skipReason ? 'SKIPPED' : 'PENDING',
+            reasonCode: skipReason ?? null,
+            nextAttemptAt: new Date(Date.now() + 15_000),
+          },
+        });
         return { created: ready.count > 0 };
       }
       return { created: false };
@@ -628,17 +743,27 @@ export class ConversionDeliveryRepository {
     const existing = await prisma.conversionDelivery.findUnique({
       where: {
         destinationId_sourceOrderId_eventName: {
-          destinationId: input.destinationId, sourceOrderId: input.sourceOrderId, eventName: 'PURCHASE',
+          destinationId: input.destinationId,
+          sourceOrderId: input.sourceOrderId,
+          eventName: 'PURCHASE',
         },
       },
       select: { id: true, storeId: true, provider: true, isTestDelivery: true, status: true },
     });
-    if (!existing || existing.storeId !== input.storeId || existing.provider !== input.provider ||
-        !existing.isTestDelivery) return { created: false };
+    if (
+      !existing ||
+      existing.storeId !== input.storeId ||
+      existing.provider !== input.provider ||
+      !existing.isTestDelivery
+    )
+      return { created: false };
     const rearmed = await prisma.conversionDelivery.updateMany({
       where: {
-        id: existing.id, storeId: input.storeId, destinationId: input.destinationId,
-        isTestDelivery: true, status: { in: ['DEAD', 'SKIPPED', 'DELIVERED'] },
+        id: existing.id,
+        storeId: input.storeId,
+        destinationId: input.destinationId,
+        isTestDelivery: true,
+        status: { in: ['DEAD', 'SKIPPED', 'DELIVERED'] },
       },
       data: {
         ...facts,
@@ -749,6 +874,7 @@ export class ConversionDeliveryRepository {
         WHERE d."status" IN ('PENDING', 'RETRY')
           AND d."nextAttemptAt" <= ${now}
           AND dest."status" = 'ACTIVE'
+          ${this.makeOnly ? PrismaSql.sql`AND dest."provider"='META' AND dest."configJson"->>'authSource'='MAKE_CONNECTION'` : PrismaSql.empty}
           AND (d."isTestDelivery" = TRUE OR COALESCE(dest."configJson"->>'deliveryMode', 'LIVE') = 'LIVE')
           AND sub."status" IN ('TRIALING', 'ACTIVE')
           AND (sub."status" = 'ACTIVE' OR (sub."provider" = 'INTERNAL' AND sub."trialEndsAt" > ${now}))

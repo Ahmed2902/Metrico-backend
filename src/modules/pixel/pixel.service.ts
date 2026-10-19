@@ -264,6 +264,27 @@ export class PixelService {
     }
 
     const receivedAt = this.now();
+    // Resolve the tenant from the authenticated installation, never from a public payload.
+    // Normal storefront analytics and all five UTMs remain available without Make.
+    const advertisingCapture =
+      batch.events.some((e) => e.adSharingAllowed) &&
+      (await this.repository.permitsMakeAdvertisingCapture?.(installation.storeId)) === true;
+    for (const event of batch.events) {
+      if (!advertisingCapture || !isStorefrontBehaviorCaptureAllowed(event.consentState)) {
+        event.adSharingAllowed = false;
+        delete event.browserMatch;
+        const observed = mergeAttribution(event);
+        event.attribution = {
+          utmSource: observed.utmSource,
+          utmMedium: observed.utmMedium,
+          utmCampaign: observed.utmCampaign,
+          utmContent: observed.utmContent,
+          utmTerm: observed.utmTerm,
+        };
+        event.pageUrl = sanitizeStorefrontUrl(event.pageUrl) ?? undefined;
+        event.landingPageUrl = sanitizeStorefrontUrl(event.landingPageUrl) ?? undefined;
+      }
+    }
     if (batch.withdrawal) {
       // Privacy-only ingress remains usable after analytics consent is withdrawn. Include the
       // accepted client-clock window so an old in-flight event cannot arrive just after revocation.
@@ -280,7 +301,9 @@ export class PixelService {
     const eligible = batch.events.filter((event) =>
       isStorefrontBehaviorCaptureAllowed(event.consentState),
     );
-    const normalized = eligible.map((event) => this.normalizeEvent(event, receivedAt, context, installation.storeId));
+    const normalized = eligible.map((event) =>
+      this.normalizeEvent(event, receivedAt, context, installation.storeId),
+    );
     const inserted = await this.repository.insertEvents(
       installation.storeId,
       normalized,
@@ -343,7 +366,12 @@ export class PixelService {
     return { selected: ids.length, deleted };
   }
 
-  private normalizeEvent(event: StorefrontEventInput, receivedAt: Date, context: CollectorContext = {}, storeId?: string): StoreScopedEventInput {
+  private normalizeEvent(
+    event: StorefrontEventInput,
+    receivedAt: Date,
+    context: CollectorContext = {},
+    storeId?: string,
+  ): StoreScopedEventInput {
     const eventAt = new Date(event.eventAt);
     const eventAgeMs = receivedAt.getTime() - eventAt.getTime();
     if (eventAgeMs > MAX_EVENT_PAST_SKEW_MS || eventAgeMs < -MAX_EVENT_FUTURE_SKEW_MS) {
@@ -367,12 +395,17 @@ export class PixelService {
       referrerUrl: event.referrerUrl,
     });
     // A current network observation must not be attached to replayed old events.
-    const browserMatch = { ...event.browserMatch,
+    const browserMatch = {
+      ...event.browserMatch,
       ...(event.browserMatch?.userAgent && context.clientIp && eventAgeMs <= 5 * 60_000
-        ? { clientIp: context.clientIp, clientIpSource: 'COLLECTOR' } : {}),
+        ? { clientIp: context.clientIp, clientIpSource: 'COLLECTOR' }
+        : {}),
     };
     const permittedMatch =
-      isStorefrontBehaviorCaptureAllowed(event.consentState) && eventAgeMs <= 48 * 60 * 60_000 && event.adSharingAllowed && Object.keys(browserMatch).length > 0;
+      isStorefrontBehaviorCaptureAllowed(event.consentState) &&
+      eventAgeMs <= 48 * 60 * 60_000 &&
+      event.adSharingAllowed &&
+      Object.keys(browserMatch).length > 0;
 
     return {
       eventId: event.eventId,
@@ -402,9 +435,7 @@ export class PixelService {
       utmCampaign: attribution.utmCampaign ?? null,
       utmContent: attribution.utmContent ?? null,
       utmTerm: attribution.utmTerm ?? null,
-      browserMatchCiphertext: permittedMatch
-        ? encryptSecret(JSON.stringify(browserMatch))
-        : null,
+      browserMatchCiphertext: permittedMatch ? encryptSecret(JSON.stringify(browserMatch)) : null,
       browserMatchExpiresAt: permittedMatch
         ? new Date(
             Math.min(

@@ -49,7 +49,10 @@ export class PixelController {
       );
       res.status(200).json(result);
     } catch (error) {
-      logger.warn({ code: collectorRejectionCode(error) }, 'Metrico Pixel collector rejected batch');
+      logger.warn(
+        { code: collectorRejectionCode(error) },
+        'Metrico Pixel collector rejected batch',
+      );
       throw error;
     }
   };

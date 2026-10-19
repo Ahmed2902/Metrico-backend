@@ -1,19 +1,19 @@
+import { commerceRouter } from './modules/commerce/commerce.routes.js';
+import { makeMetaRouter } from './modules/automation/make.routes.js';
+import {
+  metaImportIngressRouter,
+  metaImportStoreRouter,
+} from './modules/automation/meta-import.routes.js';
 import { Router } from 'express';
-import { advertisingReconciliationRouter } from './modules/advertising/reconciliation/advertising-reconciliation.routes.js';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
-import { conversionDeliveryRouter } from './modules/conversion-delivery/conversion-delivery.routes.js';
-import { googleAdsRouter, googleAdsStoreRouter } from './modules/google-ads/google-ads.routes.js';
-import { intelligenceRouter } from './modules/intelligence/intelligence.routes.js';
 import { integrationRouter } from './modules/integrations/integration.routes.js';
 import { mcpOAuthRouter } from './modules/mcp/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
-import { metaRouter, metaStoreRouter } from './modules/meta/meta.routes.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
 import { storeRouter } from './modules/stores/store.routes.js';
-import { tiktokRouter, tiktokStoreRouter } from './modules/tiktok/tiktok.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 
 const router = Router();
@@ -36,20 +36,15 @@ router.use('/health', healthRouter);
 router.use('/v1/auth', authRouter);
 router.use('/v1/pixel', pixelPublicRouter);
 router.use('/v1/integrations/shopify', shopifyRouter);
-router.use('/v1/integrations/meta', metaRouter);
-router.use('/v1/integrations/tiktok', tiktokRouter);
-router.use('/v1/integrations/google-ads', googleAdsRouter);
 router.use('/v1/stores/:storeId/billing', billingRouter);
 router.use('/v1/stores/:storeId/integrations/shopify', shopifyStoreRouter);
-router.use('/v1/stores/:storeId/integrations/meta', metaStoreRouter);
-router.use('/v1/stores/:storeId/integrations/tiktok', tiktokStoreRouter);
-router.use('/v1/stores/:storeId/integrations/google-ads', googleAdsStoreRouter);
 router.use('/v1/stores/:storeId/integrations', integrationRouter);
-router.use('/v1/stores/:storeId/advertising/reconciliation', advertisingReconciliationRouter);
-router.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
 router.use('/v1/stores/:storeId/analytics', analyticsRouter);
 router.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
-router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
+router.use('/v1/stores/:storeId/commerce', commerceRouter);
+router.use('/v1/stores/:storeId/automation/meta-insights', metaImportStoreRouter);
+router.use('/v1/stores/:storeId/automation/make-meta', makeMetaRouter);
+router.use('/v1/automation/meta-insights', metaImportIngressRouter);
 router.use('/v1/stores', storeRouter);
 
 export { router };

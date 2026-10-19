@@ -181,6 +181,13 @@ model StoreSubscription {
 }
 
 model Store {
+  makeMetaConnection MakeMetaConnection?
+  makeMetaFacts MakeMetaFact[]
+  makeMetaBudgets MakeMetaBudget[]
+  automationMetaConnection AutomationMetaConnection?
+  automationMetaDaily AutomationMetaDaily[]
+  commerceEvaluations CommerceEvaluation[]
+  commerceBriefs CommerceBrief[]
   conversionDispatchBudgets ConversionDispatchBudget[]
   signalIdentityKey            StoreSignalIdentityKey?
   signalCustomerLinks          StorefrontCustomerLink[]

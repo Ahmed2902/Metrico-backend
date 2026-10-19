@@ -23,6 +23,7 @@ function buildService(input?: {
   const installation = input?.installation === undefined ? null : input.installation;
 
   const repository = {
+    permitsMakeAdvertisingCapture: vi.fn().mockResolvedValue(true),
     beginDisconnect: vi.fn().mockResolvedValue(undefined),
     finishDisconnect: vi.fn().mockResolvedValue(undefined),
     cleanupMatchEvidence: vi.fn().mockResolvedValue(undefined),
@@ -367,6 +368,7 @@ describe('PixelService', () => {
           eventName: 'PAGE_VIEW',
           eventAt: '2026-09-04T11:59:00.000Z',
           consentState: 'GRANTED',
+          adSharingAllowed: true,
           pageUrl:
             'https://shop.example/products/shirt?utm_source=meta&fbclid=click-1&stride_meta_campaign_id=1001&stride_meta_adset_id=2002&stride_meta_ad_id=3003&email=private@example.com#details',
           landingPageUrl:
@@ -567,34 +569,101 @@ describe('PixelService', () => {
 describe('permitted independent network matching', () => {
   const token = 'A'.repeat(43);
   function data(adSharingAllowed: boolean, eventAt = fixedNow.toISOString()) {
-    return pixelIngestBatchSchema.parse({ installationId, collectorToken: token, events: [{ eventId: 'event-network-001', eventName: 'PAGE_VIEW', eventAt, consentState: 'GRANTED', adSharingAllowed, browserMatch: { userAgent: 'Observed browser' } }] });
+    return pixelIngestBatchSchema.parse({
+      installationId,
+      collectorToken: token,
+      events: [
+        {
+          eventId: 'event-network-001',
+          eventName: 'PAGE_VIEW',
+          eventAt,
+          consentState: 'GRANTED',
+          adSharingAllowed,
+          browserMatch: { userAgent: 'Observed browser' },
+        },
+      ],
+    });
   }
-  function ready() { return buildService({ installation: { id: installationId, storeId, status: 'ACTIVE', collectorTokenHash: tokenHash(token) } }); }
+  function ready() {
+    return buildService({
+      installation: {
+        id: installationId,
+        storeId,
+        status: 'ACTIVE',
+        collectorTokenHash: tokenHash(token),
+      },
+    });
+  }
   it('retains a real network identifier without requiring an SDK cookie', async () => {
-    const { service, repository } = ready(); await service.ingest(data(true), { clientIp: '8.8.4.4' });
+    const { service, repository } = ready();
+    await service.ingest(data(true), { clientIp: '8.8.4.4' });
     const row = vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!;
-    expect(JSON.parse(decryptSecret(row.browserMatchCiphertext as string))).toEqual({ userAgent: 'Observed browser', clientIp: '8.8.4.4', clientIpSource: 'COLLECTOR' });
+    expect(JSON.parse(decryptSecret(row.browserMatchCiphertext as string))).toEqual({
+      userAgent: 'Observed browser',
+      clientIp: '8.8.4.4',
+      clientIpSource: 'COLLECTOR',
+    });
   });
   it('does not retain matching context without advertising permission', async () => {
-    const { service, repository } = ready(); await service.ingest(data(false), { clientIp: '8.8.4.4' });
-    expect(vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!.browserMatchCiphertext).toBeNull();
+    const { service, repository } = ready();
+    await service.ingest(data(false), { clientIp: '8.8.4.4' });
+    expect(
+      vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!.browserMatchCiphertext,
+    ).toBeNull();
+  });
+  it('requires this installation’s merchant-owned Make binding and keeps UTMs without it', async () => {
+    const { service, repository } = ready();
+    vi.mocked(repository.permitsMakeAdvertisingCapture).mockResolvedValue(false);
+    const batch = data(true);
+    batch.events[0]!.pageUrl =
+      'https://shop.example/?utm_source=meta&utm_medium=paid&utm_campaign=launch&utm_content=video&utm_term=shirt&fbclid=private-click';
+    await service.ingest(batch, { clientIp: '8.8.4.4' });
+    const row = vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!;
+    expect(repository.permitsMakeAdvertisingCapture).toHaveBeenCalledWith(storeId);
+    expect(row).toMatchObject({
+      adSharingAllowed: false,
+      browserMatchCiphertext: null,
+      metaClickId: null,
+      utmSource: 'meta',
+      utmMedium: 'paid',
+      utmCampaign: 'launch',
+      utmContent: 'video',
+      utmTerm: 'shirt',
+    });
   });
   it('does not attach the current address to a delayed old event', async () => {
-    const { service, repository } = ready(); await service.ingest(data(true, new Date(fixedNow.getTime() - 6 * 60_000).toISOString()), { clientIp: '8.8.4.4' });
+    const { service, repository } = ready();
+    await service.ingest(data(true, new Date(fixedNow.getTime() - 6 * 60_000).toISOString()), {
+      clientIp: '8.8.4.4',
+    });
     const row = vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!;
-    expect(JSON.parse(decryptSecret(row.browserMatchCiphertext as string))).toEqual({ userAgent: 'Observed browser' });
+    expect(JSON.parse(decryptSecret(row.browserMatchCiphertext as string))).toEqual({
+      userAgent: 'Observed browser',
+    });
   });
 });
 
-it.each([false, true])('disables pixel collection before Shopify removal, including provider failure=%s', async (failure) => {
-  const { service, repository, shopifyProvisioner } = buildService({ installation: { id: installationId, storeId, status: 'DISABLED' } });
-  vi.mocked(shopifyProvisioner.remove).mockImplementation(async () => {
-    expect(repository.beginDisconnect).toHaveBeenCalledWith(storeId, expect.stringMatching(/^[a-f0-9]{64}$/));
-    expect(repository.finishDisconnect).not.toHaveBeenCalled();
-    if (failure) throw new Error('Shopify unavailable');
-  });
-  const result = await service.disconnectShopifyPixel(storeId);
-  expect(result.status).toBe('DISABLED');
-  expect(result.remotePixelRemoved).toBe(!failure);
-  expect(repository.finishDisconnect).toHaveBeenCalledWith(storeId, vi.mocked(repository.beginDisconnect).mock.calls[0]?.[1], !failure);
-});
+it.each([false, true])(
+  'disables pixel collection before Shopify removal, including provider failure=%s',
+  async (failure) => {
+    const { service, repository, shopifyProvisioner } = buildService({
+      installation: { id: installationId, storeId, status: 'DISABLED' },
+    });
+    vi.mocked(shopifyProvisioner.remove).mockImplementation(async () => {
+      expect(repository.beginDisconnect).toHaveBeenCalledWith(
+        storeId,
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+      );
+      expect(repository.finishDisconnect).not.toHaveBeenCalled();
+      if (failure) throw new Error('Shopify unavailable');
+    });
+    const result = await service.disconnectShopifyPixel(storeId);
+    expect(result.status).toBe('DISABLED');
+    expect(result.remotePixelRemoved).toBe(!failure);
+    expect(repository.finishDisconnect).toHaveBeenCalledWith(
+      storeId,
+      vi.mocked(repository.beginDisconnect).mock.calls[0]?.[1],
+      !failure,
+    );
+  },
+);

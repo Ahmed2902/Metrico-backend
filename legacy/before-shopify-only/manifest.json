@@ -1,0 +1,145 @@
+{
+  "sourceCommit": "d855477cd9697e5b9199d88190d56b046cf699b2",
+  "files": [
+    {
+      "originalPath": ".env.example",
+      "archivedPath": "legacy/before-shopify-only/.env.example.disabled",
+      "sha256": "7bf810f859c203d1c0535277b91651eb45aa8aa5ca08a4b3d1ec19a1a2457fc7"
+    },
+    {
+      "originalPath": "deploy/backend.env.example",
+      "archivedPath": "legacy/before-shopify-only/deploy/backend.env.example.disabled",
+      "sha256": "ccc2fc952d35f07e213a8029a4418916fd7b0f7b62e5bdaa881d27b2b1532597"
+    },
+    {
+      "originalPath": "extensions/stride-browser-signals/assets/browser-signals.js",
+      "archivedPath": "legacy/before-shopify-only/extensions/stride-browser-signals/assets/browser-signals.js.disabled",
+      "sha256": "03e18aba7c0d780da2e0b01810f09dfeeffe6d4719a5d0c0a339c7e9ba23903c"
+    },
+    {
+      "originalPath": "extensions/stride-pixel/src/index.js",
+      "archivedPath": "legacy/before-shopify-only/extensions/stride-pixel/src/index.js.disabled",
+      "sha256": "564e985992a11100a234c012a3646f0c9758bb890b4397fbd0aff85b25058e90"
+    },
+    {
+      "originalPath": "package-lock.json",
+      "archivedPath": "legacy/before-shopify-only/package-lock.json.disabled",
+      "sha256": "98cffd35a40e6754f29e6334271320ce87603c7bf90b72d40ffc149932063332"
+    },
+    {
+      "originalPath": "package.json",
+      "archivedPath": "legacy/before-shopify-only/package.json.disabled",
+      "sha256": "b36eca3984140caa9000f8430ad670de6516f70f581ca251d8549d92023fad6b"
+    },
+    {
+      "originalPath": "prisma/models/core.prisma",
+      "archivedPath": "legacy/before-shopify-only/prisma/models/core.prisma.disabled",
+      "sha256": "97ecfd27ae3cbe663d6da8c9c6e94c2079273a29c8beba41aed79865ae6832a6"
+    },
+    {
+      "originalPath": "src/config/env.ts",
+      "archivedPath": "legacy/before-shopify-only/src/config/env.ts.disabled",
+      "sha256": "bf09a90e2efa7b0691107fad8d273abb93486ecc6e291b0a5160566bf1326836"
+    },
+    {
+      "originalPath": "src/modules/analytics/analytics.routes.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/analytics/analytics.routes.ts.disabled",
+      "sha256": "21f10f984ae60ed09ff0b91f2f340ff00841763515ad29fb853e1d1077b8c350"
+    },
+    {
+      "originalPath": "src/modules/billing/billing.catalog.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/billing/billing.catalog.ts.disabled",
+      "sha256": "5a92efd75708f2c47090a56026bcba2e9840cbb5de99f1ad19fe60da251556e8"
+    },
+    {
+      "originalPath": "src/modules/billing/billing.routes.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/billing/billing.routes.ts.disabled",
+      "sha256": "a2f2b6361603c0455ecf10ca6358189e4db30f4afb351defc11eca2e20e474de"
+    },
+    {
+      "originalPath": "src/modules/billing/billing.service.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/billing/billing.service.ts.disabled",
+      "sha256": "5357dcd2fe0223904bfcbd7af1523395794dc7ba5a5aab4df3e28408f274b482"
+    },
+    {
+      "originalPath": "src/modules/integrations/integration.service.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/integrations/integration.service.ts.disabled",
+      "sha256": "9580a35429fe23402f0b2cebd9dec21b77f7de0e9f9b5b795a631f12936df0a2"
+    },
+    {
+      "originalPath": "src/modules/mcp/mcp-entitlement.middleware.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/mcp/mcp-entitlement.middleware.ts.disabled",
+      "sha256": "8b1ded386b1bac683655809295afd2f8b1e079122964677a393d74f11812e950"
+    },
+    {
+      "originalPath": "src/modules/mcp/mcp-protocol.service.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/mcp/mcp-protocol.service.ts.disabled",
+      "sha256": "82564d0d9370bebede4314623d23f1b7f8ecc97314fb7dbd202efe1479d40fb4"
+    },
+    {
+      "originalPath": "src/modules/mcp/mcp-tools.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/mcp/mcp-tools.ts.disabled",
+      "sha256": "d471d14466e8dda13d9af83b8697a1e6b60cc66ed67b48004caf7b35ebbdd7f0"
+    },
+    {
+      "originalPath": "src/modules/pixel/pixel.controller.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/pixel/pixel.controller.ts.disabled",
+      "sha256": "2f33bbb1e35f8d283a389c2ba03a90059941449715971c61b8f5ad3653e08f63"
+    },
+    {
+      "originalPath": "src/modules/pixel/pixel.routes.ts",
+      "archivedPath": "legacy/before-shopify-only/src/modules/pixel/pixel.routes.ts.disabled",
+      "sha256": "e4fe88ab7d4a5e8f7980c36bb80f8dbefbe7bd329ba864f0fb0002979b906890"
+    },
+    {
+      "originalPath": "src/routes.ts",
+      "archivedPath": "legacy/before-shopify-only/src/routes.ts.disabled",
+      "sha256": "0d0519a6df2e171731be2b351553d4cffb0b6e1156f623a7bec7911bc7f5ad75"
+    },
+    {
+      "originalPath": "src/workers.ts",
+      "archivedPath": "legacy/before-shopify-only/src/workers.ts.disabled",
+      "sha256": "56e193dead3c32ae0c16cc1e4c1fc01a9c735d247a3db4cccce5884eb91dfebd"
+    },
+    {
+      "originalPath": "tests/modules/advertising/provider-neutral-vocabulary.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/advertising/provider-neutral-vocabulary.test.ts.disabled",
+      "sha256": "a9dc9eca322469fabd11897d087ceb2d0ba779b1c1922ac6f8e03a5298ab7b26"
+    },
+    {
+      "originalPath": "tests/modules/analytics/unified-product-ads-mixed-provider-evidence.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/analytics/unified-product-ads-mixed-provider-evidence.test.ts.disabled",
+      "sha256": "791894553b9982236bcb7b988b94177d29449d73416cbd5e8a98b131d0dc402f"
+    },
+    {
+      "originalPath": "tests/modules/billing/billing.shopify-app-pricing.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/billing/billing.shopify-app-pricing.test.ts.disabled",
+      "sha256": "4f85aea4571f77a6b780e91220282f0ff13d013541c8b5c245d48398d4160950"
+    },
+    {
+      "originalPath": "tests/modules/google-ads/google-ads.provider.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/google-ads/google-ads.provider.test.ts.disabled",
+      "sha256": "1adfc1f3b06f0f1dc31d0ad1a98b2eb1e719ca1af22531343c24e07f2c749280"
+    },
+    {
+      "originalPath": "tests/modules/mcp/mcp-product-ads-provider-entitlement.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/mcp/mcp-product-ads-provider-entitlement.test.ts.disabled",
+      "sha256": "b51a103f30f8a6c813efdf826c50cb1a1fbaf645025df386f1dec85cdeb7f43c"
+    },
+    {
+      "originalPath": "tests/modules/mcp/mcp-tools.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/mcp/mcp-tools.test.ts.disabled",
+      "sha256": "14c2b773d2b02f08def88cbe0dd5f651d48b458c81788dbe0587f4a06cd4d721"
+    },
+    {
+      "originalPath": "tests/modules/pixel/browser-signals-embed.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/pixel/browser-signals-embed.test.ts.disabled",
+      "sha256": "1cd6b6231979dfa0c7c7e6944b75bc85bb38ba87762872a160ca736ff2a823da"
+    },
+    {
+      "originalPath": "tests/modules/pixel/pixel-extension-consent.test.ts",
+      "archivedPath": "legacy/before-shopify-only/tests/modules/pixel/pixel-extension-consent.test.ts.disabled",
+      "sha256": "bde4396aea4cc1091d491a7215dfe6192245912ae74c8fff6e74d73fc27e1a09"
+    }
+  ]
+}

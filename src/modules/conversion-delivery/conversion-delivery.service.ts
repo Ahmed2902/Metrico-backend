@@ -28,6 +28,7 @@ import type {
 } from './conversion-delivery.types.js';
 import { deliverGooglePurchase } from './providers/google-conversion.provider.js';
 import { deliverMetaPurchase } from './providers/meta-conversion.provider.js';
+import { deliverMakeMeta } from '../automation/make.capi.js';
 import {
   ConversionConsentWithdrawnError,
   ConversionEntitlementChangedError,
@@ -158,13 +159,27 @@ export class ConversionDeliveryService {
     let enqueued = 0;
     for (const candidate of candidates) {
       const purchaseFacts = readPurchaseFacts(candidate.purchaseFacts);
-      const reason = purchaseEligibility({ sourceName: candidate.sourceName === undefined ? 'web' : candidate.sourceName,
-        isB2B: candidate.isB2B === true, cancelledAt: null, isTest: false,
+      const reason = purchaseEligibility({
+        sourceName: candidate.sourceName === undefined ? 'web' : candidate.sourceName,
+        isB2B: candidate.isB2B === true,
+        cancelledAt: null,
+        isTest: false,
         checkoutLinked: Boolean(candidate.sourceEventId || candidate.sourceName === undefined),
         installedAt: candidate.sourceGenerationAt ?? new Date(0),
-        facts: purchaseFacts ?? (candidate.purchaseFacts === undefined ? readPurchaseFacts({ version: 1, policy: PURCHASE_POLICY,
-          eventAt: candidate.eventAt.toISOString(), value: candidate.value, currencyCode: candidate.currencyCode,
-          items: [], truncated: false }) : null) });
+        facts:
+          purchaseFacts ??
+          (candidate.purchaseFacts === undefined
+            ? readPurchaseFacts({
+                version: 1,
+                policy: PURCHASE_POLICY,
+                eventAt: candidate.eventAt.toISOString(),
+                value: candidate.value,
+                currencyCode: candidate.currencyCode,
+                items: [],
+                truncated: false,
+              })
+            : null),
+      });
       for (const destination of destinationsByStore.get(candidate.storeId) ?? []) {
         if (!candidate.routing?.eligibleProviders.includes(destination.provider)) continue;
         if (!(await isAllowed(candidate.storeId, destination.provider))) continue;
@@ -183,7 +198,9 @@ export class ConversionDeliveryService {
           provider: destination.provider,
           routingEvidence: candidate.routing,
           ...(purchaseFacts ? { purchaseFacts } : {}),
-          ...((reason || config.deliveryMode === 'SHADOW') ? { skipReason: reason ?? 'SHADOW_MODE' } : {}),
+          ...(reason || config.deliveryMode === 'SHADOW'
+            ? { skipReason: reason ?? 'SHADOW_MODE' }
+            : {}),
           eventKey: storefrontEventKey(candidate.storeId, `purchase:${candidate.shopifyOrderId}`),
           sourceOrderId: candidate.orderId,
           sourceEventId: candidate.sourceEventId,
@@ -271,14 +288,22 @@ export class ConversionDeliveryService {
             );
         }
         if (claim.eventAt.getTime() > this.now().getTime() + MAX_BROWSER_CLOCK_LEAD_MS)
-          throw new ConversionProviderError('Purchase timestamp is in the future', false, 'EVENT_IN_FUTURE');
+          throw new ConversionProviderError(
+            'Purchase timestamp is in the future',
+            false,
+            'EVENT_IN_FUTURE',
+          );
         if (claim.eventAt > this.now()) {
           await this.repository.pauseForDispatch(claim.id, claim.eventAt, 'EVENT_CLOCK_WAIT');
           retrying += 1;
           continue;
         }
         if (deliveryDeadline(claim.provider, claim.eventAt) <= this.now())
-          throw new ConversionProviderError('The event exceeded delivery retention', false, 'EVENT_EXPIRED');
+          throw new ConversionProviderError(
+            'The event exceeded delivery retention',
+            false,
+            'EVENT_EXPIRED',
+          );
         // Avoid preparing credentials when retained permission is already absent.
         if (
           !(await this.repository.hasAdvertisingConsent({
@@ -378,24 +403,48 @@ export class ConversionDeliveryService {
           await this.repository.linkCustomerIdentity(claim);
         delivered += 1;
       } catch (error) {
-        if (error instanceof ConversionProviderError && error.providerCode === 'CONVERSION_SHARING_PAUSED') {
+        if (
+          error instanceof ConversionProviderError &&
+          error.providerCode === 'CONVERSION_SHARING_PAUSED'
+        ) {
           // Claiming is gated by the deployment switch and current destination mode.
           // Keep this due now so resuming sharing does not inherit credential backoff.
           await this.repository.pauseForDispatch(claim.id, this.now(), 'CONVERSION_SHARING_PAUSED');
           retrying += 1;
           continue;
         }
-        if (error instanceof ConversionProviderError &&
-          ['PROVIDER_CIRCUIT_OPEN', 'MERCHANT_DISPATCH_LIMIT'].includes(error.providerCode ?? '')) {
-          await this.repository.pauseForDispatch(claim.id,
-            new Date(Math.min(deliveryDeadline(claim.provider, claim.eventAt).getTime(), this.now().getTime() + (error.retryAfterMs ?? 1000))),
-            error.providerCode!);
+        if (
+          error instanceof ConversionProviderError &&
+          [
+            'PROVIDER_CIRCUIT_OPEN',
+            'MERCHANT_DISPATCH_LIMIT',
+            'MAKE_DAILY_LIMIT',
+            'MAKE_RESULT_UNKNOWN',
+            'MAKE_ACK_MISSING',
+          ].includes(error.providerCode ?? '')
+        ) {
+          await this.repository.pauseForDispatch(
+            claim.id,
+            new Date(
+              Math.min(
+                deliveryDeadline(claim.provider, claim.eventAt).getTime(),
+                this.now().getTime() + (error.retryAfterMs ?? 1000),
+              ),
+            ),
+            error.providerCode!,
+          );
           retrying++;
           continue;
         }
-        if (error instanceof ConversionProviderError && error.retryable &&
-          (/NETWORK|TIMEOUT/.test(error.providerCode ?? '') || Number(error.providerCode) >= 500 && Number(error.providerCode) <= 599))
-          await this.repository.recordProviderOutcome?.(claim.provider, true).catch(() => undefined);
+        if (
+          error instanceof ConversionProviderError &&
+          error.retryable &&
+          (/NETWORK|TIMEOUT/.test(error.providerCode ?? '') ||
+            (Number(error.providerCode) >= 500 && Number(error.providerCode) <= 599))
+        )
+          await this.repository
+            .recordProviderOutcome?.(claim.provider, true)
+            .catch(() => undefined);
         // Missing evidence can be temporary while a browser pairing or checkout
         // observation is still arriving. This bounded wait does not consume API
         // retry attempts or resurrect historical failed deliveries.
@@ -475,9 +524,16 @@ export class ConversionDeliveryService {
         const isDead = explicitlyPermanent || attempt >= MAX_ATTEMPTS;
         const nextAttemptAt = isDead
           ? this.now()
-          : new Date(Math.min(deliveryDeadline(claim.provider, claim.eventAt).getTime(),
-            this.now().getTime() + retryDelayMs(attempt,
-              error instanceof ConversionProviderError ? error.retryAfterMs : undefined)));
+          : new Date(
+              Math.min(
+                deliveryDeadline(claim.provider, claim.eventAt).getTime(),
+                this.now().getTime() +
+                  retryDelayMs(
+                    attempt,
+                    error instanceof ConversionProviderError ? error.retryAfterMs : undefined,
+                  ),
+              ),
+            );
         const code =
           error instanceof ConversionProviderError && error.providerCode
             ? ` [${error.providerCode}]`
@@ -524,6 +580,12 @@ export class ConversionDeliveryService {
         throw new ConversionConsentWithdrawnError();
       }
     };
+    if (
+      claim.provider === 'META' &&
+      (claim.destination.configJson as ConversionDestinationConfig | null)?.authSource ===
+        'MAKE_CONNECTION'
+    )
+      return deliverMakeMeta(claim, beforeSend);
     if (claim.provider === 'META') return deliverMetaPurchase(claim, beforeSend);
     if (claim.provider === 'TIKTOK') return deliverTikTokPurchase(claim, beforeSend);
     return deliverGooglePurchase(

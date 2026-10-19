@@ -7,6 +7,25 @@ type StoreScopedEventInput = Omit<Prisma.StorefrontEventCreateManyInput, 'storeI
 const ATTRIBUTION_INVALIDATION_WINDOW_MS = 32 * 86_400_000;
 
 export class PixelRepository {
+  async permitsMakeAdvertisingCapture(storeId: string) {
+    const c = await prisma.makeMetaConnection.findUnique({
+      where: { storeId },
+      select: {
+        apiTokenCiphertext: true,
+        verifiedAt: true,
+        capiTestedAt: true,
+        capiEnabled: true,
+        store: { select: { shopifyConnection: { select: { status: true } } } },
+      },
+    });
+    return Boolean(
+      c?.apiTokenCiphertext &&
+      c.verifiedAt &&
+      c.capiTestedAt &&
+      c.capiEnabled &&
+      c.store.shopifyConnection?.status === 'ACTIVE',
+    );
+  }
   findInstallationByStoreId(storeId: string) {
     return prisma.pixelInstallation.findUnique({
       where: { storeId },

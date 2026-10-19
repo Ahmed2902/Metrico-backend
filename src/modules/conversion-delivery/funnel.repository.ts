@@ -14,7 +14,7 @@ type FunnelCursor = { receivedAt: Date; id: string; destinationId: string };
 // a scheduling hint: restart/wrap safely replays candidates using durable uniqueness.
 let sweepCursor: FunnelCursor | null = null;
 
-export async function enqueueFunnelEvents(limit = 200) {
+export async function enqueueFunnelEvents(limit = 200, makeOnly = false) {
   const selectCandidates = (cursor: FunnelCursor | null) =>
     prisma.$queryRaw<
       Array<{
@@ -33,6 +33,7 @@ export async function enqueueFunnelEvents(limit = 200) {
     JOIN "ConversionDestination" dest ON dest."storeId" = e."storeId" AND dest."status" = 'ACTIVE'
       AND dest."provider" IN ('META', 'TIKTOK') AND dest."configJson"->>'funnelEvents' = 'true'
     WHERE (dest."provider" <> 'TIKTOK' OR e."eventName" <> 'PAGE_VIEW')
+      ${makeOnly ? Prisma.sql`AND dest."provider"='META' AND dest."configJson"->>'authSource'='MAKE_CONNECTION'` : Prisma.empty}
       AND e."eventName" IN ('PAGE_VIEW', 'PRODUCT_VIEW', 'ADD_TO_CART', 'BEGIN_CHECKOUT')
       AND e."adSharingAllowed" = TRUE AND e."consentState" IN ('GRANTED', 'NOT_REQUIRED')
       AND e."eventAt" >= conn."installedAt" AND e."eventAt" >= NOW() - INTERVAL '48 hours'
@@ -111,7 +112,9 @@ export async function enqueueFunnelEvents(limit = 200) {
           attributionEventAt: event.eventAt,
           eventSourceUrl: event.pageUrl,
           nextAttemptAt: new Date(Math.max(Date.now(), event.receivedAt.getTime() + 15_000)),
-          ...(candidate.deliveryMode === 'SHADOW' ? { status: 'SKIPPED', reasonCode: 'SHADOW_MODE' } : {}),
+          ...(candidate.deliveryMode === 'SHADOW'
+            ? { status: 'SKIPPED', reasonCode: 'SHADOW_MODE' }
+            : {}),
         },
       ],
       skipDuplicates: true,
