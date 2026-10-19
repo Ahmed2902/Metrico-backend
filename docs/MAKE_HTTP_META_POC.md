@@ -61,3 +61,58 @@ results or link the Make account to a new merchant.
 The Make webhook URL is effectively a secret bearer endpoint. Protect and
 rotate it if exposed, and disable the scenario after the experiment. Consider
 adding Make's webhook API-key protection before any broader use.
+
+
+## Separate-merchant authorization experiment (same PR)
+
+This is a **different** test from the Insights webhook; it uses Make's official
+**Credential Requests v2** API rather than claiming an HTTP webhook can create
+a Facebook OAuth connection.
+
+Additional **backend-only** environment variables:
+
+- `MAKE_MERCHANT_POC_TEAM_ID`: Make team ID containing the test scenarios.
+- `MAKE_MERCHANT_POC_API_TOKEN`: an **operator-owned** Make API token with
+  `credential-requests:read` and `credential-requests:write` scopes; never ask
+  merchants to paste a Make token or team ID.
+
+Both experiments are restricted to `MAKE_HTTP_POC_STORE_ID`. This token remains
+server-side. Make's Credential Requests feature only works if Make has enabled it
+for an authorized Partner/Enterprise operator; ordinary Free access will
+generally return a permission error. **No Make scenario module is added by this
+experiment**, so it does not consume Make scenario-run credits until a merchant
+connection is separately used by a scenario.
+
+From **Connections**, the owner/admin opens **Different merchant · Meta
+authorization experiment**, enters the name and email of a **separate,
+consenting test recipient** and clicks **Invite second merchant through Make**.
+This explicitly asks Make to send an invitation. Make may require the recipient
+to sign up or sign in before they can authorize Facebook Ads.
+
+If Make accepts the request, Metrico shows the returned Make-hosted
+authorization link and a **Check authorization status** action. The backend
+reads the status through Make's API with a signed, store-bound, 24-hour receipt;
+there is no public arbitrary Make request-ID lookup, redirect to an untrusted
+domain or access to another store's requests.
+
+Endpoints:
+
+- `POST /v1/stores/:storeId/automation/make-meta/http-poc/merchant-request`
+  with `{"name":"Your consented test account","email":"test@example.com"}`
+- `POST /v1/stores/:storeId/automation/make-meta/http-poc/merchant-status`
+  with `{"receipt":"<signed receipt returned by the first call>"}`
+
+Rate limits: two invitation attempts per store per day and twelve status checks
+per hour. Both endpoints require authenticated owner/admin membership.
+
+**An `authorized` Make Credential Request means the recipient authorized a
+Make credential—not that the Metrico merchant connected Meta.** This
+experiment deliberately does **not** switch the existing test scenario to that
+new credential or mark the Shopify store connected. To become a real product
+flow, Metrico would still need an approved integration/plan, ownership and
+account selection validation, safe per-merchant connection binding, data
+isolation and a documented permission to embed/resell the connection.
+
+Sources:
+- https://developers.make.com/api-documentation/api-reference/credential-requests
+- https://help.make.com/credential-requests
