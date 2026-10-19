@@ -115,6 +115,9 @@ const envSchema = z.object({
   PIXEL_COLLECTOR_URL: z.string().url().optional(),
   PIXEL_COLLECTOR_PROXY_MODE: z.enum(['express', 'azure-container-apps']).default('express'),
   PIXEL_RAW_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  // Optional, isolated test. The opaque Make webhook URL stays server-side.
+  MAKE_HTTP_POC_WEBHOOK_URL: z.string().url().optional(),
+  MAKE_HTTP_POC_STORE_ID: z.string().uuid().optional(),
   META_APP_ID: z.string().default(''),
   META_APP_SECRET: z.string().default(''),
   META_SCOPES: z.string().min(1).default('ads_read'),
