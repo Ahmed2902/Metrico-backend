@@ -118,6 +118,8 @@ const envSchema = z.object({
   // Optional, isolated test. The opaque Make webhook URL stays server-side.
   MAKE_HTTP_POC_WEBHOOK_URL: z.string().url().optional(),
   MAKE_HTTP_POC_STORE_ID: z.string().uuid().optional(),
+  MAKE_HTTP_POC_ACCOUNT_A_ID: z.string().regex(/^(?:act_)?\d{5,30}$/).optional(),
+  MAKE_HTTP_POC_ACCOUNT_B_ID: z.string().regex(/^(?:act_)?\d{5,30}$/).optional(),
   // Separate merchant login experiment: Make's Credential Requests v2 API.
   // These credentials belong to the Metrico operator, never a merchant.
   MAKE_MERCHANT_POC_TEAM_ID: z.coerce.number().int().positive().optional(),
