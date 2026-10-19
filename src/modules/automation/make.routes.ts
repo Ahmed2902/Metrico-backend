@@ -7,6 +7,7 @@ import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { env } from '../../config/env.js';
 import { makeConnectSchema, makeMetaService, makeSettingsSchema } from './make.service.js';
 import { testMakeCapi } from './make.capi.js';
+import { makeInsightQuery, makeDeliveryQuery, makeMetaReadService } from './make.read.js';
 export const makeMetaRouter = Router({ mergeParams: true });
 makeMetaRouter.use(requireAuth, requireStoreMembership, (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -14,6 +15,16 @@ makeMetaRouter.use(requireAuth, requireStoreMembership, (_req, res, next) => {
 });
 makeMetaRouter.get('/', async (req, res) => {
   res.json(await makeMetaService.status(req.context.storeId!));
+});
+makeMetaRouter.get('/insights', requireActiveSubscription, async (req, res) => {
+  res.json(
+    await makeMetaReadService.insights(req.context.storeId!, makeInsightQuery.parse(req.query)),
+  );
+});
+makeMetaRouter.get('/deliveries', requireActiveSubscription, async (req, res) => {
+  res.json(
+    await makeMetaReadService.deliveries(req.context.storeId!, makeDeliveryQuery.parse(req.query)),
+  );
 });
 makeMetaRouter.delete('/', requireRole('OWNER', 'ADMIN'), async (req, res) => {
   res.json(await makeMetaService.disconnect(req.context.storeId!));

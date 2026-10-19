@@ -19,6 +19,10 @@ The earlier account/day ingress remains intact for compatibility. Its manual ins
 
 ## Remaining acceptance / coverage boundaries
 
-Daily performance and five-event browser-matched transport are implemented. Native creative assets, budgets/statuses, pixel quality diagnostics, cross-day reach and enhanced customer matching are not wired into this connection. This does not restore all historical advertising screens. No production Meta or Make call with shopper data has been executed by this work.
+Daily performance and five-event browser-matched transport are implemented. Native creative assets, budgets/statuses, pixel quality diagnostics, cross-day reach and enhanced customer matching are not wired into this connection. The active Meta overview, campaign/ad-set/ad lists and details now read these Make snapshots. Events opens the Make CAPI ledger and Testing opens merchant-owned connection testing. These routes no longer return the Shopify-only retirement response. Native creative assets and other unsupported data are still not claimed as imported. No production Meta or Make call with shopper data has been executed by this work.
 
 Follow [MAKE_META_TEST.md](./MAKE_META_TEST.md) for deployment order, extension publication, merchant setup, costs, report and Meta Test Events checks and a controlled purchase. Merge/deploy is left to the user after PR review and CI.
+
+## Active merchant workspaces
+
+`/app/ads`, `/app/ads/meta`, campaigns, ad sets, ads and their detail routes now use the store-scoped `/automation/make-meta/insights` read adapter. Account totals and ad-derived hierarchy totals stay separate. Native website purchase types are selected without adding overlapping action categories; missing action values remain unknown. Decimal arithmetic preserves imported money, and reach stays at its daily native grain. `/app/events` exposes only this store’s Make-authenticated delivery ledger, and `/app/testing` opens the active Make test/setup controls. Read-only members can inspect data without receiving mutation controls. Page views and saved-data refreshes execute no Make scenarios.

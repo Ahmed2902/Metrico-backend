@@ -13,6 +13,14 @@ const service = vi.hoisted(() => ({
   sync: vi.fn(),
 }));
 const capi = vi.hoisted(() => ({ testMakeCapi: vi.fn() }));
+const reads = vi.hoisted(() => ({
+  insights: vi.fn().mockResolvedValue({ items: [] }),
+  deliveries: vi.fn().mockResolvedValue({ items: [] }),
+}));
+vi.mock('../../../src/modules/automation/make.read.js', async (original) => ({
+  ...(await original()),
+  makeMetaReadService: reads,
+}));
 vi.mock('../../../src/modules/automation/make.service.js', async (original) => ({
   ...(await original()),
   makeMetaService: service,
@@ -31,6 +39,36 @@ beforeEach(() => {
   service.disconnect.mockResolvedValue({ connected: false });
 });
 describe('Make merchant API boundaries', () => {
+  it('allows members to read active Meta insights and delivery history for their own store', async () => {
+    const store = randomUUID(),
+      member = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'MEMBER' }]);
+    const root = `/v1/stores/${store}/automation/make-meta`;
+    expect(
+      (
+        await request(app)
+          .get(root + '/insights?level=adset&days=28')
+          .set('Authorization', `Bearer ${member}`)
+      ).status,
+    ).toBe(200);
+    expect(reads.insights).toHaveBeenCalledWith(
+      store,
+      expect.objectContaining({ level: 'adset', days: 28 }),
+    );
+    expect(
+      (
+        await request(app)
+          .get(root + '/deliveries')
+          .set('Authorization', `Bearer ${member}`)
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .get(root + '/insights?storeId=another-store')
+          .set('Authorization', `Bearer ${member}`)
+      ).status,
+    ).toBe(400);
+  });
   it('requires membership to read and owner/admin to manage, using only the authenticated store', async () => {
     const store = randomUUID(),
       user = randomUUID(),
