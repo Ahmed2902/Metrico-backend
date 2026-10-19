@@ -166,7 +166,7 @@ export async function testMakeCapi(storeId: string, testEventCode: string) {
     where: { id: storeId },
     select: { myshopifyDomain: true },
   });
-  await makeMetaService.reserve(storeId, 'capi', 5);
+  await makeMetaService.reserve(storeId, 'capi', Math.min(5, c.dailyEventLimit));
   const eventId = `metrico:make:synthetic:${storeId}:${new Date().toISOString().slice(0, 10)}`;
   const current = await makeMetaService.connection(storeId);
   if (current.revision !== c.revision)
