@@ -47,8 +47,8 @@ makeMetaRouter.post(
     skip: () => env.NODE_ENV === 'test',
   }),
   async (req, res) => {
-    z.object({}).strict().parse(req.body ?? {});
-    res.json(await makeHttpPocService.run(req.context.storeId!));
+    const input = z.object({ account: z.enum(['A', 'B']) }).strict().parse(req.body);
+    res.json(await makeHttpPocService.run(req.context.storeId!, input.account));
   },
 );
 
