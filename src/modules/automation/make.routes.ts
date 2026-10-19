@@ -7,6 +7,8 @@ import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { env } from '../../config/env.js';
 import { makeConnectSchema, makeMetaService, makeSettingsSchema } from './make.service.js';
 import { testMakeCapi } from './make.capi.js';
+import { makeHttpPocService } from './make.http-poc.js';
+import { makeMerchantPocService, merchantPocInput } from './make.merchant-poc.js';
 import { makeInsightQuery, makeDeliveryQuery, makeMetaReadService } from './make.read.js';
 export const makeMetaRouter = Router({ mergeParams: true });
 makeMetaRouter.use(requireAuth, requireStoreMembership, (_req, res, next) => {
@@ -26,6 +28,63 @@ makeMetaRouter.get('/deliveries', requireActiveSubscription, async (req, res) =>
     await makeMetaReadService.deliveries(req.context.storeId!, makeDeliveryQuery.parse(req.query)),
   );
 });
+// Private, store-allowlisted HTTP transport test. It is NOT merchant OAuth or
+// a production data source; no result is written to reporting tables.
+makeMetaRouter.get('/http-poc', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+  res.json({
+    ...makeHttpPocService.status(req.context.storeId!),
+    merchantAuthorization: makeMerchantPocService.status(req.context.storeId!),
+  });
+});
+makeMetaRouter.post(
+  '/http-poc',
+  requireRole('OWNER', 'ADMIN'),
+  rateLimit({
+    name: 'make-http-poc',
+    max: 3,
+    windowMs: 3_600_000,
+    key: (req) => req.context.storeId!,
+    skip: () => env.NODE_ENV === 'test',
+  }),
+  async (req, res) => {
+    const input = z.object({ account: z.enum(['A', 'B']) }).strict().parse(req.body);
+    res.json(await makeHttpPocService.run(req.context.storeId!, input.account));
+  },
+);
+
+// Isolated external-merchant Make credential request: owner/admin-initiated
+// invitation only; never registers an account or activates a shared connection.
+makeMetaRouter.post(
+  '/http-poc/merchant-request',
+  requireRole('OWNER', 'ADMIN'),
+  rateLimit({
+    name: 'make-merchant-poc',
+    max: 2,
+    windowMs: 86_400_000,
+    key: (req) => req.context.storeId!,
+    skip: () => env.NODE_ENV === 'test',
+  }),
+  async (req, res) => {
+    const input = merchantPocInput.parse(req.body);
+    res.json(await makeMerchantPocService.create(req.context.storeId!, input));
+  },
+);
+makeMetaRouter.post(
+  '/http-poc/merchant-status',
+  requireRole('OWNER', 'ADMIN'),
+  rateLimit({
+    name: 'make-merchant-poc-status',
+    max: 12,
+    windowMs: 3_600_000,
+    key: (req) => req.context.storeId!,
+    skip: () => env.NODE_ENV === 'test',
+  }),
+  async (req, res) => {
+    const input = z.object({ receipt: z.string().min(20).max(1024) }).strict().parse(req.body);
+    res.json(await makeMerchantPocService.check(req.context.storeId!, input.receipt));
+  },
+);
+
 makeMetaRouter.delete('/', requireRole('OWNER', 'ADMIN'), async (req, res) => {
   res.json(await makeMetaService.disconnect(req.context.storeId!));
 });
