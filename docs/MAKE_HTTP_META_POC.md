@@ -14,6 +14,11 @@ that hosts the Metrico API:
   Get the URL in Make; **do not paste it into Git, the frontend, browser storage, or logs**.
 - `MAKE_HTTP_POC_STORE_ID`: the UUID of the **one** Metrico development store
   allowed to run the test, from its authenticated Metrico store session.
+- `MAKE_HTTP_POC_ACCOUNT_A_ID=2643291656090778`: original Meta test ad account.
+- `MAKE_HTTP_POC_ACCOUNT_B_ID=2288403371955039`: separate Meta login, the
+  **Metrico** business → **capi first test** ad account. The backend
+  independently validates the ad account ID on every returned report row.
+  Keep these distinct; same-account configurations are rejected.
 
 The feature stays invisible if either variable is absent or the store ID does
 not match. The backend validates that the URL is an opaque HTTPS
@@ -26,23 +31,32 @@ merchants; Make's existing test connection is not theirs.
 ## Test
 
 1. In Make, open scenario `8048150`. Check that its modules read:
-   **Custom webhook → Facebook Insights → Array aggregator → Webhook response**.
-2. Check the Facebook Insights module is using the intended test Meta account.
-   It currently requests **yesterday**, at **ad level**, capped at 100 rows.
+   **Custom webhook → Router → A/B filtered branches**, each with
+   **Facebook Insights → Array aggregator → Webhook response**.
+2. Verify A uses the original Meta connection (ad account 2643291656090778),
+   while B uses the *different Facebook login* (ad account 2288403371955039).
+   Both branches request **yesterday**, at **ad level**, capped at 100 rows.
+   The scenario contains 8 modules: one trigger, one router and three modules
+   in each branch.
 3. Activate the Make scenario. If its webhook is still listening to learn a
    sample request, finish that learning step before the actual test. A
    learning-mode request is captured and not executed.
 4. Deploy backend with both variables, then deploy the frontend PR.
 5. Open Metrico from Shopify Admin with an owner/admin user in the **allowlisted
-   test store**, visit **Connections**, and click **Run HTTP Insights test**.
-6. A successful request returns report rows (or an empty array for an account
-   without ads yesterday). Inspect Make's execution history for module errors
-   and actual credits. A generic 'Accepted' response is **not** treated as
-   successful data retrieval.
+   test store**, visit **Connections**, select **Account A** and click
+   **Fetch Account A insights**.
+6. Switch to **Account B**; repeat. Then select **A** and repeat once more.
+   The backend posts `{"account":"A"}` or `{"account":"B"}` to Make and
+   rejects wrong route labels or any rows for the wrong ad account.
+7. If the Meta ad accounts have no ads yesterday, both may legitimately produce
+   empty reports. This only confirms Make's route responded; it does **not**
+   prove cross-account data isolation. Inspect Make execution history for the
+   real module call, errors and credits consumed. A generic 'Accepted'
+   response is not treated as successful reporting data.
 
 Backend route:
 `GET /v1/stores/:storeId/automation/make-meta/http-poc` (availability) and
-`POST /v1/stores/:storeId/automation/make-meta/http-poc` with `{}` (run).
+`POST /v1/stores/:storeId/automation/make-meta/http-poc` with `{"account":"A"}` or `{"account":"B"}` (run).
 
 Both require authenticated store membership and OWNER/ADMIN privileges.
 Runs are limited to 3 per hour per store, use a 25-second HTTP deadline,
@@ -54,7 +68,8 @@ results or link the Make account to a new merchant.
 
 - It does **not** authorize a second merchant's Meta account.
 - It does **not** eliminate merchant-specific OAuth requirements.
-- It does **not** select or switch Make connections dynamically.
+- It does **not** select a Make connection dynamically inside one module:
+  two separate, fixed Make branches are selected by HTTP account label.
 - It does **not** send CAPI, update Shopify attribution, or populate production
   Meta reporting tables.
 
