@@ -6,7 +6,10 @@ const reads = vi.hoisted(() => ({
   briefs: vi.fn(),
 }));
 vi.mock('../../../src/modules/commerce/commerce.service.js', () => ({ commerceService: reads }));
-import { MCP_TOOLS, McpToolExecutor } from '../../../src/modules/mcp/mcp-tools.js';
+import {
+  COMMERCE_MCP_TOOLS as MCP_TOOLS,
+  CommerceMcpToolExecutor as McpToolExecutor,
+} from '../../../src/modules/mcp/commerce-mcp-tools.js';
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,7 +53,7 @@ describe('Shopify-only MCP tools', () => {
   });
   it('returns lifecycle-decorated findings through the same commerce service', async () => {
     reads.findings.mockResolvedValue({ findings: [{ state: 'REVIEWED' }] });
-    expect(await new McpToolExecutor().call(storeId, 'stride_get_recommendations', {})).toEqual({
+    expect(await new McpToolExecutor().call(storeId, 'metrico_get_commerce_findings', {})).toEqual({
       findings: [{ state: 'REVIEWED' }],
     });
     expect(reads.findings).toHaveBeenCalledWith(storeId, 7);
@@ -60,10 +63,10 @@ describe('Shopify-only MCP tools', () => {
       'retired',
     );
     await expect(
-      new McpToolExecutor().call(storeId, 'stride_get_snapshot', { days: 365 }),
+      new McpToolExecutor().call(storeId, 'metrico_get_commerce_snapshot', { days: 365 }),
     ).rejects.toThrow();
     await expect(
-      new McpToolExecutor().call(storeId, 'stride_get_snapshot', { storeId: 'other' }),
+      new McpToolExecutor().call(storeId, 'metrico_get_commerce_snapshot', { storeId: 'other' }),
     ).rejects.toThrow();
     expect(reads.read).not.toHaveBeenCalled();
   });

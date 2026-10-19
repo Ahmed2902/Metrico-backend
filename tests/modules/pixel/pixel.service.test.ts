@@ -24,6 +24,7 @@ function buildService(input?: {
 
   const repository = {
     permitsMakeAdvertisingCapture: vi.fn().mockResolvedValue(true),
+    permitsNativeAdvertisingCapture: vi.fn().mockResolvedValue(false),
     beginDisconnect: vi.fn().mockResolvedValue(undefined),
     finishDisconnect: vi.fn().mockResolvedValue(undefined),
     cleanupMatchEvidence: vi.fn().mockResolvedValue(undefined),
@@ -611,7 +612,7 @@ describe('permitted independent network matching', () => {
       vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!.browserMatchCiphertext,
     ).toBeNull();
   });
-  it('requires this installation’s merchant-owned Make binding and keeps UTMs without it', async () => {
+  it('requires this installation’s native or Make sharing setup and keeps UTMs without either', async () => {
     const { service, repository } = ready();
     vi.mocked(repository.permitsMakeAdvertisingCapture).mockResolvedValue(false);
     const batch = data(true);
@@ -629,6 +630,19 @@ describe('permitted independent network matching', () => {
       utmCampaign: 'launch',
       utmContent: 'video',
       utmTerm: 'shirt',
+    });
+  });
+  it('retains consented matching for native Meta/TikTok destinations without requiring Make', async () => {
+    const { service, repository } = ready();
+    vi.mocked(repository.permitsMakeAdvertisingCapture).mockResolvedValue(false);
+    vi.mocked(repository.permitsNativeAdvertisingCapture).mockResolvedValue(true);
+    await service.ingest(data(true), { clientIp: '8.8.4.4' });
+    const row = vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!;
+    expect(repository.permitsNativeAdvertisingCapture).toHaveBeenCalledWith(storeId);
+    expect(row.adSharingAllowed).toBe(true);
+    expect(JSON.parse(decryptSecret(row.browserMatchCiphertext as string))).toMatchObject({
+      userAgent: 'Observed browser',
+      clientIp: '8.8.4.4',
     });
   });
   it('does not attach the current address to a delayed old event', async () => {

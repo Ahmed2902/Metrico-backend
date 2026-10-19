@@ -82,22 +82,12 @@ describe('Shopify-only commerce API boundaries', () => {
     ).toBe(200);
     expect(service.updateFinding).toHaveBeenCalledWith(store, 'sales:a', 'REVIEWED');
   });
-  it('retires provider, conversion and advertising analytical endpoints', async () => {
+  it('keeps unvalidated Google direct endpoints withheld', async () => {
     const store = randomUUID();
     const token = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'OWNER' }]);
-    for (const route of [
-      'integrations/meta/status',
-      'integrations/tiktok/status',
-      'integrations/google-ads/status',
-      'conversion-delivery/status',
-      'analytics/advertising/unified',
-      'analytics/product-ads',
-      'analytics/campaigns',
-    ]) {
-      const result = await request(app)
-        .get(`/v1/stores/${store}/${route}`)
-        .set('authorization', `Bearer ${token}`);
-      expect(result.status, route).toBe(404);
-    }
+    const result = await request(app)
+      .get(`/v1/stores/${store}/integrations/google-ads/status`)
+      .set('authorization', `Bearer ${token}`);
+    expect(result.status).toBe(404);
   });
 });

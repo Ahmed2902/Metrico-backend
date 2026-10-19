@@ -7,6 +7,29 @@ type StoreScopedEventInput = Omit<Prisma.StorefrontEventCreateManyInput, 'storeI
 const ATTRIBUTION_INVALIDATION_WINDOW_MS = 32 * 86_400_000;
 
 export class PixelRepository {
+  async permitsNativeAdvertisingCapture(storeId: string) {
+    const destination = await prisma.conversionDestination.findFirst({
+      where: {
+        storeId,
+        status: 'ACTIVE',
+        provider: { in: ['META', 'TIKTOK'] },
+        store: { shopifyConnection: { is: { status: 'ACTIVE' } } },
+        AND: [
+          { configJson: { path: ['deliveryMode'], equals: 'LIVE' } },
+          {
+            OR: [
+              { configJson: { path: ['authSource'], equals: 'META_CONNECTION' } },
+              { configJson: { path: ['authSource'], equals: 'TIKTOK_CONNECTION' } },
+              { accessTokenCiphertext: { not: null } },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    return Boolean(destination);
+  }
+
   async permitsMakeAdvertisingCapture(storeId: string) {
     const c = await prisma.makeMetaConnection.findUnique({
       where: { storeId },
