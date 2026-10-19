@@ -1,4 +1,5 @@
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
+import { makeMetaRouter } from './modules/automation/make.routes.js';
 import {
   metaImportIngressRouter,
   metaImportStoreRouter,
@@ -42,6 +43,7 @@ router.use('/v1/stores/:storeId/analytics', analyticsRouter);
 router.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
 router.use('/v1/stores/:storeId/commerce', commerceRouter);
 router.use('/v1/stores/:storeId/automation/meta-insights', metaImportStoreRouter);
+router.use('/v1/stores/:storeId/automation/make-meta', makeMetaRouter);
 router.use('/v1/automation/meta-insights', metaImportIngressRouter);
 router.use('/v1/stores', storeRouter);
 

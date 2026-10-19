@@ -1,5 +1,7 @@
 # Shopify-only commerce release
 
+Historical baseline: optional Meta reporting and CAPI through merchant-owned Make workspaces were subsequently added on 2026-10-19. The advertising-retirement statements below describe the earlier cutover. Use [MAKE_META_TEST.md](./MAKE_META_TEST.md) and [MAKE_META_ROLLOUT.md](./MAKE_META_ROLLOUT.md) for the current deployment, active matching gates, costs and coverage. The native provider routes and theme browser pixel remain inactive.
+
 Metrico now derives commerce findings from Shopify orders, refunds, discounts, variants and observed inventory. Core analysis needs no advertising accounts, costs, supplier lead times, spreadsheets or merchant-entered planning settings.
 
 ## Included

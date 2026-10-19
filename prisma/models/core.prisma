@@ -181,6 +181,9 @@ model StoreSubscription {
 }
 
 model Store {
+  makeMetaConnection MakeMetaConnection?
+  makeMetaFacts MakeMetaFact[]
+  makeMetaBudgets MakeMetaBudget[]
   automationMetaConnection AutomationMetaConnection?
   automationMetaDaily AutomationMetaDaily[]
   commerceEvaluations CommerceEvaluation[]

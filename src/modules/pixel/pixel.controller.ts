@@ -1,4 +1,3 @@
-import { extractStorefrontAttribution, sanitizeStorefrontUrl } from './pixel.privacy.js';
 import { collectorContext } from './collector-context.js';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
@@ -38,21 +37,6 @@ export class PixelController {
   ingest = async (req: Request, res: Response) => {
     try {
       const input = pixelIngestBatchSchema.parse(parseCollectorBody(req.body));
-      for (const event of input.events) {
-        event.adSharingAllowed = false;
-        delete event.browserMatch;
-        const observed = { ...extractStorefrontAttribution(event.pageUrl), ...event.attribution };
-        event.attribution = {
-          utmSource: observed.utmSource,
-          utmMedium: observed.utmMedium,
-          utmCampaign: observed.utmCampaign,
-          utmContent: observed.utmContent,
-          utmTerm: observed.utmTerm,
-        };
-        event.pageUrl = sanitizeStorefrontUrl(event.pageUrl) ?? undefined;
-        event.landingPageUrl = sanitizeStorefrontUrl(event.landingPageUrl) ?? undefined;
-        event.referrerUrl = sanitizeStorefrontUrl(event.referrerUrl) ?? undefined;
-      }
       const result = await this.service.ingest(input, collectorContext(req));
       logger.debug(
         {

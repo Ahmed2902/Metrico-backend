@@ -122,10 +122,10 @@ async function pixel(
   };
 }
 
-describe('Shopify-only analytics pixel', () => {
+describe('consent-gated analytics and Make matching pixel', () => {
   it.each([
     { analyticsProcessingAllowed: true, marketingAllowed: false, saleOfDataAllowed: false },
-    { analyticsProcessingAllowed: true, marketingAllowed: true, saleOfDataAllowed: true },
+    { analyticsProcessingAllowed: true, marketingAllowed: true, saleOfDataAllowed: false },
   ])('never enables advertising or browser matching under %j', async (privacy) => {
     const extension = await pixel(privacy);
     await extension.event();
@@ -137,6 +137,62 @@ describe('Shopify-only analytics pixel', () => {
     expect([...extension.storage.keys()].some((k) => k.startsWith('stride_browser_batch'))).toBe(
       false,
     );
+  });
+  it('retains all UTMs, Meta hierarchy IDs, click ID and browser evidence with all permissions', async () => {
+    const extension = await pixel({
+      analyticsProcessingAllowed: true,
+      marketingAllowed: true,
+      saleOfDataAllowed: true,
+    });
+    await extension.event({
+      context: {
+        document: {
+          location: {
+            href: 'https://store.test/products/a?utm_source=facebook&utm_medium=paid&utm_campaign=spring&utm_content=video&utm_term=shoes&fbclid=click123&stride_meta_campaign_id=11&stride_meta_adset_id=22&stride_meta_ad_id=33',
+          },
+        },
+        navigator: { userAgent: 'Browser/1' },
+      },
+    });
+    await extension.flush();
+    const event = JSON.parse(extension.eventRequests()[0]![1].body).events[0];
+    expect(event.adSharingAllowed).toBe(true);
+    expect(event.attribution).toMatchObject({
+      utmSource: 'facebook',
+      utmMedium: 'paid',
+      utmCampaign: 'spring',
+      utmContent: 'video',
+      utmTerm: 'shoes',
+      metaClickId: 'click123',
+      metaCampaignExternalId: '11',
+      metaAdSetExternalId: '22',
+      metaAdExternalId: '33',
+    });
+    expect(event.browserMatch).toMatchObject({
+      fbp: expect.stringContaining('fb.1.'),
+      userAgent: 'Browser/1',
+    });
+    expect(event.pageUrl).toBe('https://store.test/products/a');
+  });
+  it('strips queued matching after marketing consent is withdrawn', async () => {
+    const extension = await pixel({
+      analyticsProcessingAllowed: true,
+      marketingAllowed: true,
+      saleOfDataAllowed: true,
+    });
+    await extension.event();
+    extension.update({
+      customerPrivacy: {
+        analyticsProcessingAllowed: true,
+        marketingAllowed: false,
+        saleOfDataAllowed: false,
+      },
+    });
+    await extension.flush();
+    const event = JSON.parse(extension.eventRequests()[0]![1].body).events[0];
+    expect(event.adSharingAllowed).toBe(false);
+    expect(event.browserMatch).toBeUndefined();
+    expect(extension.withdrawals().length).toBeGreaterThan(0);
   });
   it('does not send analytics without analytics permission', async () => {
     const extension = await pixel({ analyticsProcessingAllowed: false });

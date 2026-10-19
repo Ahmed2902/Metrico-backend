@@ -1,174 +1,68 @@
-# Test Make → Meta Insights → Metrico
+# Test merchant-owned Meta Insights and CAPI through Make
 
-Prepared for the October 19, 2026 test. No Meta campaign creation or advertising spend is required. Use Make’s free allowance and **Run once**; keep scheduling off. This test does not send CAPI/pixel events.
+This replaces the earlier account/day key-import setup. That receiver, UI source and provider code remain preserved; the active Connections page uses two merchant-owned Make scenarios.
 
-## 0. Deploy the receiver first
+## Deploy the integration
 
-1. Merge/deploy backend PR [#177](https://github.com/Ahmed2902/ShopifyBackend/pull/177), then frontend PR [#123](https://github.com/Ahmed2902/metrico-frontend/pull/123), after their checks pass. These existing PRs now include this optional test receiver. Nothing was merged or deployed by the implementation agent.
-2. The backend’s existing migration-first deployment applies `20261018183000_automation_meta_import`. No Make client ID, Meta developer credentials or new environment secret is required. Keep the existing API URL, database, Shopify, authentication and rate-limit configuration.
-3. Open Metrico from Shopify Admin with the owner/admin account and an active trial/subscription. Open **Connections** (`https://metrico.live/app/integrations`).
-4. Find **Import Meta reports through Make** → **Open import setup** → **Create import key**.
-5. Click **Copy Authorization value**. This copies `Bearer mtr_import_…`. Save it directly into Make’s Credentials field below. The key is shown only now. Losing it means creating a replacement; replacement invalidates the previous key immediately.
+1. Review backend PR #177 and frontend PR #123. Merge/deploy the backend first, then the frontend. The backend applies migration `20261019110000_merchant_make_meta` through the existing migration-first release process. No Make or Meta credential is put in global environment variables.
+2. Publish the changed `stride-pixel` Shopify extension with the existing Shopify app release workflow. Redeploying the API alone does not update an installed extension. The theme browser-signals embed remains inactive; this transport sends server events only.
+3. Keep the worker process running and `CONVERSION_DELIVERY_ENABLED=true`. Existing Shopify authentication, encryption key, billing, collector and trusted proxy settings still apply. Keep `SHOPIFY_ENHANCED_MATCHING_APPROVED=false` unless independently approved; this Make transport does not send customer hashes or raw customer fields.
+4. Open Metrico from Shopify Admin as a store owner/admin with active billing, then open **Connections → Connect Meta through Make**.
 
-The receiver URL displayed in Metrico follows the configured backend origin. For the current deployment it should be `https://api.metrico.live/v1/automation/meta-insights`. Prefer the UI’s Copy URL buttons if testing a preview environment.
+## 1. Connect the merchant's Make workspace
 
-## 1. Prove Make can reach Metrico, without Meta
+1. The merchant signs in to their own Make account. This is separate from Metrico's developer/test Make account.
+2. Make API access requires a supported Make plan. Open **Profile → API access** and create a token with `teams:read`, `connections:read`, `scenarios:read`, `scenarios:write`, `scenarios:run`. The token grants the backend access to that Make workspace; keep it private.
+3. In Metrico select the region matching the Make URL (`eu1`, `eu2`, `us1` or `us2`). Enter the team ID shown in the workspace URL and the API token. Click **Connect my Make workspace**. This is one-time connector configuration, not manual entry of analytics data.
+4. Metrico verifies access and stores the token encrypted. It never displays or returns the saved token. No account, pixel or Facebook connection from Metrico's test setup is reused.
 
-1. Sign in at https://www.make.com/ and create a blank scenario named **Metrico receiver check**.
-2. Add **HTTP → Make a request** (current HTTP version 4).
-3. Set **Authentication type → API key**. In **Credentials**, add a keychain:
+## 2. Create and authorize the two scenarios
 
-   | Make field | Value |
-   | --- | --- |
-   | Name | Metrico import — your store |
-   | Key | Paste the complete value copied from Metrico, including `Bearer ` |
-   | API key placement | In the header |
-   | API key parameter name | `Authorization` |
+1. Click **Create my two Make scenarios**. Metrico creates inactive, on-demand drafts with unbound Facebook connections and assets. Creation consumes API requests, not a reporting/CAPI execution. Do not use the previously built developer test scenarios as production defaults.
+2. Click **Open my Insights scenario**. Open the first **Facebook Insights → Get Insights** module. Beside Connection click **Add** and sign in with the merchant's Facebook login. Use Make's standard authorization; do not enter Metrico's Meta app ID/secret. Choose the merchant's business and ad account using Make's native selectors.
+3. In the second Insights module choose the same connection, business and ad account. Keep the template's fields, level, daily increment, aggregation, limits and mappings unchanged. The first query is account/day; the second is ad/day.
+4. Click **Open my CAPI scenario**. In **Facebook Conversions API → Send Events**, create the merchant's own Facebook Business Extension connection. Complete Make's Meta authorization, then explicitly select the intended pixel in Pixel ID. Do not leave the pixel implicit. This connection is separate from the Insights connection.
+5. Save both scenarios. Set scheduling to **On demand**, then turn both scenarios on. On demand does not create a repeating Make schedule; Metrico controls executions.
+6. Back in Metrico click **Verify my Meta connections**. Expected: the merchant's ad account and pixel appear. Verification reads configuration and checks team ownership, connection type, account consistency and exact template mappings; it sends no shopper data and runs no report.
 
-4. Configure the request:
+Make is an authorization bridge, not a bypass for Meta's asset permissions, identity checks or account-specific requirements. If Make or Meta asks for additional setup, complete it in their native flow. An account without an accessible ad account/pixel cannot complete this test.
 
-   | Make field | Value |
-   | --- | --- |
-   | URL | `https://api.metrico.live/v1/automation/meta-insights/check` |
-   | Method | `POST` |
-   | Headers | Leave empty; Credentials supplies Authorization |
-   | Query parameters | Leave empty; never put the key in the URL |
-   | Body content type | `application/json` |
-   | Body input method | `JSON string` |
-   | Body content | `{}` |
-   | Parse response | Yes, if shown |
-   | Return error if HTTP request fails | Yes, if shown |
-   | Pagination | None |
+## 3. Test reporting
 
-5. Save the module and click **Run once**.
-6. Open its output bubble. Expect HTTP **200** and:
+1. Click **Test Insights import** once. The first import requests 28 days; later imports refresh the last seven days to catch revised attribution.
+2. Compare an exact account/day and ad/day with Make's output/Ads Manager using the same account attribution settings and impression reporting time. Dates are Meta account calendar dates; Metrico does not relabel them as Shopify's timezone.
+3. Verify account currency, spend, impressions and clicks in **Saved data & usage**. Actions, action values, conversion values, hierarchy IDs/names, video metrics and ranking fields are retained when returned.
+4. A new account can return zero rows successfully. Metrico reports that explicitly, retains history and creates no fake zero metrics. A rate-limited/failed/partial query is not an empty successful snapshot. A 1,000-row cap rejects the result rather than importing a partial series; larger accounts need a narrower/custom pagination design before production enablement.
+5. Replays replace an account/entity/day snapshot; they do not add spend twice. Refreshing saved status or revisiting the page makes no Make calls. Manual successful refreshes have a one-hour cooldown; all report attempts are capped at three per UTC day. Enable **Import reports once daily** only after testing.
 
-   ```json
-   { "ok": true, "receiver": "metrico", "kind": "connection_check", "savedRows": 0 }
-   ```
+## 4. Test CAPI without real shoppers
 
-7. Back in Metrico, click **Refresh import status**. **Receiver last checked** should update. There must still be **no imported report rows**.
+1. Open **Meta Events Manager → the verified pixel → Test events** and copy the real test event code.
+2. Enter it in Metrico's **Meta test event code** field and click **Send synthetic CAPI test**. The code is transient and never saved or included in live deliveries.
+3. Expect a Meta acknowledgement with exactly one received event and the same stable event ID. Find the synthetic **PageView** in Meta Test Events. No shopper, real order or real purchase revenue is fabricated by this test.
+4. An HTTP 200, filtered-out request or missing acknowledgement does not count as delivery. The synthetic test establishes connectivity, not real matching quality, real purchases, attribution accuracy or complete production readiness.
+5. Test attempts count against usage limits. At most five synthetic attempts are allowed per UTC day before live traffic; do not repeatedly run the same test.
 
-This proves Make → Metrico authentication and transport only. It does **not** prove Meta connected, that company verification was avoided, or that any advertising data exists.
+## 5. Enable permitted live purchases
 
-If using HTTP legacy/version 3, use its Make a request module with the same URL/method, `Authorization` header containing the same `Bearer …` value, Body type Raw, Content type JSON/application-json and Request content `{}`. Version 4’s dedicated keychain is preferred.
+1. Enable the Metrico Shopify pixel using the storefront analytics panel and publish the extension change. Use a development store for a controlled checkout; the synthetic connection test alone does not exercise purchase facts or consent.
+2. Verify marketing, analytics and data-sharing consent. With the merchant's Make CAPI enabled, the collector retains permitted Meta click/browser IDs, browser user agent and trusted collector IP. The existing encrypted retention and withdrawal rules remain. Without this Make binding, matching data and advertising permission are stripped; all five safe UTMs remain usable for analytics.
+3. Before enabling Metrico CAPI, disable other server-side senders for the same pixel, including Shopify's native CAPI. Confirm this in Metrico. Metrico cannot automatically reconcile unrelated providers' event IDs. It does not load a browser Meta pixel in this release.
+4. Enable **Send permitted purchases through CAPI** and save. Default: purchases only, maximum 100 attempted events per UTC day. Change the cap to suit your Make plan. Four funnel events are available as an explicit higher-usage opt-in: PageView, ViewContent, AddToCart and InitiateCheckout.
+5. Complete a consented, Meta-eligible storefront journey and checkout. Purchase facts come from Shopify, not a browser's claimed value. The existing paid-touch routing deliberately skips organic/unqualified events; it never sends every store order simply because a destination exists. Permitted customer matching fields are not sent through the unverified Make hashing path.
+6. Inspect the conversion ledger counts in Metrico and Make execution history. A delivery is marked successful only after the matching Meta acknowledgement. Stable event IDs survive retries. Disconnect, consent withdrawal, Shopify uninstall, billing loss and paused sharing stop dispatch. Uncertain runs are delayed before retry; Make may continue running after its responsive API times out.
+7. Turn on the other four events only when you accept the added usage. Event/run caps count attempts, not exact credits: Make may bill multiple modules and provider pagination. Check Make's own usage dashboard.
 
-## 2. Test the independent Meta account
+## Recovery and tenant isolation
 
-1. Create a second blank scenario named **Meta daily report → Metrico**. Keep scheduling off.
-2. Add **Facebook Insights → Get Insights**. This is the Insights app, not Facebook Pages, Lead Ads, Conversions API or a generic HTTP call to Meta.
-3. Under Connection, select **Create a connection**. Use the standard Make connection. **Leave Show advanced settings/custom client credentials off.** Do not enter Metrico’s Meta app ID/secret or generate a developer token.
-4. In the Facebook authorization window, sign in with the independent account you want to test. It should not need to be added as a developer/tester of Metrico’s Meta app. That Facebook account still needs access to an existing ad account/business portfolio. A personal profile with no accessible advertising assets is not enough to test an ad-report import.
-5. Authorize the requested Make access to the intended assets. Select the ad account inside the module. Do not create a campaign, add a payment method or spend money for this test.
-6. Configure the report:
+- **Disconnect Make** stops Metrico reads/writes and clears the saved credential. It preserves reports and the merchant's scenarios/connections. Revoke the API token in Make as well if it was exposed.
+- Reconnecting requires new authorization/configuration and verification. Changing ad account or pixel resets the CAPI test and live switches.
+- Keep API tokens and Meta Test Events codes out of screenshots and support messages. Saved status contains neither.
+- A second merchant must connect their own Make workspace and authorize their own Meta assets. Both scenarios are dedicated to that store, and the same zone/scenario cannot be bound to a second store. Test with two stores before public rollout.
+- On `MAKE_TEMPLATE_CHANGED`, restore the template mappings. On `MAKE_REPORT_TRUNCATED`, leave automatic reporting paused. On `MAKE_RATE_LIMITED`, wait and reduce usage. No automatic loop retries a report repeatedly during an allowance failure.
 
-   | Report setting | Value |
-   | --- | --- |
-   | Object/ad account | The selected ad account |
-   | Level | `Account` / `Ad account` (API value `account`) |
-   | Date preset/time range | `Yesterday` |
-   | Time increment | `1` / one day |
-   | Breakdowns | None |
-   | Action breakdowns | None |
-   | Filters | None |
-   | Fields | `account_id`, `account_name`, `account_currency`, `date_start`, `date_stop`, `spend`, `impressions`, `clicks` |
+## Explicit current coverage
 
-   Some output fields can be included automatically rather than appearing as selectable fields. Inspect the output after running. Their API names above are the mapping reference.
+The connection provides daily account/ad reporting, native Meta action/conversion metrics and video/ranking fields, consented browser matching and five server event types. Shopify commerce findings, returns/refunds, stock analysis and UTMs remain independent. Creative body/assets, budget/status management, cross-day deduplicated reach and customer enhanced matching through Make are not implemented. Existing native provider and richer draft scenario code is preserved for future work; those features are not claimed as restored by this integration.
 
-7. Click **Run once** and inspect the output. Record whether Facebook authorization completed and whether the intended account was listed.
-
-**If Meta returns no bundles:** this can be expected for a new account with no activity yesterday. Try **Last 7 days**, keeping **Time increment = 1** and all other settings unchanged. If there is still no activity, stop at “Meta authorization succeeded; report data unavailable.” Do not invent metrics or fill absent values with zero. You can test report transport later with an account/date that actually has data.
-
-**If Facebook asks for identity/company documents, or Make requires payment:** stop and record the exact request. That is a real test result. This feature does not promise to bypass account-specific requirements. Do not add custom developer credentials to try to make the result look successful.
-
-## 3. Forward the real report to Metrico
-
-Only continue when Get Insights produced an account/day output bundle.
-
-1. Add **HTTP → Make a request** after Get Insights. Each output bundle should produce one HTTP request; do not aggregate the numbers across days or accounts.
-2. Select **Authentication type → API key**, and select the Metrico keychain created in step 1.
-3. Set URL to `https://api.metrico.live/v1/automation/meta-insights/daily`, Method POST, no query parameters, Body content type `application/json`, Body input method **Data structure**. Keep HTTP error reporting on and pagination off.
-4. In Body structure choose **Add**, name it **Metrico daily Meta report v1**, then **Generate** from the sample below. The sample is deliberately old and cannot be imported successfully. It is only for generating field types:
-
-   ```json
-   {
-     "version": 1,
-     "level": "account",
-     "account_id": "123456789",
-     "account_name": "DATA_STRUCTURE_SAMPLE",
-     "account_currency": "USD",
-     "date_start": "2000-01-01",
-     "date_stop": "2000-01-01",
-     "spend": "0",
-     "impressions": "0",
-     "clicks": "0",
-     "observed_at": "2000-01-01T00:00:00.000Z"
-   }
-   ```
-
-5. Save the structure. Map **every** body value as follows; do not leave sample dates or metrics in place:
-
-   | Metrico field | Make value |
-   | --- | --- |
-   | `version` | Fixed number `1` |
-   | `level` | Fixed text `account` |
-   | `account_id` | Get Insights → Account ID / `account_id` |
-   | `account_name` | Get Insights → Account Name / `account_name` |
-   | `account_currency` | Get Insights → Account Currency / `account_currency` |
-   | `date_start` | Get Insights → Date Start / `date_start` |
-   | `date_stop` | Get Insights → Date Stop / `date_stop` |
-   | `spend` | Get Insights → Spend / `spend` |
-   | `impressions` | Get Insights → Impressions / `impressions` |
-   | `clicks` | Get Insights → Clicks / `clicks` (all clicks, not link clicks) |
-   | `observed_at` | Make expression `formatDate(now; "YYYY-MM-DDTHH:mm:ss.SSSZ"; "UTC")` |
-
-   Select mapped tokens from Make’s mapping panel. Do not type the labels “Account ID” or “Spend” as literal values. Use the JSON data-structure editor so names containing quotes are correctly escaped. Numeric metrics may be sent as strings; no `ifempty(...; 0)` fallback is permitted.
-
-6. Save. Click **Run once** on the whole scenario.
-7. Open HTTP output. Expect HTTP 200 with `ok: true`, `kind: daily_snapshot`, `status: saved`, `savedRows: 1`, the account ID and date. A retry of an identical observation may return `status: duplicate_or_older`, `savedRows: 0`; that is successful idempotent delivery.
-8. Back in Metrico → Connections → import setup → **Refresh import status**. Confirm the correct account/date/currency/spend/impressions/clicks. Compare the values with the Make Get Insights output for that exact day.
-9. Run the scenario again. The same account/day row must update or remain unchanged; row count and spend must not be added twice. A seven-day query can produce up to seven daily rows per account.
-10. Leave both scenarios unscheduled for the initial test. A later daily schedule can re-read the last seven days with Time increment 1 to pick up revised Meta reports. This consumes credits for both Meta reads and HTTP deliveries; the free allowance is finite. A daily total limit is not a guarantee of free operation for every merchant.
-
-## 4. Test revocation
-
-1. In Metrico click **Revoke import key**. Existing reports remain visible.
-2. Run the receiver-check scenario again. It must fail HTTP **401** with `IMPORT_KEY_INVALID`.
-3. Create a new key if continuing. Edit the Make keychain with the new complete `Bearer …` value. All modules sharing that keychain then use the new key.
-4. To remove trial imports, use **Delete imported reports and revoke key**. This only affects external imports, not Shopify data. Disconnecting/uninstalling Shopify also revokes the key; reinstallation requires a new key.
-
-## Expected failures
-
-| Result | Meaning / action |
-| --- | --- |
-| 404 on `/check` | Receiver backend is not deployed, or the URL is wrong. |
-| 401 `IMPORT_KEY_REQUIRED` | Missing Authorization header; use API-key placement Header, parameter Authorization. |
-| 401 `IMPORT_KEY_INVALID` | Wrong/revoked/replaced key, or pasted without the full value. Create a new one and update the Make keychain. |
-| 402 | The store trial/subscription is inactive. |
-| 403 `SHOPIFY_INSTALL_REQUIRED` | Shopify is disconnected or installation access is unavailable. |
-| 400 validation error | Inspect the response field path. Check required fields, real dates, decimal format, level Account and daily Time increment 1. No extra fields are accepted. |
-| 400 `IMPORT_TIME_INVALID` | `observed_at` was hard-coded, is more than seven days old, or is more than five minutes ahead. Map Make’s current UTC time. Report dates must be recent (within two years). |
-| 409 `IMPORT_CURRENCY_CONFLICT` | Account currency changed within this import series. Fix mapping; do not substitute the Shopify currency. Clear imported reports only if intentionally starting over. |
-| 429 | Rate limit reached. Wait for the Retry-After period and reduce frequency. |
-| Meta authorization error or empty account list | Investigate Facebook/Make asset permissions. This is separate from Metrico receiver authentication. |
-| Meta connection succeeds, no output bundles | No report evidence for that scope/date. The HTTP step will not run. Do not manufacture a row. |
-
-## What this test proves
-
-- Receiver check succeeds: Make can authenticate to Metrico, without saving invented metrics.
-- Independent account authorizes/listed: Make can access that account through its standard connection; Metrico’s own Meta app was not used for this step.
-- Real account/day row appears: Meta → Make → Metrico reporting works for the tested scope and fields.
-- Re-run/revocation succeed: duplicate protection and key lifecycle work.
-
-It does not prove universal paperwork-free access, unlimited free usage, campaign-level analytics, attribution, ROAS, or CAPI delivery. Incoming reports are external automation data, not independently verified Meta responses. They stay separate from Shopify commerce truth; account timezone is not provided, so no cross-source daily revenue comparison is attempted.
-
-## Official references checked
-
-- [Make Facebook Insights connection](https://apps.make.com/facebook-insights) — custom client credentials are optional.
-- [Make Facebook Insights + HTTP modules](https://www.make.com/integrations/facebook-insights/http).
-- [Make HTTP version 4](https://apps.make.com/http).
-- [Make API-key keychain fields](https://apps.make.com/api-key-authentication-type).
-- [Official example template](https://www.make.com/templates/13415-get-insights-from-facebook-ads-and-send-data-to-your-application) — optional reference; its default body is not automatically compatible with this receiver. Follow the explicit mapping above.
-- [Make pricing](https://www.make.com/pricing) — confirm the free allowance in your account before enabling a schedule.
-
-No live Facebook authorization or Make workflow was executed by the implementation agent; these are the account-level checks for the merchant test.
+Automated verification covers parsing, mapping tampering, acknowledgement handling, tenant authorization, migration isolation/revocation, consent/UTM capture and desktop/mobile setup. Live merchant Make API provisioning, independent Meta authorization, a real Meta Test Events acknowledgement and a controlled purchase remain required acceptance tests after deployment. No live customer conversion was sent by the implementation work.

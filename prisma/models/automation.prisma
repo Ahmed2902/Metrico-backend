@@ -25,3 +25,57 @@ model AutomationMetaDaily {
   @@id([storeId, accountId, reportDate])
   @@index([storeId, receivedAt])
 }
+
+/// Each store owns its Make API credential and two dedicated scenarios. No global credentials.
+model MakeMetaConnection {
+  storeId String @id @db.Uuid
+  revision String @default(uuid()) @db.Uuid
+  zone String @db.VarChar(3)
+  teamId Int
+  apiTokenCiphertext String? @db.Text
+  insightsScenarioId Int?
+  capiScenarioId Int?
+  accountId String? @db.VarChar(40)
+  pixelId String? @db.VarChar(40)
+  verifiedAt DateTime?
+  capiTestedAt DateTime?
+  reportingEnabled Boolean @default(false)
+  capiEnabled Boolean @default(false)
+  funnelEvents Boolean @default(false)
+  dailyEventLimit Int @default(100)
+  nextSyncAt DateTime @default(now())
+  syncLeaseUntil DateTime?
+  lastSyncAt DateTime?
+  lastError String? @db.VarChar(400)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  @@unique([zone, insightsScenarioId])
+  @@unique([zone, capiScenarioId])
+  @@index([reportingEnabled,nextSyncAt])
+}
+
+/// Complete daily snapshots. Reach/unique metrics remain at their native level and date.
+model MakeMetaFact {
+  storeId String @db.Uuid
+  accountId String @db.VarChar(40)
+  level String @db.VarChar(7)
+  entityId String @db.VarChar(40)
+  reportDate DateTime @db.Date
+  currency String @db.VarChar(3)
+  metrics Json
+  observedAt DateTime
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  @@id([storeId,accountId,level,entityId,reportDate])
+  @@index([storeId,reportDate])
+}
+
+/// Database budgets count run attempts (including uncertain failures), never page views.
+model MakeMetaBudget {
+  storeId String @db.Uuid
+  day DateTime @db.Date
+  insightsAttempts Int @default(0)
+  capiAttempts Int @default(0)
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade)
+  @@id([storeId,day])
+}

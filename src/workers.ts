@@ -1,4 +1,8 @@
 import { commerceService } from './modules/commerce/commerce.service.js';
+import { makeMetaService } from './modules/automation/make.service.js';
+import { ConversionDeliveryService } from './modules/conversion-delivery/conversion-delivery.service.js';
+import { ConversionDeliveryRepository } from './modules/conversion-delivery/conversion-delivery.repository.js';
+import { enqueueFunnelEvents } from './modules/conversion-delivery/funnel.repository.js';
 import { logger } from './lib/logger.js';
 import { PollingWorker } from './lib/polling-worker.js';
 import { authEmailDeliveryService } from './modules/auth/auth.email-delivery.js';
@@ -127,7 +131,27 @@ const commerceWorker = new PollingWorker(
   'Commerce evaluation failed',
 );
 
+const makeDeliveries = new ConversionDeliveryService(new ConversionDeliveryRepository(true));
+const makeReportingWorker = new PollingWorker(
+  60_000,
+  async () => {
+    await makeMetaService.processDue();
+  },
+  'Make reporting worker failed',
+);
+const makeConversionWorker = new PollingWorker(
+  10_000,
+  async () => {
+    await makeDeliveries.enqueuePurchases(200);
+    await enqueueFunnelEvents(100, true);
+    await makeDeliveries.processDue(10);
+  },
+  'Make conversion delivery worker failed',
+);
+
 const workers = [
+  makeReportingWorker,
+  makeConversionWorker,
   commerceWorker,
   shopifyManualSyncWorker,
   shopifyWebhookWorker,
