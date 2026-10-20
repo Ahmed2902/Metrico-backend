@@ -1,0 +1,35 @@
+model WindsorMetaConnection {
+  storeId String @id @db.Uuid
+  revision String @default(uuid()) @db.Uuid
+  authorizationTokenCiphertext String? @db.Text
+  authorizationTokenHash String? @unique @db.VarChar(64)
+  authorizationExpiresAt DateTime?
+  lastCheckedAt DateTime?
+  authorizedAt DateTime?
+  accounts Json @default("[]")
+  accountId String? @db.VarChar(40)
+  reportingEnabled Boolean @default(false)
+  nextSyncAt DateTime @default(now())
+  syncLeaseUntil DateTime?
+  lastAttemptAt DateTime?
+  lastSyncAt DateTime?
+  lastError String? @db.VarChar(400)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  @@index([reportingEnabled, nextSyncAt])
+}
+
+model WindsorMetaFact {
+  storeId String @db.Uuid
+  accountId String @db.VarChar(40)
+  level String @db.VarChar(7)
+  entityId String @db.VarChar(40)
+  reportDate DateTime @db.Date
+  currency String @db.VarChar(3)
+  metrics Json
+  observedAt DateTime
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  @@id([storeId, accountId, level, entityId, reportDate])
+  @@index([storeId, reportDate])
+}

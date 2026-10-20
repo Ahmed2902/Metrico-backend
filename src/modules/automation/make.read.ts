@@ -126,17 +126,24 @@ export function makeHierarchy(facts: Fact[], level: 'campaign' | 'adset' | 'ad')
 }
 
 export class MakeMetaReadService {
+  constructor(private readonly source: 'make' | 'windsor' = 'make') {}
   async insights(storeId: string, input: z.infer<typeof makeInsightQuery>) {
+    const connectionQuery = {
+      where: { storeId },
+      select: { accountId: true, reportingEnabled: true, lastSyncAt: true, lastError: true },
+    } as const;
+    const accountsQuery = {
+      by: ['accountId', 'currency'] as Array<'accountId' | 'currency'>,
+      where: { storeId },
+      _max: { reportDate: true },
+    } as const;
     const [connection, accounts] = await Promise.all([
-      prisma.makeMetaConnection.findUnique({
-        where: { storeId },
-        select: { accountId: true, reportingEnabled: true, lastSyncAt: true, lastError: true },
-      }),
-      prisma.makeMetaFact.groupBy({
-        by: ['accountId', 'currency'],
-        where: { storeId },
-        _max: { reportDate: true },
-      }),
+      this.source === 'windsor'
+        ? prisma.windsorMetaConnection.findUnique(connectionQuery)
+        : prisma.makeMetaConnection.findUnique(connectionQuery),
+      this.source === 'windsor'
+        ? prisma.windsorMetaFact.groupBy(accountsQuery)
+        : prisma.makeMetaFact.groupBy(accountsQuery),
     ]);
     const accountId =
       (input.accountId ?? connection?.accountId ?? accounts[0]?.accountId)?.replace(/^act_/, '') ??
@@ -159,12 +166,15 @@ export class MakeMetaReadService {
     );
     const to = latest ?? new Date(new Date().toISOString().slice(0, 10)),
       from = new Date(to.getTime() - (input.days - 1) * 86_400_000);
+    const factQuery = {
+      where: { storeId, accountId: accountId ?? '', reportDate: { gte: from, lte: to } },
+      orderBy: [{ reportDate: 'desc' as const }, { entityId: 'asc' as const }],
+      take: 20001,
+    };
     const facts = accountId
-      ? await prisma.makeMetaFact.findMany({
-          where: { storeId, accountId, reportDate: { gte: from, lte: to } },
-          orderBy: [{ reportDate: 'desc' }, { entityId: 'asc' }],
-          take: 20001,
-        })
+      ? await (this.source === 'windsor'
+          ? prisma.windsorMetaFact.findMany(factQuery)
+          : prisma.makeMetaFact.findMany(factQuery))
       : [];
     if (facts.length > 20000)
       throw new AppError(
@@ -204,7 +214,7 @@ export class MakeMetaReadService {
       series.set(day, group);
     }
     return {
-      source: 'META_VIA_MAKE',
+      source: this.source === 'windsor' ? 'META_VIA_WINDSOR' : 'META_VIA_MAKE',
       accountId,
       accounts: [
         ...(connection?.accountId &&
@@ -247,7 +257,9 @@ export class MakeMetaReadService {
             }))
           : [],
       limitations: [
-        'Views read saved reports and do not execute Make.',
+        this.source === 'windsor'
+          ? 'Views read saved Windsor reports and do not call the provider.'
+          : 'Views read saved reports and do not execute Make.',
         'Campaign and ad-set totals use additive ad/day observations; account totals use separate account/day reports.',
         'Reach and unique metrics are not added across ads or days.',
         'Missing purchase action entries remain unknown; ROAS appears only when all included observations have explicit website purchase values.',
@@ -299,3 +311,9 @@ export class MakeMetaReadService {
   }
 }
 export const makeMetaReadService = new MakeMetaReadService();
+
+export class WindsorMetaReadService extends MakeMetaReadService {
+  constructor() {
+    super('windsor');
+  }
+}

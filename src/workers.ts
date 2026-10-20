@@ -1,5 +1,6 @@
 import { commerceService } from './modules/commerce/commerce.service.js';
 import { makeMetaService } from './modules/automation/make.service.js';
+import { windsorMetaService } from './modules/automation/windsor.service.js';
 import { enqueueFunnelEvents } from './modules/conversion-delivery/funnel.repository.js';
 import { reportDeliveryAlerts } from './modules/conversion-delivery/dispatch-control.js';
 import { logger } from './lib/logger.js';
@@ -184,6 +185,11 @@ const makeReportingWorker = new PollingWorker(
 );
 
 const workers = [
+  new PollingWorker(
+    60_000,
+    () => windsorMetaService.processDue(),
+    'Windsor reporting worker failed',
+  ),
   commerceWorker,
   makeReportingWorker,
   shopifyManualSyncWorker,
