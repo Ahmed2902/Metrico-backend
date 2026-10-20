@@ -1,3 +1,5 @@
+> Current integration layout: see [PROJECT_CONSOLIDATION.md](PROJECT_CONSOLIDATION.md). Native Meta/TikTok paths are restored alongside this optional Make transport; Make reports and testing now live at `/app/make-meta/*`. Manual Make credential entry is not enabled on merchant pages. The instructions below describe the earlier transport setup, not public merchant onboarding.
+
 # Metrico Meta through Make: active implementation
 
 The active integration now provisions **two scenarios per merchant in their own Make team**, with no default Meta connection, ad account or pixel. Each merchant connects a Make API token, authorizes Meta through Make's native editor and verifies the two configured templates in Metrico. This route requires a Make plan with API access; it is not embedded OAuth or a free-plan workaround.

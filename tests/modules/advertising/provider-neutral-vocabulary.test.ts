@@ -26,7 +26,7 @@ describe('provider-neutral paid-media vocabulary', () => {
     expect(catalog).toContain("entityTypes: ['AD_ACCOUNT', 'CAMPAIGN', 'GROUP', 'AD']");
     expect(catalog).toContain("entityTypes: ['STORE', 'CAMPAIGN', 'GROUP', 'AD', 'CREATIVE'");
     expect(catalog).not.toContain("'AD_SET'");
-    expect(mcp).not.toContain("tool('stride_get_paid_media'");
+    expect(mcp).toContain("level: z.enum(['CAMPAIGN', 'GROUP', 'AD', 'CREATIVE'])");
     expect(mcp).not.toContain("level: z.enum(['CAMPAIGN', 'AD_SET', 'AD', 'CREATIVE'])");
   });
 

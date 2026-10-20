@@ -28,6 +28,7 @@ vi.mock('../../../src/modules/automation/make.service.js', async (original) => (
 vi.mock('../../../src/modules/automation/make.capi.js', () => capi);
 vi.mock('../../../src/modules/billing/billing.middleware.js', () => ({
   requireActiveSubscription: (_req: Request, _res: Response, next: NextFunction) => next(),
+  requireAdProviderEntitlement: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   requireBillingEntitlement: () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 import { app } from '../../../src/app.js';

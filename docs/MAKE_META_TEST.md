@@ -1,3 +1,5 @@
+> Current integration layout: see [PROJECT_CONSOLIDATION.md](PROJECT_CONSOLIDATION.md). Native Meta/TikTok paths are restored alongside this optional Make transport; Make reports and testing now live at `/app/make-meta/*`. Manual Make credential entry is not enabled on merchant pages. The instructions below describe the earlier transport setup, not public merchant onboarding.
+
 # Test merchant-owned Meta Insights and CAPI through Make
 
 This replaces the earlier account/day key-import setup. That receiver, UI source and provider code remain preserved; the active Connections page uses two merchant-owned Make scenarios.

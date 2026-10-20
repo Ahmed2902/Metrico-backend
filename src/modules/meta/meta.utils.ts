@@ -17,6 +17,12 @@ function safeEqual(left: string, right: string): boolean {
 }
 
 function signOAuthPayload(payload: string): string {
+  if (env.META_STATE_SECRET.length < 32)
+    throw new AppError(
+      'Native Meta OAuth is not configured on the server.',
+      503,
+      'META_OAUTH_NOT_CONFIGURED',
+    );
   return createHmac('sha256', env.META_STATE_SECRET).update(payload).digest('base64url');
 }
 
@@ -76,6 +82,12 @@ export function buildMetaAuthorizationUrl(
   storeId: string,
   mode: MetaAuthorizationMode = 'READ_ONLY',
 ) {
+  if (!env.META_APP_ID || !env.META_APP_SECRET)
+    throw new AppError(
+      'Native Meta OAuth is not configured on the server.',
+      503,
+      'META_OAUTH_NOT_CONFIGURED',
+    );
   const state = createMetaOAuthState(userId, storeId, mode);
   const url = new URL(`https://www.facebook.com/${env.META_API_VERSION}/dialog/oauth`);
   url.searchParams.set('client_id', env.META_APP_ID);

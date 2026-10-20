@@ -265,10 +265,12 @@ export class PixelService {
 
     const receivedAt = this.now();
     // Resolve the tenant from the authenticated installation, never from a public payload.
-    // Normal storefront analytics and all five UTMs remain available without Make.
+    // Native and Make destinations share the same consent-gated evidence pipeline.
+    // Normal storefront analytics and all five UTMs remain available without an ad connection.
     const advertisingCapture =
       batch.events.some((e) => e.adSharingAllowed) &&
-      (await this.repository.permitsMakeAdvertisingCapture?.(installation.storeId)) === true;
+      ((await this.repository.permitsMakeAdvertisingCapture?.(installation.storeId)) === true ||
+        (await this.repository.permitsNativeAdvertisingCapture?.(installation.storeId)) === true);
     for (const event of batch.events) {
       if (!advertisingCapture || !isStorefrontBehaviorCaptureAllowed(event.consentState)) {
         event.adSharingAllowed = false;

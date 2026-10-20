@@ -1,3 +1,8 @@
+import { advertisingReconciliationRouter } from './modules/advertising/reconciliation/advertising-reconciliation.routes.js';
+import { conversionDeliveryRouter } from './modules/conversion-delivery/conversion-delivery.routes.js';
+import { intelligenceRouter } from './modules/intelligence/intelligence.routes.js';
+import { metaRouter, metaStoreRouter } from './modules/meta/meta.routes.js';
+import { tiktokRouter, tiktokStoreRouter } from './modules/tiktok/tiktok.routes.js';
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
 import { makeMetaRouter } from './modules/automation/make.routes.js';
 import {
@@ -45,6 +50,13 @@ router.use('/v1/stores/:storeId/commerce', commerceRouter);
 router.use('/v1/stores/:storeId/automation/meta-insights', metaImportStoreRouter);
 router.use('/v1/stores/:storeId/automation/make-meta', makeMetaRouter);
 router.use('/v1/automation/meta-insights', metaImportIngressRouter);
+router.use('/v1/integrations/meta', metaRouter);
+router.use('/v1/integrations/tiktok', tiktokRouter);
+router.use('/v1/stores/:storeId/integrations/meta', metaStoreRouter);
+router.use('/v1/stores/:storeId/integrations/tiktok', tiktokStoreRouter);
+router.use('/v1/stores/:storeId/advertising/reconciliation', advertisingReconciliationRouter);
+router.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
+router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores', storeRouter);
 
 export { router };

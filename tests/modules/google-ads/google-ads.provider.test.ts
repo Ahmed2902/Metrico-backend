@@ -38,7 +38,9 @@ describe('Google Ads paid-media provider contract', () => {
     const creative = BUSINESS_KNOWLEDGE_CATALOG.find((entry) => entry.domain === 'CREATIVES');
     expect(creative?.sourceOfTruth).toContain('Google Ads canonical asset entities');
     expect(creative?.caveats.join(' ')).toMatch(/asset-level delivery analytics are not claimed/i);
-    expect(creative?.caveats.join(' ')).toMatch(/TikTok normalized creative analytics are not available/i);
+    expect(creative?.caveats.join(' ')).toMatch(
+      /TikTok normalized creative analytics are not available/i,
+    );
   });
 
   it('accepts Google Ads in the shared V1 ad-channel billing selector', () => {
@@ -47,7 +49,18 @@ describe('Google Ads paid-media provider contract', () => {
     });
   });
 
-  it('does not expose Google Ads through the active MCP tool list', () => {
-    expect(MCP_TOOLS.some(tool => tool.name === 'stride_get_paid_media')).toBe(false);
+  it('exposes GOOGLE_ADS through the shared read-only MCP paid-media tool', () => {
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_paid_media');
+    expect(tool).toBeTruthy();
+    const schema = tool!.inputSchema as {
+      properties?: { provider?: { enum?: string[] }; level?: { enum?: string[] } };
+    };
+    expect(schema.properties?.provider?.enum).toContain('GOOGLE_ADS');
+    expect(schema.properties?.level?.enum).toEqual(['CAMPAIGN', 'GROUP', 'AD', 'CREATIVE']);
+    expect(tool!.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+    });
   });
 });

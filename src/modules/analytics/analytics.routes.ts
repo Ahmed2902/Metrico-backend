@@ -2,14 +2,25 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import { adExposureController } from './ad-exposure.controller.js';
+import { advertisingDailyController } from './advertising-daily.controller.js';
 import { analyticsController } from './analytics.controller.js';
 import { collectionDetailController } from './collection-detail.controller.js';
+import { dashboardController } from './dashboard.controller.js';
+import { performanceAnalyticsController } from './performance-analytics.controller.js';
 import { productDetailSupportController } from './product-detail-support.controller.js';
 import { productLeaderboardController } from './product-leaderboard.controller.js';
+import { reportController } from './report.controller.js';
+import { tiktokMonitorController } from './tiktok-monitor.controller.js';
+import { unifiedAnalyticsController } from './unified-analytics.controller.js';
 
 export const analyticsRouter = Router({ mergeParams: true });
 analyticsRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
 
+analyticsRouter.get('/dashboard', dashboardController.read);
+analyticsRouter.get('/report', reportController.read);
+analyticsRouter.get('/overview', analyticsController.overview);
+analyticsRouter.get('/performance', performanceAnalyticsController.daily);
 analyticsRouter.get('/products', analyticsController.products);
 analyticsRouter.get('/products/leaderboard', productLeaderboardController.read);
 analyticsRouter.get('/products/images', productDetailSupportController.images);
@@ -19,6 +30,12 @@ analyticsRouter.get(
 );
 analyticsRouter.get('/products/:productId', analyticsController.product);
 // Provider-neutral Product × Ads routes must precede the legacy dynamic route.
+analyticsRouter.get('/product-ads/unified', unifiedAnalyticsController.productAdsList);
+analyticsRouter.get('/product-ads/unified/:productId', unifiedAnalyticsController.productAdsDetail);
+analyticsRouter.get('/product-ads', analyticsController.productAds);
+analyticsRouter.get('/product-ads/:productId', analyticsController.productAdsProduct);
+analyticsRouter.get('/ad-exposure', adExposureController.list);
+analyticsRouter.get('/ad-exposure/:adId', adExposureController.detail);
 analyticsRouter.get('/collections', analyticsController.collections);
 analyticsRouter.get(
   '/collections/:collectionId/performance',
@@ -30,3 +47,22 @@ analyticsRouter.get('/inventory', analyticsController.inventory);
 
 // Frozen provider-neutral frontend contracts. Legacy Meta-shaped surfaces remain available during
 // the staged frontend cutover, but new frontend work should consume these unified endpoints.
+analyticsRouter.get('/unified/home', unifiedAnalyticsController.home);
+analyticsRouter.get('/unified/decisions', unifiedAnalyticsController.decisionList);
+analyticsRouter.get('/unified/data-quality', unifiedAnalyticsController.dataQuality);
+analyticsRouter.get('/advertising/unified', unifiedAnalyticsController.advertisingOverview);
+analyticsRouter.get('/advertising/unified/daily', advertisingDailyController.read);
+analyticsRouter.get('/advertising/unified/campaigns', unifiedAnalyticsController.campaigns);
+analyticsRouter.get('/advertising/unified/groups', unifiedAnalyticsController.groups);
+analyticsRouter.get('/advertising/unified/ads', unifiedAnalyticsController.ads);
+analyticsRouter.get('/advertising/unified/creatives', unifiedAnalyticsController.creatives);
+analyticsRouter.get('/advertising', analyticsController.advertising);
+analyticsRouter.get('/tiktok-monitor', tiktokMonitorController.read);
+analyticsRouter.get('/campaigns', analyticsController.campaigns);
+analyticsRouter.get('/campaigns/:campaignId', analyticsController.campaign);
+analyticsRouter.get('/adsets', analyticsController.adSets);
+analyticsRouter.get('/adsets/:adSetId', analyticsController.adSet);
+analyticsRouter.get('/ads', analyticsController.ads);
+analyticsRouter.get('/ads/:adId', analyticsController.ad);
+analyticsRouter.get('/creatives', analyticsController.creatives);
+analyticsRouter.get('/creatives/:creativeId', analyticsController.creative);

@@ -460,7 +460,37 @@ describe('Unified Product × Ads mixed provider conversion evidence', () => {
     );
   });
 
-  it('retires Product × Ads from the active MCP surface', async () => {
-    await expect(new McpToolExecutor().call(storeId, 'stride_get_product_ads', {})).rejects.toThrow('retired');
+  it('returns the same fail-closed Product × Ads evidence through MCP', async () => {
+    const { intelligence } = fixture('MIXED');
+    const reads = {
+      productAdsList: vi.fn(
+        async (
+          requestedStoreId: string,
+          input: { provider?: 'ALL' | 'META' | 'TIKTOK' | 'GOOGLE_ADS'; days?: number; page?: number; limit?: number },
+        ) =>
+          intelligence.list(
+            requestedStoreId,
+            {
+              provider: input.provider ?? 'ALL',
+              days: input.days ?? 30,
+              page: input.page ?? 1,
+              limit: input.limit ?? 50,
+            },
+            now,
+          ),
+      ),
+    };
+    const executor = new McpToolExecutor(reads as never, {} as never);
+
+    const payload = (await executor.call(storeId, 'stride_get_product_ads', {
+      action: 'list',
+      provider: 'ALL',
+      days: 30,
+      page: 1,
+      limit: 10,
+    })) as Awaited<ReturnType<UnifiedProductAdsIntelligenceService['list']>>;
+
+    assertMixedAdvertising(payload.items[0]!.current.advertising);
+    expect(reads.productAdsList).toHaveBeenCalledTimes(1);
   });
 });
