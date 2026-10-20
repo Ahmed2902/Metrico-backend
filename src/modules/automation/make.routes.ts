@@ -40,9 +40,11 @@ makeMetaRouter.post(
   '/http-poc',
   requireRole('OWNER', 'ADMIN'),
   rateLimit({
-    name: 'make-http-poc',
-    max: 3,
-    windowMs: 3_600_000,
+    // Keep the development A/B test throttled without blocking the A → B → A smoke test.
+    // A new bucket name prevents the previous 3/hour Redis cooldown from persisting.
+    name: 'make-http-poc-v2',
+    max: 12,
+    windowMs: 600_000,
     key: (req) => req.context.storeId!,
     skip: () => env.NODE_ENV === 'test',
   }),
