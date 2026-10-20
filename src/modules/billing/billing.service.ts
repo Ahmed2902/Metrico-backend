@@ -19,10 +19,7 @@ import {
 export { V1_TRIAL_DAYS } from './billing.catalog.js';
 export type { V1AdProvider, V1BillingPlan } from './billing.catalog.js';
 export type V1Entitlement =
-  | 'MULTI_AD_CHANNEL'
-  | 'CROSS_CHANNEL_INTELLIGENCE'
-  | 'VISITOR_JOURNEYS'
-  | 'ADVANCED_ATTRIBUTION';
+  'MULTI_AD_CHANNEL' | 'CROSS_CHANNEL_INTELLIGENCE' | 'VISITOR_JOURNEYS' | 'ADVANCED_ATTRIBUTION';
 
 const planCatalog = STRIDE_PLAN_CATALOG;
 
@@ -116,15 +113,14 @@ export class BillingService {
 
       if (shouldVerify) {
         try {
-          subscription = await this.verifyShopifySubscription(
-            storeId,
-            now,
-            options.fresh === true,
-          );
+          subscription = await this.verifyShopifySubscription(storeId, now, options.fresh === true);
         } catch (error) {
-          if (error instanceof AppError && (
-            error.code === 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH' || error.code === 'SHOPIFY_PLAN_UNRECOGNIZED'
-          )) throw error;
+          if (
+            error instanceof AppError &&
+            (error.code === 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH' ||
+              error.code === 'SHOPIFY_PLAN_UNRECOGNIZED')
+          )
+            throw error;
           if (options.failOnVerificationError || !subscription.lastVerifiedAt) throw error;
           verificationStale = true;
           logger.warn(
@@ -147,7 +143,8 @@ export class BillingService {
       return {
         mode: 'INTERNAL_TRIAL' as const,
         url: null,
-        message: 'Shopify App Pricing is not enabled yet. This store is using the pre-launch internal trial.',
+        message:
+          'Shopify App Pricing is not enabled yet. This store is using the pre-launch internal trial.',
       };
     }
 
@@ -219,7 +216,10 @@ export class BillingService {
     const current = await prisma.storeSubscription.findUnique({ where: { storeId } });
     if (!current) throw new AppError('Subscription not found', 404, 'SUBSCRIPTION_NOT_FOUND');
     if (current.essentialsAdProvider && current.essentialsAdProvider !== provider) {
-      throw await this.adChannelLimitError(storeId, provider, [current.essentialsAdProvider, provider]);
+      throw await this.adChannelLimitError(storeId, provider, [
+        current.essentialsAdProvider,
+        provider,
+      ]);
     }
     if (!current.essentialsAdProvider) {
       await prisma.storeSubscription.update({
@@ -236,11 +236,15 @@ export class BillingService {
 
     if (this.appPricing.isEnabled()) {
       const store = await prisma.store.findUnique({
-        where: { id: storeId }, select: { shopifyConnection: { select: { status: true } } },
+        where: { id: storeId },
+        select: { shopifyConnection: { select: { status: true } } },
       });
       if (store?.shopifyConnection?.status !== 'ACTIVE') {
-        throw new AppError('Reopen the installed Metrico app from Shopify Admin.',
-          402, 'SHOPIFY_INSTALL_REQUIRED');
+        throw new AppError(
+          'Reopen the installed Metrico app from Shopify Admin.',
+          402,
+          'SHOPIFY_INSTALL_REQUIRED',
+        );
       }
       if (billing.verification.stale || billing.provider !== 'SHOPIFY') {
         billing = await this.read(storeId, now, {
@@ -275,17 +279,12 @@ export class BillingService {
           : billing.entitlements.advancedAttribution;
     if (!allowed) {
       const portal = await this.portal(storeId);
-      throw new AppError(
-        'This feature requires the Pro plan.',
-        403,
-        'PLAN_UPGRADE_REQUIRED',
-        {
-          entitlement,
-          currentPlan: billing.effectivePlan,
-          requiredPlan: 'PRO',
-          planSelectionUrl: portal.url,
-        },
-      );
+      throw new AppError('This feature requires the Pro plan.', 403, 'PLAN_UPGRADE_REQUIRED', {
+        entitlement,
+        currentPlan: billing.effectivePlan,
+        requiredPlan: 'PRO',
+        planSelectionUrl: portal.url,
+      });
     }
     return billing;
   }
@@ -359,7 +358,8 @@ export class BillingService {
     now: Date,
   ) {
     return (
-      subscription.provider !== 'SHOPIFY' || !subscription.lastVerifiedAt ||
+      subscription.provider !== 'SHOPIFY' ||
+      !subscription.lastVerifiedAt ||
       now.getTime() - subscription.lastVerifiedAt.getTime() >=
         env.SHOPIFY_BILLING_VERIFY_TTL_SECONDS * 1000
     );
@@ -380,7 +380,8 @@ export class BillingService {
       subscription.status === 'ACTIVE' &&
       subscription.trialEndsAt > now;
     const trialActive = internalTrialActive || shopifyTrialActive;
-    const paidActive = subscription.status === 'ACTIVE' &&
+    const paidActive =
+      subscription.status === 'ACTIVE' &&
       (!this.appPricing.isEnabled() || subscription.provider === 'SHOPIFY');
     const effectivePlan: V1BillingPlan = trialActive ? 'PRO' : subscription.selectedPlan;
     const plan = planCatalog[effectivePlan];
@@ -439,6 +440,7 @@ export class BillingService {
       where: { id: storeId },
       select: {
         metaConnection: { select: { status: true } },
+        windsorMetaConnection: { select: { authorizedAt: true, accountId: true } },
         tiktokConnection: { select: { status: true } },
         googleAdsConnection: { select: { status: true } },
       },
@@ -446,7 +448,11 @@ export class BillingService {
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
 
     const connected: V1AdProvider[] = [];
-    if (isConnected(store.metaConnection?.status)) connected.push('META');
+    if (
+      isConnected(store.metaConnection?.status) ||
+      (store.windsorMetaConnection?.authorizedAt && store.windsorMetaConnection.accountId)
+    )
+      connected.push('META');
     if (isConnected(store.tiktokConnection?.status)) connected.push('TIKTOK');
     if (isConnected(store.googleAdsConnection?.status)) connected.push('GOOGLE_ADS');
     return connected;
@@ -479,29 +485,47 @@ export class BillingService {
   ) {
     const store = await prisma.store.findUnique({
       where: { id: storeId },
-      select: { shopifyShopId: true, myshopifyDomain: true, shopifyConnection: { select: { status: true, installedAt: true } } },
+      select: {
+        shopifyShopId: true,
+        myshopifyDomain: true,
+        shopifyConnection: { select: { status: true, installedAt: true } },
+      },
     });
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
 
     // Every result belongs to the connection generation read before the provider call.
     // Fence negative and invalid-contract writes as well as successful grants.
-    const verificationWhere = { storeId, lastVerifiedAt: current.lastVerifiedAt, store: { shopifyConnection: { is:
-      store.shopifyConnection ? {
-        status: store.shopifyConnection.status, installedAt: store.shopifyConnection.installedAt,
-      } : null,
-    } } };
+    const verificationWhere = {
+      storeId,
+      lastVerifiedAt: current.lastVerifiedAt,
+      store: {
+        shopifyConnection: {
+          is: store.shopifyConnection
+            ? {
+                status: store.shopifyConnection.status,
+                installedAt: store.shopifyConnection.installedAt,
+              }
+            : null,
+        },
+      },
+    };
 
-    const remote = store.shopifyConnection?.status === 'ACTIVE'
-      ? await this.appPricing.activeSubscription(store.shopifyShopId) : null;
+    const remote =
+      store.shopifyConnection?.status === 'ACTIVE'
+        ? await this.appPricing.activeSubscription(store.shopifyShopId)
+        : null;
     if (!remote) {
       return prisma.storeSubscription.update({
         where: verificationWhere,
         data: {
           provider: 'SHOPIFY',
-          status: current.provider === 'SHOPIFY' && current.status === 'ACTIVE' ? 'CANCELED' : 'EXPIRED',
+          status:
+            current.provider === 'SHOPIFY' && current.status === 'ACTIVE' ? 'CANCELED' : 'EXPIRED',
           currentPeriodEndsAt: null,
           canceledAt:
-            current.provider === 'SHOPIFY' && current.status === 'ACTIVE' ? now : current.canceledAt,
+            current.provider === 'SHOPIFY' && current.status === 'ACTIVE'
+              ? now
+              : current.canceledAt,
           shopifyAppSubscriptionId: null,
           shopifyPlanHandle: null,
           cancelAtEndOfCycle: false,
@@ -512,26 +536,39 @@ export class BillingService {
 
     let selectedPlan: V1BillingPlan;
     try {
-      if (remote.shop.id !== store.shopifyShopId ||
-          remote.shop.myshopifyDomain.toLowerCase() !== store.myshopifyDomain.toLowerCase()) {
-        throw new AppError('Shopify billing returned a contract for a different store.',
-          503, 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH');
+      if (
+        remote.shop.id !== store.shopifyShopId ||
+        remote.shop.myshopifyDomain.toLowerCase() !== store.myshopifyDomain.toLowerCase()
+      ) {
+        throw new AppError(
+          'Shopify billing returned a contract for a different store.',
+          503,
+          'SHOPIFY_PLAN_CONFIGURATION_MISMATCH',
+        );
       }
       // Shopify App Pricing creates zero-dollar contracts on eligible Partner development
       // stores. Never infer this exemption from a browser flag or the zero price itself.
       const isDevelopmentStore = remote.items.some((item) => moneyCents(item.price.amount) === 0)
-        ? await this.verifyDevelopmentStore(storeId, store.shopifyShopId) : false;
+        ? await this.verifyDevelopmentStore(storeId, store.shopifyShopId)
+        : false;
       selectedPlan = this.planFromRemote(remote, isDevelopmentStore);
     } catch (error) {
-      if (error instanceof AppError && (
-        error.code === 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH' || error.code === 'SHOPIFY_PLAN_UNRECOGNIZED'
-      )) {
+      if (
+        error instanceof AppError &&
+        (error.code === 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH' ||
+          error.code === 'SHOPIFY_PLAN_UNRECOGNIZED')
+      ) {
         // A deterministic invalid contract must revoke the cached grant even when a scheduled
         // reconciliation is the caller. Transient Partner API errors keep their existing policy.
         await prisma.storeSubscription.update({
           where: verificationWhere,
-          data: { provider: 'SHOPIFY', status: 'EXPIRED', trialEndsAt: now,
-            currentPeriodEndsAt: null, lastVerifiedAt: now },
+          data: {
+            provider: 'SHOPIFY',
+            status: 'EXPIRED',
+            trialEndsAt: now,
+            currentPeriodEndsAt: null,
+            lastVerifiedAt: now,
+          },
         });
       }
       throw error;
@@ -574,7 +611,10 @@ export class BillingService {
     return this.remotePlanItem(remote)?.handle ?? null;
   }
 
-  private planFromRemote(remote: ShopifyAppPricingSubscription, isDevelopmentStore = false): V1BillingPlan {
+  private planFromRemote(
+    remote: ShopifyAppPricingSubscription,
+    isDevelopmentStore = false,
+  ): V1BillingPlan {
     const item = this.remotePlanItem(remote);
     const handles = this.appPricing.planHandles();
     const selectedPlan: V1BillingPlan | null =

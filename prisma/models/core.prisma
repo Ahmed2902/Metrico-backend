@@ -182,6 +182,8 @@ model StoreSubscription {
 
 model Store {
   makeMetaConnection MakeMetaConnection?
+  windsorMetaConnection WindsorMetaConnection?
+  windsorMetaFacts WindsorMetaFact[]
   makeMetaFacts MakeMetaFact[]
   makeMetaBudgets MakeMetaBudget[]
   automationMetaConnection AutomationMetaConnection?
@@ -246,3 +248,4 @@ model Store {
   storefrontAttributionRollup     StorefrontAttributionRollupState?
   recommendationLifecycles        RecommendationLifecycle[]
 }
+

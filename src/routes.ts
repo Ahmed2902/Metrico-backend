@@ -5,6 +5,7 @@ import { metaRouter, metaStoreRouter } from './modules/meta/meta.routes.js';
 import { tiktokRouter, tiktokStoreRouter } from './modules/tiktok/tiktok.routes.js';
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
 import { makeMetaRouter } from './modules/automation/make.routes.js';
+import { windsorMetaRouter } from './modules/automation/windsor.routes.js';
 import {
   metaImportIngressRouter,
   metaImportStoreRouter,
@@ -49,6 +50,7 @@ router.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
 router.use('/v1/stores/:storeId/commerce', commerceRouter);
 router.use('/v1/stores/:storeId/automation/meta-insights', metaImportStoreRouter);
 router.use('/v1/stores/:storeId/automation/make-meta', makeMetaRouter);
+router.use('/v1/stores/:storeId/automation/windsor-meta', windsorMetaRouter);
 router.use('/v1/automation/meta-insights', metaImportIngressRouter);
 router.use('/v1/integrations/meta', metaRouter);
 router.use('/v1/integrations/tiktok', tiktokRouter);

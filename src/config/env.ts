@@ -4,7 +4,10 @@ import { assertShopifyProductionConfig } from './shopify-production.js';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  CONVERSION_DELIVERY_ENABLED: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
+  CONVERSION_DELIVERY_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
   LEGACY_MERCHANT_AUTH_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
@@ -116,10 +119,17 @@ const envSchema = z.object({
   PIXEL_COLLECTOR_PROXY_MODE: z.enum(['express', 'azure-container-apps']).default('express'),
   PIXEL_RAW_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(90),
   // Optional, isolated test. The opaque Make webhook URL stays server-side.
+  WINDSOR_API_KEY: z.string().trim().min(16).max(512).optional(),
   MAKE_HTTP_POC_WEBHOOK_URL: z.string().url().optional(),
   MAKE_HTTP_POC_STORE_ID: z.string().uuid().optional(),
-  MAKE_HTTP_POC_ACCOUNT_A_ID: z.string().regex(/^(?:act_)?\d{5,30}$/).optional(),
-  MAKE_HTTP_POC_ACCOUNT_B_ID: z.string().regex(/^(?:act_)?\d{5,30}$/).optional(),
+  MAKE_HTTP_POC_ACCOUNT_A_ID: z
+    .string()
+    .regex(/^(?:act_)?\d{5,30}$/)
+    .optional(),
+  MAKE_HTTP_POC_ACCOUNT_B_ID: z
+    .string()
+    .regex(/^(?:act_)?\d{5,30}$/)
+    .optional(),
   // Separate merchant login experiment: Make's Credential Requests v2 API.
   // These credentials belong to the Metrico operator, never a merchant.
   MAKE_MERCHANT_POC_TEAM_ID: z.coerce.number().int().positive().optional(),
