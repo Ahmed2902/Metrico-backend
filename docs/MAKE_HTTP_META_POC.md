@@ -59,7 +59,7 @@ Backend route:
 `POST /v1/stores/:storeId/automation/make-meta/http-poc` with `{"account":"A"}` or `{"account":"B"}` (run).
 
 Both require authenticated store membership and OWNER/ADMIN privileges.
-Runs are limited to 3 per hour per store, use a 25-second HTTP deadline,
+Runs are limited to 12 per 10 minutes per store (a separate Redis bucket from the original 3/hour limit), use a 25-second HTTP deadline,
 disallow redirects, and bound the returned data size and record count. The
 backend returns only a short allowlist of reporting fields; it does not save
 results or link the Make account to a new merchant.
