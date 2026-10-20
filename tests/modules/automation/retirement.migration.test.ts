@@ -18,7 +18,8 @@ it('pauses existing destinations and queues, revokes retired credentials and pre
       INSERT INTO "Store"("id","shopifyShopId","name","myshopifyDomain","currencyCode","ianaTimezone","updatedAt")
       VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','retirement','Test','retirement.myshopify.com','EGP','UTC',now());
       INSERT INTO "ConversionDestination"("id","storeId","provider","externalId","status","configJson","updatedAt")
-      VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','META','pixel','ACTIVE','{"deliveryMode":"LIVE","adAccountId":"111"}',now());
+      VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','META','pixel','ACTIVE','{"deliveryMode":"LIVE","adAccountId":"111"}',now()),
+             ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','META','legacy-null','ACTIVE','null'::jsonb,now());
       INSERT INTO "ConversionDelivery"("id","storeId","destinationId","provider","eventKey","eventName","eventAt","status","updatedAt")
       VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','META','pending','PURCHASE',now(),'RETRY',now()),
              ('dddddddd-dddd-4ddd-8ddd-dddddddddddd','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','META','history','PURCHASE',now(),'DELIVERED',now());
@@ -31,7 +32,11 @@ it('pauses existing destinations and queues, revokes retired credentials and pre
     await db.exec(migration);
     await db.exec(migration); // Safe to replay; historical outcomes remain unchanged.
     expect(
-      (await db.query('SELECT "status", "configJson" FROM "ConversionDestination"')).rows,
+      (
+        await db.query(
+          `SELECT "status", "configJson" FROM "ConversionDestination" WHERE "externalId"='pixel'`,
+        )
+      ).rows,
     ).toEqual([{ status: 'DISABLED', configJson: { deliveryMode: 'PAUSED', adAccountId: '111' } }]);
     expect(
       (
@@ -57,6 +62,13 @@ it('pauses existing destinations and queues, revokes retired credentials and pre
         funnelEvents: false,
       },
     ]);
+    expect(
+      (
+        await db.query(
+          `SELECT "configJson" FROM "ConversionDestination" WHERE "externalId"='legacy-null'`,
+        )
+      ).rows,
+    ).toEqual([{ configJson: { deliveryMode: 'PAUSED' } }]);
     expect((await db.query('SELECT "metrics" FROM "MakeMetaFact"')).rows).toEqual([
       { metrics: { spend: '12.30' } },
     ]);

@@ -2,7 +2,7 @@
 BEGIN;
 UPDATE "ConversionDestination"
 SET "status" = 'DISABLED',
-    "configJson" = jsonb_set(COALESCE("configJson", '{}'::jsonb), '{deliveryMode}', '"PAUSED"'::jsonb),
+    "configJson" = jsonb_set(CASE WHEN jsonb_typeof("configJson") = 'object' THEN "configJson" ELSE '{}'::jsonb END, '{deliveryMode}', '"PAUSED"'::jsonb),
     "updatedAt" = now()
 WHERE "status" = 'ACTIVE';
 
