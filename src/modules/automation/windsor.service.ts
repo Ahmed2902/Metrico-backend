@@ -86,10 +86,23 @@ export class WindsorMetaService {
       lastError: null,
       lastSyncAt: null,
     };
-    await prisma.windsorMetaConnection.upsert({
-      where: { storeId },
-      create: { storeId, ...data },
-      update: data,
+    await prisma.$transaction(async (tx) => {
+      // The provider call can outlive a Shopify uninstall. Lock/recheck the
+      // installation before storing the new session; later uninstalls acquire
+      // the same parent row and the revocation trigger clears this binding.
+      const active = await tx.$queryRaw<Array<{ storeId: string }>>`
+        SELECT "storeId" FROM "ShopifyConnection" WHERE "storeId"=${storeId}::uuid AND "status"='ACTIVE' FOR SHARE`;
+      if (!active.length)
+        throw new AppError(
+          'Reconnect Shopify before using Windsor.',
+          403,
+          'SHOPIFY_INSTALL_REQUIRED',
+        );
+      await tx.windsorMetaConnection.upsert({
+        where: { storeId },
+        create: { storeId, ...data },
+        update: data,
+      });
     });
     return { authorizationUrl: link.url, ...(await this.status(storeId)) };
   }

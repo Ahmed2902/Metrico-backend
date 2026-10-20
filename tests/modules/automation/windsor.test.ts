@@ -28,6 +28,25 @@ const row = {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Windsor merchant boundaries', () => {
+  it('does not recreate a session when Shopify is uninstalled during authorization', async () => {
+    const service = new WindsorMetaService();
+    vi.spyOn(service, 'requireAccess').mockResolvedValue();
+    vi.spyOn(service, 'client').mockReturnValue({
+      authorize: async () => ({ url: `https://onboard.windsor.ai/?access_token=${token}`, token }),
+    } as WindsorClient);
+    const upsert = vi.fn();
+    vi.spyOn(prisma, '$transaction').mockImplementation(
+      async (run) =>
+        (run as (tx: unknown) => Promise<unknown>)({
+          $queryRaw: async () => [],
+          windsorMetaConnection: { upsert },
+        }) as never,
+    );
+    await expect(service.authorize('store-a')).rejects.toMatchObject({
+      code: 'SHOPIFY_INSTALL_REQUIRED',
+    });
+    expect(upsert).not.toHaveBeenCalled();
+  });
   it('accepts only a Windsor HTTPS link with a correlation token', () => {
     expect(
       parseAuthorization({ url: `https://onboard.windsor.ai/token-login?access_token=${token}` })
