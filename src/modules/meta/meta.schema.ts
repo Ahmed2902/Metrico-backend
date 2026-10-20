@@ -1,39 +1,5 @@
 import { z } from 'zod';
 
-export const metaManualTokenSchema = z
-  .object({
-    accessToken: z
-      .string()
-      .trim()
-      .min(8)
-      .max(4096)
-      .regex(/^[^\s]+$/),
-    appId: z.string().trim().regex(/^\d+$/).max(64),
-    appSecret: z
-      .string()
-      .trim()
-      .regex(/^[a-fA-F0-9]{32}$/),
-  })
-  .strict();
-
-export const metaManualCapiSchema = z
-  .object({
-    accessToken: z
-      .string()
-      .trim()
-      .min(8)
-      .max(4096)
-      .regex(/^[^\s]+$/),
-    datasetId: z.string().trim().regex(/^\d+$/).max(64),
-    testEventCode: z
-      .string()
-      .trim()
-      .min(1)
-      .max(255)
-      .regex(/^[A-Za-z0-9_-]+$/),
-  })
-  .strict();
-
 export const metaCallbackSchema = z.object({
   code: z.string().min(1),
   state: z.string().min(1),

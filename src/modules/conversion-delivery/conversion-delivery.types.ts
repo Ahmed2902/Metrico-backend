@@ -10,7 +10,7 @@ export const GOOGLE_DATA_MANAGER_SCOPE = 'https://www.googleapis.com/auth/datama
 
 export type GoogleConsentMode = 'ACCOUNT_DEFAULT' | 'GRANTED';
 export type ConversionAuthSource =
-  'META_CONNECTION' | 'GOOGLE_ADS_CONNECTION' | 'TIKTOK_CONNECTION' | 'MAKE_CONNECTION';
+  'META_CONNECTION' | 'GOOGLE_ADS_CONNECTION' | 'TIKTOK_CONNECTION';
 
 export type ConversionDestinationConfig = {
   deliveryMode?: 'LIVE' | 'SHADOW' | 'PAUSED';

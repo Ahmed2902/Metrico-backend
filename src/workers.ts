@@ -1,14 +1,10 @@
 import { commerceService } from './modules/commerce/commerce.service.js';
-import { makeMetaService } from './modules/automation/make.service.js';
 import { windsorMetaService } from './modules/automation/windsor.service.js';
-import { enqueueFunnelEvents } from './modules/conversion-delivery/funnel.repository.js';
-import { reportDeliveryAlerts } from './modules/conversion-delivery/dispatch-control.js';
 import { logger } from './lib/logger.js';
 import { PollingWorker } from './lib/polling-worker.js';
 import { advertisingReconciliationService } from './modules/advertising/reconciliation/advertising-reconciliation.service.js';
 import { authEmailDeliveryService } from './modules/auth/auth.email-delivery.js';
 import { billingReconciliationService } from './modules/billing/billing-reconciliation.service.js';
-import { conversionDeliveryService } from './modules/conversion-delivery/conversion-delivery.service.js';
 import { pixelAttributionService } from './modules/pixel/attribution/pixel-attribution.service.js';
 import { pixelBehaviorService } from './modules/pixel/behavior/pixel-behavior.service.js';
 import { pixelJourneyService } from './modules/pixel/journey/pixel-journey.service.js';
@@ -95,30 +91,6 @@ const pixelJourneyWorker = new PollingWorker(
   'Metrico Pixel journey reconciliation failed',
 );
 
-const conversionEnqueueWorker = new PollingWorker(
-  30_000,
-  async () => {
-    await enqueueFunnelEvents(200);
-    const result = await conversionDeliveryService.enqueuePurchases(500);
-    if (result.enqueued > 0) {
-      logger.info(result, 'Queued Shopify-backed server-side purchase conversions');
-    }
-  },
-  'Server-side conversion enqueue failed',
-);
-
-const conversionDeliveryWorker = new PollingWorker(
-  2_000,
-  async () => {
-    const result = await conversionDeliveryService.processDue(25);
-    await reportDeliveryAlerts();
-    if (result.claimed > 0) {
-      logger.info(result, 'Processed server-side conversion delivery batch');
-    }
-  },
-  'Server-side conversion delivery failed',
-);
-
 const pixelBehaviorWorker = new PollingWorker(
   30_000,
   async () => {
@@ -176,14 +148,6 @@ const commerceWorker = new PollingWorker(
   'Commerce evaluation failed',
 );
 
-const makeReportingWorker = new PollingWorker(
-  60_000,
-  async () => {
-    await makeMetaService.processDue();
-  },
-  'Make reporting worker failed',
-);
-
 const workers = [
   new PollingWorker(
     60_000,
@@ -191,7 +155,6 @@ const workers = [
     'Windsor reporting worker failed',
   ),
   commerceWorker,
-  makeReportingWorker,
   shopifyManualSyncWorker,
   shopifyWebhookWorker,
   tiktokWebhookWorker,
@@ -200,8 +163,6 @@ const workers = [
   reconciliationWorker,
   advertisingReconciliationWorker,
   pixelJourneyWorker,
-  conversionEnqueueWorker,
-  conversionDeliveryWorker,
   pixelBehaviorWorker,
   pixelAttributionWorker,
   pixelRetentionWorker,

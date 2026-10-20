@@ -8,45 +8,33 @@ const ATTRIBUTION_INVALIDATION_WINDOW_MS = 32 * 86_400_000;
 
 export class PixelRepository {
   async permitsNativeAdvertisingCapture(storeId: string) {
-    const destination = await prisma.conversionDestination.findFirst({
+    // First-party attribution depends on an authorized reporting connection,
+    // not on an enabled CAPI destination.
+    const connection = await prisma.store.findFirst({
       where: {
-        storeId,
-        status: 'ACTIVE',
-        provider: { in: ['META', 'TIKTOK'] },
-        store: { shopifyConnection: { is: { status: 'ACTIVE' } } },
-        AND: [
-          { configJson: { path: ['deliveryMode'], equals: 'LIVE' } },
-          {
-            OR: [
-              { configJson: { path: ['authSource'], equals: 'META_CONNECTION' } },
-              { configJson: { path: ['authSource'], equals: 'TIKTOK_CONNECTION' } },
-              { accessTokenCiphertext: { not: null } },
-            ],
-          },
+        id: storeId,
+        shopifyConnection: { is: { status: 'ACTIVE' } },
+        OR: [
+          { metaConnection: { is: { status: 'ACTIVE' } } },
+          { tiktokConnection: { is: { status: 'ACTIVE' } } },
         ],
       },
       select: { id: true },
     });
-    return Boolean(destination);
+    return Boolean(connection);
   }
 
-  async permitsMakeAdvertisingCapture(storeId: string) {
-    const c = await prisma.makeMetaConnection.findUnique({
+  async permitsWindsorAdvertisingCapture(storeId: string) {
+    const c = await prisma.windsorMetaConnection.findUnique({
       where: { storeId },
       select: {
-        apiTokenCiphertext: true,
-        verifiedAt: true,
-        capiTestedAt: true,
-        capiEnabled: true,
+        authorizedAt: true,
+        accountId: true,
         store: { select: { shopifyConnection: { select: { status: true } } } },
       },
     });
     return Boolean(
-      c?.apiTokenCiphertext &&
-      c.verifiedAt &&
-      c.capiTestedAt &&
-      c.capiEnabled &&
-      c.store.shopifyConnection?.status === 'ACTIVE',
+      c?.authorizedAt && c.accountId && c.store.shopifyConnection?.status === 'ACTIVE',
     );
   }
   findInstallationByStoreId(storeId: string) {

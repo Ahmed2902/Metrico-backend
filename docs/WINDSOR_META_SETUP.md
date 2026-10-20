@@ -1,8 +1,6 @@
 # Meta insights through Windsor
 
-This adds Windsor as a separate Meta reporting source. Native Meta/TikTok, Make,
-webhooks, storefront UTMs/click IDs and conversion delivery are retained. Windsor
-does not send CAPI events in this integration.
+This adds Windsor as a separate Meta reporting source. Native Meta/TikTok reporting, Shopify webhooks and storefront UTMs/click IDs are retained. Make and manual test endpoints have been removed. Conversion delivery is locked off on the backend, including all provider sends, queue processing and browser dispatch instructions.
 
 ## Operator setup
 
@@ -48,7 +46,7 @@ before being saved in a transaction. Empty results preserve historical rows.
 
 Campaign/ad set/ad views use `/app/ads?source=windsor`, preserving the source and
 account scope in hierarchy links. No Windsor rows are silently relabeled native
-Meta or merged into Make reports. Disconnecting stops Metrico's imports without
+Meta or merged into retired transport reports. Disconnecting stops Metrico's imports without
 revoking a provider account that another store might legitimately use.
 Shopify uninstall revokes this store's Windsor binding via a database trigger.
 

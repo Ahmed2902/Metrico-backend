@@ -23,7 +23,7 @@ function buildService(input?: {
   const installation = input?.installation === undefined ? null : input.installation;
 
   const repository = {
-    permitsMakeAdvertisingCapture: vi.fn().mockResolvedValue(true),
+    permitsWindsorAdvertisingCapture: vi.fn().mockResolvedValue(true),
     permitsNativeAdvertisingCapture: vi.fn().mockResolvedValue(false),
     beginDisconnect: vi.fn().mockResolvedValue(undefined),
     finishDisconnect: vi.fn().mockResolvedValue(undefined),
@@ -612,15 +612,15 @@ describe('permitted independent network matching', () => {
       vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!.browserMatchCiphertext,
     ).toBeNull();
   });
-  it('requires this installation’s native or Make sharing setup and keeps UTMs without either', async () => {
+  it('requires this installation’s native or Windsor connection and keeps UTMs without either', async () => {
     const { service, repository } = ready();
-    vi.mocked(repository.permitsMakeAdvertisingCapture).mockResolvedValue(false);
+    vi.mocked(repository.permitsWindsorAdvertisingCapture).mockResolvedValue(false);
     const batch = data(true);
     batch.events[0]!.pageUrl =
       'https://shop.example/?utm_source=meta&utm_medium=paid&utm_campaign=launch&utm_content=video&utm_term=shirt&fbclid=private-click';
     await service.ingest(batch, { clientIp: '8.8.4.4' });
     const row = vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!;
-    expect(repository.permitsMakeAdvertisingCapture).toHaveBeenCalledWith(storeId);
+    expect(repository.permitsWindsorAdvertisingCapture).toHaveBeenCalledWith(storeId);
     expect(row).toMatchObject({
       adSharingAllowed: false,
       browserMatchCiphertext: null,
@@ -632,9 +632,9 @@ describe('permitted independent network matching', () => {
       utmTerm: 'shirt',
     });
   });
-  it('retains consented matching for native Meta/TikTok destinations without requiring Make', async () => {
+  it('retains consented matching for native Meta/TikTok destinations without requiring Windsor', async () => {
     const { service, repository } = ready();
-    vi.mocked(repository.permitsMakeAdvertisingCapture).mockResolvedValue(false);
+    vi.mocked(repository.permitsWindsorAdvertisingCapture).mockResolvedValue(false);
     vi.mocked(repository.permitsNativeAdvertisingCapture).mockResolvedValue(true);
     await service.ingest(data(true), { clientIp: '8.8.4.4' });
     const row = vi.mocked(repository.insertEvents).mock.calls[0]![1][0]!;

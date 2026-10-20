@@ -1,3 +1,8 @@
+// Exercise retained delivery algorithms independently of the production release lock.
+vi.mock('../../../src/modules/conversion-delivery/release-policy.js', () => ({
+  CAPI_ENABLED: true,
+  requireCapiEnabled: () => {},
+}));
 import { encryptSecret } from '../../../src/modules/integrations/integration.utils.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import {
@@ -468,14 +473,22 @@ db('separate provider reauthorization from shopper consent', () => {
     const f = await fixture();
     const repo = new ConversionDeliveryRepository();
     vi.spyOn(prisma.metaConnection, 'findUnique').mockResolvedValue({
-      status: 'DISCONNECTED', scopes: [], selectedAdAccountIds: [],
+      status: 'DISCONNECTED',
+      scopes: [],
+      selectedAdAccountIds: [],
     } as never);
-    expect(await repo.hasAdvertisingConsent({ ...f.claim, reportConnectionFailure: true })).toBe(true);
+    expect(await repo.hasAdvertisingConsent({ ...f.claim, reportConnectionFailure: true })).toBe(
+      true,
+    );
     await new PixelRepository().withdrawAdvertisingConsent(
-      f.store.id, { anonymousVisitorId: 'same-visitor' }, new Date(f.now.getTime() + 1000),
+      f.store.id,
+      { anonymousVisitorId: 'same-visitor' },
+      new Date(f.now.getTime() + 1000),
       new Date(Date.now() + 40 * 86400_000),
     );
-    expect(await repo.hasAdvertisingConsent({ ...f.claim, reportConnectionFailure: true })).toBe(false);
+    expect(await repo.hasAdvertisingConsent({ ...f.claim, reportConnectionFailure: true })).toBe(
+      false,
+    );
   });
 
   it('reports a recoverable connection problem for retained permission, while withdrawal still wins', async () => {

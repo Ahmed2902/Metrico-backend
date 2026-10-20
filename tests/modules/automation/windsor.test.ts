@@ -9,8 +9,8 @@ import { prisma } from '../../../src/lib/prisma.js';
 import { WindsorMetaService } from '../../../src/modules/automation/windsor.service.js';
 import {
   WindsorMetaReadService,
-  makeInsightQuery,
-} from '../../../src/modules/automation/make.read.js';
+  windsorInsightQuery,
+} from '../../../src/modules/automation/windsor.read.js';
 
 const token = 'a-merchant-specific-authorization-token';
 const row = {
@@ -233,7 +233,7 @@ describe('Windsor merchant boundaries', () => {
     expect(JSON.stringify(result)).not.toMatch(/encrypted-secret|secret-hash|authorizationToken/);
     expect(result.capiSupported).toBe(false);
   });
-  it('reads Windsor facts for this store without mixing native or Make rows', async () => {
+  it('reads Windsor facts for this store without mixing native or retired automation rows', async () => {
     vi.spyOn(prisma.windsorMetaConnection, 'findUnique').mockResolvedValue({
       accountId: '111',
       reportingEnabled: true,
@@ -242,10 +242,10 @@ describe('Windsor merchant boundaries', () => {
       { accountId: '111', currency: 'EGP', _max: { reportDate: new Date('2026-10-19') } },
     ] as never);
     const read = vi.spyOn(prisma.windsorMetaFact, 'findMany').mockResolvedValue([]);
-    const make = vi.spyOn(prisma.makeMetaFact, 'findMany');
+    const make = vi.spyOn(prisma.retiredAutomationFact, 'findMany');
     const result = await new WindsorMetaReadService().insights(
       'store-a',
-      makeInsightQuery.parse({}),
+      windsorInsightQuery.parse({}),
     );
     expect(result.source).toBe('META_VIA_WINDSOR');
     expect(result.summary.spend).toBeNull();
@@ -258,7 +258,7 @@ describe('Windsor merchant boundaries', () => {
     await expect(
       new WindsorMetaReadService().insights(
         'store-a',
-        makeInsightQuery.parse({ accountId: '222' }),
+        windsorInsightQuery.parse({ accountId: '222' }),
       ),
     ).rejects.toThrow();
   });

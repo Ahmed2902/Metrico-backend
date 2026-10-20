@@ -1,3 +1,4 @@
+import { CAPI_ENABLED } from './release-policy.js';
 import { loadRoutingSummaries, routingKey } from './source-routing.js';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -14,7 +15,8 @@ type FunnelCursor = { receivedAt: Date; id: string; destinationId: string };
 // a scheduling hint: restart/wrap safely replays candidates using durable uniqueness.
 let sweepCursor: FunnelCursor | null = null;
 
-export async function enqueueFunnelEvents(limit = 200, makeOnly = false) {
+export async function enqueueFunnelEvents(limit = 200) {
+  if (!CAPI_ENABLED) return { enqueued: 0 };
   const selectCandidates = (cursor: FunnelCursor | null) =>
     prisma.$queryRaw<
       Array<{
@@ -33,7 +35,6 @@ export async function enqueueFunnelEvents(limit = 200, makeOnly = false) {
     JOIN "ConversionDestination" dest ON dest."storeId" = e."storeId" AND dest."status" = 'ACTIVE'
       AND dest."provider" IN ('META', 'TIKTOK') AND dest."configJson"->>'funnelEvents' = 'true'
     WHERE (dest."provider" <> 'TIKTOK' OR e."eventName" <> 'PAGE_VIEW')
-      ${makeOnly ? Prisma.sql`AND dest."provider"='META' AND dest."configJson"->>'authSource'='MAKE_CONNECTION'` : Prisma.empty}
       AND e."eventName" IN ('PAGE_VIEW', 'PRODUCT_VIEW', 'ADD_TO_CART', 'BEGIN_CHECKOUT')
       AND e."adSharingAllowed" = TRUE AND e."consentState" IN ('GRANTED', 'NOT_REQUIRED')
       AND e."eventAt" >= conn."installedAt" AND e."eventAt" >= NOW() - INTERVAL '48 hours'

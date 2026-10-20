@@ -1,5 +1,4 @@
 import { disconnectAdvertisingProvider } from '../integrations/provider-disconnect.service.js';
-import { conversionDeliveryService } from '../conversion-delivery/conversion-delivery.service.js';
 import type { Request, Response } from 'express';
 import { AppError } from '../../errors/app-error.js';
 import { withProviderReturnShop } from '../integrations/provider-return.js';
@@ -17,8 +16,6 @@ import {
   metaConfigureCatalogsSchema,
   metaInsightsListQuerySchema,
   metaInsightsSyncSchema,
-  metaManualTokenSchema,
-  metaManualCapiSchema,
 } from './meta.schema.js';
 import { metaService, type MetaService } from './meta.service.js';
 import {
@@ -39,39 +36,6 @@ export class MetaController {
     res
       .status(200)
       .json(await this.service.startOAuthInstall(req.context.userId!, req.context.storeId!));
-  };
-
-  connectManualToken = async (req: Request, res: Response) => {
-    const input = metaManualTokenSchema.parse(req.body);
-    const result = await this.service.connectManualToken(
-      req.context.userId!,
-      req.context.storeId!,
-      input,
-    );
-    if (this.billing) await this.billing.confirmAdProvider(req.context.storeId!, 'META');
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(200).json(result);
-  };
-
-  connectManualCapi = async (req: Request, res: Response) => {
-    const input = metaManualCapiSchema.parse(req.body);
-    const result = await conversionDeliveryService.configureDestination(req.context.storeId!, {
-      provider: 'META',
-      externalId: input.datasetId,
-      displayName: 'Manual Meta dataset',
-      accessToken: input.accessToken,
-      config: {
-        deliveryMode: 'SHADOW',
-        funnelEvents: true,
-        enhancedMatching: false,
-        browserEvents: false,
-        overlapPolicy: 'STRIDE_EXCLUSIVE',
-        testEventCode: input.testEventCode,
-      },
-    });
-    if (this.billing) await this.billing.confirmAdProvider(req.context.storeId!, 'META');
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(200).json(result);
   };
 
   completeInstall = async (req: Request, res: Response) => {

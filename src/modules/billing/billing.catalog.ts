@@ -19,7 +19,7 @@ export const STRIDE_PLAN_CATALOG = {
     visitorJourneys: false,
     advancedAttribution: false,
     crossChannelIntelligence: false,
-    serverSideConversions: 'SELECTED_PROVIDER' as const,
+    serverSideConversions: 'NONE' as const,
   },
   PRO: {
     code: 'PRO' as const,
@@ -39,9 +39,10 @@ export const STRIDE_PLAN_CATALOG = {
     visitorJourneys: true,
     advancedAttribution: true,
     crossChannelIntelligence: true,
-    serverSideConversions: 'ALL_CONFIGURED_PROVIDERS' as const,
+    serverSideConversions: 'NONE' as const,
   },
 } as const;
 
 export type V1BillingPlan = keyof typeof STRIDE_PLAN_CATALOG;
 export type V1AdProvider = 'META' | 'TIKTOK' | 'GOOGLE_ADS';
+

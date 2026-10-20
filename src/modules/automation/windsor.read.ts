@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AppError } from '../../errors/app-error.js';
-import { object } from './make.client.js';
+const object = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-export const makeInsightQuery = z
+export const windsorInsightQuery = z
   .object({
     days: z.coerce
       .number()
@@ -23,12 +24,6 @@ export const makeInsightQuery = z
     pageSize: z.coerce.number().int().min(1).max(100).default(25),
   })
   .strict();
-export const makeDeliveryQuery = z
-  .object({
-    page: z.coerce.number().int().min(1).max(10000).default(1),
-    status: z.enum(['PENDING', 'PROCESSING', 'RETRY', 'DELIVERED', 'DEAD', 'SKIPPED']).optional(),
-  })
-  .strict();
 type Fact = {
   level: string;
   entityId: string;
@@ -45,7 +40,7 @@ function action(metrics: Record<string, unknown>, field: string, type: string) {
   const found = list.map(object).find((v) => v.action_type === type);
   return found ? decimal(found.value) : null;
 }
-export function makeMetrics(facts: Fact[]) {
+export function windsorMetrics(facts: Fact[]) {
   const sum = (key: string) => {
     if (!facts.length) return null;
     let result = new Decimal(0);
@@ -86,7 +81,7 @@ export function makeMetrics(facts: Fact[]) {
       spend?.gt(0) && purchaseValue ? purchaseValue.div(spend).toDecimalPlaces(4).toString() : null,
   };
 }
-export function makeHierarchy(facts: Fact[], level: 'campaign' | 'adset' | 'ad') {
+export function windsorHierarchy(facts: Fact[], level: 'campaign' | 'adset' | 'ad') {
   const key = level === 'campaign' ? 'campaign_id' : level === 'adset' ? 'adset_id' : 'ad_id';
   const nameKey =
     level === 'campaign' ? 'campaign_name' : level === 'adset' ? 'adset_name' : 'ad_name';
@@ -115,7 +110,7 @@ export function makeHierarchy(facts: Fact[], level: 'campaign' | 'adset' | 'ad')
         currency: rows[0]!.currency,
         daysObserved: new Set(rows.map((r) => r.reportDate.toISOString())).size,
         observations: rows.length,
-        metrics: makeMetrics(rows),
+        metrics: windsorMetrics(rows),
       };
     })
     .sort(
@@ -125,9 +120,8 @@ export function makeHierarchy(facts: Fact[], level: 'campaign' | 'adset' | 'ad')
     );
 }
 
-export class MakeMetaReadService {
-  constructor(private readonly source: 'make' | 'windsor' = 'make') {}
-  async insights(storeId: string, input: z.infer<typeof makeInsightQuery>) {
+export class WindsorMetaReadService {
+  async insights(storeId: string, input: z.infer<typeof windsorInsightQuery>) {
     const connectionQuery = {
       where: { storeId },
       select: { accountId: true, reportingEnabled: true, lastSyncAt: true, lastError: true },
@@ -138,12 +132,8 @@ export class MakeMetaReadService {
       _max: { reportDate: true },
     } as const;
     const [connection, accounts] = await Promise.all([
-      this.source === 'windsor'
-        ? prisma.windsorMetaConnection.findUnique(connectionQuery)
-        : prisma.makeMetaConnection.findUnique(connectionQuery),
-      this.source === 'windsor'
-        ? prisma.windsorMetaFact.groupBy(accountsQuery)
-        : prisma.makeMetaFact.groupBy(accountsQuery),
+      prisma.windsorMetaConnection.findUnique(connectionQuery),
+      prisma.windsorMetaFact.groupBy(accountsQuery),
     ]);
     const accountId =
       (input.accountId ?? connection?.accountId ?? accounts[0]?.accountId)?.replace(/^act_/, '') ??
@@ -158,7 +148,7 @@ export class MakeMetaReadService {
       throw new AppError(
         'This account is not connected or imported for this store.',
         404,
-        'MAKE_ACCOUNT_NOT_IMPORTED',
+        'WINDSOR_ACCOUNT_NOT_IMPORTED',
       );
     const latest = available.reduce<Date | null>(
       (last, a) => (!last || a._max.reportDate! > last ? a._max.reportDate : last),
@@ -171,25 +161,21 @@ export class MakeMetaReadService {
       orderBy: [{ reportDate: 'desc' as const }, { entityId: 'asc' as const }],
       take: 20001,
     };
-    const facts = accountId
-      ? await (this.source === 'windsor'
-          ? prisma.windsorMetaFact.findMany(factQuery)
-          : prisma.makeMetaFact.findMany(factQuery))
-      : [];
+    const facts = accountId ? await prisma.windsorMetaFact.findMany(factQuery) : [];
     if (facts.length > 20000)
       throw new AppError(
         'This reporting window is too large. Select seven days.',
         409,
-        'MAKE_VIEW_TOO_LARGE',
+        'WINDSOR_VIEW_TOO_LARGE',
       );
     if (new Set(facts.map((r) => r.currency)).size > 1)
       throw new AppError(
         'These reports contain conflicting account currencies.',
         409,
-        'MAKE_CURRENCY_CONFLICT',
+        'WINDSOR_CURRENCY_CONFLICT',
       );
     const accountFacts = facts.filter((r) => r.level === 'account'),
-      allItems = makeHierarchy(facts, input.level);
+      allItems = windsorHierarchy(facts, input.level);
     const items = input.entityId ? allItems.filter((r) => r.id === input.entityId) : allItems;
     const detailFacts = input.entityId
       ? facts.filter(
@@ -214,7 +200,7 @@ export class MakeMetaReadService {
       series.set(day, group);
     }
     return {
-      source: this.source === 'windsor' ? 'META_VIA_WINDSOR' : 'META_VIA_MAKE',
+      source: 'META_VIA_WINDSOR',
       accountId,
       accounts: [
         ...(connection?.accountId &&
@@ -237,7 +223,7 @@ export class MakeMetaReadService {
         requestedDays: input.days,
         adObservations: facts.length - accountFacts.length,
       },
-      summary: makeMetrics(input.entityId ? detailFacts : accountFacts),
+      summary: windsorMetrics(input.entityId ? detailFacts : accountFacts),
       level: input.level,
       items: items.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
       pagination: { page: input.page, pageSize: input.pageSize, total: items.length },
@@ -245,7 +231,7 @@ export class MakeMetaReadService {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([date, rows]) => ({
           date,
-          metrics: makeMetrics(rows),
+          metrics: windsorMetrics(rows),
           reach:
             !input.entityId && rows.length === 1 ? (object(rows[0]!.metrics).reach ?? null) : null,
         })),
@@ -257,63 +243,12 @@ export class MakeMetaReadService {
             }))
           : [],
       limitations: [
-        this.source === 'windsor'
-          ? 'Views read saved Windsor reports and do not call the provider.'
-          : 'Views read saved reports and do not execute Make.',
+        'Views read saved Windsor reports and do not call the provider.',
         'Campaign and ad-set totals use additive ad/day observations; account totals use separate account/day reports.',
         'Reach and unique metrics are not added across ads or days.',
         'Missing purchase action entries remain unknown; ROAS appears only when all included observations have explicit website purchase values.',
         'Meta-attributed values are separate from Shopify sales. Budgets, delivery statuses and creative assets are not present in these report snapshots.',
       ],
     };
-  }
-  async deliveries(storeId: string, input: z.infer<typeof makeDeliveryQuery>) {
-    const where = {
-      storeId,
-      provider: 'META' as const,
-      destination: { configJson: { path: ['authSource'], equals: 'MAKE_CONNECTION' } },
-      ...(input.status ? { status: input.status } : {}),
-    };
-    const [items, total, counts] = await Promise.all([
-      prisma.conversionDelivery.findMany({
-        where,
-        select: {
-          id: true,
-          eventKey: true,
-          eventName: true,
-          eventAt: true,
-          value: true,
-          currencyCode: true,
-          status: true,
-          attempts: true,
-          deliveredAt: true,
-          reasonCode: true,
-          lastError: true,
-          providerRequestId: true,
-          shopifyOrderId: true,
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (input.page - 1) * 25,
-        take: 25,
-      }),
-      prisma.conversionDelivery.count({ where }),
-      prisma.conversionDelivery.groupBy({
-        by: ['status'],
-        where: {
-          storeId,
-          provider: 'META',
-          destination: { configJson: { path: ['authSource'], equals: 'MAKE_CONNECTION' } },
-        },
-        _count: true,
-      }),
-    ]);
-    return { items, total, page: input.page, pageSize: 25, counts };
-  }
-}
-export const makeMetaReadService = new MakeMetaReadService();
-
-export class WindsorMetaReadService extends MakeMetaReadService {
-  constructor() {
-    super('windsor');
   }
 }
