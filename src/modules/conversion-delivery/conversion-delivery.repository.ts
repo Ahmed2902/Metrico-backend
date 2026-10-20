@@ -24,7 +24,6 @@ const PUBLIC_DESTINATION_SELECT = {
 } satisfies Prisma.ConversionDestinationSelect;
 
 export class ConversionDeliveryRepository {
-  constructor(private readonly makeOnly = false) {}
   acquireDispatch(storeId: string, provider: AdvertisingProvider) {
     return acquireDispatch(storeId, provider);
   }
@@ -157,9 +156,6 @@ export class ConversionDeliveryRepository {
     return prisma.conversionDestination.findMany({
       where: {
         status: 'ACTIVE',
-        ...(this.makeOnly
-          ? { provider: 'META', configJson: { path: ['authSource'], equals: 'MAKE_CONNECTION' } }
-          : {}),
       },
       orderBy: [{ storeId: 'asc' }, { provider: 'asc' }],
     });
@@ -544,32 +540,6 @@ export class ConversionDeliveryRepository {
                 where: { storeId: claim.storeId },
                 select: { status: true, scopes: true, selectedCustomerIds: true },
               });
-      if (claim.provider === 'META' && config?.authSource === 'MAKE_CONNECTION') {
-        const make = await prisma.makeMetaConnection.findUnique({
-          where: { storeId: claim.storeId },
-          select: {
-            apiTokenCiphertext: true,
-            verifiedAt: true,
-            capiTestedAt: true,
-            capiEnabled: true,
-            accountId: true,
-            pixelId: true,
-          },
-        });
-        const dest = await prisma.conversionDestination.findFirst({
-          where: { id: claim.destinationId, storeId: claim.storeId, provider: 'META' },
-          select: { externalId: true },
-        });
-        if (
-          !make?.apiTokenCiphertext ||
-          !make.verifiedAt ||
-          !make.capiTestedAt ||
-          !make.capiEnabled ||
-          make.accountId !== config.adAccountId ||
-          make.pixelId !== dest?.externalId
-        )
-          return unavailable();
-      }
       // A manually configured Meta dataset uses its own token, independently of an old OAuth login.
       if (
         providerConnection &&
@@ -874,7 +844,6 @@ export class ConversionDeliveryRepository {
         WHERE d."status" IN ('PENDING', 'RETRY')
           AND d."nextAttemptAt" <= ${now}
           AND dest."status" = 'ACTIVE'
-          ${this.makeOnly ? PrismaSql.sql`AND dest."provider"='META' AND dest."configJson"->>'authSource'='MAKE_CONNECTION'` : PrismaSql.empty}
           AND (d."isTestDelivery" = TRUE OR COALESCE(dest."configJson"->>'deliveryMode', 'LIVE') = 'LIVE')
           AND sub."status" IN ('TRIALING', 'ACTIVE')
           AND (sub."status" = 'ACTIVE' OR (sub."provider" = 'INTERNAL' AND sub."trialEndsAt" > ${now}))

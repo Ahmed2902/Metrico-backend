@@ -122,7 +122,7 @@ async function pixel(
   };
 }
 
-describe('consent-gated analytics and Make matching pixel', () => {
+describe('consent-gated analytics and first-party attribution pixel', () => {
   it.each([
     { analyticsProcessingAllowed: true, marketingAllowed: false, saleOfDataAllowed: false },
     { analyticsProcessingAllowed: true, marketingAllowed: true, saleOfDataAllowed: false },

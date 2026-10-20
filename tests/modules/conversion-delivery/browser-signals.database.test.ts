@@ -1,3 +1,6 @@
+vi.mock('../../../src/modules/conversion-delivery/release-policy.js', () => ({
+  CAPI_ENABLED: true,
+}));
 import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
@@ -80,14 +83,31 @@ async function fixture(eventId = randomUUID()) {
 database('browser/server sharing against migrated PostgreSQL', () => {
   it('does not let clock lead bypass withdrawal or a new installation generation', async () => {
     const f = await fixture();
-    await prisma.storefrontEvent.update({ where: { id: f.event.id }, data: { eventAt: new Date(Date.now() + 3000) } });
+    await prisma.storefrontEvent.update({
+      where: { id: f.event.id },
+      data: { eventAt: new Date(Date.now() + 3000) },
+    });
     expect((await authorizeBrowserSignals(f.input)).dispatches).toHaveLength(1);
-    await new PixelRepository().withdrawAdvertisingConsent(f.store.id, { anonymousVisitorId: f.event.anonymousVisitorId! }, new Date(), new Date(Date.now() + 86400_000));
-    await prisma.storefrontEvent.update({ where: { id: f.event.id }, data: { adSharingAllowed: true } });
+    await new PixelRepository().withdrawAdvertisingConsent(
+      f.store.id,
+      { anonymousVisitorId: f.event.anonymousVisitorId! },
+      new Date(),
+      new Date(Date.now() + 86400_000),
+    );
+    await prisma.storefrontEvent.update({
+      where: { id: f.event.id },
+      data: { adSharingAllowed: true },
+    });
     expect((await authorizeBrowserSignals(f.input)).dispatches).toEqual([]);
     const other = await fixture();
-    await prisma.storefrontEvent.update({ where: { id: other.event.id }, data: { eventAt: new Date(Date.now() + 3000) } });
-    await prisma.shopifyConnection.update({ where: { storeId: other.store.id }, data: { installedAt: new Date() } });
+    await prisma.storefrontEvent.update({
+      where: { id: other.event.id },
+      data: { eventAt: new Date(Date.now() + 3000) },
+    });
+    await prisma.shopifyConnection.update({
+      where: { storeId: other.store.id },
+      data: { installedAt: new Date() },
+    });
     expect((await authorizeBrowserSignals(other.input)).dispatches).toEqual([]);
   });
   it('allows a small browser clock lead without allowing stale receipts or far-future events', async () => {

@@ -1,4 +1,6 @@
 process.env.NODE_ENV = 'test';
+// Retained algorithm suites mock the hard release policy explicitly.
+process.env.CONVERSION_DELIVERY_ENABLED ??= 'true';
 // Existing auth suites explicitly test the temporary migration rollback path.
 process.env.LEGACY_MERCHANT_AUTH_ENABLED ??= 'true';
 process.env.APP_URL ??= 'http://localhost:3001';
@@ -51,3 +53,4 @@ process.env.TIKTOK_API_VERSION ??= 'v1.3';
 process.env.TIKTOK_STATE_SECRET ??= 'test-tiktok-state-secret-that-is-over-thirty-two-characters';
 process.env.TIKTOK_WEBHOOK_URL ??= 'http://localhost:3001/v1/integrations/tiktok/webhooks';
 process.env.TIKTOK_WEBHOOK_MAX_AGE_SECONDS ??= '300';
+

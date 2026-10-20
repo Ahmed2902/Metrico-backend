@@ -1,3 +1,4 @@
+import { requireCapiEnabled } from '../release-policy.js';
 import { retryAfterMs } from '../delivery-policy.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
 import { AppError } from '../../../errors/app-error.js';
@@ -30,7 +31,8 @@ async function responseJson(response: Response): Promise<GoogleDataManagerRespon
   try {
     const value: unknown = await response.json();
     return value !== null && typeof value === 'object' && !Array.isArray(value)
-      ? value as GoogleDataManagerResponse : null;
+      ? (value as GoogleDataManagerResponse)
+      : null;
   } catch {
     return null;
   }
@@ -53,6 +55,7 @@ export async function deliverGooglePurchase(
   beforeSend: BeforeConversionSend,
   options: { validateOnly: true } | undefined = undefined,
 ): Promise<ProviderDeliveryResult> {
+  requireCapiEnabled();
   assertCanonicalPurchase(delivery);
   if (delivery.eventName && delivery.eventName !== 'PURCHASE')
     throw new ConversionProviderError(
@@ -159,7 +162,11 @@ export async function deliverGooglePurchase(
 
   const payload = await responseJson(response);
   if (!payload) {
-    throw new ConversionProviderError('Google returned an unreadable response', true, 'GOOGLE_DATA_MANAGER_BAD_RESPONSE');
+    throw new ConversionProviderError(
+      'Google returned an unreadable response',
+      true,
+      'GOOGLE_DATA_MANAGER_BAD_RESPONSE',
+    );
   }
   if (!response.ok || payload.error) {
     const code =
@@ -167,11 +174,17 @@ export async function deliverGooglePurchase(
       (payload.error?.code ? String(payload.error.code) : String(response.status));
     const message = `Google Data Manager rejected conversion delivery (HTTP ${response.status})`;
     const retryable = response.status === 429 || response.status >= 500;
-    throw new ConversionProviderError(message, retryable, code, retryAfterMs(response.headers.get('retry-after')));
+    throw new ConversionProviderError(
+      message,
+      retryable,
+      code,
+      retryAfterMs(response.headers.get('retry-after')),
+    );
   }
   // Validation requests are not executed and need not return an ingestion receipt.
   // Keep the receipt requirement unchanged for every live delivery.
-  if (options?.validateOnly === true) return { providerRequestId: null, validationWarningCount: payload.fieldWarnings?.length ?? 0 };
+  if (options?.validateOnly === true)
+    return { providerRequestId: null, validationWarningCount: payload.fieldWarnings?.length ?? 0 };
   if (!payload.requestId) {
     throw new ConversionProviderError(
       'Google Data Manager accepted the request without returning a request ID',

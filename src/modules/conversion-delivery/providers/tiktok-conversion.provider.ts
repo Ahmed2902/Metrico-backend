@@ -1,3 +1,4 @@
+import { requireCapiEnabled } from '../release-policy.js';
 import { retryAfterMs } from '../delivery-policy.js';
 import { tiktokProperties } from '../conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
@@ -38,6 +39,7 @@ export async function deliverTikTokPurchase(
   delivery: DeliveryClaim,
   beforeSend: BeforeConversionSend,
 ): Promise<ProviderDeliveryResult> {
+  requireCapiEnabled();
   assertCanonicalPurchase(delivery);
   if (
     !['PRODUCT_VIEW', 'ADD_TO_CART', 'BEGIN_CHECKOUT', 'PURCHASE'].includes(
@@ -110,9 +112,15 @@ export async function deliverTikTokPurchase(
   // Diagnostic-only fallback: a Shopify development-store test order, a transient
   // TikTok Test Events code and a unique test event key. Live events still fail closed.
   if (
-    delivery.isTestDelivery && delivery.testEventCode && delivery.sourceOrderId &&
-    !delivery.clickId && !user.ttp && !user.email && !user.phone &&
-    !user.external_id && !(user.ip && user.user_agent)
+    delivery.isTestDelivery &&
+    delivery.testEventCode &&
+    delivery.sourceOrderId &&
+    !delivery.clickId &&
+    !user.ttp &&
+    !user.email &&
+    !user.phone &&
+    !user.external_id &&
+    !(user.ip && user.user_agent)
   ) {
     user.external_id = sha256(`metrico:checkout-test:${delivery.eventKey}`);
     delivery.matchingReasonCode = 'TEST_ONLY_MATCH_IDENTIFIER';
@@ -188,7 +196,12 @@ export async function deliverTikTokPurchase(
     const code = payload.code !== undefined ? String(payload.code) : String(response.status);
     const message = `TikTok rejected conversion delivery (HTTP ${response.status})`;
     const retryable = response.status === 429 || response.status >= 500;
-    throw new ConversionProviderError(message, retryable, code, retryAfterMs(response.headers.get('retry-after')));
+    throw new ConversionProviderError(
+      message,
+      retryable,
+      code,
+      retryAfterMs(response.headers.get('retry-after')),
+    );
   }
 
   return { providerRequestId: payload.request_id ?? null };

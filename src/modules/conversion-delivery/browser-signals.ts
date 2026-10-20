@@ -1,3 +1,4 @@
+import { CAPI_ENABLED } from './release-policy.js';
 import { env } from '../../config/env.js';
 import { loadRoutingSummaries, routingKey } from './source-routing.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -105,7 +106,7 @@ export async function permittedBrowserPairs(
 export async function authorizeBrowserSignals(input: z.infer<typeof browserSignalsSchema>) {
   const now = new Date();
   const empty = () => ({ dispatches: [], expiresAt: now.toISOString() });
-  if (!env.CONVERSION_DELIVERY_ENABLED) return empty();
+  if (!CAPI_ENABLED || !env.CONVERSION_DELIVERY_ENABLED) return empty();
   const installation = await prisma.pixelInstallation.findUnique({
     where: { id: input.installationId },
   });

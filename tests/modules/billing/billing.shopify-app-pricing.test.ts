@@ -174,7 +174,7 @@ describe('BillingService Shopify App Pricing verification', () => {
         visitorJourneys: true,
         advancedAttribution: true,
         crossChannelIntelligence: true,
-        serverSideConversions: 'ALL_CONFIGURED_PROVIDERS',
+        serverSideConversions: 'NONE',
       },
     });
   });
@@ -205,7 +205,7 @@ describe('BillingService Shopify App Pricing verification', () => {
         visitorJourneys: false,
         advancedAttribution: false,
         crossChannelIntelligence: false,
-        serverSideConversions: 'SELECTED_PROVIDER',
+        serverSideConversions: 'NONE',
       },
     });
   });

@@ -1,0 +1,54 @@
+# Reporting release
+
+## Data path
+
+Windsor → Metrico backend → the existing Supabase PostgreSQL database through
+Prisma → authenticated Metrico reporting APIs. Do not configure a parallel
+Windsor-to-Supabase destination: the backend owns account authorization,
+store scope, validation, bounded imports and deduplication. The frontend reads
+saved reports; it never receives the operator API key or writes report tables.
+
+## Removed
+
+The Make integration, its scenarios/blueprints/client, HTTP and merchant-login
+experiments, generic import-key webhook experiment, manual token/checkout test
+endpoints, reviewer Testing screen and scenario lab are removed. The separate
+native Meta/TikTok reporting integrations and Shopify/privacy webhooks remain.
+Old disabled copies under `legacy/` are removed; Git history retains them.
+
+## Conversion delivery
+
+`release-policy.ts` locks conversion delivery off independently of environment
+variables. Providers, provisioning, enqueueing, dispatch and browser instructions
+respect this lock. Delivery workers and setup/test HTTP endpoints are removed.
+Billing reports no server-side conversion capability. Retained conversion
+algorithms are covered by isolated automated tests that explicitly mock the lock;
+release-policy tests use the actual lock and verify no sends or database claims.
+
+The deployment migration disables existing destinations, marks pending/retrying/
+processing deliveries SKIPPED with CAPI_DISABLED, clears retired transport
+credentials and revokes old import keys. Delivered history and imported reports
+are preserved. Historical tables remain mapped in Prisma to prevent accidental
+data loss and migration drift; no runtime transport code accesses them.
+
+Storefront analytics, UTMs, consented click/browser identifiers, cart attributes,
+Shopify order association and first-party attribution remain independent of
+conversion delivery. No conversion events are sent to ad platforms.
+
+## Deploy and verify
+
+1. Deploy backend and apply its migration, then deploy the frontend.
+2. Keep the backend-only WINDSOR_API_KEY. Retired MAKE_* environment values can
+   be deleted from Azure; they are no longer read.
+3. Connections should contain Windsor, Shopify, Metrico Pixel and supported native
+   reporting integrations, without Make, token forms or Testing navigation.
+4. Authorize a merchant account, select it and import insights. Saved reports
+   remain store-scoped and viewing them causes no Windsor reporting requests.
+5. Verify `/app/testing`, `/app/make-meta` and the scenario lab return 404, and
+   old conversion setup/test API requests cannot queue or send events.
+6. Visit the storefront with a UTM link and verify the observed source in
+   attribution. Shopify orders, refunds, margins and inventory remain available.
+
+Rolling back this release does not automatically reactivate old destinations or
+restore discarded transport credentials. Reactivation requires a deliberate
+future release and reconnection.

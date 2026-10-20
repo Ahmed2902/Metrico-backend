@@ -181,34 +181,34 @@ model StoreSubscription {
 }
 
 model Store {
-  makeMetaConnection MakeMetaConnection?
-  windsorMetaConnection WindsorMetaConnection?
-  windsorMetaFacts WindsorMetaFact[]
-  makeMetaFacts MakeMetaFact[]
-  makeMetaBudgets MakeMetaBudget[]
-  automationMetaConnection AutomationMetaConnection?
-  automationMetaDaily AutomationMetaDaily[]
-  commerceEvaluations CommerceEvaluation[]
-  commerceBriefs CommerceBrief[]
-  conversionDispatchBudgets ConversionDispatchBudget[]
+  retiredAutomationConnection  RetiredAutomationConnection?
+  windsorMetaConnection        WindsorMetaConnection?
+  windsorMetaFacts             WindsorMetaFact[]
+  retiredAutomationFacts       RetiredAutomationFact[]
+  retiredAutomationBudgets     RetiredAutomationBudget[]
+  automationMetaConnection     AutomationMetaConnection?
+  automationMetaDaily          AutomationMetaDaily[]
+  commerceEvaluations          CommerceEvaluation[]
+  commerceBriefs               CommerceBrief[]
+  conversionDispatchBudgets    ConversionDispatchBudget[]
   signalIdentityKey            StoreSignalIdentityKey?
   signalCustomerLinks          StorefrontCustomerLink[]
-  id                           String                    @id @default(uuid()) @db.Uuid
-  shopifyShopId                String                    @unique
+  id                           String                       @id @default(uuid()) @db.Uuid
+  shopifyShopId                String                       @unique
   name                         String
-  myshopifyDomain              String                    @unique
+  myshopifyDomain              String                       @unique
   currencyCode                 String
   ianaTimezone                 String
   primaryDomainHost            String?
   primaryDomainUrl             String?
-  enabledPresentmentCurrencies String[]                  @default([])
+  enabledPresentmentCurrencies String[]                     @default([])
   shopifyCreatedAt             DateTime?
-  inventoryIntelligenceMode    InventoryIntelligenceMode @default(DISABLED)
+  inventoryIntelligenceMode    InventoryIntelligenceMode    @default(DISABLED)
   inventoryReviewedAt          DateTime?
-  inventoryRestockLeadTimeDays Int                       @default(14)
-  inventoryLowStockThreshold   Int                       @default(5)
-  createdAt                    DateTime                  @default(now())
-  updatedAt                    DateTime                  @updatedAt
+  inventoryRestockLeadTimeDays Int                          @default(14)
+  inventoryLowStockThreshold   Int                          @default(5)
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
 
   subscription                    StoreSubscription?
   memberships                     StoreMembership[]
@@ -248,4 +248,3 @@ model Store {
   storefrontAttributionRollup     StorefrontAttributionRollupState?
   recommendationLifecycles        RecommendationLifecycle[]
 }
-

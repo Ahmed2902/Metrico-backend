@@ -7,7 +7,7 @@ import { requireActiveSubscription } from '../billing/billing.middleware.js';
 import { env } from '../../config/env.js';
 import { windsorMetaService } from './windsor.service.js';
 import { windsorAccountId } from './windsor.client.js';
-import { makeInsightQuery, WindsorMetaReadService } from './make.read.js';
+import { windsorInsightQuery, WindsorMetaReadService } from './windsor.read.js';
 
 export const windsorMetaRouter = Router({ mergeParams: true });
 windsorMetaRouter.use(requireAuth, requireStoreMembership, (_req, res, next) => {
@@ -21,7 +21,7 @@ windsorMetaRouter.get('/insights', requireActiveSubscription, async (req, res) =
   res.json(
     await new WindsorMetaReadService().insights(
       req.context.storeId!,
-      makeInsightQuery.parse(req.query),
+      windsorInsightQuery.parse(req.query),
     ),
   );
 });

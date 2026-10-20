@@ -1,3 +1,8 @@
+// Exercise retained delivery algorithms independently of the production release lock.
+vi.mock('../../../src/modules/conversion-delivery/release-policy.js', () => ({
+  CAPI_ENABLED: true,
+  requireCapiEnabled: () => {},
+}));
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
 import { env } from '../../../src/config/env.js';
@@ -81,12 +86,16 @@ describe('managed TikTok conversion setup', () => {
     expect(
       (await service().options('store-a', 'TIKTOK')).options.map((o) => o.destinationId),
     ).toEqual(['A', 'B']);
-    expect(TikTokApiService.prototype.request).toHaveBeenNthCalledWith(1,
-      expect.anything(), 'pixel/list',
+    expect(TikTokApiService.prototype.request).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      'pixel/list',
       { query: { advertiser_id: '123', page: 1, page_size: 20 } },
     );
-    expect(TikTokApiService.prototype.request).toHaveBeenNthCalledWith(2,
-      expect.anything(), 'pixel/list',
+    expect(TikTokApiService.prototype.request).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      'pixel/list',
       { query: { advertiser_id: '123', page: 2, page_size: 20 } },
     );
     vi.mocked(TikTokApiService.prototype.request).mockResolvedValue({ list: [] });
@@ -103,8 +112,10 @@ describe('managed TikTok conversion setup', () => {
     const result = await service().options('store-a', 'TIKTOK');
     expect(result.options).toHaveLength(21);
     expect(TikTokApiService.prototype.request).toHaveBeenCalledTimes(2);
-    expect(TikTokApiService.prototype.request).toHaveBeenNthCalledWith(2,
-      expect.anything(), 'pixel/list',
+    expect(TikTokApiService.prototype.request).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      'pixel/list',
       { query: { advertiser_id: '123', page: 2, page_size: 20 } },
     );
   });

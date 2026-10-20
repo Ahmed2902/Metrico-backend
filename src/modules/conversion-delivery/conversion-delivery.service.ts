@@ -1,5 +1,4 @@
-import { requireDevelopmentStore } from './purchase-test.service.js';
-import { decryptSecret } from '../integrations/integration.utils.js';
+import { CAPI_ENABLED, requireCapiEnabled } from './release-policy.js';
 import { storefrontEventKey } from './funnel.repository.js';
 import { purchaseEligibility, readPurchaseFacts, PURCHASE_POLICY } from './purchase-policy.js';
 import { deliveryDeadline, retryDelayMs, MAX_BROWSER_CLOCK_LEAD_MS } from './delivery-policy.js';
@@ -28,7 +27,6 @@ import type {
 } from './conversion-delivery.types.js';
 import { deliverGooglePurchase } from './providers/google-conversion.provider.js';
 import { deliverMetaPurchase } from './providers/meta-conversion.provider.js';
-import { deliverMakeMeta } from '../automation/make.capi.js';
 import {
   ConversionConsentWithdrawnError,
   ConversionEntitlementChangedError,
@@ -76,6 +74,7 @@ export class ConversionDeliveryService {
   }
 
   async configureDestination(storeId: string, input: ConfigureDestinationInput) {
+    requireCapiEnabled();
     await this.billing.requireAdProvider(storeId, billingProvider(input.provider));
 
     if (input.provider !== 'GOOGLE_ADS' && !input.accessToken) {
@@ -119,6 +118,7 @@ export class ConversionDeliveryService {
   }
 
   async enqueuePurchases(limit = 500) {
+    if (!CAPI_ENABLED) return { candidates: 0, destinations: 0, eligible: 0, enqueued: 0 };
     const bounded = Math.min(Math.max(1, Math.trunc(limit)), MAX_ENQUEUE_BATCH);
     const [destinations, candidates] = await Promise.all([
       this.repository.activeDestinations(),
@@ -223,7 +223,8 @@ export class ConversionDeliveryService {
   }
 
   async processDue(limit = 25) {
-    if (!env.CONVERSION_DELIVERY_ENABLED) return { claimed: 0, delivered: 0, retrying: 0, dead: 0 };
+    if (!CAPI_ENABLED || !env.CONVERSION_DELIVERY_ENABLED)
+      return { claimed: 0, delivered: 0, retrying: 0, dead: 0 };
     const bounded = Math.min(Math.max(1, Math.trunc(limit)), MAX_DELIVERY_BATCH);
     const now = this.now();
     await this.repository.expirePending?.(now);
@@ -269,24 +270,12 @@ export class ConversionDeliveryService {
       }
 
       try {
-        if (claim.isTestDelivery) {
-          if (!claim.testExpiresAt || claim.testExpiresAt <= this.now())
-            throw new ConversionProviderError(
-              'Checkout test expired. Start a new test checkout.',
-              false,
-              'TRACKING_TEST_EXPIRED',
-            );
-          await requireDevelopmentStore(claim.storeId);
-          claim.testEventCode = claim.testCodeCiphertext
-            ? decryptSecret(claim.testCodeCiphertext)
-            : undefined;
-          if (claim.provider !== 'GOOGLE_ADS' && !claim.testEventCode)
-            throw new ConversionProviderError(
-              'Checkout test requires a provider test code',
-              false,
-              'TRACKING_TEST_CODE_REQUIRED',
-            );
-        }
+        if (claim.isTestDelivery)
+          throw new ConversionProviderError(
+            'Manual conversion tests have been removed',
+            false,
+            'CAPI_DISABLED',
+          );
         if (claim.eventAt.getTime() > this.now().getTime() + MAX_BROWSER_CLOCK_LEAD_MS)
           throw new ConversionProviderError(
             'Purchase timestamp is in the future',
@@ -415,13 +404,7 @@ export class ConversionDeliveryService {
         }
         if (
           error instanceof ConversionProviderError &&
-          [
-            'PROVIDER_CIRCUIT_OPEN',
-            'MERCHANT_DISPATCH_LIMIT',
-            'MAKE_DAILY_LIMIT',
-            'MAKE_RESULT_UNKNOWN',
-            'MAKE_ACK_MISSING',
-          ].includes(error.providerCode ?? '')
+          ['PROVIDER_CIRCUIT_OPEN', 'MERCHANT_DISPATCH_LIMIT'].includes(error.providerCode ?? '')
         ) {
           await this.repository.pauseForDispatch(
             claim.id,
@@ -554,7 +537,7 @@ export class ConversionDeliveryService {
 
   private deliver(claim: DeliveryClaim) {
     const beforeSend = async () => {
-      if (!env.CONVERSION_DELIVERY_ENABLED)
+      if (!CAPI_ENABLED || !env.CONVERSION_DELIVERY_ENABLED)
         throw new ConversionProviderError('Sharing is paused', true, 'CONVERSION_SHARING_PAUSED');
       try {
         await this.billing.requireAdProviderReadOnly(
@@ -571,7 +554,11 @@ export class ConversionDeliveryService {
             false,
             'TRACKING_TEST_EXPIRED',
           );
-        await requireDevelopmentStore(claim.storeId);
+        throw new ConversionProviderError(
+          'Manual conversion tests have been removed',
+          false,
+          'CAPI_DISABLED',
+        );
       }
       await this.repository.acquireDispatch?.(claim.storeId, claim.provider);
       if (
@@ -580,12 +567,6 @@ export class ConversionDeliveryService {
         throw new ConversionConsentWithdrawnError();
       }
     };
-    if (
-      claim.provider === 'META' &&
-      (claim.destination.configJson as ConversionDestinationConfig | null)?.authSource ===
-        'MAKE_CONNECTION'
-    )
-      return deliverMakeMeta(claim, beforeSend);
     if (claim.provider === 'META') return deliverMetaPurchase(claim, beforeSend);
     if (claim.provider === 'TIKTOK') return deliverTikTokPurchase(claim, beforeSend);
     return deliverGooglePurchase(

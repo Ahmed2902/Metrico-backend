@@ -1,3 +1,6 @@
+vi.mock('../../../src/modules/conversion-delivery/release-policy.js', () => ({
+  CAPI_ENABLED: true,
+}));
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
