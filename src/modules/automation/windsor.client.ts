@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../../errors/app-error.js';
 
@@ -52,19 +52,31 @@ export function parseAuthorization(value: unknown) {
   return { url: url.toString(), token };
 }
 
-export function parseLinkedAccounts(value: unknown, token: string): WindsorAccount[] {
+function linkedRows(value: unknown): unknown[] {
   const body = record(value);
   const rows = Array.isArray(value) ? value : (body.data ?? body.accounts ?? body.result);
   if (!Array.isArray(rows) || rows.length > 1000) throw invalid();
+  return rows;
+}
+
+const linkMismatch = () =>
+  new AppError(
+    'Windsor could not prove which authorization link owns these accounts. Reconnect using a new link.',
+    409,
+    'WINDSOR_LINK_MISMATCH',
+  );
+
+export function parseLinkedAccounts(
+  value: unknown,
+  token: string,
+  filteredScopeVerified = false,
+): WindsorAccount[] {
+  const rows = linkedRows(value);
   const accounts = new Map<string, WindsorAccount>();
   for (const item of rows) {
     const row = record(item);
-    if (row.access_token !== token)
-      throw new AppError(
-        'Windsor could not prove which authorization link owns these accounts. Reconnect using a new link.',
-        409,
-        'WINDSOR_LINK_MISMATCH',
-      );
+    const missingToken = row.access_token === undefined || row.access_token === null;
+    if (missingToken ? !filteredScopeVerified : row.access_token !== token) throw linkMismatch();
     if (!['facebook', 'facebook_ads'].includes(String(row.datasource ?? row.ds_id))) continue;
     const parsed = windsorAccount.safeParse({
       id: row.account_id,
@@ -150,10 +162,23 @@ export class WindsorClient {
     );
   }
   async linkedAccounts(token: string) {
-    return parseLinkedAccounts(
-      await this.call('onboard', '/api/team/co-user-linked-accounts/', { access_token: token }),
-      token,
-    );
+    const path = '/api/team/co-user-linked-accounts/';
+    const response = await this.call('onboard', path, { access_token: token });
+    const rows = linkedRows(response);
+    // Windsor's documented access_token filter is authoritative; older account
+    // records may omit the echoed token and expose co_user_member_name instead.
+    // Never use that display name as identity. Before accepting omitted echoes,
+    // verify an unrelated random token returns no rows, catching ignored filters
+    // and accidental global-list responses. No extra call for empty/exact echoes.
+    const missingEcho = rows.some((row) => record(row).access_token == null);
+    if (!missingEcho) return parseLinkedAccounts(response, token);
+    // Explicit mismatches must fail before making another provider request.
+    parseLinkedAccounts(response, token, true);
+    const probe = await this.call('onboard', path, {
+      access_token: randomBytes(32).toString('hex'),
+    });
+    if (linkedRows(probe).length !== 0) throw linkMismatch();
+    return parseLinkedAccounts(response, token, true);
   }
   async report(accountId: string, fields: string[], from: string, to: string) {
     const response = record(

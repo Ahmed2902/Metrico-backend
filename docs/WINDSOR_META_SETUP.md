@@ -23,6 +23,13 @@ page is visible. A manual Check connection is available after polling stops or
 after reopening Metrico. The connection session expires after 30 minutes.
 
 Only accounts returned for that link's server-stored token can be selected.
+Windsor may omit the token echo on older account records. In that case Metrico
+uses the documented server-side `access_token` filter and checks that a random,
+unrelated token returns no accounts before accepting the filtered response.
+An explicit mismatched token or an ignored filter still fails closed. Display
+names are never used to associate a merchant with an account. This adds one
+account-list request only to nonempty completion checks with missing echoes;
+it adds no reporting requests.
 Select an account in Metrico; this enables daily imports. Use Import insights now
 for a manual test. Metrico never accepts a merchant-supplied Windsor API key,
 authorization token, upstream URL or account list.
@@ -58,7 +65,7 @@ Shopify uninstall revokes this store's Windsor binding via a database trigger.
 6. Confirm pause/disconnect stops imports and saved views cause no Windsor calls.
 
 The live link and account response shapes must still be verified using the
-operator key. Unsupported/missing link correlation fails closed with
+operator key. Unsupported responses or contradictory link correlation fail closed with
 `WINDSOR_RESPONSE_INVALID` or `WINDSOR_LINK_MISMATCH`; it never falls back to a
 global account list. Automated tests cover these contracts with fixtures, not
 a claim of completed live merchant onboarding.

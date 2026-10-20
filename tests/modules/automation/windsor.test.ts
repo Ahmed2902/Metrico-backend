@@ -93,6 +93,82 @@ describe('Windsor merchant boundaries', () => {
       new WindsorClient('operator-secret-key', request).report('111', [], '', ''),
     ).rejects.toMatchObject({ code: 'WINDSOR_ACCESS_FAILED' });
   });
+  it('accepts omitted token echoes only after checking the provider token filter', async () => {
+    const linked = {
+      datasource: 'facebook_ads',
+      account_id: 'act_111',
+      account_name: 'Merchant',
+      co_user_member_name: 'A display name, not an identity',
+    };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [linked] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] })));
+    expect(() => parseLinkedAccounts([linked], token)).toThrow();
+    await expect(
+      new WindsorClient('operator-secret-key', request).linkedAccounts(token),
+    ).resolves.toEqual([{ id: '111', name: 'Merchant' }]);
+    expect(request).toHaveBeenCalledTimes(2);
+    const urls = request.mock.calls.map(([url]) => new URL(String(url)));
+    for (const url of urls) {
+      expect(url.origin).toBe('https://onboard.windsor.ai');
+      expect(url.pathname).toBe('/api/team/co-user-linked-accounts/');
+      expect(url.searchParams.get('api_key')).toBe('operator-secret-key');
+    }
+    expect(urls[0]!.searchParams.get('access_token')).toBe(token);
+    expect(urls[1]!.searchParams.get('access_token')).toMatch(/^[a-f0-9]{64}$/);
+    expect(urls[1]!.searchParams.get('access_token')).not.toBe(token);
+  });
+  it('rejects omitted echoes when Windsor ignores the token filter', async () => {
+    const linked = { datasource: 'facebook_ads', account_id: '111' };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => new Response(JSON.stringify([linked])));
+    await expect(
+      new WindsorClient('operator-key', request).linkedAccounts(token),
+    ).rejects.toMatchObject({ code: 'WINDSOR_LINK_MISMATCH' });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+  it('rejects explicit token mismatches even among rows with missing echoes', async () => {
+    const linked = { datasource: 'facebook_ads', account_id: '111' };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify([
+            linked,
+            { ...linked, account_id: '222', access_token: 'another-merchant' },
+          ]),
+        ),
+      );
+    await expect(
+      new WindsorClient('operator-key', request).linkedAccounts(token),
+    ).rejects.toMatchObject({ code: 'WINDSOR_LINK_MISMATCH' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('does not probe empty responses or exact token echoes', async () => {
+    for (const rows of [
+      [],
+      [{ datasource: 'facebook_ads', account_id: '111', access_token: token }],
+    ]) {
+      const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(rows)));
+      await new WindsorClient('operator-key', request).linkedAccounts(token);
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('keeps merchant lists separate when neither response echoes its token', async () => {
+    const otherToken = 'a-second-merchant-authorization-token';
+    const request = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const requested = new URL(String(input)).searchParams.get('access_token');
+      const id = requested === token ? '111' : requested === otherToken ? '222' : null;
+      return new Response(
+        JSON.stringify(id ? [{ datasource: 'facebook_ads', account_id: id }] : []),
+      );
+    });
+    const client = new WindsorClient('operator-key', request);
+    await expect(client.linkedAccounts(token)).resolves.toEqual([{ id: '111', name: '111' }]);
+    await expect(client.linkedAccounts(otherToken)).resolves.toEqual([{ id: '222', name: '222' }]);
+  });
   it('rejects pending and capped reports instead of accepting partial results', async () => {
     for (const body of [
       { status: 'pending' },
