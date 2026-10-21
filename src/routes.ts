@@ -48,6 +48,7 @@ router.use('/v1/stores/:storeId/integrations/meta', metaStoreRouter);
 router.use('/v1/stores/:storeId/integrations/tiktok', tiktokStoreRouter);
 router.use('/v1/stores/:storeId/advertising/reconciliation', advertisingReconciliationRouter);
 router.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
+router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/attribution', conversionDeliveryRouter);
 router.use('/v1/stores', storeRouter);
 
