@@ -34,15 +34,13 @@ function setup(rows = [row()]) {
     accountId: '111',
     store: { shopifyConnection: { status: 'ACTIVE' } },
   } as never);
-  const aggregate = vi
-    .spyOn(prisma.windsorMetaDestinationRow, 'groupBy')
-    .mockResolvedValue([
-      {
-        accountId: '111',
-        currency: 'EGP',
-        _max: { reportDate: new Date('2026-10-19'), receivedAt: rows[0]?.receivedAt ?? null },
-      },
-    ] as never);
+  const aggregate = vi.spyOn(prisma.windsorMetaDestinationRow, 'groupBy').mockResolvedValue([
+    {
+      accountId: '111',
+      currency: 'EGP',
+      _max: { reportDate: new Date('2026-10-19'), receivedAt: rows[0]?.receivedAt ?? null },
+    },
+  ] as never);
   const read = vi.spyOn(prisma.windsorMetaDestinationRow, 'findMany').mockResolvedValue(rows);
   const fetch = vi.spyOn(globalThis, 'fetch');
   const write = vi.spyOn(prisma.windsorMetaDestinationRow, 'upsert');
@@ -63,10 +61,12 @@ it('reads only destination rows for the store binding, without provider calls or
   expect(result.items[0]).toMatchObject({ id: '22', name: 'Campaign' });
   expect(result.coverage).toMatchObject({ accountDays: 1, adObservations: 1 });
   expect(mocks.read).toHaveBeenCalledWith(
-    expect.objectContaining({ where: expect.objectContaining({ accountId: '111' }) }),
+    expect.objectContaining({
+      where: expect.objectContaining({ accountId: { in: ['111', 'act_111'] } }),
+    }),
   );
   expect(mocks.aggregate).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { accountId: '111' } }),
+    expect.objectContaining({ where: { accountId: { in: ['111', 'act_111'] } } }),
   );
   expect(mocks.fetch).not.toHaveBeenCalled();
   expect(mocks.write).not.toHaveBeenCalled();
@@ -142,4 +142,15 @@ it('returns an empty saved view without calling Windsor when a destination has n
   expect(result.items).toEqual([]);
   expect(result.lastSyncAt).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('reads a prefixed Windsor account ID and rejects canonical duplicates instead of double-counting', async () => {
+  const mocks = setup([row({ accountId: 'act_111' })]);
+  await expect(
+    new WindsorMetaReadService().insights('store-a', windsorInsightQuery.parse({})),
+  ).resolves.toMatchObject({ accountId: '111', summary: { spend: '12.300000001' } });
+  mocks.read.mockResolvedValue([row(), row({ accountId: 'act_111' })]);
+  await expect(
+    new WindsorMetaReadService().insights('store-a', windsorInsightQuery.parse({})),
+  ).rejects.toMatchObject({ code: 'WINDSOR_DESTINATION_DUPLICATE' });
 });

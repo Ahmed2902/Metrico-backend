@@ -35,7 +35,7 @@ DO $$ DECLARE r text; BEGIN
 END $$;
 
 ALTER TABLE "windsor_meta_ads"
- ADD CONSTRAINT "windsor_meta_ads_account_id_check" CHECK (account_id ~ '^[0-9]{1,30}$'),
+ ADD CONSTRAINT "windsor_meta_ads_account_id_check" CHECK (account_id ~ '^(act_)?[0-9]{1,30}$'),
  ADD CONSTRAINT "windsor_meta_ads_ad_id_check" CHECK (ad_id ~ '^[0-9]{1,30}$'),
  ADD CONSTRAINT "windsor_meta_ads_currency_check" CHECK (account_currency ~ '^[A-Z]{3}$'),
  ADD CONSTRAINT "windsor_meta_ads_metrics_check" CHECK (
@@ -49,7 +49,6 @@ ALTER TABLE "windsor_meta_ads"
 CREATE FUNCTION windsor_meta_destination_received() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
 BEGIN
-  NEW.account_id := regexp_replace(NEW.account_id, '^act_', '');
   NEW.received_at := statement_timestamp();
   RETURN NEW;
 END $$;

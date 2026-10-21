@@ -145,7 +145,7 @@ export class WindsorMetaReadService {
       );
     const accountsQuery = {
       by: ['accountId', 'currency'] as Array<'accountId' | 'currency'>,
-      where: { accountId: boundAccount ?? '' },
+      where: { accountId: { in: boundAccount ? [boundAccount, `act_${boundAccount}`] : [] } },
       _max: { reportDate: true, receivedAt: true },
     } as const;
     const accounts = boundAccount
@@ -160,12 +160,23 @@ export class WindsorMetaReadService {
     const to = latest ?? new Date(new Date().toISOString().slice(0, 10)),
       from = new Date(to.getTime() - (input.days - 1) * 86_400_000);
     const factQuery = {
-      where: { accountId: boundAccount ?? '', reportDate: { gte: from, lte: to } },
+      where: {
+        accountId: { in: boundAccount ? [boundAccount, `act_${boundAccount}`] : [] },
+        reportDate: { gte: from, lte: to },
+      },
       orderBy: [{ reportDate: 'desc' as const }, { adId: 'asc' as const }],
       take: 20001,
     };
     const rows = boundAccount ? await prisma.windsorMetaDestinationRow.findMany(factQuery) : [];
     const facts = destinationFacts(rows);
+    if (
+      new Set(facts.map((r) => `${r.entityId}:${r.reportDate.toISOString()}`)).size !== facts.length
+    )
+      throw new AppError(
+        'The destination contains duplicate ad/day rows under different account ID formats.',
+        409,
+        'WINDSOR_DESTINATION_DUPLICATE',
+      );
     if (facts.length > 20000)
       throw new AppError(
         'This reporting window is too large. Select seven days.',
@@ -206,10 +217,15 @@ export class WindsorMetaReadService {
       source: 'META_VIA_WINDSOR',
       accountId,
       accounts: [
-        ...(boundAccount && !accounts.some((a) => a.accountId === boundAccount)
+        ...(boundAccount && !accounts.some((a) => a.accountId.replace(/^act_/, '') === boundAccount)
           ? [{ accountId: boundAccount, currency: null }]
           : []),
-        ...accounts.map((a) => ({ accountId: a.accountId, currency: a.currency })),
+        ...new Map(
+          accounts.map((a) => [
+            a.accountId.replace(/^act_/, ''),
+            { accountId: a.accountId.replace(/^act_/, ''), currency: a.currency },
+          ]),
+        ).values(),
       ],
       currency: facts[0]?.currency ?? null,
       window: {

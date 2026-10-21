@@ -4,7 +4,7 @@ import type { WindsorMetaDestinationRow } from '../../generated/prisma/client.js
 export function destinationFacts(rows: WindsorMetaDestinationRow[]) {
   return rows.map((row) => {
     const metrics: Record<string, unknown> = {
-      account_id: row.accountId,
+      account_id: row.accountId.replace(/^act_/, ''),
       account_name: row.accountName,
       account_currency: row.currency,
       campaign_id: row.campaignId,

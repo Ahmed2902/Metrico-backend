@@ -42,7 +42,9 @@ Supabase API key. Enter it only in Windsor's form. Keep SSL enabled. The existin
 form's Supabase connection can prefill the non-secret fields.
 
 `received_at` is stamped by the database, so do not include it in requested fields.
-Ad ID/date/account form the unique report grain. Do not add device, placement,
+Ad ID/date/account form the unique report grain. Account IDs are retained exactly
+as Windsor exports them (with or without `act_`) so its matching/replacement
+queries keep working. Reads resolve either format through the same verified binding. Do not add device, placement,
 country or other breakdowns to this task; they would duplicate ad/day metrics.
 Matching on date alone can replace another merchant's data. Never overwrite or
 recreate the table: preserve its primary key, checks, delivery timestamp trigger
