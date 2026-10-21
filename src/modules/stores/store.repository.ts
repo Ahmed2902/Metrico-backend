@@ -21,6 +21,7 @@ export class StoreRepository {
         // status reads before they can load their actual data.
         shopifyConnection: { select: { status: true, lastSyncedAt: true } },
         metaConnection: { select: { status: true, lastSyncedAt: true } },
+        windsorMetaConnection: { select: { authorizedAt: true, accountId: true } },
         tiktokConnection: { select: { status: true, lastSyncedAt: true } },
         pixelInstallation: {
           select: { status: true, lastEventAt: true, lastError: true },
@@ -45,6 +46,7 @@ export class StoreRepository {
         updatedAt: true,
         shopifyConnection: { select: { status: true, lastSyncedAt: true } },
         metaConnection: { select: { status: true, lastSyncedAt: true } },
+        windsorMetaConnection: { select: { authorizedAt: true, accountId: true } },
         tiktokConnection: { select: { status: true, lastSyncedAt: true } },
         pixelInstallation: {
           select: { status: true, lastEventAt: true, lastError: true },

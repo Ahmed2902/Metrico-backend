@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AppError } from '../../errors/app-error.js';
+import { destinationFacts } from './windsor.destination.js';
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
@@ -124,32 +125,34 @@ export class WindsorMetaReadService {
   async insights(storeId: string, input: z.infer<typeof windsorInsightQuery>) {
     const connectionQuery = {
       where: { storeId },
-      select: { accountId: true, reportingEnabled: true, lastSyncAt: true, lastError: true },
+      select: {
+        accountId: true,
+        authorizedAt: true,
+        store: { select: { shopifyConnection: { select: { status: true } } } },
+      },
     } as const;
-    const accountsQuery = {
-      by: ['accountId', 'currency'] as Array<'accountId' | 'currency'>,
-      where: { storeId },
-      _max: { reportDate: true },
-    } as const;
-    const [connection, accounts] = await Promise.all([
-      prisma.windsorMetaConnection.findUnique(connectionQuery),
-      prisma.windsorMetaFact.groupBy(accountsQuery),
-    ]);
-    const accountId =
-      (input.accountId ?? connection?.accountId ?? accounts[0]?.accountId)?.replace(/^act_/, '') ??
-      null;
-    // A caller can select only this store's own imported account history.
-    const available = accounts.filter((a) => a.accountId.replace(/^act_/, '') === accountId);
-    if (
-      input.accountId &&
-      !available.length &&
-      accountId !== connection?.accountId?.replace(/^act_/, '')
-    )
+    const connection = await prisma.windsorMetaConnection.findUnique(connectionQuery);
+    const boundAccount =
+      connection?.authorizedAt && connection.store.shopifyConnection?.status === 'ACTIVE'
+        ? connection.accountId
+        : null;
+    const accountId = input.accountId?.replace(/^act_/, '') ?? boundAccount;
+    if (input.accountId && (!boundAccount || accountId !== boundAccount))
       throw new AppError(
-        'This account is not connected or imported for this store.',
+        'This account is not connected to this store.',
         404,
         'WINDSOR_ACCOUNT_NOT_IMPORTED',
       );
+    const accountsQuery = {
+      by: ['accountId', 'currency'] as Array<'accountId' | 'currency'>,
+      where: { accountId: { in: boundAccount ? [boundAccount, `act_${boundAccount}`] : [] } },
+      _max: { reportDate: true, receivedAt: true },
+    } as const;
+    const accounts = boundAccount
+      ? await prisma.windsorMetaDestinationRow.groupBy(accountsQuery)
+      : [];
+    // A destination is shared; only the authenticated store's verified binding grants access.
+    const available = accounts.filter((a) => a.accountId.replace(/^act_/, '') === accountId);
     const latest = available.reduce<Date | null>(
       (last, a) => (!last || a._max.reportDate! > last ? a._max.reportDate : last),
       null,
@@ -157,11 +160,23 @@ export class WindsorMetaReadService {
     const to = latest ?? new Date(new Date().toISOString().slice(0, 10)),
       from = new Date(to.getTime() - (input.days - 1) * 86_400_000);
     const factQuery = {
-      where: { storeId, accountId: accountId ?? '', reportDate: { gte: from, lte: to } },
-      orderBy: [{ reportDate: 'desc' as const }, { entityId: 'asc' as const }],
+      where: {
+        accountId: { in: boundAccount ? [boundAccount, `act_${boundAccount}`] : [] },
+        reportDate: { gte: from, lte: to },
+      },
+      orderBy: [{ reportDate: 'desc' as const }, { adId: 'asc' as const }],
       take: 20001,
     };
-    const facts = accountId ? await prisma.windsorMetaFact.findMany(factQuery) : [];
+    const rows = boundAccount ? await prisma.windsorMetaDestinationRow.findMany(factQuery) : [];
+    const facts = destinationFacts(rows);
+    if (
+      new Set(facts.map((r) => `${r.entityId}:${r.reportDate.toISOString()}`)).size !== facts.length
+    )
+      throw new AppError(
+        'The destination contains duplicate ad/day rows under different account ID formats.',
+        409,
+        'WINDSOR_DESTINATION_DUPLICATE',
+      );
     if (facts.length > 20000)
       throw new AppError(
         'This reporting window is too large. Select seven days.',
@@ -174,8 +189,7 @@ export class WindsorMetaReadService {
         409,
         'WINDSOR_CURRENCY_CONFLICT',
       );
-    const accountFacts = facts.filter((r) => r.level === 'account'),
-      allItems = windsorHierarchy(facts, input.level);
+    const allItems = windsorHierarchy(facts, input.level);
     const items = input.entityId ? allItems.filter((r) => r.id === input.entityId) : allItems;
     const detailFacts = input.entityId
       ? facts.filter(
@@ -193,7 +207,7 @@ export class WindsorMetaReadService {
         )
       : [];
     const series = new Map<string, Fact[]>();
-    for (const fact of input.entityId ? detailFacts : accountFacts) {
+    for (const fact of input.entityId ? detailFacts : facts) {
       const day = fact.reportDate.toISOString().slice(0, 10),
         group = series.get(day) ?? [];
       group.push(fact);
@@ -203,11 +217,15 @@ export class WindsorMetaReadService {
       source: 'META_VIA_WINDSOR',
       accountId,
       accounts: [
-        ...(connection?.accountId &&
-        !accounts.some((a) => a.accountId === connection.accountId!.replace(/^act_/, ''))
-          ? [{ accountId: connection.accountId.replace(/^act_/, ''), currency: null }]
+        ...(boundAccount && !accounts.some((a) => a.accountId.replace(/^act_/, '') === boundAccount)
+          ? [{ accountId: boundAccount, currency: null }]
           : []),
-        ...accounts.map((a) => ({ accountId: a.accountId, currency: a.currency })),
+        ...new Map(
+          accounts.map((a) => [
+            a.accountId.replace(/^act_/, ''),
+            { accountId: a.accountId.replace(/^act_/, ''), currency: a.currency },
+          ]),
+        ).values(),
       ],
       currency: facts[0]?.currency ?? null,
       window: {
@@ -215,15 +233,19 @@ export class WindsorMetaReadService {
         to: to.toISOString().slice(0, 10),
         days: input.days,
       },
-      lastSyncAt: connection?.lastSyncAt ?? null,
-      reportingEnabled: connection?.reportingEnabled ?? false,
-      lastError: connection?.lastError ?? null,
+      lastSyncAt: available.reduce<Date | null>(
+        (last, a) => (!last || a._max.receivedAt! > last ? a._max.receivedAt : last),
+        null,
+      ),
+      deliveryMode: 'WINDSOR_DESTINATION',
+      summaryBasis: 'AD_DAY',
+      lastError: null,
       coverage: {
-        accountDays: accountFacts.length,
+        accountDays: new Set(facts.map((r) => r.reportDate.toISOString())).size,
         requestedDays: input.days,
-        adObservations: facts.length - accountFacts.length,
+        adObservations: facts.length,
       },
-      summary: windsorMetrics(input.entityId ? detailFacts : accountFacts),
+      summary: windsorMetrics(input.entityId ? detailFacts : facts),
       level: input.level,
       items: items.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
       pagination: { page: input.page, pageSize: input.pageSize, total: items.length },
@@ -232,8 +254,7 @@ export class WindsorMetaReadService {
         .map(([date, rows]) => ({
           date,
           metrics: windsorMetrics(rows),
-          reach:
-            !input.entityId && rows.length === 1 ? (object(rows[0]!.metrics).reach ?? null) : null,
+          reach: null,
         })),
       observations:
         input.level === 'ad' && input.entityId
@@ -243,9 +264,9 @@ export class WindsorMetaReadService {
             }))
           : [],
       limitations: [
-        'Views read saved Windsor reports and do not call the provider.',
-        'Campaign and ad-set totals use additive ad/day observations; account totals use separate account/day reports.',
-        'Reach and unique metrics are not added across ads or days.',
+        'Windsor writes its scheduled destination directly to Supabase. Metrico only reads these reports; it does not fetch or save them.',
+        'All totals use additive ad/day observations from the destination, including campaign and ad-set summaries.',
+        'Account reach and unique metrics are unavailable from this ad-level export and are not added across ads or days.',
         'Missing purchase action entries remain unknown; ROAS appears only when all included observations have explicit website purchase values.',
         'Meta-attributed values are separate from Shopify sales. Budgets, delivery statuses and creative assets are not present in these report snapshots.',
       ],

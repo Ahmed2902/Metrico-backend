@@ -2,11 +2,12 @@
 
 ## Data path
 
-Windsor → Metrico backend → the existing Supabase PostgreSQL database through
-Prisma → authenticated Metrico reporting APIs. Do not configure a parallel
-Windsor-to-Supabase destination: the backend owns account authorization,
-store scope, validation, bounded imports and deduplication. The frontend reads
-saved reports; it never receives the operator API key or writes report tables.
+Windsor's scheduled destination → `public.windsor_meta_ads` in the existing
+Supabase PostgreSQL database → authenticated Metrico reporting APIs. Windsor
+owns reporting fetches and writes. Metrico only manages merchant authorization
+and reads destination rows through each store's verified account binding.
+The application report importer, worker and manual import/scheduling endpoints
+are removed. Follow WINDSOR_META_SETUP.md for destination fields and settings.
 
 ## Removed
 
@@ -40,10 +41,11 @@ conversion delivery. No conversion events are sent to ad platforms.
 1. Deploy backend and apply its migration, then deploy the frontend.
 2. Keep the backend-only WINDSOR_API_KEY. Retired MAKE_* environment values can
    be deleted from Azure; they are no longer read.
-3. Connections should contain Windsor, Shopify, Metrico Pixel and supported native
-   reporting integrations, without Make, token forms or Testing navigation.
-4. Authorize a merchant account, select it and import insights. Saved reports
-   remain store-scoped and viewing them causes no Windsor reporting requests.
+3. Connections should contain one Meta card powered by Windsor, Shopify,
+   Metrico Pixel and TikTok, without a separate Windsor card or import controls.
+4. Authorize a merchant account and select it. Configure the destination after
+   backend deployment. Saved reports remain store-scoped; viewing them causes
+   no Windsor reporting requests or application report writes.
 5. Verify `/app/testing`, `/app/make-meta` and the scenario lab return 404, and
    old conversion setup/test API requests cannot queue or send events.
 6. Visit the storefront with a UTM link and verify the observed source in

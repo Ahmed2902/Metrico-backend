@@ -1,73 +1,94 @@
-# Meta insights through Windsor
+# Meta connection and Windsor destination
 
-This adds Windsor as a separate Meta reporting source. Native Meta/TikTok reporting, Shopify webhooks and storefront UTMs/click IDs are retained. Make and manual test endpoints have been removed. Conversion delivery is locked off on the backend, including all provider sends, queue processing and browser dispatch instructions.
+Merchant: Connections → Meta → Connect Meta. This uses Windsor's external
+authorization flow, without a merchant Windsor account, team ID or API key.
+Each click requests a fresh provider-generated link. Only accounts returned for
+that store's encrypted authorization receipt can be selected. One returned account
+is selected automatically; several accounts require a choice. The original page
+checks completion automatically, including after reopening a pending session.
+There is no separate Windsor testing card, import button or backend report worker.
 
-## Operator setup
+The backend-only `WINDSOR_API_KEY` is still needed to create authorization links
+and retrieve the accounts authorized through each link. Reporting delivery is
+owned entirely by the Windsor destination, which the operator configures once.
 
-1. In Windsor, obtain the operator account's API key from Settings/API Access.
-2. Set `WINDSOR_API_KEY` on the backend Container App only. Do not use a
-   `NEXT_PUBLIC_` variable or ask merchants for this key.
-3. Deploy the backend and apply Prisma migrations before deploying the frontend.
-   The key is optional: omitting it leaves the Windsor card unconfigured and does
-   not introduce another mandatory production startup variable.
+## Destination setup after backend deployment
 
-## Merchant flow
+The deployment migration creates `public.windsor_meta_ads`. Do not select the
+historical `WindsorMetaFact` table: its JSON shape is not a Windsor destination.
 
-Connections → Meta via Windsor → Connect Meta opens a unique external co-user
-authorization link. The merchant signs into their Facebook account, authorizes
-the relevant assets, selects an account and clicks Finish in Windsor. Metrico
-checks completion every 15 seconds for up to five minutes while the original
-page is visible. A manual Check connection is available after polling stops or
-after reopening Metrico. The connection session expires after 30 minutes.
+In Windsor, create a Facebook Ads → Supabase destination with these settings:
 
-Only accounts returned for that link's server-stored token can be selected.
-Windsor may omit the token echo on older account records. In that case Metrico
-uses the documented server-side `access_token` filter and checks that a random,
-unrelated token returns no accounts before accepting the filtered response.
-An explicit mismatched token or an ignored filter still fails closed. Display
-names are never used to associate a merchant with an account. This adds one
-account-list request only to nonempty completion checks with missing echoes;
-it adds no reporting requests.
-Select an account in Metrico; this enables daily imports. Use Import insights now
-for a manual test. Metrico never accepts a merchant-supplied Windsor API key,
-authorization token, upstream URL or account list.
+| Setting | Value |
+| --- | --- |
+| Schema | `public` |
+| Table | `windsor_meta_ads` |
+| Schedule type | Daily |
+| Schedule (UTC) | `03:00` |
+| Date preset | `last_28d` (complete days) |
+| Columns to Match | `account_id,date,ad_id` |
+| Data source | Facebook Ads only |
+| Account filter | Omit `select_accounts` from the connector URL |
 
-## Data and cost
+Select exactly these fields in the connector URL / report builder:
 
-Imports make two bounded reporting requests: native account/day totals and
-ad/day observations with campaign/ad set IDs. First import: 28 complete days;
-later imports: overlapping seven complete days. Reporting is once daily, with
-an atomic three-minute lease and a one-hour cooldown on attempts, including
-failed requests. Views only read saved data. Windsor's own caching and plan
-limits still apply. Advertising values remain separate from Shopify revenue.
-Missing purchase values stay unknown; reach is never summed across ads/days.
-Reports are validated for account, date, currency, duplicates and truncation
-before being saved in a transaction. Empty results preserve historical rows.
+```text
+date,account_id,account_name,account_currency,campaign_id,campaign,adset_id,adset_name,ad_id,ad_name,url_tags,spend,impressions,clicks,actions_offsite_conversion_fb_pixel_purchase,action_values_offsite_conversion_fb_pixel_purchase
+```
 
-Campaign/ad set/ad views use `/app/ads?source=windsor`, preserving the source and
-account scope in hierarchy links. No Windsor rows are silently relabeled native
-Meta or merged into retired transport reports. Disconnecting stops Metrico's imports without
-revoking a provider account that another store might legitimately use.
-Shopify uninstall revokes this store's Windsor binding via a database trigger.
+Use the Supabase database host, port, database username and database password
+from Supabase's Connect panel. The password is a database password, not a
+Supabase API key. Enter it only in Windsor's form. Keep SSL enabled. The existing
+form's Supabase connection can prefill the non-secret fields.
 
-## Validation in the deployed app
+`received_at` is stamped by the database, so do not include it in requested fields.
+Ad ID/date/account form the unique report grain. Account IDs are retained exactly
+as Windsor exports them (with or without `act_`) so its matching/replacement
+queries keep working. Reads resolve either format through the same verified binding. Do not add device, placement,
+country or other breakdowns to this task; they would duplicate ad/day metrics.
+Matching on date alone can replace another merchant's data. Never overwrite or
+recreate the table: preserve its primary key, checks, delivery timestamp trigger
+and RLS configuration. The browser roles have no access to destination rows.
+A dedicated database writer role can be granted access only to this table; use
+its login details in Windsor if you do not want to use the existing operator login.
 
-1. Sign into Metrico as an owner/admin of the installed Shopify test store.
-2. Connect through the new Windsor button with a Facebook account that has no
-   Metrico Meta app role. Do not reuse a link created for another store.
-3. Click Finish in Windsor; confirm only that session's accounts become selectable.
-4. Select an account, import and inspect account ID, currency, dates and report rows.
-   An empty response means no rows were returned, not proof of metric coverage.
-5. Repeat with a second Metrico store and different Facebook login. Each must
-   discover only its own link's accounts, and store A must reject store B's ID.
-6. Confirm pause/disconnect stops imports and saved views cause no Windsor calls.
+Remove the entire `select_accounts=...` parameter from the destination's
+Connector URL. Windsor documents that an omitted account filter queries every
+connected account for the source. Do not leave a fixed test account ID or comma
+list in the URL. This allows newly connected, enabled merchant accounts to be
+included without editing Metrico or creating a task per merchant. Windsor plan
+and source-account selection limits still apply; this does not bypass them.
+Do not set a low `_max_rows` cap on the export.
 
-The live link and account response shapes must still be verified using the
-operator key. Unsupported responses or contradictory link correlation fail closed with
-`WINDSOR_RESPONSE_INVALID` or `WINDSOR_LINK_MISMATCH`; it never falls back to a
-global account list. Automated tests cover these contracts with fixtures, not
-a claim of completed live merchant onboarding.
+## How Metrico reads
 
-Reference: https://windsor.ai/api-documentation/ (external co-user authorization,
-co-user-linked-accounts and select_accounts). Ordinary MCP connection links are
-not interchangeable with external co-user links.
+Windsor writes flat ad/day rows directly to Supabase. Metrico resolves the signed-in
+store's authorized account binding before querying these rows. Client account IDs
+cannot select another store's data. Uninstall/disconnect removes access even if
+the destination retains historical rows. No report-writing or provider-reporting
+API code runs inside Metrico. Refresh saved reports reads the database only.
+
+Campaign/ad set/ad totals and daily series sum additive ad/day metrics. Missing
+purchase values remain unknown; zero remains zero. Reach/unique metrics are not
+available from this single ad-level export and are not summed. Platform-attributed
+revenue remains separate from Shopify revenue. A last-delivery timestamp means
+rows reached the database, not that Windsor's schedule is healthy or complete.
+
+Historical imported facts remain in the database, without an active importer.
+First-party UTMs, click/browser identifiers, Shopify order/refund capture and
+attribution remain enabled independently. CAPI stays locked off server-side.
+
+## Authorization errors
+
+The co-user page should let the merchant sign into Facebook, approve access,
+choose accounts and click Finish. Links are single-use and time-limited. Never
+bookmark/reopen an old link or use a fixed shared link for all merchants.
+Start new connection requests a fresh link. If a newly generated link is invalid
+on its first opening, this is an unresolved Windsor authorization failure; direct
+database delivery does not bypass it. Do not map accounts from a global list to
+work around the failure. The exact live cause has not been verified.
+
+References:
+- https://windsor.ai/documentation/authorize-via-link-in-windsor/
+- https://windsor.ai/api-documentation/
+- https://supabase.com/docs/guides/database/connecting-to-postgres

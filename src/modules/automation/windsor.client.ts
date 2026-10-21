@@ -88,17 +88,13 @@ export function parseLinkedAccounts(
   return [...accounts.values()];
 }
 
-// Both hosts and all paths are fixed; no merchant-supplied URL or redirect is fetched.
+// The authorization host and paths are fixed; no merchant-supplied URL is fetched.
 export class WindsorClient {
   constructor(
     private readonly apiKey: string,
     private readonly request: typeof fetch = fetch,
   ) {}
-  private async call(
-    host: 'onboard' | 'connectors',
-    path: string,
-    params: Record<string, string> = {},
-  ) {
+  private async call(host: 'onboard', path: string, params: Record<string, string> = {}) {
     const url = new URL(path, `https://${host}.windsor.ai`);
     for (const [key, value] of Object.entries({ ...params, api_key: this.apiKey }))
       url.searchParams.set(key, value);
@@ -107,7 +103,11 @@ export class WindsorClient {
       response = await this.request(url, {
         redirect: 'error',
         signal: AbortSignal.timeout(35_000),
-        headers: { Accept: 'application/json' },
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-store, no-cache',
+          Pragma: 'no-cache',
+        },
       });
     } catch {
       throw new AppError(
@@ -179,33 +179,5 @@ export class WindsorClient {
     });
     if (linkedRows(probe).length !== 0) throw linkMismatch();
     return parseLinkedAccounts(response, token, true);
-  }
-  async report(accountId: string, fields: string[], from: string, to: string) {
-    const response = record(
-      await this.call('connectors', '/facebook', {
-        select_accounts: windsorAccountId.parse(accountId),
-        fields: fields.join(','),
-        date_from: from,
-        date_to: to,
-        _max_rows: '10001',
-        _renderer: 'json',
-      }),
-    );
-    if (response.status === 'pending')
-      throw new AppError(
-        'Windsor is preparing the report. Retry later.',
-        409,
-        'WINDSOR_REPORT_PENDING',
-      );
-    if (
-      !Array.isArray(response.data) ||
-      response.data.length >= 10001 ||
-      Number(response.total_rows ?? 0) > response.data.length ||
-      response.next ||
-      response.next_page ||
-      response.truncated
-    )
-      throw invalid();
-    return response.data;
   }
 }

@@ -18,6 +18,7 @@ windsorMetaRouter.get('/', async (req, res) => {
   res.json(await windsorMetaService.status(req.context.storeId!));
 });
 windsorMetaRouter.get('/insights', requireActiveSubscription, async (req, res) => {
+  await windsorMetaService.requireAccess(req.context.storeId!);
   res.json(
     await new WindsorMetaReadService().insights(
       req.context.storeId!,
@@ -61,12 +62,4 @@ windsorMetaRouter.post('/complete', async (req, res) => {
 windsorMetaRouter.post('/account', async (req, res) => {
   const input = z.object({ accountId: windsorAccountId }).strict().parse(req.body);
   res.json(await windsorMetaService.select(req.context.storeId!, input.accountId));
-});
-windsorMetaRouter.post('/sync', async (req, res) => {
-  empty.parse(req.body ?? {});
-  res.json(await windsorMetaService.sync(req.context.storeId!, true));
-});
-windsorMetaRouter.patch('/settings', async (req, res) => {
-  const input = z.object({ reportingEnabled: z.boolean() }).strict().parse(req.body);
-  res.json(await windsorMetaService.settings(req.context.storeId!, input.reportingEnabled));
 });
