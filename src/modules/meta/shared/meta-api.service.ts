@@ -35,7 +35,9 @@ const AD_ACCOUNT_FIELDS = [
   'amount_spent',
   'balance',
   'spend_cap',
-  'business',
+  // `business` requires business_management. Account discovery and reporting
+  // must also work for invited merchants who authorize only ads_read.
+  // Business discovery is handled separately by /me/businesses when permitted.
 ].join(',');
 
 function sleep(ms: number): Promise<void> {

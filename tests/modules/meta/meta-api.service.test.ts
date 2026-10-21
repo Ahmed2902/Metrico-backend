@@ -175,6 +175,51 @@ describe('MetaApiService', () => {
     expect(repository.markConnectionReauthRequired).toHaveBeenCalledWith(context.connectionId);
   });
 
+  it('discovers and retrieves ad accounts with ads_read without requesting business_management fields', async () => {
+    const { service } = buildService();
+    const adAccount = {
+      id: 'act_123',
+      account_id: '123',
+      name: 'Read only merchant account',
+      account_status: 1,
+      currency: 'EGP',
+    };
+    const fetchMock = vi.fn(async (rawUrl: URL) => {
+      const url = new URL(rawUrl);
+      // Reproduce Meta's error for the business field with an ads_read-only token.
+      if (url.searchParams.get('fields')?.split(',').includes('business')) {
+        return jsonResponse(
+          {
+            error: {
+              code: 100,
+              message: '(#100) Requires business_management permission to access the field.',
+            },
+          },
+          400,
+        );
+      }
+      return jsonResponse(
+        url.pathname === '/v26.0/me/adaccounts'
+          ? { data: [adAccount], paging: { cursors: {} } }
+          : adAccount,
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(service.listAdAccounts(context)).resolves.toMatchObject([
+      { id: 'act_123', name: 'Read only merchant account', business: null },
+    ]);
+    await expect(service.getAdAccount(context, 'act_123')).resolves.toMatchObject({
+      id: 'act_123',
+      business: null,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [rawUrl] of fetchMock.mock.calls) {
+      const fields = new URL(rawUrl).searchParams.get('fields')?.split(',');
+      expect(fields).not.toContain('business');
+    }
+  });
+
   it('paginates accessible ad accounts by cursor and preserves money in minor units', async () => {
     const { service } = buildService();
     const fetchMock = vi
