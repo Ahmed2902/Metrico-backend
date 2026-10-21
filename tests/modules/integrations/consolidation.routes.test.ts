@@ -31,3 +31,16 @@ it.each(['meta', 'tiktok'] as const)(
     expect(providers[provider]).toHaveBeenCalledTimes(1);
   },
 );
+
+it('mounts native conversion delivery endpoints at the frontend URL', async () => {
+  const storeId = randomUUID();
+  for (const route of [
+    `/v1/stores/${storeId}/conversion-delivery/destinations`,
+    `/v1/stores/${storeId}/conversion-delivery/deliveries`,
+    `/v1/stores/${storeId}/conversion-delivery/signal-health`,
+    `/v1/stores/${storeId}/attribution/destinations`,
+  ]) {
+    // Route-level authorization returns 401; a missing mount returns 404.
+    expect((await request(app).get(route)).status).toBe(401);
+  }
+});
