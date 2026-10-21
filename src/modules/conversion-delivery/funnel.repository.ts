@@ -1,4 +1,3 @@
-import { CAPI_ENABLED } from './release-policy.js';
 import { loadRoutingSummaries, routingKey } from './source-routing.js';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -16,7 +15,6 @@ type FunnelCursor = { receivedAt: Date; id: string; destinationId: string };
 let sweepCursor: FunnelCursor | null = null;
 
 export async function enqueueFunnelEvents(limit = 200) {
-  if (!CAPI_ENABLED) return { enqueued: 0 };
   const selectCandidates = (cursor: FunnelCursor | null) =>
     prisma.$queryRaw<
       Array<{

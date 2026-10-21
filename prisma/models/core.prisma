@@ -181,13 +181,6 @@ model StoreSubscription {
 }
 
 model Store {
-  retiredAutomationConnection  RetiredAutomationConnection?
-  windsorMetaConnection        WindsorMetaConnection?
-  windsorMetaFacts             WindsorMetaFact[]
-  retiredAutomationFacts       RetiredAutomationFact[]
-  retiredAutomationBudgets     RetiredAutomationBudget[]
-  automationMetaConnection     AutomationMetaConnection?
-  automationMetaDaily          AutomationMetaDaily[]
   commerceEvaluations          CommerceEvaluation[]
   commerceBriefs               CommerceBrief[]
   conversionDispatchBudgets    ConversionDispatchBudget[]

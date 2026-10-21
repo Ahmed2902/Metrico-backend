@@ -202,3 +202,30 @@ describe('automatic Shopify commerce evidence', () => {
     expect(run(orders, [variant('a'), variant('b')]).pairs).toEqual([]);
   });
 });
+
+it('uses exact selected sales dates, includes partial today, and keeps the previous period separate', () => {
+  const snapshot = analyzeCommerce({
+    now,
+    timezone: 'UTC',
+    currency: 'EGP',
+    days: 1,
+    range: { from: '2026-10-18', to: '2026-10-18' },
+    orders: [
+      order('today', '2026-10-18', 'a', 1, 120),
+      order('previous', '2026-10-17', 'a', 1, 80),
+      order('older', '2026-10-16', 'a', 1, 400),
+    ],
+    variants: [],
+    complete: true,
+    reason: null,
+    historyFrom: '2026-07-01',
+  });
+  expect(snapshot.window).toEqual({
+    from: '2026-10-18',
+    to: '2026-10-18',
+    previousFrom: '2026-10-17',
+    previousTo: '2026-10-17',
+  });
+  expect(snapshot.current.net).toBe(120);
+  expect(snapshot.comparison.net).toBe(80);
+});

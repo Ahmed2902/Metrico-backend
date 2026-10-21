@@ -6,7 +6,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   CONVERSION_DELIVERY_ENABLED: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true'),
   LEGACY_MERCHANT_AUTH_ENABLED: z
     .enum(['true', 'false'])
@@ -118,8 +118,6 @@ const envSchema = z.object({
   PIXEL_COLLECTOR_URL: z.string().url().optional(),
   PIXEL_COLLECTOR_PROXY_MODE: z.enum(['express', 'azure-container-apps']).default('express'),
   PIXEL_RAW_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(90),
-  // Operator-only Windsor reporting key.
-  WINDSOR_API_KEY: z.string().trim().min(16).max(512).optional(),
   META_APP_ID: z.string().default(''),
   META_APP_SECRET: z.string().default(''),
   META_SCOPES: z.string().min(1).default('ads_read'),

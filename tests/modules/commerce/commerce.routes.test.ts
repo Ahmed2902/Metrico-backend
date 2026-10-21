@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const service = vi.hoisted(() => ({
   read: vi.fn(),
   findings: vi.fn(),
+  rangeFindings: vi.fn(),
   briefs: vi.fn(),
   updateFinding: vi.fn(),
 }));
@@ -46,7 +47,7 @@ describe('Shopify-only commerce API boundaries', () => {
     expect(
       (
         await request(app)
-          .get(`/v1/stores/${store}/commerce/snapshot?days=365`)
+          .get(`/v1/stores/${store}/commerce/snapshot?days=366`)
           .set('authorization', `Bearer ${token}`)
       ).status,
     ).toBe(400);
@@ -90,4 +91,15 @@ describe('Shopify-only commerce API boundaries', () => {
       .set('authorization', `Bearer ${token}`);
     expect(result.status).toBe(404);
   });
+});
+
+it('routes exact dates only within the authenticated store', async () => {
+  const store = randomUUID();
+  const token = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'OWNER' }]);
+  service.rangeFindings.mockResolvedValue({ findings: [] });
+  const response = await request(app)
+    .get(`/v1/stores/${store}/commerce/snapshot?from=2026-10-01&to=2026-10-18`)
+    .set('authorization', `Bearer ${token}`);
+  expect(response.status).toBe(200);
+  expect(service.rangeFindings).toHaveBeenCalledWith(store, '2026-10-01', '2026-10-18', false);
 });

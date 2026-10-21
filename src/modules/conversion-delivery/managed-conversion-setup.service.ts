@@ -1,4 +1,3 @@
-import { requireCapiEnabled } from './release-policy.js';
 import type { AdvertisingProvider } from '../../generated/prisma/client.js';
 import { GoogleAdsRepository } from '../google-ads/google-ads.repository.js';
 import { GoogleAdsApiService } from '../google-ads/shared/google-ads-api.service.js';
@@ -249,7 +248,6 @@ export class ManagedConversionSetupService {
   }
 
   async enable(storeId: string, provider: AdvertisingProvider, optionId: string) {
-    requireCapiEnabled();
     if (provider === 'TIKTOK') {
       const setup = await this.options(storeId, provider);
       if (!setup.automaticSetupAvailable)

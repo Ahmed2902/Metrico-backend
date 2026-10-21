@@ -1,8 +1,3 @@
-// Exercise retained delivery algorithms independently of the production release lock.
-vi.mock('../../../src/modules/conversion-delivery/release-policy.js', () => ({
-  CAPI_ENABLED: true,
-  requireCapiEnabled: () => {},
-}));
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
