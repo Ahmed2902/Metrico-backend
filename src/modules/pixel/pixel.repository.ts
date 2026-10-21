@@ -24,19 +24,6 @@ export class PixelRepository {
     return Boolean(connection);
   }
 
-  async permitsWindsorAdvertisingCapture(storeId: string) {
-    const c = await prisma.windsorMetaConnection.findUnique({
-      where: { storeId },
-      select: {
-        authorizedAt: true,
-        accountId: true,
-        store: { select: { shopifyConnection: { select: { status: true } } } },
-      },
-    });
-    return Boolean(
-      c?.authorizedAt && c.accountId && c.store.shopifyConnection?.status === 'ACTIVE',
-    );
-  }
   findInstallationByStoreId(storeId: string) {
     return prisma.pixelInstallation.findUnique({
       where: { storeId },

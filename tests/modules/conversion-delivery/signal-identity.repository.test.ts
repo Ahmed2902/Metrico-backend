@@ -1,8 +1,3 @@
-// Exercise retained delivery algorithms independently of the production release lock.
-vi.mock('../../../src/modules/conversion-delivery/release-policy.js', () => ({
-  CAPI_ENABLED: true,
-  requireCapiEnabled: () => {},
-}));
 import { encryptSecret } from '../../../src/modules/integrations/integration.utils.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import {

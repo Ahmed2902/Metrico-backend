@@ -1,4 +1,9 @@
-import { addDateDays, completedWindow, storeDate } from '../intelligence/intelligence.dates.js';
+import {
+  addDateDays,
+  completedWindow,
+  dateWindow,
+  storeDate,
+} from '../intelligence/intelligence.dates.js';
 
 export type MoneyMetrics = {
   gross: number;
@@ -141,9 +146,18 @@ export function analyzeCommerce(input: {
   reason: string | null;
   historyFrom: string;
   limitations?: string[];
+  range?: { from: string; to: string };
 }): CommerceSnapshot {
-  const currentWindow = completedWindow(input.now, input.timezone, input.days);
-  const comparisonWindow = completedWindow(input.now, input.timezone, input.days, input.days);
+  const currentWindow = input.range
+    ? dateWindow(input.range.from, input.range.to, input.timezone)
+    : completedWindow(input.now, input.timezone, input.days);
+  const comparisonWindow = input.range
+    ? dateWindow(
+        addDateDays(input.range.from, -input.days),
+        addDateDays(input.range.from, -1),
+        input.timezone,
+      )
+    : completedWindow(input.now, input.timezone, input.days, input.days);
   const today = storeDate(input.now, input.timezone);
   const variantNames = new Map(input.variants.map((v) => [v.id, v.title]));
   const products = new Map<string, ProductAnalysis>();
@@ -165,15 +179,15 @@ export function analyzeCommerce(input: {
 
   for (const order of input.orders) {
     const date = storeDate(order.date, input.timezone);
-    if (date >= today) continue;
+    if (input.range ? date > today || order.date > input.now : date >= today) continue;
     if (!order.paid) {
-      if (date >= currentWindow.fromDate) unpaidOrders++;
+      if (date >= currentWindow.fromDate && date <= currentWindow.toDate) unpaidOrders++;
       continue;
     }
     const period =
-      date >= currentWindow.fromDate
+      date >= currentWindow.fromDate && date <= currentWindow.toDate
         ? 'current'
-        : date >= comparisonWindow.fromDate
+        : date >= comparisonWindow.fromDate && date <= comparisonWindow.toDate
           ? 'comparison'
           : null;
     const orderProducts = new Set<string>();
@@ -198,11 +212,14 @@ export function analyzeCommerce(input: {
       );
       for (const refund of eligibleRefunds) {
         const refundDate = storeDate(refund.date, input.timezone);
-        if (refundDate >= today) continue;
-        if (refundDate >= currentWindow.fromDate) {
+        if (input.range ? refundDate > today : refundDate >= today) continue;
+        if (refundDate >= currentWindow.fromDate && refundDate <= currentWindow.toDate) {
           refundActivity.currentAmount += refund.amount;
           refundActivity.currentUnits += refund.units;
-        } else if (refundDate >= comparisonWindow.fromDate) {
+        } else if (
+          refundDate >= comparisonWindow.fromDate &&
+          refundDate <= comparisonWindow.toDate
+        ) {
           refundActivity.previousAmount += refund.amount;
           refundActivity.previousUnits += refund.units;
         }
@@ -556,7 +573,9 @@ export function analyzeCommerce(input: {
     methodology: [
       'Paid and partially refunded Shopify orders; test and cancelled orders excluded upstream. Unpaid orders are counted separately.',
       'Product sales exclude shipping and tax. Refunds are attributed to the original sale cohort; values can change after late refunds.',
-      'Comparisons use completed store-local days. All money is in Shopify shop currency.',
+      input.range
+        ? 'Sales comparisons use the selected store-local dates. Today is partial. Inventory and 28-day runway use current stock and recent demand.'
+        : 'Comparisons use completed store-local days. All money is in Shopify shop currency.',
       'Refund rates compare 30-day follow-up for orders sold 30–59 versus 60–89 completed days ago.',
       'Basket analysis uses up to 90 completed days, distinct products per order, 100 qualifying orders, 10 pair orders and lift of at least 1.5.',
       'Inventory is observed Shopify stock; physical counts, supplier lead times and future demand are unknown.',

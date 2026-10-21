@@ -440,7 +440,6 @@ export class BillingService {
       where: { id: storeId },
       select: {
         metaConnection: { select: { status: true } },
-        windsorMetaConnection: { select: { authorizedAt: true, accountId: true } },
         tiktokConnection: { select: { status: true } },
         googleAdsConnection: { select: { status: true } },
       },
@@ -448,11 +447,7 @@ export class BillingService {
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
 
     const connected: V1AdProvider[] = [];
-    if (
-      isConnected(store.metaConnection?.status) ||
-      (store.windsorMetaConnection?.authorizedAt && store.windsorMetaConnection.accountId)
-    )
-      connected.push('META');
+    if (isConnected(store.metaConnection?.status)) connected.push('META');
     if (isConnected(store.tiktokConnection?.status)) connected.push('TIKTOK');
     if (isConnected(store.googleAdsConnection?.status)) connected.push('GOOGLE_ADS');
     return connected;

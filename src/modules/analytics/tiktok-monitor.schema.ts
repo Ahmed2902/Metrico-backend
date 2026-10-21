@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { analyticsRangeQuerySchema } from './analytics.schema.js';
 
-export const tiktokMonitorQuerySchema = z.object({
-  days: z.coerce.number().int().min(1).max(90).default(14),
+export const tiktokMonitorQuerySchema = analyticsRangeQuerySchema.safeExtend({
+  days: z.coerce.number().int().min(1).max(365).default(14),
   level: z.enum(['campaigns', 'groups', 'ads']).default('campaigns'),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),

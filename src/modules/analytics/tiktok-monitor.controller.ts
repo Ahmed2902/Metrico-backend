@@ -16,7 +16,15 @@ export class TikTokMonitorController {
   read = async (req: Request, res: Response) => {
     const storeId = req.context.storeId!;
     const query = tiktokMonitorQuerySchema.parse(req.query);
-    const key = [storeId, query.days, query.level, query.page, query.limit].join(':');
+    const key = [
+      storeId,
+      query.days,
+      query.from ?? '',
+      query.to ?? '',
+      query.level,
+      query.page,
+      query.limit,
+    ].join(':');
     const payload = await tiktokMonitorReads.run(
       key,
       async () => toJsonSafe(await this.service.read(storeId, query)),

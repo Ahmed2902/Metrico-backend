@@ -1,4 +1,3 @@
-import { requireCapiEnabled } from '../release-policy.js';
 import { retryAfterMs } from '../delivery-policy.js';
 import { metaCustomData } from '../conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
@@ -91,7 +90,6 @@ export async function deliverMetaPurchase(
   delivery: DeliveryClaim,
   beforeSend: BeforeConversionSend,
 ): Promise<ProviderDeliveryResult> {
-  requireCapiEnabled();
   assertCanonicalPurchase(delivery);
   if (
     !['PAGE_VIEW', 'PRODUCT_VIEW', 'ADD_TO_CART', 'BEGIN_CHECKOUT', 'PURCHASE'].includes(

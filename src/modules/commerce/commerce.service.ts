@@ -44,6 +44,7 @@ const number = (value: unknown) =>
       : null;
 
 export class CommerceService {
+  private ranges = new Map<string, { snapshot: CommerceSnapshot; expiresAt: number }>();
   private pending = new Map<string, Promise<CommerceSnapshot>>();
 
   async context(storeId: string) {
@@ -102,10 +103,19 @@ export class CommerceService {
     return work;
   }
 
-  async evaluate(storeId: string, days: number, now = new Date()): Promise<CommerceSnapshot> {
+  async evaluate(
+    storeId: string,
+    days: number,
+    now = new Date(),
+    range?: { from: string; to: string },
+  ): Promise<CommerceSnapshot> {
     const store = await this.context(storeId);
     const today = storeDate(now, store.ianaTimezone);
-    const from = startOfStoreDate(addDateDays(today, -90), store.ianaTimezone);
+    const comparisonFrom = range ? addDateDays(range.from, -days) : addDateDays(today, -90);
+    const from = startOfStoreDate(
+      comparisonFrom < addDateDays(today, -90) ? comparisonFrom : addDateDays(today, -90),
+      store.ianaTimezone,
+    );
     const hasAllOrders = store.shopifyConnection?.scopes.includes('read_all_orders') ?? false;
     const historyFrom = hasAllOrders ? addDateDays(today, -90) : addDateDays(today, -60);
     const history = store.shopifyConnection
@@ -146,6 +156,10 @@ export class CommerceService {
     ) {
       complete = false;
       reason = 'Shopify synchronization is stale. Check the connection and retry synchronization.';
+    }
+    if (range && comparisonFrom < historyFrom) {
+      complete = false;
+      reason = 'The selected comparison begins before the available synchronized order history.';
     }
     const orders: CommerceOrder[] = [];
     let cursor: string | undefined;
@@ -357,11 +371,50 @@ export class CommerceService {
       reason,
       historyFrom,
       limitations,
+      range,
     });
+  }
+
+  async rangeFindings(storeId: string, from: string, to: string, fresh = false) {
+    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+    const context = await this.context(storeId);
+    if (
+      !Number.isFinite(days) ||
+      days < 1 ||
+      days > 365 ||
+      to > storeDate(new Date(), context.ianaTimezone)
+    )
+      throw new AppError(
+        'Choose valid dates, up to 365 days, ending today or earlier.',
+        400,
+        'INVALID_COMMERCE_RANGE',
+      );
+    const key = `${storeId}:${from}:${to}`;
+    const cached = this.ranges.get(key);
+    let snapshot = !fresh && cached && cached.expiresAt > Date.now() ? cached.snapshot : undefined;
+    if (!snapshot) {
+      let work = this.pending.get(key);
+      if (!work) {
+        if (this.pending.size >= 20)
+          throw new AppError('Analysis is busy. Please retry shortly.', 503, 'COMMERCE_BUSY');
+        work = this.evaluate(storeId, days, new Date(), { from, to }).finally(() =>
+          this.pending.delete(key),
+        );
+        this.pending.set(key, work);
+      }
+      snapshot = await work;
+      if (this.ranges.size >= 100) this.ranges.delete(this.ranges.keys().next().value!);
+      this.ranges.set(key, { snapshot, expiresAt: Date.now() + 60_000 });
+    }
+    return this.withFindingStates(storeId, snapshot);
   }
 
   async findings(storeId: string, days = 7) {
     const snapshot = await this.read(storeId, days);
+    return this.withFindingStates(storeId, snapshot);
+  }
+
+  private async withFindingStates(storeId: string, snapshot: CommerceSnapshot) {
     const states = await prisma.recommendationLifecycle.findMany({
       where: { storeId, occurrenceKey: { startsWith: 'commerce:v1:' } },
       select: { occurrenceKey: true, state: true },
@@ -381,7 +434,12 @@ export class CommerceService {
     key: string,
     state: 'OPEN' | 'REVIEWED' | 'DISMISSED' | 'RESOLVED',
   ) {
-    const evaluations = await Promise.all([this.read(storeId, 7), this.read(storeId, 28)]);
+    const evaluations = [
+      ...(await Promise.all([this.read(storeId, 7), this.read(storeId, 28)])),
+      ...[...this.ranges.entries()]
+        .filter(([key, value]) => key.startsWith(`${storeId}:`) && value.expiresAt > Date.now())
+        .map(([, value]) => value.snapshot),
+    ];
     if (!evaluations.some((s) => s.findings.some((f) => f.key === key)))
       throw new AppError('Finding not found in the current evaluation', 404, 'FINDING_NOT_FOUND');
     return prisma.recommendationLifecycle.upsert({

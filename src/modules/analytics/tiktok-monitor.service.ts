@@ -1,3 +1,4 @@
+import { AppError } from '../../errors/app-error.js';
 import { TikTokMonitorReadRepository } from './tiktok-monitor.read.repository.js';
 import type { TikTokMonitorQuery } from './tiktok-monitor.schema.js';
 
@@ -16,7 +17,22 @@ export class TikTokMonitorService {
     const connection = await this.repository.getConnection(storeId);
     const selectedAdvertiserIds = connection?.selectedAdvertiserIds ?? [];
     const configured = connection?.status === 'ACTIVE' && selectedAdvertiserIds.length > 0;
-    const window = reportingWindow(query.days, now);
+    const window =
+      query.from && query.to
+        ? {
+            from: new Date(`${query.from}T00:00:00.000Z`),
+            to: new Date(`${query.to}T00:00:00.000Z`),
+            fromDate: query.from,
+            toDate: query.to,
+          }
+        : reportingWindow(query.days, now);
+    const days = Math.round((window.to.getTime() - window.from.getTime()) / 86_400_000) + 1;
+    if (days < 1 || days > 365 || window.toDate > now.toISOString().slice(0, 10))
+      throw new AppError(
+        'Choose valid reporting dates, ending today or earlier.',
+        400,
+        'INVALID_MONITOR_RANGE',
+      );
 
     if (!configured) {
       return {
@@ -26,7 +42,7 @@ export class TikTokMonitorService {
           selectedAdvertisers: selectedAdvertiserIds.length,
           lastSyncedAt: connection?.lastSyncedAt ?? null,
         },
-        window: { days: query.days, from: window.fromDate, to: window.toDate },
+        window: { days, from: window.fromDate, to: window.toDate },
         counts: { campaigns: 0, groups: 0, ads: 0 },
         summary: { currencies: [], rowCount: 0 },
         hierarchy: {
@@ -60,7 +76,11 @@ export class TikTokMonitorService {
       to: window.to,
     });
     const total =
-      query.level === 'campaigns' ? counts.campaigns : query.level === 'groups' ? counts.groups : counts.ads;
+      query.level === 'campaigns'
+        ? counts.campaigns
+        : query.level === 'groups'
+          ? counts.groups
+          : counts.ads;
 
     return {
       connection: {
@@ -69,7 +89,7 @@ export class TikTokMonitorService {
         selectedAdvertisers: selectedAdvertiserIds.length,
         lastSyncedAt: connection.lastSyncedAt,
       },
-      window: { days: query.days, from: window.fromDate, to: window.toDate },
+      window: { days, from: window.fromDate, to: window.toDate },
       counts,
       summary: {
         currencies,

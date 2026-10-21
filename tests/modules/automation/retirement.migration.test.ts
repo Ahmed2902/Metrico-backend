@@ -11,7 +11,7 @@ it('pauses existing destinations and queues, revokes retired credentials and pre
     const retirement = '20261020110000_retire_automation_delivery';
     for (const name of readdirSync(root).sort()) {
       const path = join(root, name, 'migration.sql');
-      if (name !== retirement && existsSync(path))
+      if (name < retirement && existsSync(path))
         await db.exec(readFileSync(path, 'utf8').replaceAll('INDEX CONCURRENTLY', 'INDEX'));
     }
     await db.exec(`

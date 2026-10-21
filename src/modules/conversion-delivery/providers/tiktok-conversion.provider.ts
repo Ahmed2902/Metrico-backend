@@ -1,4 +1,3 @@
-import { requireCapiEnabled } from '../release-policy.js';
 import { retryAfterMs } from '../delivery-policy.js';
 import { tiktokProperties } from '../conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
@@ -39,7 +38,6 @@ export async function deliverTikTokPurchase(
   delivery: DeliveryClaim,
   beforeSend: BeforeConversionSend,
 ): Promise<ProviderDeliveryResult> {
-  requireCapiEnabled();
   assertCanonicalPurchase(delivery);
   if (
     !['PRODUCT_VIEW', 'ADD_TO_CART', 'BEGIN_CHECKOUT', 'PURCHASE'].includes(

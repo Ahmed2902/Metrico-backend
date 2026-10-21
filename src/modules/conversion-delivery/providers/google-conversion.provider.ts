@@ -1,4 +1,3 @@
-import { requireCapiEnabled } from '../release-policy.js';
 import { retryAfterMs } from '../delivery-policy.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
 import { AppError } from '../../../errors/app-error.js';
@@ -55,7 +54,6 @@ export async function deliverGooglePurchase(
   beforeSend: BeforeConversionSend,
   options: { validateOnly: true } | undefined = undefined,
 ): Promise<ProviderDeliveryResult> {
-  requireCapiEnabled();
   assertCanonicalPurchase(delivery);
   if (delivery.eventName && delivery.eventName !== 'PURCHASE')
     throw new ConversionProviderError(

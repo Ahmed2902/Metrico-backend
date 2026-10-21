@@ -1,8 +1,3 @@
-// Exercise retained delivery algorithms independently of the production release lock.
-vi.mock('../../../src/modules/conversion-delivery/release-policy.js', () => ({
-  CAPI_ENABLED: true,
-  requireCapiEnabled: () => {},
-}));
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
 import { env } from '../../../src/config/env.js';
