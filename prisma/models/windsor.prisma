@@ -33,3 +33,27 @@ model WindsorMetaFact {
   @@id([storeId, accountId, level, entityId, reportDate])
   @@index([storeId, reportDate])
 }
+
+// Windsor writes flat ad/day exports directly. The application only reads this
+// table after resolving an authorized store-to-account binding.
+model WindsorMetaDestinationRow {
+  accountId String @map("account_id") @db.Text
+  reportDate DateTime @map("date") @db.Date
+  adId String @map("ad_id") @db.Text
+  accountName String? @map("account_name") @db.Text
+  currency String @map("account_currency") @db.Text
+  campaignId String? @map("campaign_id") @db.Text
+  campaignName String? @map("campaign") @db.Text
+  adsetId String? @map("adset_id") @db.Text
+  adsetName String? @map("adset_name") @db.Text
+  adName String? @map("ad_name") @db.Text
+  urlTags String? @map("url_tags") @db.Text
+  spend Decimal? @db.Decimal(30, 9)
+  impressions Decimal? @db.Decimal(30, 9)
+  clicks Decimal? @db.Decimal(30, 9)
+  purchases Decimal? @map("actions_offsite_conversion_fb_pixel_purchase") @db.Decimal(30, 9)
+  purchaseValue Decimal? @map("action_values_offsite_conversion_fb_pixel_purchase") @db.Decimal(30, 9)
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+  @@id([accountId, reportDate, adId])
+  @@map("windsor_meta_ads")
+}

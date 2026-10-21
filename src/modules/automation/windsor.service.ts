@@ -3,17 +3,9 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../errors/app-error.js';
-import type { Prisma } from '../../generated/prisma/client.js';
 import { billingService } from '../billing/billing.service.js';
 import { encryptSecret, decryptSecret } from '../integrations/integration.utils.js';
 import { tokenHash, WindsorClient, windsorAccount, windsorAccountId } from './windsor.client.js';
-import {
-  WINDSOR_ACCOUNT_FIELDS,
-  WINDSOR_AD_FIELDS,
-  parseWindsorReports,
-} from './windsor.reports.js';
-
-const DAY = 86_400_000;
 const accounts = (value: unknown) => z.array(windsorAccount).parse(value);
 const changed = () =>
   new AppError(
@@ -60,13 +52,11 @@ export class WindsorMetaService {
             authorizationExpiresAt: c.authorizationExpiresAt,
             accounts: accounts(c.accounts),
             accountId: c.accountId,
-            reportingEnabled: c.reportingEnabled,
-            lastSyncAt: c.lastSyncAt,
-            nextSyncAt: c.nextSyncAt,
             lastError: c.lastError,
           }
         : null,
       capiSupported: false,
+      deliveryMode: 'WINDSOR_DESTINATION' as const,
     };
   }
   async authorize(storeId: string) {
@@ -166,23 +156,13 @@ export class WindsorMetaService {
       data: {
         accountId,
         revision: randomUUID(),
-        reportingEnabled: true,
-        nextSyncAt: new Date(),
+        reportingEnabled: false,
         syncLeaseUntil: null,
         lastSyncAt: null,
         lastError: null,
       },
     });
     if (!saved.count) throw changed();
-    return this.status(storeId);
-  }
-  async settings(storeId: string, reportingEnabled: boolean) {
-    await this.requireAccess(storeId);
-    const updated = await prisma.windsorMetaConnection.updateMany({
-      where: { storeId, authorizedAt: { not: null }, accountId: { not: null } },
-      data: { reportingEnabled },
-    });
-    if (!updated.count) throw changed();
     return this.status(storeId);
   }
   async disconnect(storeId: string) {
@@ -202,144 +182,6 @@ export class WindsorMetaService {
       },
     });
     return this.status(storeId);
-  }
-  async sync(storeId: string, manual = false) {
-    await this.requireAccess(storeId);
-    const c = await prisma.windsorMetaConnection.findUnique({ where: { storeId } });
-    if (!c?.authorizedAt || !c.accountId || (!manual && !c.reportingEnabled))
-      throw new AppError(
-        'Connect Windsor and select an ad account first.',
-        409,
-        'WINDSOR_ACCOUNT_REQUIRED',
-      );
-    const now = new Date();
-    const lease = await prisma.windsorMetaConnection.updateMany({
-      where: {
-        storeId,
-        revision: c.revision,
-        AND: [
-          { OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }] },
-          {
-            OR: [
-              { lastAttemptAt: null },
-              { lastAttemptAt: { lt: new Date(Date.now() - 3_600_000) } },
-            ],
-          },
-          ...(manual ? [] : [{ nextSyncAt: { lte: now } }]),
-        ],
-      },
-      data: {
-        lastAttemptAt: now,
-        syncLeaseUntil: new Date(Date.now() + 180_000),
-        nextSyncAt: new Date(Date.now() + DAY),
-      },
-    });
-    if (!lease.count)
-      throw new AppError(
-        'An import is running or was attempted within the last hour.',
-        429,
-        'WINDSOR_SYNC_COOLDOWN',
-      );
-    try {
-      const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - DAY)
-        .toISOString()
-        .slice(0, 10);
-      const from = new Date(new Date(to).getTime() - ((c.lastSyncAt ? 7 : 28) - 1) * DAY)
-        .toISOString()
-        .slice(0, 10);
-      const client = this.client();
-      // Two bounded pulls retain native account/day totals separately from ad/day detail.
-      const accountRows = await client.report(c.accountId, WINDSOR_ACCOUNT_FIELDS, from, to);
-      const adRows = await client.report(c.accountId, WINDSOR_AD_FIELDS, from, to);
-      const rows = parseWindsorReports(c.accountId, accountRows, adRows, from, to);
-      await prisma.$transaction(
-        async (tx) => {
-          const lock = await tx.$queryRaw<
-            Array<{ storeId: string }>
-          >`SELECT "storeId" FROM "WindsorMetaConnection" WHERE "storeId"=${storeId}::uuid AND "revision"=${c.revision}::uuid AND "authorizedAt" IS NOT NULL FOR UPDATE`;
-          if (!lock.length) throw changed();
-          const previous = await tx.windsorMetaFact.findFirst({
-            where: { storeId, accountId: c.accountId! },
-            select: { currency: true },
-          });
-          if (previous && rows.some((r) => r.currency !== previous.currency))
-            throw new AppError(
-              'The reporting currency changed. No rows were saved.',
-              409,
-              'WINDSOR_CURRENCY_CONFLICT',
-            );
-          for (const row of rows)
-            await tx.windsorMetaFact.upsert({
-              where: {
-                storeId_accountId_level_entityId_reportDate: {
-                  storeId,
-                  accountId: c.accountId!,
-                  level: row.level,
-                  entityId: row.entityId,
-                  reportDate: row.reportDate,
-                },
-              },
-              create: {
-                storeId,
-                accountId: c.accountId!,
-                ...row,
-                metrics: row.metrics as Prisma.InputJsonValue,
-                observedAt: now,
-              },
-              update: { metrics: row.metrics as Prisma.InputJsonValue, observedAt: now },
-            });
-          await tx.windsorMetaConnection.update({
-            where: { storeId },
-            data: {
-              lastSyncAt: now,
-              syncLeaseUntil: null,
-              lastError: rows.length
-                ? null
-                : 'Windsor returned no rows. Advertising activity and metric coverage remain unverified; no historical rows were erased.',
-            },
-          });
-        },
-        { timeout: 30_000 },
-      );
-      return { savedRows: rows.length, ...(await this.status(storeId)) };
-    } catch (error) {
-      await prisma.windsorMetaConnection.updateMany({
-        where: { storeId, revision: c.revision },
-        data: {
-          syncLeaseUntil: null,
-          lastError:
-            error instanceof AppError
-              ? error.message
-              : 'Windsor import failed. No new report snapshot was accepted.',
-        },
-      });
-      throw error;
-    }
-  }
-  async processDue() {
-    if (!env.WINDSOR_API_KEY) return;
-    const due = await prisma.windsorMetaConnection.findMany({
-      where: {
-        reportingEnabled: true,
-        authorizedAt: { not: null },
-        accountId: { not: null },
-        nextSyncAt: { lte: new Date() },
-        OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: new Date() } }],
-      },
-      select: { storeId: true },
-      take: 3,
-      orderBy: { nextSyncAt: 'asc' },
-    });
-    for (const row of due) {
-      try {
-        await this.sync(row.storeId);
-      } catch {
-        await prisma.windsorMetaConnection.updateMany({
-          where: { storeId: row.storeId, nextSyncAt: { lte: new Date() } },
-          data: { nextSyncAt: new Date(Date.now() + DAY) },
-        });
-      }
-    }
   }
 }
 export const windsorMetaService = new WindsorMetaService();

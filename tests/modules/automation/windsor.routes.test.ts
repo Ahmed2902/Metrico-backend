@@ -8,8 +8,6 @@ const service = vi.hoisted(() => ({
   complete: vi.fn(),
   select: vi.fn(),
   disconnect: vi.fn(),
-  sync: vi.fn(),
-  settings: vi.fn(),
 }));
 vi.mock('../../../src/modules/automation/windsor.service.js', () => ({
   windsorMetaService: service,
@@ -84,4 +82,18 @@ it('authenticates and scopes Windsor setup to the store owner/admin', async () =
     ).status,
   ).toBe(200);
   expect(service.select).toHaveBeenCalledWith(storeId, '111');
+});
+
+it('has no application report import or scheduling endpoint', async () => {
+  const storeId = randomUUID();
+  const owner = await issueAccessToken(randomUUID(), [{ storeId, role: 'OWNER' }]);
+  const root = `/v1/stores/${storeId}/automation/windsor-meta`;
+  for (const [method, path, body] of [
+    ['post', '/sync', {}],
+    ['patch', '/settings', { reportingEnabled: true }],
+  ] as const) {
+    const pending =
+      method === 'post' ? request(app).post(root + path) : request(app).patch(root + path);
+    expect((await pending.set('Authorization', `Bearer ${owner}`).send(body)).status).toBe(404);
+  }
 });

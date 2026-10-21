@@ -1,5 +1,4 @@
 import { commerceService } from './modules/commerce/commerce.service.js';
-import { windsorMetaService } from './modules/automation/windsor.service.js';
 import { logger } from './lib/logger.js';
 import { PollingWorker } from './lib/polling-worker.js';
 import { advertisingReconciliationService } from './modules/advertising/reconciliation/advertising-reconciliation.service.js';
@@ -149,11 +148,6 @@ const commerceWorker = new PollingWorker(
 );
 
 const workers = [
-  new PollingWorker(
-    60_000,
-    () => windsorMetaService.processDue(),
-    'Windsor reporting worker failed',
-  ),
   commerceWorker,
   shopifyManualSyncWorker,
   shopifyWebhookWorker,
