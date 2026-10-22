@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
+import { demoContext, isDemoData } from '../../../src/lib/data-mode.js';
+import type { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { UnifiedAdvertisingScopeService } from '../../../src/modules/advertising/unified-advertising-scope.service.js';
 
 const metaAccount = {
@@ -45,16 +47,47 @@ function state(provider: 'META' | 'TIKTOK' | 'GOOGLE_ADS', selectedExternalIds: 
 
 function repository() {
   return {
-    connectionStates: vi.fn().mockResolvedValue([
-      state('META', ['act_1']),
-      state('TIKTOK', ['tt_1']),
-      state('GOOGLE_ADS', ['1234567890']),
-    ]),
+    connectionStates: vi
+      .fn()
+      .mockResolvedValue([
+        state('META', ['act_1']),
+        state('TIKTOK', ['tt_1']),
+        state('GOOGLE_ADS', ['1234567890']),
+      ]),
     selectedAccounts: vi.fn().mockResolvedValue([metaAccount, tiktokAccount, googleAccount]),
   };
 }
 
 describe('unified advertising channel entitlements', () => {
+  it.each([false, true])(
+    'checks real billing inside demo without bypassing denial=%s',
+    async (denied) => {
+      const repo = repository();
+      repo.connectionStates.mockImplementation(async () => {
+        expect(isDemoData()).toBe(true);
+        return [state('TIKTOK', ['tt_1'])];
+      });
+      const billing = {
+        requireActive: vi.fn(async () => {
+          expect(isDemoData()).toBe(false);
+          return { entitlements: { maxAdChannels: 1 }, essentialsAdProvider: 'TIKTOK' };
+        }),
+        requireAdProviderReadOnly: vi.fn(async () => {
+          expect(isDemoData()).toBe(false);
+          if (denied) throw new AppError('Channel not included', 403, 'PLAN_AD_CHANNEL_LIMIT');
+        }),
+      };
+      const service = new UnifiedAdvertisingScopeService(repo as never, billing as never);
+      await demoContext.run({ client: {} as PrismaClient }, async () => {
+        const pending = service.resolve({ storeId: 'store', provider: 'TIKTOK' });
+        if (denied) await expect(pending).rejects.toMatchObject({ code: 'PLAN_AD_CHANNEL_LIMIT' });
+        else expect((await pending).accounts).toEqual([tiktokAccount]);
+        expect(isDemoData()).toBe(true);
+      });
+      expect(billing.requireAdProviderReadOnly).toHaveBeenCalledWith('store', 'TIKTOK');
+    },
+  );
+
   it('keeps every selected provider on Pro', async () => {
     const billing = {
       requireActive: vi.fn().mockResolvedValue({
@@ -99,9 +132,9 @@ describe('unified advertising channel entitlements', () => {
         entitlements: { maxAdChannels: 1 },
         essentialsAdProvider: 'META',
       }),
-      requireAdProviderReadOnly: vi.fn().mockRejectedValue(
-        new AppError('Channel not included', 403, 'PLAN_AD_CHANNEL_LIMIT'),
-      ),
+      requireAdProviderReadOnly: vi
+        .fn()
+        .mockRejectedValue(new AppError('Channel not included', 403, 'PLAN_AD_CHANNEL_LIMIT')),
     };
     const service = new UnifiedAdvertisingScopeService(repository() as never, billing as never);
     await expect(
@@ -115,9 +148,11 @@ describe('unified advertising channel entitlements', () => {
         entitlements: { maxAdChannels: 1 },
         essentialsAdProvider: null,
       }),
-      requireAdProviderReadOnly: vi.fn().mockRejectedValue(
-        new AppError('Choose a channel', 409, 'PLAN_CHANNEL_SELECTION_REQUIRED'),
-      ),
+      requireAdProviderReadOnly: vi
+        .fn()
+        .mockRejectedValue(
+          new AppError('Choose a channel', 409, 'PLAN_CHANNEL_SELECTION_REQUIRED'),
+        ),
     };
     const service = new UnifiedAdvertisingScopeService(repository() as never, billing as never);
     await expect(service.resolve({ storeId: 'store', provider: 'ALL' })).rejects.toMatchObject({
@@ -132,9 +167,9 @@ describe('unified advertising channel entitlements', () => {
         entitlements: { maxAdChannels: 1 },
         essentialsAdProvider: 'META',
       }),
-      requireAdProviderReadOnly: vi.fn().mockRejectedValue(
-        new AppError('Channel not included', 403, 'PLAN_AD_CHANNEL_LIMIT'),
-      ),
+      requireAdProviderReadOnly: vi
+        .fn()
+        .mockRejectedValue(new AppError('Channel not included', 403, 'PLAN_AD_CHANNEL_LIMIT')),
     };
     const service = new UnifiedAdvertisingScopeService(repository() as never, billing as never);
     await expect(

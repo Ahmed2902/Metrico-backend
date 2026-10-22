@@ -7,6 +7,7 @@ import { AppError } from '../../errors/app-error.js';
 import { demoSchema } from '../../generated/demo-schema.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { livePrisma } from '../../lib/prisma.js';
+import { productImageUrl } from '../../lib/product-image.js';
 import { seedDemo, type DemoCatalog } from './demo.fixture.js';
 import { demoAdapter } from './pglite-adapter.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
@@ -31,6 +32,7 @@ export async function readDemoCatalog(storeId: string): Promise<DemoCatalog> {
       shopifyProductId: true,
       title: true,
       handle: true,
+      rawJson: true,
       variants: {
         where: { storeId, deletedAt: null },
         select: { id: true, shopifyVariantId: true, title: true, price: true, sku: true },
@@ -41,7 +43,13 @@ export async function readDemoCatalog(storeId: string): Promise<DemoCatalog> {
     orderBy: { id: 'asc' },
     take: DEMO_PRODUCT_LIMIT,
   });
-  return { store, products };
+  return {
+    store,
+    products: products.map(({ rawJson, ...product }) => ({
+      ...product,
+      imageUrl: productImageUrl(rawJson),
+    })),
+  };
 }
 
 export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) {

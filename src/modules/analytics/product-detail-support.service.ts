@@ -1,21 +1,10 @@
 import { AppError } from '../../errors/app-error.js';
 import { prisma } from '../../lib/prisma.js';
+import { productImageUrl } from '../../lib/product-image.js';
 import { storeDate } from '../intelligence/intelligence.dates.js';
 import { resolveAnalyticsWindows } from './analytics.dates.js';
 import type { AnalyticsRangeQuery } from './analytics.schema.js';
 import { windowResponse } from './analytics.shared.js';
-
-function imageUrl(raw: unknown): string | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const featuredMedia = (raw as { featuredMedia?: unknown }).featuredMedia;
-  if (!featuredMedia || typeof featuredMedia !== 'object') return null;
-  const preview = (featuredMedia as { preview?: unknown }).preview;
-  if (!preview || typeof preview !== 'object') return null;
-  const image = (preview as { image?: unknown }).image;
-  if (!image || typeof image !== 'object') return null;
-  const url = (image as { url?: unknown }).url;
-  return typeof url === 'string' && url.length > 0 ? url : null;
-}
 
 function nextDate(value: string): string {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -31,7 +20,7 @@ export class ProductDetailSupportService {
       select: { id: true, rawJson: true },
     });
     return {
-      items: rows.map((row) => ({ productId: row.id, imageUrl: imageUrl(row.rawJson) })),
+      items: rows.map((row) => ({ productId: row.id, imageUrl: productImageUrl(row.rawJson) })),
     };
   }
 

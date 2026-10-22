@@ -19,6 +19,7 @@ export type DemoCatalog = {
     shopifyProductId: string;
     title: string;
     handle: string | null;
+    imageUrl?: string | null;
     variants: Array<{
       id: string;
       shopifyVariantId: string;
@@ -153,6 +154,9 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         shopifyProductId: p.shopifyProductId,
         title: p.title,
         handle: p.handle,
+        ...(p.imageUrl
+          ? { rawJson: { featuredMedia: { preview: { image: { url: p.imageUrl } } } } }
+          : {}),
         status: 'ACTIVE',
         tracksInventory: true,
         totalInventory: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,

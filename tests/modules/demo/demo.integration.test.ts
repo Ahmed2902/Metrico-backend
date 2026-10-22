@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
@@ -11,7 +11,7 @@ import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.j
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 import { errorHandler } from '../../../src/middleware/error-handler.js';
-import { demoContext } from '../../../src/lib/data-mode.js';
+import { demoContext, isDemoData } from '../../../src/lib/data-mode.js';
 import { livePrisma, prisma } from '../../../src/lib/prisma.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
@@ -40,6 +40,7 @@ beforeAll(async () => {
         shopifyProductId: `gid://shopify/Product/${100 + i}`,
         title: `Product ${i + 1}`,
         handle: `product-${i}`,
+        imageUrl: `https://cdn.shopify.com/s/files/demo/product-${i}.jpg`,
         variants: [
           {
             id: demoId(`test-variant:${i}`),
@@ -66,8 +67,53 @@ afterAll(async () => {
 });
 const demo = <T>(work: () => T) => demoContext.run({ client: dataset.client }, work);
 const range = { provider: 'TIKTOK' as const, days: 30 };
+beforeEach(() => {
+  const billing = {
+    entitlements: { recommendationLimit: 50, maxAdChannels: 1 },
+    essentialsAdProvider: 'TIKTOK',
+  };
+  vi.spyOn(billingService, 'requireActive').mockImplementation(async () => {
+    expect(isDemoData()).toBe(false);
+    return billing as never;
+  });
+  vi.spyOn(billingService, 'requireAdProviderReadOnly').mockImplementation(async () => {
+    expect(isDemoData()).toBe(false);
+    return billing as never;
+  });
+});
 
 describe('isolated demo through production repositories and rules', () => {
+  it('copies only the cached product image URL into the demo catalog', async () => {
+    const store = vi
+      .spyOn(livePrisma.store, 'findUnique')
+      .mockResolvedValue({ id: storeId } as never);
+    const products = vi.spyOn(livePrisma.product, 'findMany').mockResolvedValue([
+      {
+        id: demoId('test-product:0'),
+        variants: [],
+        rawJson: {
+          vendor: 'Other merchant metadata',
+          featuredMedia: { preview: { image: { url: 'https://cdn.shopify.com/product.jpg' } } },
+        },
+      },
+      { id: demoId('test-product:1'), variants: [], rawJson: null },
+    ] as never);
+    try {
+      const catalog = await demoService.readDemoCatalog(storeId);
+      expect(catalog.products).toEqual([
+        {
+          id: demoId('test-product:0'),
+          variants: [],
+          imageUrl: 'https://cdn.shopify.com/product.jpg',
+        },
+        { id: demoId('test-product:1'), variants: [], imageUrl: null },
+      ]);
+    } finally {
+      store.mockRestore();
+      products.mockRestore();
+    }
+  });
+
   it('preserves Shopify identities and contains no billing, credentials, or deliveries', async () =>
     demo(async () => {
       expect(await prisma.product.count()).toBe(3);
@@ -152,9 +198,6 @@ describe('demo HTTP boundary across analytics pages', () => {
       client: dataset.client,
       release() {},
     });
-    vi.spyOn(billingService, 'requireActive').mockResolvedValue({
-      entitlements: { recommendationLimit: 50 },
-    } as never);
     const token = await issueAccessToken(demoId('owner'), [{ storeId, role: 'OWNER' }]);
     const app = express();
     app.use(express.json());
@@ -203,6 +246,7 @@ describe('demo HTTP boundary across analytics pages', () => {
     'analytics/inventory',
     'analytics/customers',
     'analytics/unified/home',
+    'analytics/unified/home?provider=TIKTOK&days=30&from=2026-09-23&to=2026-10-22&fresh=true',
     'analytics/unified/decisions',
     'analytics/unified/data-quality',
     'analytics/advertising/unified/daily',
@@ -224,7 +268,7 @@ describe('demo HTTP boundary across analytics pages', () => {
   ])('serves %s from the simulated database with explicit labeling', async (path) => {
     const { app, token } = await appFixture();
     const query =
-      path === 'integrations/shopify/orders'
+      path === 'integrations/shopify/orders' || path.includes('?')
         ? ''
         : '?from=2026-10-01&to=2026-10-21&provider=TIKTOK';
     const response = await request(app)
@@ -234,6 +278,20 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(response.status, JSON.stringify(response.body).slice(0, 500)).toBe(200);
     expect(response.body.dataMode).toMatchObject({ mode: 'DEMO', simulated: true, readOnly: true });
     expect(response.headers['cache-control']).toBe('no-store');
+    vi.restoreAllMocks();
+  });
+  it('serves current catalog product images in demo without reading Shopify credentials', async () => {
+    const { app, token } = await appFixture();
+    const productId = demoId('test-product:0');
+    const response = await request(app)
+      .get(`/v1/stores/${storeId}/analytics/products/images?ids=${productId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Metrico-Data-Mode', 'demo');
+    expect(response.status).toBe(200);
+    expect(response.body.items).toEqual([
+      { productId, imageUrl: 'https://cdn.shopify.com/s/files/demo/product-0.jpg' },
+    ]);
+    expect(await dataset.client.storeSubscription.count()).toBe(0);
     vi.restoreAllMocks();
   });
   it.each([
