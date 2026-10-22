@@ -7,13 +7,13 @@
     "node": "22.x"
   },
   "scripts": {
-    "predev": "prisma generate",
+    "predev": "npm run prisma:generate",
     "dev": "tsx watch src/server.ts",
-    "predev:api": "prisma generate",
+    "predev:api": "npm run prisma:generate",
     "dev:api": "tsx watch src/api.ts",
-    "predev:worker": "prisma generate",
+    "predev:worker": "npm run prisma:generate",
     "dev:worker": "tsx watch src/worker.ts",
-    "build": "prisma generate && tsc -p tsconfig.json",
+    "build": "npm run prisma:generate && tsc -p tsconfig.json",
     "postinstall": "prisma generate",
     "start": "node dist/api.js",
     "start:api": "node dist/api.js",
@@ -23,7 +23,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
+    "typecheck": "npm run prisma:generate && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:intelligence-scenarios": "vitest run tests/modules/intelligence/intelligence.scenario-matrix.test.ts tests/modules/intelligence/intelligence.service.scenarios.test.ts",
@@ -38,18 +38,21 @@
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "db:logs": "docker compose logs -f postgres",
-    "prisma:generate": "prisma generate",
+    "prisma:generate": "prisma generate && node scripts/generate-demo-schema.mjs",
     "prisma:validate": "prisma validate",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:migrate:status": "prisma migrate status",
     "prisma:migrate:check": "prisma migrate diff --exit-code --from-config-datasource --to-schema prisma",
     "ci": "npm run prisma:validate && npm run lint && npm run typecheck && npm run test && npm run smoke:v1-release:check && npm run perf:pool-budget:check",
-    "release:check-config": "node scripts/check-deployment-pair.mjs"
+    "release:check-config": "node scripts/check-deployment-pair.mjs",
+    "pretest": "node scripts/generate-demo-schema.mjs"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.4.3",
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
+    "@prisma/driver-adapter-utils": "7.9.1",
     "@sentry/node": "11.6.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -64,7 +67,6 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.4.3",
     "@eslint/js": "^9.0.0",
     "@types/cookie-parser": "^1.4.9",
     "@types/cors": "^2.8.17",

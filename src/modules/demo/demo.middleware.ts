@@ -1,0 +1,74 @@
+import type { RequestHandler } from 'express';
+import { AppError } from '../../errors/app-error.js';
+import { demoContext } from '../../lib/data-mode.js';
+import { acquireDemoDataset } from './demo.service.js';
+
+export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
+  const mode = req.header('x-metrico-data-mode');
+  if (mode && mode !== 'live' && mode !== 'demo')
+    throw new AppError('Invalid data mode.', 400, 'INVALID_DATA_MODE');
+  if (mode === 'demo' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method))
+    throw new AppError(
+      'Demo data is read-only. Switch to Live Data to make changes.',
+      409,
+      'DEMO_READ_ONLY',
+    );
+  if (
+    mode === 'demo' &&
+    req.method !== 'OPTIONS' &&
+    !/^\/v1\/stores\/[^/]+\/(?:analytics(?:\/|$)|intelligence(?:\/|$)|commerce(?:\/|$)|pixel\/(?:analytics|attribution|sessions|journeys)(?:\/|$)|integrations\/shopify\/(?:summary|products|inventory|orders|locations)(?:\/|$))/.test(
+      req.path,
+    )
+  ) {
+    throw new AppError(
+      'This page uses live account settings. Switch to Live Data to continue.',
+      409,
+      'DEMO_UNSUPPORTED_SURFACE',
+    );
+  }
+  next();
+};
+
+/** Mount AFTER real authentication, store membership and subscription checks. */
+export const demoDataMiddleware: RequestHandler = async (req, res, next) => {
+  res.vary('X-Metrico-Data-Mode');
+  if (req.header('x-metrico-data-mode') !== 'demo') {
+    next();
+    return;
+  }
+  const dataset = await acquireDemoDataset(req.context.storeId!);
+  // A query may still be running when the client closes. Release after the response finishes;
+  // on a disconnected request allow the normal handler/error middleware to finish before eviction.
+  let released = false;
+  const release = () => {
+    if (!released) {
+      released = true;
+      dataset.release();
+    }
+  };
+  res.once('finish', release);
+  res.once('close', () => {
+    if (res.writableFinished) release();
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Metrico-Data-Mode', 'demo');
+  const json = res.json.bind(res);
+  res.json = (body: unknown) => {
+    const metadata = {
+      mode: 'DEMO',
+      simulated: true,
+      readOnly: true,
+      label: 'Demo',
+      historyDays: 185,
+      productSource: 'CURRENT_STORE_SHOPIFY_CATALOG',
+    };
+    const result = json(
+      body && typeof body === 'object' && !Array.isArray(body)
+        ? { ...body, dataMode: metadata }
+        : body,
+    );
+    release();
+    return result;
+  };
+  demoContext.run({ client: dataset.client }, next);
+};

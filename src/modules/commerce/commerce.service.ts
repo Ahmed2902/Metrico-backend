@@ -1,3 +1,4 @@
+import { isDemoData } from '../../lib/data-mode.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../errors/app-error.js';
@@ -70,7 +71,7 @@ export class CommerceService {
     });
     if (!fresh && stored?.snapshot && stored.nextRefreshAt > new Date())
       return stored.snapshot as unknown as CommerceSnapshot;
-    const key = `${storeId}:${days}`;
+    const key = `${isDemoData() ? 'demo' : 'live'}:${storeId}:${days}`;
     const existing = this.pending.get(key);
     if (existing) return existing;
     if (this.pending.size >= 20)
@@ -389,7 +390,7 @@ export class CommerceService {
         400,
         'INVALID_COMMERCE_RANGE',
       );
-    const key = `${storeId}:${from}:${to}`;
+    const key = `${isDemoData() ? 'demo' : 'live'}:${storeId}:${from}:${to}`;
     const cached = this.ranges.get(key);
     let snapshot = !fresh && cached && cached.expiresAt > Date.now() ? cached.snapshot : undefined;
     if (!snapshot) {

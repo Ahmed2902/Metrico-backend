@@ -1,3 +1,4 @@
+import { demoDataMiddleware } from '../demo/demo.middleware.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
@@ -15,7 +16,12 @@ import { tiktokMonitorController } from './tiktok-monitor.controller.js';
 import { unifiedAnalyticsController } from './unified-analytics.controller.js';
 
 export const analyticsRouter = Router({ mergeParams: true });
-analyticsRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+analyticsRouter.use(
+  requireAuth,
+  requireStoreMembership,
+  requireActiveSubscription,
+  demoDataMiddleware,
+);
 
 analyticsRouter.get('/dashboard', dashboardController.read);
 analyticsRouter.get('/report', reportController.read);

@@ -1,3 +1,5 @@
+import { demoRouter } from './modules/demo/demo.routes.js';
+import { rejectDemoMutations } from './modules/demo/demo.middleware.js';
 import { advertisingReconciliationRouter } from './modules/advertising/reconciliation/advertising-reconciliation.routes.js';
 import { conversionDeliveryRouter } from './modules/conversion-delivery/conversion-delivery.routes.js';
 import { intelligenceRouter } from './modules/intelligence/intelligence.routes.js';
@@ -17,6 +19,7 @@ import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 
 const router = Router();
+router.use(rejectDemoMutations);
 router.get('/', (_req, res) => {
   res.setHeader('cache-control', 'no-store');
   const revision = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA;
@@ -36,6 +39,7 @@ router.use('/health', healthRouter);
 router.use('/v1/auth', authRouter);
 router.use('/v1/pixel', pixelPublicRouter);
 router.use('/v1/integrations/shopify', shopifyRouter);
+router.use('/v1/stores/:storeId/demo', demoRouter);
 router.use('/v1/stores/:storeId/billing', billingRouter);
 router.use('/v1/stores/:storeId/integrations/shopify', shopifyStoreRouter);
 router.use('/v1/stores/:storeId/integrations', integrationRouter);

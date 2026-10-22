@@ -1,3 +1,4 @@
+import { demoContext } from './data-mode.js';
 import { performance } from 'node:perf_hooks';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { env } from '../config/env.js';
@@ -70,4 +71,11 @@ const instrumentedPrisma = basePrisma.$extends({
 
 // Keep the public PrismaClient type stable at this single boundary. Query extensions retain
 // the runtime API, while several repository helpers intentionally accept Prisma.TransactionClient.
-export const prisma = instrumentedPrisma as unknown as PrismaClient;
+export const livePrisma = instrumentedPrisma as unknown as PrismaClient;
+export const prisma = new Proxy(livePrisma, {
+  get(_target, property) {
+    const client = demoContext.getStore()?.client ?? livePrisma;
+    const value = Reflect.get(client, property);
+    return client !== livePrisma && typeof value === 'function' ? value.bind(client) : value;
+  },
+});

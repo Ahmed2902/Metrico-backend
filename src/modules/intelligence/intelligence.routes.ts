@@ -1,3 +1,4 @@
+import { demoDataMiddleware } from '../demo/demo.middleware.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
@@ -8,7 +9,12 @@ import { inventoryPlanningController } from './inventory-planning.controller.js'
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
 
 export const intelligenceRouter = Router({ mergeParams: true });
-intelligenceRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+intelligenceRouter.use(
+  requireAuth,
+  requireStoreMembership,
+  requireActiveSubscription,
+  demoDataMiddleware,
+);
 
 intelligenceRouter.get('/snapshot', intelligenceController.snapshot);
 intelligenceRouter.get('/settings', intelligenceController.settings);
