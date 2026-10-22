@@ -30,6 +30,7 @@ analyticsRouter.get('/performance', performanceAnalyticsController.daily);
 analyticsRouter.get('/products', analyticsController.products);
 analyticsRouter.get('/products/leaderboard', productLeaderboardController.read);
 analyticsRouter.get('/products/images', productDetailSupportController.images);
+analyticsRouter.get('/products/catalog', productDetailSupportController.catalog);
 analyticsRouter.get(
   '/products/:productId/inventory-history',
   productDetailSupportController.inventoryHistory,

@@ -294,6 +294,84 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(await dataset.client.storeSubscription.count()).toBe(0);
     vi.restoreAllMocks();
   });
+  it('filters campaign groups and ad pages on the server and includes safe media/product links', async () => {
+    const { app, token } = await appFixture();
+    const campaign = await dataset.client.advertisingCampaign.findFirstOrThrow();
+    const group = await dataset.client.advertisingGroup.findFirstOrThrow({
+      where: { campaignId: campaign.id },
+    });
+    const get = (path: string) =>
+      request(app)
+        .get(`/v1/stores/${storeId}/analytics/${path}`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('X-Metrico-Data-Mode', 'demo');
+    const groups = await get(
+      `advertising/unified/groups?provider=TIKTOK&campaignId=${campaign.id}`,
+    );
+    expect(groups.status).toBe(200);
+    expect(groups.body.pagination.total).toBe(1);
+    expect(groups.body.items[0].entity.campaign.id).toBe(campaign.id);
+    await dataset.client.advertisingAd.updateMany({ where: { groupId: group.id }, data: {
+      providerData: { thumbnailUrl: 'https://cdn.tiktok.com/ad-cover.jpg', videoId: 'video-1', tracking: { internalOnly: 'not-public' } },
+    } });
+    const ads = await get(
+      `advertising/unified/ads?provider=ALL&groupId=${group.id}&limit=1&page=2`,
+    );
+    expect(ads.status).toBe(200);
+    expect(ads.body.pagination).toMatchObject({ page: 2, total: 2, totalPages: 2 });
+    expect(ads.body.items[0].entity.group.id).toBe(group.id);
+    expect(ads.body.items[0].entity.metadata.productLinks[0].imageUrl).toMatch(
+      /^https:\/\/cdn.shopify.com\//,
+    );
+    expect(ads.body.items[0].entity.metadata.thumbnailUrl).toBe('https://cdn.tiktok.com/ad-cover.jpg');
+    expect(ads.body.items[0].entity.metadata.tracking).toBeUndefined();
+    expect(JSON.stringify(ads.body)).not.toContain('DEMO_NO_CREDENTIALS');
+    expect(ads.body.items[0].entity.metadata.rawJson).toBeUndefined();
+    const foreign = await get(`advertising/unified/ads?campaignId=${demoId('foreign-campaign')}`);
+    expect(foreign.status).toBe(200);
+    expect(foreign.body.pagination.total).toBe(0);
+    const searched = await get('advertising/unified/ads?search=Customer%20review&limit=1&page=2');
+    expect(searched.status).toBe(200);
+    expect(searched.body.pagination.total).toBe(3);
+    expect(searched.body.items[0].entity.name).toContain('Customer review');
+  });
+  it('distinguishes expired product links and searches the bounded Shopify catalog', async () => {
+    const { app, token } = await appFixture();
+    const mapping = await dataset.client.advertisingProductMapping.findFirstOrThrow();
+    const get = (path: string) =>
+      request(app)
+        .get(`/v1/stores/${storeId}/analytics/${path}`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('X-Metrico-Data-Mode', 'demo');
+    await dataset.client.advertisingProductMapping.update({
+      where: { id: mapping.id },
+      data: { validUntil: now },
+    });
+    try {
+      const review = await get('advertising/unified/ads?linkState=NEEDS_REVIEW');
+      expect(review.status).toBe(200);
+      expect(review.body.pagination.total).toBe(1);
+      expect(review.body.items[0].entity.id).toBe(mapping.adId);
+      expect(review.body.items[0].entity.metadata.productLinks).toEqual([]);
+      const linked = await get('advertising/unified/ads?linkState=LINKED');
+      expect(linked.body.pagination.total).toBe(5);
+      const catalog = await get('products/catalog?search=product%201&limit=1');
+      expect(catalog.status).toBe(200);
+      expect(catalog.body.pagination.total).toBe(1);
+      expect(catalog.body.items).toEqual([
+        {
+          id: demoId('test-product:0'),
+          title: 'Product 1',
+          imageUrl: 'https://cdn.shopify.com/s/files/demo/product-0.jpg',
+        },
+      ]);
+    } finally {
+      await dataset.client.advertisingProductMapping.update({
+        where: { id: mapping.id },
+        data: { validUntil: null },
+      });
+    }
+  });
   it.each([
     'commerce/findings',
     'intelligence/recommendations/lifecycle',

@@ -5,6 +5,7 @@ import { storeDate } from '../intelligence/intelligence.dates.js';
 import { resolveAnalyticsWindows } from './analytics.dates.js';
 import type { AnalyticsRangeQuery } from './analytics.schema.js';
 import { windowResponse } from './analytics.shared.js';
+import { pagination } from './analytics.shared.js';
 
 function nextDate(value: string): string {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -13,6 +14,32 @@ function nextDate(value: string): string {
 }
 
 export class ProductDetailSupportService {
+  async catalog(storeId: string, query: { page: number; limit: number; search?: string }) {
+    const where = {
+      storeId,
+      deletedAt: null,
+      ...(query.search ? { title: { contains: query.search, mode: 'insensitive' as const } } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        select: { id: true, title: true, rawJson: true },
+        orderBy: [{ title: 'asc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      prisma.product.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        imageUrl: productImageUrl(row.rawJson),
+      })),
+      pagination: pagination(query.page, query.limit, total),
+    };
+  }
+
   async images(storeId: string, productIds: string[]) {
     if (productIds.length === 0) return { items: [] };
     const rows = await prisma.product.findMany({
@@ -66,11 +93,7 @@ export class ProductDetailSupportService {
           ...relationWhere,
         },
         select,
-        orderBy: [
-          { inventoryItemId: 'asc' },
-          { locationId: 'asc' },
-          { observedAt: 'desc' },
-        ],
+        orderBy: [{ inventoryItemId: 'asc' }, { locationId: 'asc' }, { observedAt: 'desc' }],
         distinct: ['inventoryItemId', 'locationId'],
       }),
       prisma.inventorySnapshot.findMany({
@@ -96,8 +119,18 @@ export class ProductDetailSupportService {
       updatesByDate.set(date, daily);
     }
 
-    const points: Array<{ date: string; available: number; incoming: number; committed: number; onHand: number }> = [];
-    for (let date = windows.current.fromDate; date <= windows.current.toDate; date = nextDate(date)) {
+    const points: Array<{
+      date: string;
+      available: number;
+      incoming: number;
+      committed: number;
+      onHand: number;
+    }> = [];
+    for (
+      let date = windows.current.fromDate;
+      date <= windows.current.toDate;
+      date = nextDate(date)
+    ) {
       const updates = updatesByDate.get(date);
       if (updates) {
         for (const [key, row] of updates) state.set(key, row);
