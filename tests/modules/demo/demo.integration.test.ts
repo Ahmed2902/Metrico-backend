@@ -48,6 +48,13 @@ beforeAll(async () => {
             price: 49 + i * 10,
             sku: `SKU-${i}`,
           },
+          {
+            id: demoId(`extra-variant:${i}`),
+            shopifyVariantId: `gid://shopify/ProductVariant/${300 + i}`,
+            title: 'Extra variant',
+            price: 59 + i * 10,
+            sku: `EXTRA-${i}`,
+          },
         ],
       })),
     },
@@ -63,11 +70,15 @@ const range = { provider: 'TIKTOK' as const, days: 30 };
 describe('isolated demo through production repositories and rules', () => {
   it('preserves Shopify identities and contains no billing, credentials, or deliveries', async () =>
     demo(async () => {
-      expect(await prisma.product.count()).toBe(4);
+      expect(await prisma.product.count()).toBe(3);
+      expect(await prisma.productVariant.count()).toBe(3);
+      expect(await prisma.order.count()).toBe(30);
+      expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1000);
+      expect(await prisma.tikTokInsightDaily.count()).toBeLessThanOrEqual(1000);
       const mappings = await prisma.advertisingProductMapping.findMany({
         include: { variant: true, product: true },
       });
-      expect(mappings).toHaveLength(16);
+      expect(mappings).toHaveLength(6);
       expect(
         mappings.every(
           (m) =>
@@ -100,12 +111,12 @@ describe('isolated demo through production repositories and rules', () => {
         },
         now,
       );
-      expect(campaigns.items).toHaveLength(4);
+      expect(campaigns.items).toHaveLength(3);
       const spend = campaigns.items.reduce((sum, item) => sum + (item.current.spend ?? 0), 0);
       expect(spend).toBeGreaterThan(0);
       expect(spend).toBeCloseTo(overview.providerEvidence[0]!.current.spend!, 2);
       expect(spend).toBeCloseTo(monitor.summary.currencies[0]!.spend, 2);
-      expect(monitor.counts).toEqual({ campaigns: 4, groups: 8, ads: 16 });
+      expect(monitor.counts).toEqual({ campaigns: 3, groups: 3, ads: 6 });
       expect(overview.providerEvidence[0]!.current.providerRoas).toBeGreaterThan(0);
     }));
   it('keeps simultaneous live and demo query contexts separate', async () => {
@@ -117,7 +128,7 @@ describe('isolated demo through production repositories and rules', () => {
       }),
       prisma.product.count(),
     ]);
-    expect(simulated).toBe(4);
+    expect(simulated).toBe(3);
     expect(live).toBe(77);
     expect(liveCount).toHaveBeenCalledTimes(1);
     liveCount.mockRestore();

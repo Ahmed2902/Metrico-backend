@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import { AppError } from '../../errors/app-error.js';
 import { demoContext } from '../../lib/data-mode.js';
 import { acquireDemoDataset } from './demo.service.js';
+import { DEMO_HISTORY_DAYS } from './demo.config.js';
 
 export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   const mode = req.header('x-metrico-data-mode');
@@ -59,7 +60,7 @@ export const demoDataMiddleware: RequestHandler = async (req, res, next) => {
       simulated: true,
       readOnly: true,
       label: 'Demo',
-      historyDays: 185,
+      historyDays: DEMO_HISTORY_DAYS,
       productSource: 'CURRENT_STORE_SHOPIFY_CATALOG',
     };
     const result = json(
