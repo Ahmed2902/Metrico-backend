@@ -1,10 +1,15 @@
 import { PGlite } from '@electric-sql/pglite';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { AppError } from '../../errors/app-error.js';
 import { demoSchema } from '../../generated/demo-schema.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { livePrisma } from '../../lib/prisma.js';
 import { seedDemo, type DemoCatalog } from './demo.fixture.js';
 import { demoAdapter } from './pglite-adapter.js';
+import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
 
 export async function readDemoCatalog(storeId: string): Promise<DemoCatalog> {
   const store = await livePrisma.store.findUnique({
@@ -30,31 +35,63 @@ export async function readDemoCatalog(storeId: string): Promise<DemoCatalog> {
         where: { storeId, deletedAt: null },
         select: { id: true, shopifyVariantId: true, title: true, price: true, sku: true },
         orderBy: { id: 'asc' },
-        take: 2,
+        take: 1,
       },
     },
     orderBy: { id: 'asc' },
-    take: 6,
+    take: DEMO_PRODUCT_LIMIT,
   });
   return { store, products };
 }
 
 export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) {
-  const db = new PGlite();
+  const directory = await mkdtemp(join(tmpdir(), 'metrico-demo-'));
+  const db = new PGlite(directory, {
+    startParams: [
+      ...PGlite.defaultStartParams,
+      '-c',
+      'shared_buffers=16MB',
+      '-c',
+      'work_mem=2MB',
+      '-c',
+      'maintenance_work_mem=16MB',
+    ],
+  });
   const client = new PrismaClient({ adapter: demoAdapter(db) });
-  try {
-    await db.exec(demoSchema);
-    await seedDemo(client, catalog, now);
-    return {
-      client,
-      async close() {
+  let closing: Promise<void> | undefined;
+  const close = () =>
+    (closing ??= (async () => {
+      try {
         await client.$disconnect();
-        await db.close();
+      } finally {
+        try {
+          await db.close();
+        } finally {
+          await rm(directory, { recursive: true, force: true });
+        }
+      }
+    })());
+  try {
+    // Prisma prefixes each complete DDL block with a Create/Add comment. Yield
+    // between blocks so cold schema setup cannot starve API health probes.
+    for (const statement of demoSchema.split(/(?=^-- (?:Create|Add))/m)) {
+      if (statement.trim()) await db.exec(statement);
+      await setImmediate();
+    }
+    await seedDemo(
+      client,
+      {
+        store: catalog.store,
+        products: catalog.products.slice(0, DEMO_PRODUCT_LIMIT).map((product) => ({
+          ...product,
+          variants: product.variants.slice(0, 1),
+        })),
       },
-    };
+      now,
+    );
+    return { client, close };
   } catch (error) {
-    await client.$disconnect();
-    await db.close();
+    await close().catch(() => undefined);
     throw error;
   }
 }
@@ -65,7 +102,7 @@ const entries = new Map<string, Entry>();
 const MAX_DATASETS = 1;
 const TTL_MS = 15 * 60_000;
 
-/** Bounded, short-lived memory only. Nothing is seeded in merchant PostgreSQL or Redis. */
+/** Short-lived isolated temporary storage. Never seeds merchant PostgreSQL or Redis. */
 export async function acquireDemoDataset(storeId: string) {
   // Catalog is re-read before reuse: deleted/replaced product identities cannot linger in the demo.
   const catalog = await readDemoCatalog(storeId);

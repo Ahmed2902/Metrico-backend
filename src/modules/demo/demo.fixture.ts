@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../intelligence/intelligence.dates.js';
+import { DEMO_HISTORY_DAYS } from './demo.config.js';
 
 // Only explicitly selected catalog fields cross from live storage into the simulation.
 export type DemoCatalog = {
@@ -35,7 +37,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const s = catalog.store;
   const id = (key: string) => demoId(`${s.id}:${key}`);
   const today = storeDate(now, s.ianaTimezone);
-  const start = new Date(`${addDateDays(today, -184)}T00:00:00Z`);
+  const oldestDay = DEMO_HISTORY_DAYS - 1;
+  const start = new Date(`${addDateDays(today, -oldestDay)}T00:00:00Z`);
   await client.store.create({
     data: {
       ...s,
@@ -75,8 +78,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         apiVersion: 'demo',
         status: 'SUCCEEDED',
         finishedAt: now,
-        recordsRead: 5000,
-        recordsWritten: 5000,
+        recordsRead: 30,
+        recordsWritten: 30,
       },
       {
         provider: 'TIKTOK',
@@ -152,7 +155,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         handle: p.handle,
         status: 'ACTIVE',
         tracksInventory: true,
-        totalInventory: index === Math.min(2, catalog.products.length - 1) ? 9 : 240,
+        totalInventory: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
         publishedAt: start,
       },
     });
@@ -180,7 +183,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           price,
           availableForSale: true,
           inventoryPolicy: 'DENY',
-          inventoryQuantity: index === Math.min(2, catalog.products.length - 1) ? 9 : 240,
+          inventoryQuantity: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
         },
       });
       await client.variantCost.create({
@@ -205,15 +208,15 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         data: {
           inventoryItemId: item.id,
           locationId: location.id,
-          available: index === Math.min(2, catalog.products.length - 1) ? 9 : 240,
-          onHand: index === Math.min(2, catalog.products.length - 1) ? 9 : 240,
+          available: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
+          onHand: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
           lastReconciledAt: now,
         },
       });
     }
   }
   const dailyBudget = round(
-    (variants.reduce((sum, item) => sum + item.price, 0) / variants.length) * 16,
+    (variants.reduce((sum, item) => sum + item.price, 0) / variants.length) * 0.5,
   );
   const lowStockVariants = variants.filter(
     (item) => item.productId === catalog.products[Math.min(2, catalog.products.length - 1)]!.id,
@@ -222,7 +225,6 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     'Prospecting · Best sellers',
     'Retargeting · Creative fatigue',
     'Catalog · Low stock',
-    'Discovery · New audience',
   ];
   const adRows: Array<{
     id: string;
@@ -259,7 +261,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         secondaryStatus: 'CAMPAIGN_STATUS_ENABLE',
       },
     });
-    for (let g = 0; g < 2; g++) {
+    for (let g = 0; g < 1; g++) {
       const groupId = id(`group:${c}:${g}`);
       const groupName = `Demo · ${g === 0 ? 'Broad audience' : 'Interest audience'} · ${c + 1}`;
       await client.advertisingGroup.create({
@@ -273,7 +275,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           status: 'ENABLE',
           effectiveStatus: 'ACTIVE',
           optimizationGoal: 'CONVERT',
-          budgetAmount: round(dailyBudget / 2),
+          budgetAmount: dailyBudget,
           budgetMode: 'DAILY',
         },
       });
@@ -369,7 +371,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const lines: Prisma.OrderLineItemCreateManyInput[] = [];
   const behavior: Prisma.StorefrontBehaviorDailyCreateManyInput[] = [];
   const attribution: Prisma.StorefrontAttributionDailyCreateManyInput[] = [];
-  for (let day = 184; day >= 0; day--) {
+  for (let day = oldestDay; day >= 0; day--) {
     const dateText = addDateDays(today, -day);
     const date = new Date(`${dateText}T00:00:00Z`);
     let purchaseCount = 0;
@@ -389,7 +391,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     const productPurchases = new Map<string, number>();
     for (const [i, ad] of adRows.entries()) {
       const recent = day < 30;
-      const wave = 1 + Math.sin((184 - day) * 0.71 + i) * 0.12;
+      const wave = 1 + Math.sin((oldestDay - day) * 0.71 + i) * 0.12;
       const roas =
         ad.scenario === 0
           ? recent
@@ -402,12 +404,11 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             : ad.scenario === 2
               ? 3.6
               : 0.65;
-      const conversions = Math.max(0, Math.round((ad.scenario === 3 ? 0.5 : 2.7) * wave));
+      const selectedForSale = day % 2 === 0 && i === Math.floor(day / 2) % adRows.length;
+      const conversions = selectedForSale && day % 6 !== 0 ? 1 : 0;
       const conversionValue = round(ad.product.price * conversions);
-      const spend = round((conversionValue || ad.product.price * 0.6) / roas);
-      const impressions = BigInt(
-        Math.round(2400 * wave * (ad.scenario === 1 && recent ? 1.35 : 1)),
-      );
+      const spend = round((conversionValue || ad.product.price * 0.025) / roas);
+      const impressions = BigInt(Math.round(200 * wave * (ad.scenario === 1 && recent ? 1.35 : 1)));
       const clicks = BigInt(
         Math.round(Number(impressions) * (ad.scenario === 1 && recent ? 0.006 : 0.018)),
       );
@@ -467,7 +468,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         aggregate.set(key, total);
       }
       // Separate simulated commerce evidence includes organic sales; never reuse provider totals as revenue.
-      const sales = ad.scenario === 1 && recent ? 1 : conversions + (i % 4 === 0 ? 1 : 0);
+      const sales = selectedForSale ? 1 : 0;
       for (let n = 0; n < sales; n++) {
         const orderId = id(`order:${dateText}:${i}:${n}`);
         const processedAt = new Date(
@@ -490,7 +491,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           currentSubtotalLineItemsQuantity: 1,
           displayFinancialStatus: 'PAID',
           displayFulfillmentStatus: 'FULFILLED',
-          customerOrderIndex: n % 3 === 0 ? 2 : 1,
+          customerOrderIndex: day % 6 === 0 ? 2 : 1,
           sourceName: 'web',
           rawJson: { demo: true },
         });
@@ -604,7 +605,10 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     });
   }
   async function batches<T>(data: T[], create: (batch: T[]) => Promise<unknown>) {
-    for (let i = 0; i < data.length; i += 250) await create(data.slice(i, i + 250));
+    for (let i = 0; i < data.length; i += 25) {
+      await create(data.slice(i, i + 25));
+      await setImmediate();
+    }
   }
   await batches(metrics, (data) => client.advertisingDailyMetric.createMany({ data }));
   await batches(native, (data) => client.tikTokInsightDaily.createMany({ data }));
