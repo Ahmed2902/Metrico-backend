@@ -1,3 +1,4 @@
+import { demoDataMiddleware } from '../demo/demo.middleware.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
@@ -28,7 +29,7 @@ pixelStoreRouter.get('/status', pixelController.status);
 pixelStoreRouter.post('/disconnect', requireRole('OWNER', 'ADMIN'), pixelController.disconnect);
 pixelStoreRouter.get('/health', requireRole('OWNER', 'ADMIN'), pixelHealthController.read);
 
-pixelStoreRouter.use(requireActiveSubscription);
+pixelStoreRouter.use(requireActiveSubscription, demoDataMiddleware);
 
 // Essentials includes the raw per-session evidence browser and individual session inspection.
 pixelStoreRouter.get('/sessions', pixelJourneyController.sessions);

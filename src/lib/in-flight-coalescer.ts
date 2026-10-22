@@ -1,9 +1,11 @@
+import { isDemoData } from './data-mode.js';
 export class InFlightCoalescer {
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
   constructor(private readonly maxEntries = 250) {}
 
   run<T>(key: string, loader: () => Promise<T>, options: { onJoin?: () => void } = {}): Promise<T> {
+    if (isDemoData()) return loader();
     const existing = this.inFlight.get(key) as Promise<T> | undefined;
     if (existing) {
       options.onJoin?.();

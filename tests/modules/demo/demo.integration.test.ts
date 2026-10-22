@@ -1,0 +1,244 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import request from 'supertest';
+import * as demoService from '../../../src/modules/demo/demo.service.js';
+import { analyticsRouter } from '../../../src/modules/analytics/analytics.routes.js';
+import { commerceRouter } from '../../../src/modules/commerce/commerce.routes.js';
+import { pixelStoreRouter } from '../../../src/modules/pixel/pixel.routes.js';
+import { shopifyStoreRouter } from '../../../src/modules/shopify/shopify.routes.js';
+import { intelligenceRouter } from '../../../src/modules/intelligence/intelligence.routes.js';
+import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
+import { billingService } from '../../../src/modules/billing/billing.service.js';
+import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
+import { errorHandler } from '../../../src/middleware/error-handler.js';
+import { demoContext } from '../../../src/lib/data-mode.js';
+import { livePrisma, prisma } from '../../../src/lib/prisma.js';
+import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
+import { demoId } from '../../../src/modules/demo/demo.fixture.js';
+import { unifiedAdvertisingIntelligenceService } from '../../../src/modules/advertising/unified-advertising-intelligence.service.js';
+import { unifiedPaidEntityService } from '../../../src/modules/advertising/unified-paid-entity.service.js';
+import { unifiedProductAdsIntelligenceService } from '../../../src/modules/analytics/unified-product-ads-intelligence.service.js';
+import { unifiedDecisionService } from '../../../src/modules/intelligence/unified-decision.service.js';
+import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor.service.js';
+
+const storeId = demoId('test-store');
+const now = new Date('2026-10-22T12:00:00Z');
+let dataset: Awaited<ReturnType<typeof createDemoDataset>>;
+beforeAll(async () => {
+  dataset = await createDemoDataset(
+    {
+      store: {
+        id: storeId,
+        name: 'Test Store',
+        shopifyShopId: '123',
+        myshopifyDomain: 'metrico-testing.myshopify.com',
+        currencyCode: 'USD',
+        ianaTimezone: 'Africa/Cairo',
+      },
+      products: Array.from({ length: 4 }, (_, i) => ({
+        id: demoId(`test-product:${i}`),
+        shopifyProductId: `gid://shopify/Product/${100 + i}`,
+        title: `Product ${i + 1}`,
+        handle: `product-${i}`,
+        variants: [
+          {
+            id: demoId(`test-variant:${i}`),
+            shopifyVariantId: `gid://shopify/ProductVariant/${200 + i}`,
+            title: 'Default',
+            price: 49 + i * 10,
+            sku: `SKU-${i}`,
+          },
+        ],
+      })),
+    },
+    now,
+  );
+}, 120_000);
+afterAll(async () => {
+  await dataset?.close();
+});
+const demo = <T>(work: () => T) => demoContext.run({ client: dataset.client }, work);
+const range = { provider: 'TIKTOK' as const, days: 30 };
+
+describe('isolated demo through production repositories and rules', () => {
+  it('preserves Shopify identities and contains no billing, credentials, or deliveries', async () =>
+    demo(async () => {
+      expect(await prisma.product.count()).toBe(4);
+      const mappings = await prisma.advertisingProductMapping.findMany({
+        include: { variant: true, product: true },
+      });
+      expect(mappings).toHaveLength(16);
+      expect(
+        mappings.every(
+          (m) =>
+            m.product.shopifyProductId.startsWith('gid://shopify/Product/') &&
+            m.variant?.shopifyVariantId.startsWith('gid://shopify/ProductVariant/'),
+        ),
+      ).toBe(true);
+      expect(await prisma.storeSubscription.count()).toBe(0);
+      expect(await prisma.conversionDestination.count()).toBe(0);
+      expect(await prisma.conversionDelivery.count()).toBe(0);
+    }));
+  it('uses the same totals across overview, hierarchy, daily facts, and native TikTok monitor', async () =>
+    demo(async () => {
+      const overview = await unifiedAdvertisingIntelligenceService.read(storeId, range, now);
+      const campaigns = await unifiedPaidEntityService.list(
+        storeId,
+        'CAMPAIGN',
+        { ...range, page: 1, limit: 50 },
+        now,
+      );
+      const monitor = await tiktokMonitorService.read(
+        storeId,
+        {
+          days: 30,
+          level: 'campaigns',
+          page: 1,
+          limit: 50,
+          from: overview.window.current.from,
+          to: overview.window.current.to,
+        },
+        now,
+      );
+      expect(campaigns.items).toHaveLength(4);
+      const spend = campaigns.items.reduce((sum, item) => sum + (item.current.spend ?? 0), 0);
+      expect(spend).toBeGreaterThan(0);
+      expect(spend).toBeCloseTo(overview.providerEvidence[0]!.current.spend!, 2);
+      expect(spend).toBeCloseTo(monitor.summary.currencies[0]!.spend, 2);
+      expect(monitor.counts).toEqual({ campaigns: 4, groups: 8, ads: 16 });
+      expect(overview.providerEvidence[0]!.current.providerRoas).toBeGreaterThan(0);
+    }));
+  it('keeps simultaneous live and demo query contexts separate', async () => {
+    const liveCount = vi.spyOn(livePrisma.product, 'count').mockResolvedValue(77);
+    const [simulated, live] = await Promise.all([
+      demo(async () => {
+        await Promise.resolve();
+        return prisma.product.count();
+      }),
+      prisma.product.count(),
+    ]);
+    expect(simulated).toBe(4);
+    expect(live).toBe(77);
+    expect(liveCount).toHaveBeenCalledTimes(1);
+    liveCount.mockRestore();
+  });
+  it('evaluates real product economics and deterministic recommendations', async () =>
+    demo(async () => {
+      const products = await unifiedProductAdsIntelligenceService.list(
+        storeId,
+        { ...range, page: 1, limit: 50 },
+        now,
+      );
+      expect(products.items.length).toBeGreaterThan(0);
+      const decisions = await unifiedDecisionService.read(storeId, range, now);
+      expect(decisions.recommendations.length).toBeGreaterThan(0);
+    }));
+});
+
+describe('demo HTTP boundary across analytics pages', () => {
+  async function appFixture() {
+    vi.spyOn(demoService, 'acquireDemoDataset').mockResolvedValue({
+      client: dataset.client,
+      release() {},
+    });
+    vi.spyOn(billingService, 'requireActive').mockResolvedValue({
+      entitlements: { recommendationLimit: 50 },
+    } as never);
+    const token = await issueAccessToken(demoId('owner'), [{ storeId, role: 'OWNER' }]);
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.context = {};
+      next();
+    });
+    app.use(rejectDemoMutations);
+    app.use('/v1/stores/:storeId/analytics', analyticsRouter);
+    app.use('/v1/stores/:storeId/commerce', commerceRouter);
+    app.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
+    app.use('/v1/stores/:storeId/integrations/shopify', shopifyStoreRouter);
+    app.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
+    app.use(errorHandler);
+    return { app, token };
+  }
+  it('keeps authentication and tenant authorization before demo initialization', async () => {
+    const { app, token } = await appFixture();
+    const spy = vi.mocked(demoService.acquireDemoDataset);
+    spy.mockClear();
+    expect(
+      (
+        await request(app)
+          .get(`/v1/stores/${storeId}/analytics/dashboard`)
+          .set('X-Metrico-Data-Mode', 'demo')
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await request(app)
+          .get(`/v1/stores/${demoId('other-store')}/analytics/dashboard`)
+          .set('Authorization', `Bearer ${token}`)
+          .set('X-Metrico-Data-Mode', 'demo')
+      ).status,
+    ).toBe(404);
+    expect(spy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+  it.each([
+    'analytics/dashboard',
+    'analytics/overview',
+    'analytics/performance',
+    'analytics/products',
+    'analytics/products/leaderboard',
+    'analytics/collections',
+    'analytics/inventory',
+    'analytics/customers',
+    'analytics/unified/home',
+    'analytics/unified/decisions',
+    'analytics/unified/data-quality',
+    'analytics/advertising/unified/daily',
+    'analytics/advertising/unified/campaigns',
+    'analytics/advertising/unified/groups',
+    'analytics/advertising/unified/ads',
+    'analytics/product-ads/unified',
+    'analytics/tiktok-monitor',
+    'commerce/snapshot',
+    'commerce/briefs',
+    'pixel/analytics/overview',
+    'pixel/analytics/products',
+    'pixel/attribution/sources',
+    'integrations/shopify/products',
+    'integrations/shopify/inventory',
+    'integrations/shopify/orders',
+    'intelligence/snapshot',
+    'intelligence/settings',
+  ])('serves %s from the simulated database with explicit labeling', async (path) => {
+    const { app, token } = await appFixture();
+    const query =
+      path === 'integrations/shopify/orders'
+        ? ''
+        : '?from=2026-10-01&to=2026-10-21&provider=TIKTOK';
+    const response = await request(app)
+      .get(`/v1/stores/${storeId}/${path}${query}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Metrico-Data-Mode', 'demo');
+    expect(response.status, JSON.stringify(response.body).slice(0, 500)).toBe(200);
+    expect(response.body.dataMode).toMatchObject({ mode: 'DEMO', simulated: true, readOnly: true });
+    expect(response.headers['cache-control']).toBe('no-store');
+    vi.restoreAllMocks();
+  });
+  it.each([
+    'commerce/findings',
+    'intelligence/recommendations/lifecycle',
+    'integrations/shopify/sync',
+    'pixel/debug/validate',
+  ])('blocks mutations to %s before any service runs', async (path) => {
+    const { app, token } = await appFixture();
+    const response = await request(app)
+      .patch(`/v1/stores/${storeId}/${path}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Metrico-Data-Mode', 'demo')
+      .send({});
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('DEMO_READ_ONLY');
+    vi.restoreAllMocks();
+  });
+});

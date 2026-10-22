@@ -1,3 +1,4 @@
+import { demoDataMiddleware } from '../demo/demo.middleware.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
@@ -7,7 +8,12 @@ import { analyticsRangeQuerySchema } from '../analytics/analytics.schema.js';
 import { commerceService } from './commerce.service.js';
 
 export const commerceRouter = Router({ mergeParams: true });
-commerceRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+commerceRouter.use(
+  requireAuth,
+  requireStoreMembership,
+  requireActiveSubscription,
+  demoDataMiddleware,
+);
 const query = analyticsRangeQuerySchema.safeExtend({
   fresh: z.enum(['true', 'false']).default('false'),
 });

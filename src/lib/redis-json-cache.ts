@@ -1,3 +1,4 @@
+import { isDemoData } from './data-mode.js';
 import { performance } from 'node:perf_hooks';
 import { env } from '../config/env.js';
 import {
@@ -7,9 +8,7 @@ import {
 import { InFlightCoalescer } from './in-flight-coalescer.js';
 
 type RedisPayload = { result?: unknown; error?: string };
-type RedisCommandResult =
-  | { ok: true; result: unknown | null }
-  | { ok: false; result: null };
+type RedisCommandResult = { ok: true; result: unknown | null } | { ok: false; result: null };
 
 type VersionedRead<T> = {
   version: string;
@@ -26,10 +25,11 @@ const VERSIONED_GET_SCRIPT = [
   "local payloadKey = ARGV[1] .. version .. ':' .. ARGV[2]",
   "if known == tostring(version) and redis.call('EXISTS', payloadKey) == 1 then return { tostring(version), 1, '' } end",
   "local value = redis.call('GET', payloadKey) or ''",
-  "return { tostring(version), 0, value }",
+  'return { tostring(version), 0, value }',
 ].join('\n');
 
 async function redisCommand(parts: string[], timeoutMs: number): Promise<RedisCommandResult> {
+  if (isDemoData()) return { ok: false, result: null };
   const startedAt = performance.now();
   try {
     const response = await fetch(env.REDIS_REST_URL, {
@@ -206,6 +206,7 @@ export class CachedReadCoordinator {
     loader: () => Promise<T>,
     options: { fresh?: boolean; versionScope?: string } = {},
   ): Promise<T> {
+    if (isDemoData()) return loader();
     const fresh = options.fresh === true;
     const versionScope = options.versionScope ?? key;
     const operationKey = `${fresh ? 'fresh' : 'read'}:${versionScope}:${key}`;

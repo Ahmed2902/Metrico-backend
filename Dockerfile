@@ -17,6 +17,7 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 COPY scripts/check-production-env.mjs ./scripts/check-production-env.mjs
+COPY scripts/generate-demo-schema.mjs ./scripts/generate-demo-schema.mjs
 
 RUN npm run build
 

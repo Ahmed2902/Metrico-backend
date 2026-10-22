@@ -1,3 +1,4 @@
+import { demoDataMiddleware } from '../demo/demo.middleware.js';
 import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import { requireAuth, requireShopifyAppAuth } from '../../middleware/auth.middleware.js';
@@ -19,7 +20,8 @@ shopifyRouter.post('/webhooks', shopifyController.webhook);
 shopifyRouter.post('/session/bootstrap', requireShopifyAppAuth, shopifyController.sessionBootstrap);
 // Temporary migration bridge for the pre-embedded frontend. Do not use this path from the App Store.
 const legacyInstallOnly: RequestHandler = (_req, _res, next) => {
-  if (!env.LEGACY_MERCHANT_AUTH_ENABLED) throw new AppError('Install Metrico through Shopify.', 410, 'SHOPIFY_INSTALL_REQUIRED');
+  if (!env.LEGACY_MERCHANT_AUTH_ENABLED)
+    throw new AppError('Install Metrico through Shopify.', 410, 'SHOPIFY_INSTALL_REQUIRED');
   next();
 };
 shopifyRouter.post('/install', legacyInstallOnly, requireAuth, shopifyController.install);
@@ -42,7 +44,7 @@ shopifyStoreRouter.get(
   shopifyPrivacyController.getDataRequest,
 );
 
-shopifyStoreRouter.use(requireActiveSubscription);
+shopifyStoreRouter.use(requireActiveSubscription, demoDataMiddleware);
 shopifyStoreRouter.get('/summary', shopifyReadController.summary);
 shopifyStoreRouter.get('/products', shopifyReadController.products);
 shopifyStoreRouter.get('/products/:productId/sales', shopifyReadController.productSales);
@@ -61,4 +63,8 @@ shopifyStoreRouter.post(
 shopifyStoreRouter.post('/sync', ownerOrAdmin, shopifyController.sync);
 shopifyStoreRouter.get('/sync/:syncRunId', ownerOrAdmin, shopifyController.getSync);
 shopifyStoreRouter.post('/orders/backfill', ownerOrAdmin, shopifyController.startOrderBackfill);
-shopifyStoreRouter.get('/orders/backfill/:syncRunId', ownerOrAdmin, shopifyController.getOrderBackfill);
+shopifyStoreRouter.get(
+  '/orders/backfill/:syncRunId',
+  ownerOrAdmin,
+  shopifyController.getOrderBackfill,
+);
