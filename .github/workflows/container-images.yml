@@ -95,7 +95,10 @@ jobs:
           tags: |
             ghcr.io/ahmed2902/metrico-backend:azure-${{ steps.release.outputs.tag }}
             ghcr.io/ahmed2902/metrico-backend:${{ steps.release.outputs.azure_tag }}
-          cache-from: type=gha,scope=backend
+          cache-from: |
+            type=gha,scope=backend-azure
+            type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend-azure
       - name: Record deployable image digests
         env:
           BACKEND_DIGEST: ${{ steps.runtime.outputs.digest }}

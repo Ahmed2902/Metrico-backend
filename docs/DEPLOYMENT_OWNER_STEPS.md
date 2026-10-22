@@ -1,5 +1,7 @@
 # Metrico first production deployment — owner steps
 
+> Azure releases automatically publish only the combined backend image. For the optional VM/Compose release described below, wait for successful main CI, then run **Actions → Publish containers → Run workflow** on `main`. Copy `BACKEND_IMAGE` and `MIGRATION_IMAGE` from that manual run's summary, and obtain `FRONTEND_IMAGE` from the frontend publication. Automatic backend summaries contain only `AZURE_BACKEND_IMAGE` and `AZURE_BACKEND_TAG`; do not reuse older standalone digests.
+
 Updated October 9, 2026. This walkthrough does not create resources, merge PRs, deploy, change DNS or migrate the live database. Ahmed performs account actions and merges. Follow these steps in order; stop on a failed check instead of continuing to the next phase.
 
 ## 1. Use the prepared hosting layout

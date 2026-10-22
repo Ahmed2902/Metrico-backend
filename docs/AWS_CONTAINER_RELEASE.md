@@ -1,5 +1,7 @@
 # Metrico AWS container release
 
+> Azure releases automatically publish only the combined backend image. For the optional VM/Compose release described below, wait for successful main CI, then run **Actions → Publish containers → Run workflow** on `main`. Copy `BACKEND_IMAGE` and `MIGRATION_IMAGE` from that manual run's summary, and obtain `FRONTEND_IMAGE` from the frontend publication. Automatic backend summaries contain only `AZURE_BACKEND_IMAGE` and `AZURE_BACKEND_TAG`; do not reuse older standalone digests.
+
 This prepares deployment; it does not create an AWS resource or deploy the application. Use the later deployment walkthrough to choose/provision the server and configure secrets. Initial architecture is one Linux amd64 AWS host in Ireland, Docker Compose, Caddy HTTPS, API, worker and Next.js frontend, with Supabase remaining external. This avoids paying for a load balancer, NAT gateway and orchestration cluster at low volume. It is a single-host service, not a highly available cluster.
 
 Follow [the ordered owner walkthrough](DEPLOYMENT_OWNER_STEPS.md) for GitHub variables, merges, AWS setup, DNS, secret files and the first release. [The public frontend template](../deploy/frontend-build.env.example) mirrors the repository variables for deployment-pair validation.
