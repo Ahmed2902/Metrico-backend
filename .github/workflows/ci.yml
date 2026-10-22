@@ -94,16 +94,15 @@ jobs:
       - name: Verify
         run: npm run ci
 
-      - name: Build production container
-        run: docker build --target runtime --tag metrico-backend:ci .
-
-      - name: Build migration container
-        run: docker build --target migration --tag metrico-migrations:ci .
-
-      - name: Build combined Azure container
+      # Azure smoke test runs once on the PR. Main-push CI rechecks code,
+      # migrations and tests without rebuilding the three images that publication
+      # will build again immediately after successful main CI.
+      - name: Build combined Azure container for PR smoke test
+        if: github.event_name == 'pull_request'
         run: docker build --target azure --tag metrico-backend-azure:ci .
 
       - name: Verify migration-first container startup
+        if: github.event_name == 'pull_request'
         run: |
           docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE shopify_intelligence_startup_test'
           node scripts/check-azure-startup.mjs
