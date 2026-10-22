@@ -94,21 +94,20 @@ jobs:
       - name: Verify
         run: npm run ci
 
-      - name: Build production container
-        run: docker build --target runtime --tag metrico-backend:ci .
-
-      - name: Build migration container
-        run: docker build --target migration --tag metrico-migrations:ci .
-
+      # PRs exercise the migration-first Azure image. Main CI keeps the
+      # static, DB and migration gates; publish builds the production image.
       - name: Build combined Azure container
+        if: github.event_name == 'pull_request'
         run: docker build --target azure --tag metrico-backend-azure:ci .
 
       - name: Verify migration-first container startup
+        if: github.event_name == 'pull_request'
         run: |
           docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE shopify_intelligence_startup_test'
           node scripts/check-azure-startup.mjs
 
       - name: Validate production orchestration
+        if: github.event_name == 'pull_request'
         run: |
           cp deploy/backend.env.example deploy/backend.env
           cp deploy/backup.env.example deploy/backup.env

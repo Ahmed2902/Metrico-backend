@@ -56,7 +56,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Azure uses only the combined image. Keep the separate API/migration
+      # images available for intentional manual releases, not every merge.
       - name: Publish API and worker image
+        if: github.event_name == 'workflow_dispatch'
         id: runtime
         uses: docker/build-push-action@v7
         with:
@@ -68,6 +71,7 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
       - name: Publish matching migration image
+        if: github.event_name == 'workflow_dispatch'
         id: migration
         uses: docker/build-push-action@v7
         with:
@@ -98,8 +102,12 @@ jobs:
           MIGRATION_DIGEST: ${{ steps.migration.outputs.digest }}
           AZURE_BACKEND_DIGEST: ${{ steps.azure.outputs.digest }}
         run: |
-          echo "BACKEND_IMAGE=ghcr.io/ahmed2902/metrico-backend@$BACKEND_DIGEST" >> "$GITHUB_STEP_SUMMARY"
-          echo "MIGRATION_IMAGE=ghcr.io/ahmed2902/metrico-migrations@$MIGRATION_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$BACKEND_DIGEST" ]; then
+            echo "BACKEND_IMAGE=ghcr.io/ahmed2902/metrico-backend@$BACKEND_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$MIGRATION_DIGEST" ]; then
+            echo "MIGRATION_IMAGE=ghcr.io/ahmed2902/metrico-migrations@$MIGRATION_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "AZURE_BACKEND_IMAGE=ghcr.io/ahmed2902/metrico-backend@$AZURE_BACKEND_DIGEST" >> "$GITHUB_STEP_SUMMARY"
           echo "AZURE_BACKEND_TAG=ghcr.io/ahmed2902/metrico-backend:${{ steps.release.outputs.azure_tag }}" >> "$GITHUB_STEP_SUMMARY"
 
