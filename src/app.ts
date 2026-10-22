@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
+import { applicationCorsOptions } from './config/application-cors.js';
 import { logger } from './lib/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import {
@@ -28,11 +29,7 @@ function requestId(value: unknown): string {
 
 export function createApp() {
   const app = express();
-  const applicationCors = cors({
-    origin: env.CORS_ORIGIN,
-    credentials: true,
-    exposedHeaders: ['X-Shopify-Retry-Invalid-Session-Request'],
-  });
+  const applicationCors = cors(applicationCorsOptions([env.CORS_ORIGIN, env.FRONTEND_URL]));
   const pixelCors = cors({
     origin: '*',
     credentials: false,
@@ -59,7 +56,11 @@ export function createApp() {
   app.use(requestPerformanceMiddleware);
   app.use(helmet());
   app.use((req, res, next) => {
-    if (req.path === PIXEL_INGRESS_PATH || req.path === `${PIXEL_INGRESS_PATH}/browser` || req.path === `${PIXEL_INGRESS_PATH}/cart`)
+    if (
+      req.path === PIXEL_INGRESS_PATH ||
+      req.path === `${PIXEL_INGRESS_PATH}/browser` ||
+      req.path === `${PIXEL_INGRESS_PATH}/cart`
+    )
       return pixelCors(req, res, next);
     return applicationCors(req, res, next);
   });

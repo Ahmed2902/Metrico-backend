@@ -97,9 +97,22 @@ jobs:
       # Azure smoke test runs once on the PR. Main-push CI rechecks code,
       # migrations and tests without rebuilding the three images that publication
       # will build again immediately after successful main CI.
+      - name: Set up cached container builder
+        if: github.event_name == 'pull_request'
+        uses: docker/setup-buildx-action@v4
+
       - name: Build combined Azure container for PR smoke test
         if: github.event_name == 'pull_request'
-        run: docker build --target azure --tag metrico-backend-azure:ci .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: azure
+          load: true
+          tags: metrico-backend-azure:ci
+          cache-from: |
+            type=gha,scope=backend-azure
+            type=gha,scope=backend-pr
+          cache-to: type=gha,mode=max,scope=backend-pr
 
       - name: Verify migration-first container startup
         if: github.event_name == 'pull_request'
