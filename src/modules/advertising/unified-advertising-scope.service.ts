@@ -1,4 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
+import { demoContext } from '../../lib/data-mode.js';
 import { memoizeRequestRead } from '../../lib/request-read-cache.js';
 import {
   billingService,
@@ -44,10 +45,7 @@ export class UnifiedAdvertisingScopeService {
     }
 
     if (input.requestedAccount) {
-      await this.billing.requireAdProviderReadOnly(
-        input.storeId,
-        input.requestedAccount.provider,
-      );
+      await this.billing.requireAdProviderReadOnly(input.storeId, input.requestedAccount.provider);
       return new Set<V1AdProvider>([input.requestedAccount.provider]);
     }
 
@@ -101,12 +99,16 @@ export class UnifiedAdvertisingScopeService {
       );
     }
 
-    const allowedProviders = await this.allowedProviders({
-      storeId: input.storeId,
-      states: rawStates,
-      requestedAccount: requested,
-      provider,
-    });
+    // Billing always uses the merchant's real subscription and credentials, even
+    // when the surrounding analytics request reads the isolated demo database.
+    const allowedProviders = await demoContext.exit(() =>
+      this.allowedProviders({
+        storeId: input.storeId,
+        states: rawStates,
+        requestedAccount: requested,
+        provider,
+      }),
+    );
     const states = rawStates.filter((state) => allowedProviders.has(state.provider));
     const allSelectedAccounts = rawSelectedAccounts.filter((account) =>
       allowedProviders.has(account.provider),
