@@ -34,7 +34,14 @@ import {
 function cacheKey(
   storeId: string,
   domain: string,
-  query: UnifiedAdvertisingRangeQuery & { page?: number; limit?: number },
+  query: UnifiedAdvertisingRangeQuery & {
+    page?: number;
+    limit?: number;
+    campaignId?: string;
+    groupId?: string;
+    search?: string;
+    linkState?: string;
+  },
   identity?: string,
 ) {
   return [
@@ -49,6 +56,10 @@ function cacheKey(
     String(query.days),
     query.page === undefined ? '' : String(query.page),
     query.limit === undefined ? '' : String(query.limit),
+    query.campaignId ?? '',
+    query.groupId ?? '',
+    query.search ?? '',
+    query.linkState ?? '',
   ].join(':');
 }
 
@@ -61,10 +72,8 @@ function stringParam(value: string | string[] | undefined, name: string) {
 
 export class UnifiedAnalyticsController {
   constructor(
-    private readonly advertising: UnifiedAdvertisingIntelligenceService =
-      unifiedAdvertisingIntelligenceService,
-    private readonly productAds: UnifiedProductAdsIntelligenceService =
-      unifiedProductAdsIntelligenceService,
+    private readonly advertising: UnifiedAdvertisingIntelligenceService = unifiedAdvertisingIntelligenceService,
+    private readonly productAds: UnifiedProductAdsIntelligenceService = unifiedProductAdsIntelligenceService,
     private readonly paidEntities: UnifiedPaidEntityService = unifiedPaidEntityService,
     private readonly decisions: UnifiedDecisionService = unifiedDecisionService,
     private readonly dataQualityReads: UnifiedDataQualityService = unifiedDataQualityService,
@@ -118,12 +127,7 @@ export class UnifiedAnalyticsController {
     const entitlementLimit = recommendationLimit(res);
     const payload = await this.cached(
       storeId,
-      cacheKey(
-        storeId,
-        'unified-decisions',
-        query,
-        `recommendation-limit-${entitlementLimit}`,
-      ),
+      cacheKey(storeId, 'unified-decisions', query, `recommendation-limit-${entitlementLimit}`),
       req.query.fresh === 'true',
       async () => {
         const result = await this.decisions.read(storeId, query);
@@ -137,13 +141,15 @@ export class UnifiedAnalyticsController {
         };
         return toJsonSafe({
           ...result,
-          recommendations: result.recommendations.slice(0, entitlementLimit).map((recommendation) => ({
-            ...recommendation,
-            occurrenceKey: scopeUnifiedRecommendationOccurrenceKey(
-              recommendation.occurrenceKey,
-              issuedQuery,
-            ),
-          })),
+          recommendations: result.recommendations
+            .slice(0, entitlementLimit)
+            .map((recommendation) => ({
+              ...recommendation,
+              occurrenceKey: scopeUnifiedRecommendationOccurrenceKey(
+                recommendation.occurrenceKey,
+                issuedQuery,
+              ),
+            })),
         });
       },
     );

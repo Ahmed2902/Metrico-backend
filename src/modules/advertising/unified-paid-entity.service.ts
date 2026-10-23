@@ -318,10 +318,15 @@ export class UnifiedPaidEntityService {
       currency: query.currency,
     });
     const page = await this.repository.page({
+      storeId,
       accounts: scope.accounts,
       kind,
       page: query.page,
       limit: query.limit,
+      campaignId: query.campaignId,
+      groupId: query.groupId,
+      search: query.search,
+      linkState: query.linkState,
     });
     const metaCreatives =
       kind === 'CREATIVE' ? page.items.filter((entity) => entity.account.provider === 'META') : [];

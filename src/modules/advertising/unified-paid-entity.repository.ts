@@ -1,5 +1,6 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { productImageUrl } from '../../lib/product-image.js';
 import type {
   UnifiedAdvertisingAccountRow,
   UnifiedAdvertisingPeriod,
@@ -51,16 +52,31 @@ function integer(value: bigint | number | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function mediaField(data: Prisma.JsonValue | null, key: string): string | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  return typeof data[key] === 'string' ? data[key] : null;
+}
+
 export class UnifiedPaidEntityRepository {
   async page(input: {
+    storeId: string;
     accounts: UnifiedAdvertisingAccountRow[];
     kind: UnifiedPaidEntityKind;
     page: number;
     limit: number;
+    campaignId?: string;
+    groupId?: string;
+    search?: string;
+    linkState?: 'ALL' | 'NEEDS_REVIEW' | 'LINKED';
   }): Promise<{ items: UnifiedPaidEntityIdentity[]; total: number }> {
     const accountIds = input.accounts.map((account) => account.id);
     if (accountIds.length === 0) return { items: [], total: 0 };
     const skip = (input.page - 1) * input.limit;
+    const baseWhere = {
+      accountId: { in: accountIds },
+      deletedAt: null,
+      ...(input.search ? { name: { contains: input.search, mode: 'insensitive' as const } } : {}),
+    };
     const accountSelect = {
       id: true,
       provider: true,
@@ -72,7 +88,7 @@ export class UnifiedPaidEntityRepository {
     if (input.kind === 'CAMPAIGN') {
       const [rows, total] = await Promise.all([
         prisma.advertisingCampaign.findMany({
-          where: { accountId: { in: accountIds }, deletedAt: null },
+          where: baseWhere,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip,
           take: input.limit,
@@ -91,7 +107,7 @@ export class UnifiedPaidEntityRepository {
           },
         }),
         prisma.advertisingCampaign.count({
-          where: { accountId: { in: accountIds }, deletedAt: null },
+          where: baseWhere,
         }),
       ]);
       return {
@@ -116,9 +132,10 @@ export class UnifiedPaidEntityRepository {
     }
 
     if (input.kind === 'GROUP') {
+      const where = { ...baseWhere, ...(input.campaignId ? { campaignId: input.campaignId } : {}) };
       const [rows, total] = await Promise.all([
         prisma.advertisingGroup.findMany({
-          where: { accountId: { in: accountIds }, deletedAt: null },
+          where,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip,
           take: input.limit,
@@ -138,7 +155,7 @@ export class UnifiedPaidEntityRepository {
           },
         }),
         prisma.advertisingGroup.count({
-          where: { accountId: { in: accountIds }, deletedAt: null },
+          where,
         }),
       ]);
       return {
@@ -164,9 +181,22 @@ export class UnifiedPaidEntityRepository {
     }
 
     if (input.kind === 'AD') {
+      const activeLinks = {
+        validUntil: null,
+        validFrom: { lte: new Date() },
+        product: { storeId: input.storeId, deletedAt: null },
+        OR: [{ isMerchantConfirmed: true }, { confidence: { gte: 0.8 } }],
+      };
+      const where = {
+        ...baseWhere,
+        ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+        ...(input.groupId ? { groupId: input.groupId } : {}),
+        ...(input.linkState === 'LINKED' ? { productMappings: { some: activeLinks } } : {}),
+        ...(input.linkState === 'NEEDS_REVIEW' ? { productMappings: { none: activeLinks } } : {}),
+      };
       const [rows, total] = await Promise.all([
         prisma.advertisingAd.findMany({
-          where: { accountId: { in: accountIds }, deletedAt: null },
+          where,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip,
           take: input.limit,
@@ -180,13 +210,27 @@ export class UnifiedPaidEntityRepository {
             landingPageUrl: true,
             targetScope: true,
             targetScopeConfidence: true,
+            providerData: true,
+            creative: {
+              select: { imageUrl: true, thumbnailUrl: true, videoId: true, deletedAt: true },
+            },
+            productMappings: {
+              where: activeLinks,
+              select: {
+                isMerchantConfirmed: true,
+                product: { select: { id: true, title: true, rawJson: true } },
+                variant: { select: { id: true, title: true } },
+              },
+              take: 10,
+              orderBy: { id: 'asc' },
+            },
             account: { select: accountSelect },
             campaign: { select: { id: true, providerEntityId: true, name: true } },
             group: { select: { id: true, providerEntityId: true, kind: true, name: true } },
           },
         }),
         prisma.advertisingAd.count({
-          where: { accountId: { in: accountIds }, deletedAt: null },
+          where,
         }),
       ]);
       return {
@@ -207,6 +251,23 @@ export class UnifiedPaidEntityRepository {
             targetScope: row.targetScope,
             targetScopeConfidence:
               row.targetScopeConfidence == null ? null : Number(row.targetScopeConfidence),
+            imageUrl: row.creative?.deletedAt
+              ? null
+              : (row.creative?.imageUrl ?? mediaField(row.providerData, 'imageUrl')),
+            thumbnailUrl: row.creative?.deletedAt
+              ? null
+              : (row.creative?.thumbnailUrl ?? mediaField(row.providerData, 'thumbnailUrl')),
+            videoId: row.creative?.deletedAt
+              ? null
+              : (row.creative?.videoId ?? mediaField(row.providerData, 'videoId')),
+            productLinks: row.productMappings.map((mapping) => ({
+              productId: mapping.product.id,
+              title: mapping.product.title,
+              imageUrl: productImageUrl(mapping.product.rawJson),
+              variantId: mapping.variant?.id ?? null,
+              variantTitle: mapping.variant?.title ?? null,
+              confirmed: mapping.isMerchantConfirmed,
+            })),
           },
         })),
       };
@@ -329,9 +390,7 @@ export class UnifiedPaidEntityRepository {
               conversionValue: true,
             },
           });
-          return rows.flatMap((row) =>
-            row.adId ? [this.metric(period, row.adId, row)] : [],
-          );
+          return rows.flatMap((row) => (row.adId ? [this.metric(period, row.adId, row)] : []));
         }
         const rows = await prisma.advertisingDailyMetric.groupBy({
           by: ['creativeIdSnapshot', 'currency'],
@@ -350,9 +409,7 @@ export class UnifiedPaidEntityRepository {
           },
         });
         return rows.flatMap((row) =>
-          row.creativeIdSnapshot
-            ? [this.metric(period, row.creativeIdSnapshot, row)]
-            : [],
+          row.creativeIdSnapshot ? [this.metric(period, row.creativeIdSnapshot, row)] : [],
         );
       }),
     );
@@ -385,9 +442,7 @@ export class UnifiedPaidEntityRepository {
       conversions:
         row._count.conversions === row._count._all ? decimal(row._sum.conversions) : null,
       conversionValue:
-        row._count.conversionValue === row._count._all
-          ? decimal(row._sum.conversionValue)
-          : null,
+        row._count.conversionValue === row._count._all ? decimal(row._sum.conversionValue) : null,
     };
   }
 }

@@ -10,12 +10,7 @@ function validDate(value: string): boolean {
 
 const dateSchema = z.string().refine(validDate, 'Expected a valid YYYY-MM-DD date');
 
-export const unifiedAdvertisingProviderSchema = z.enum([
-  'ALL',
-  'META',
-  'TIKTOK',
-  'GOOGLE_ADS',
-]);
+export const unifiedAdvertisingProviderSchema = z.enum(['ALL', 'META', 'TIKTOK', 'GOOGLE_ADS']);
 
 export const unifiedAdvertisingRangeQuerySchema = z
   .object({
@@ -24,7 +19,12 @@ export const unifiedAdvertisingRangeQuerySchema = z
     days: z.coerce.number().int().min(1).max(365).default(30),
     provider: unifiedAdvertisingProviderSchema.default('ALL'),
     accountId: z.string().uuid().optional(),
-    currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
+    currency: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
   })
   .refine((value) => Boolean(value.from) === Boolean(value.to), {
     message: 'from and to must be provided together',
@@ -34,6 +34,10 @@ export const unifiedAdvertisingListQuerySchema = unifiedAdvertisingRangeQuerySch
   z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(50),
+    campaignId: z.string().uuid().optional(),
+    groupId: z.string().uuid().optional(),
+    search: z.string().trim().max(150).optional(),
+    linkState: z.enum(['ALL', 'NEEDS_REVIEW', 'LINKED']).optional(),
   }),
 );
 
