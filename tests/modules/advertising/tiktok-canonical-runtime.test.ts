@@ -5,7 +5,8 @@ import { CanonicalPaidMediaReadService } from '../../../src/modules/advertising/
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const stores: string[] = [];
-const reads = new CanonicalPaidMediaReadService();
+// Keep the reporting window aligned with the fixed September metric fixtures.
+const reads = new CanonicalPaidMediaReadService(() => new Date('2026-09-23T12:00:00.000Z'));
 
 async function createStore(label: string) {
   const suffix = randomUUID();
