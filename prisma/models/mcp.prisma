@@ -52,7 +52,7 @@ model McpRefreshToken {
   clientId  String
   scopes    String[]
   resource  String
-  expiresAt DateTime
+  expiresAt DateTime?
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 

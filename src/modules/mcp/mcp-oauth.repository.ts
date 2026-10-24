@@ -150,7 +150,7 @@ export class McpOAuthRepository {
     clientId: string;
     scopes: string[];
     resource: string;
-    expiresAt: Date;
+    expiresAt: Date | null;
   }) {
     return prisma.mcpRefreshToken.create({ data: input });
   }
@@ -167,7 +167,7 @@ export class McpOAuthRepository {
     clientId: string;
     scopes: string[];
     resource: string;
-    expiresAt: Date;
+    expiresAt: Date | null;
   }) {
     const now = new Date();
     return prisma.$transaction(async (tx) => {
@@ -175,7 +175,7 @@ export class McpOAuthRepository {
         where: {
           id: input.currentId,
           revokedAt: null,
-          expiresAt: { gt: now },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
         },
         data: { revokedAt: now },
       });

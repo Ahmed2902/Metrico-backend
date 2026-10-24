@@ -137,7 +137,7 @@ export class ShopifyOrderService {
     }
 
     // Journey readiness can change without a new order update. Retry a bounded recent cohort.
-    const pending = await this.repository.findPendingJourneyOrders?.(input.storeId) ?? [];
+    const pending = (await this.repository.findPendingJourneyOrders?.(input.storeId)) ?? [];
     for (const order of pending) {
       const reconciled = await this.reconcileOrder(input, order.shopifyOrderId);
       result.ordersScanned += 1;
@@ -167,16 +167,29 @@ export class ShopifyOrderService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
-        query: input.apiVersion >= '2026-07' ? ORDER_DETAILS_QUERY : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
+        query:
+          input.apiVersion >= '2026-07'
+            ? ORDER_DETAILS_QUERY
+            : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
         variables: { id: orderId, first: DETAIL_PAGE_SIZE, after: cursor },
       };
       let data: ShopifyOrderQueryData;
-      try { data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>(request); }
-      catch (error) {
+      try {
+        data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>(request);
+      } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'SHOPIFY_GRAPHQL_FAILED') throw error;
-        // Optional visit fields must not prevent canonical order intake when unavailable.
-        data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>({ ...request,
-          query: request.query.replace(/\s*(?:firstVisit|lastVisit)\s*\{[^}]+\{[^}]+\}\s*\}/g, '') });
+        // Customer permissions can deny optional B2B metadata while order access is valid.
+        // Preserve attribution fields when only purchasingEntity was denied.
+        const purchasingEntityDenied = /Access denied for purchasingEntity field/i.test(
+          error.message,
+        );
+        const fallbackQuery = purchasingEntityDenied
+          ? request.query.replace(/\s*purchasingEntity\s*\{\s*__typename\s*\}/g, '')
+          : request.query.replace(/\s*(?:firstVisit|lastVisit)\s*\{[^}]+\{[^}]+\}\s*\}/g, '');
+        data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>({
+          ...request,
+          query: fallbackQuery,
+        });
       }
       if (!data.order) return { found: false };
 
