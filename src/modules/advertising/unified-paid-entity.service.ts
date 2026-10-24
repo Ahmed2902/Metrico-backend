@@ -323,6 +323,7 @@ export class UnifiedPaidEntityService {
       kind,
       page: query.page,
       limit: query.limit,
+      entityId: query.entityId,
       campaignId: query.campaignId,
       groupId: query.groupId,
       search: query.search,

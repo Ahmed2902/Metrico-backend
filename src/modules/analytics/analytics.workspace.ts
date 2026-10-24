@@ -35,8 +35,7 @@ export class AnalyticsWorkspace {
 
   constructor(
     private readonly repository: AnalyticsRepository = new AnalyticsRepository(),
-    advertisingReadRepository: AdvertisingAnalyticsReadRepository =
-      new AdvertisingAnalyticsReadRepository(),
+    advertisingReadRepository: AdvertisingAnalyticsReadRepository = new AdvertisingAnalyticsReadRepository(),
     commerceReadRepository?: CommerceAnalyticsReadRepository,
     private readonly collectionReadService?: CollectionAnalyticsReadService,
     advertisingRepository: AdvertisingAnalyticsRepository = repository,
@@ -63,17 +62,11 @@ export class AnalyticsWorkspace {
             ),
       ]);
 
-    const adEvidence = resolveLegacyAdvertisingEvidence(
-      advertising.currencies,
-      store.currencyCode,
-    );
+    const adEvidence = resolveLegacyAdvertisingEvidence(advertising.currencies, store.currencyCode);
     const currentSpend = adEvidence.current.spend;
     const comparisonSpend = adEvidence.comparison.spend;
     const currentMer = legacyMer(commerce.current.netOrderValue, adEvidence.current);
-    const comparisonMer = legacyMer(
-      commerce.comparison.netOrderValue,
-      adEvidence.comparison,
-    );
+    const comparisonMer = legacyMer(commerce.comparison.netOrderValue, adEvidence.comparison);
     const bothPeriodsHaveSameCurrencyAdSpendEvidence =
       adEvidence.current.evidenceAvailable && adEvidence.comparison.evidenceAvailable;
 
@@ -160,7 +153,11 @@ export class AnalyticsWorkspace {
 
   async products(storeId: string, query: AnalyticsListQuery, now = new Date()) {
     const { store, windows } = await this.context(storeId, query, now);
-    return this.commerce.products(store, windows, query.page, query.limit);
+    return this.commerce.products(store, windows, query.page, query.limit, {
+      collectionId: query.collectionId,
+      search: query.search,
+      status: query.status,
+    });
   }
 
   async product(storeId: string, productId: string, query: AnalyticsRangeQuery, now = new Date()) {
@@ -168,7 +165,12 @@ export class AnalyticsWorkspace {
     return this.commerce.product(store, windows, productId);
   }
 
-  async collectionPerformance(storeId: string, collectionId: string, query: AnalyticsRangeQuery, now = new Date()) {
+  async collectionPerformance(
+    storeId: string,
+    collectionId: string,
+    query: AnalyticsRangeQuery,
+    now = new Date(),
+  ) {
     const { store, windows } = await this.context(storeId, query, now);
     return this.commerce.collectionPerformance(store, windows, collectionId);
   }
@@ -207,7 +209,12 @@ export class AnalyticsWorkspace {
     return this.advertisingService.campaigns(store, windows, query.page, query.limit);
   }
 
-  async campaign(storeId: string, campaignId: string, query: AnalyticsRangeQuery, now = new Date()) {
+  async campaign(
+    storeId: string,
+    campaignId: string,
+    query: AnalyticsRangeQuery,
+    now = new Date(),
+  ) {
     const { store, windows } = await this.context(storeId, query, now);
     return this.advertisingService.campaign(store, windows, campaignId);
   }
@@ -237,7 +244,12 @@ export class AnalyticsWorkspace {
     return this.advertisingService.creatives(store, windows, query.page, query.limit);
   }
 
-  async creative(storeId: string, creativeId: string, query: AnalyticsRangeQuery, now = new Date()) {
+  async creative(
+    storeId: string,
+    creativeId: string,
+    query: AnalyticsRangeQuery,
+    now = new Date(),
+  ) {
     const { store, windows } = await this.context(storeId, query, now);
     return this.advertisingService.creative(store, windows, creativeId);
   }

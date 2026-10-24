@@ -37,6 +37,7 @@ function cacheKey(
   query: UnifiedAdvertisingRangeQuery & {
     page?: number;
     limit?: number;
+    entityId?: string;
     campaignId?: string;
     groupId?: string;
     search?: string;
@@ -56,6 +57,7 @@ function cacheKey(
     String(query.days),
     query.page === undefined ? '' : String(query.page),
     query.limit === undefined ? '' : String(query.limit),
+    query.entityId ?? '',
     query.campaignId ?? '',
     query.groupId ?? '',
     query.search ?? '',

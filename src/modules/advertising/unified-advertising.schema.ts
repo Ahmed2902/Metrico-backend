@@ -34,6 +34,7 @@ export const unifiedAdvertisingListQuerySchema = unifiedAdvertisingRangeQuerySch
   z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(50),
+    entityId: z.string().uuid().optional(),
     campaignId: z.string().uuid().optional(),
     groupId: z.string().uuid().optional(),
     search: z.string().trim().max(150).optional(),
@@ -44,3 +45,12 @@ export const unifiedAdvertisingListQuerySchema = unifiedAdvertisingRangeQuerySch
 export type UnifiedAdvertisingRangeQuery = z.infer<typeof unifiedAdvertisingRangeQuerySchema>;
 export type UnifiedAdvertisingListQuery = z.infer<typeof unifiedAdvertisingListQuerySchema>;
 export type UnifiedAdvertisingProviderFilter = z.infer<typeof unifiedAdvertisingProviderSchema>;
+
+export const unifiedAdvertisingDailyQuerySchema = unifiedAdvertisingRangeQuerySchema.and(
+  z.object({
+    adId: z.string().uuid().optional(),
+    campaignId: z.string().uuid().optional(),
+    groupId: z.string().uuid().optional(),
+  }),
+);
+export type UnifiedAdvertisingDailyQuery = z.infer<typeof unifiedAdvertisingDailyQuerySchema>;

@@ -52,10 +52,13 @@ function lineMetrics(rows: CommerceRow[], currency: string): LineMetrics {
     if (row.order.currencyCode !== currency) continue;
     orders.add(row.order.id);
     soldUnits += row.quantity;
-    const adjustment = lineAdjustment({ quantity: row.quantity, currentQuantity: row.currentQuantity ?? row.quantity,
+    const adjustment = lineAdjustment({
+      quantity: row.quantity,
+      currentQuantity: row.currentQuantity ?? row.quantity,
       productRevenue: numeric(row.discountedTotal),
       refundedUnits: row.refundLines.reduce((sum, refund) => sum + refund.quantity, 0),
-      refundedValue: row.refundLines.reduce((sum, refund) => sum + numeric(refund.subtotal), 0) });
+      refundedValue: row.refundLines.reduce((sum, refund) => sum + numeric(refund.subtotal), 0),
+    });
     refundedUnits += adjustment.units;
     productRevenue += numeric(row.discountedTotal);
     refunds += adjustment.value;
@@ -125,8 +128,7 @@ function aggregateOrderFacts(
 
 function productMetricsFromAggregate(row: CommerceProductEconomicsAggregateRow): ProductMetrics {
   const netProductRevenue = Math.max(0, row.productRevenue - row.refunds);
-  const costCoverage =
-    row.costRelevantUnits > 0 ? row.costCoveredUnits / row.costRelevantUnits : 0;
+  const costCoverage = row.costRelevantUnits > 0 ? row.costCoveredUnits / row.costRelevantUnits : 0;
   const cogs = costCoverage >= MIN_COST_COVERAGE ? row.rawCogs : null;
 
   return {
@@ -206,8 +208,9 @@ export class CommerceAnalyticsService {
     windows: AnalyticsWindows,
     pageNumber: number,
     limit: number,
+    filters?: { collectionId?: string; search?: string; status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED' },
   ) {
-    const page = await this.repository.getProductsPage(store.id, pageNumber, limit);
+    const page = await this.repository.getProductsPage(store.id, pageNumber, limit, filters);
     const productIds = page.items.map((product) => product.id);
     if (productIds.length === 0) {
       return {
@@ -308,13 +311,22 @@ export class CommerceAnalyticsService {
     };
   }
 
-  async collectionPerformance(store: StoreContext, windows: AnalyticsWindows, collectionId: string) {
+  async collectionPerformance(
+    store: StoreContext,
+    windows: AnalyticsWindows,
+    collectionId: string,
+  ) {
     const collection = await this.repository.getCollection(store.id, collectionId);
     if (!collection) throw new AppError('Collection not found', 404, 'COLLECTION_NOT_FOUND');
     const ids = collection.products.map((item) => item.productId);
-    const rows = ids.length ? await this.repository.getCommerceRows(
-      store.id, windows.comparison.instantFrom, windows.current.instantTo, ids,
-    ) : [];
+    const rows = ids.length
+      ? await this.repository.getCommerceRows(
+          store.id,
+          windows.comparison.instantFrom,
+          windows.current.instantTo,
+          ids,
+        )
+      : [];
     const split = splitCommerce(rows, windows, commerceRowDate);
     const current = lineMetrics(split.current, store.currencyCode);
     const comparison = lineMetrics(split.comparison, store.currencyCode);
@@ -333,16 +345,29 @@ export class CommerceAnalyticsService {
       }
     }
     return {
-      window: windowResponse(windows), currency: store.currencyCode,
+      window: windowResponse(windows),
+      currency: store.currencyCode,
       methodology: 'SHOPIFY_ORDER_COHORT_WITH_CURRENT_COLLECTION_MEMBERSHIP',
       membershipSnapshot: 'CURRENT' as const,
       collection: { id: collection.id, title: collection.title },
-      current, comparison, change: metricChanges(current, comparison),
-      daily: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, values]) => ({ date, ...lineMetrics(values, store.currencyCode) })),
-      topProducts: [...products].map(([id, values]) => {
-        const metrics = lineMetrics(values, store.currencyCode);
-        return { product: { id, title: values[0]!.product!.title }, orderCount: metrics.orderCount, netUnits: metrics.netUnits, netRevenue: metrics.netProductRevenue };
-      }).sort((a, b) => b.netRevenue - a.netRevenue || a.product.id.localeCompare(b.product.id)).slice(0, 10),
+      current,
+      comparison,
+      change: metricChanges(current, comparison),
+      daily: [...days]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, values]) => ({ date, ...lineMetrics(values, store.currencyCode) })),
+      topProducts: [...products]
+        .map(([id, values]) => {
+          const metrics = lineMetrics(values, store.currencyCode);
+          return {
+            product: { id, title: values[0]!.product!.title },
+            orderCount: metrics.orderCount,
+            netUnits: metrics.netUnits,
+            netRevenue: metrics.netProductRevenue,
+          };
+        })
+        .sort((a, b) => b.netRevenue - a.netRevenue || a.product.id.localeCompare(b.product.id))
+        .slice(0, 10),
     };
   }
 
@@ -354,7 +379,9 @@ export class CommerceAnalyticsService {
   ) {
     const page = await this.repository.getCollectionsPage(store.id, pageNumber, limit);
     const productIds = [
-      ...new Set(page.items.flatMap((collection) => collection.products.map((item) => item.productId))),
+      ...new Set(
+        page.items.flatMap((collection) => collection.products.map((item) => item.productId)),
+      ),
     ];
     const rows =
       productIds.length === 0
@@ -447,7 +474,10 @@ export class CommerceAnalyticsService {
     );
     const split = splitOrders(rows, windows, orderDate);
     const segment = (values: OrderRow[], kind: 'NEW' | 'RETURNING' | 'UNKNOWN') =>
-      aggregateOrders(values.filter((row) => customerSegment(row) === kind), store.currencyCode);
+      aggregateOrders(
+        values.filter((row) => customerSegment(row) === kind),
+        store.currencyCode,
+      );
     const current = aggregateOrders(split.current, store.currencyCode);
     const comparison = aggregateOrders(split.comparison, store.currencyCode);
     const currentKnown = current.newOrders + current.returningOrders;

@@ -30,6 +30,9 @@ export const analyticsRangeQuerySchema = z
 
 export const analyticsListQuerySchema = analyticsRangeQuerySchema.and(
   z.object({
+    collectionId: z.string().uuid().optional(),
+    search: z.string().trim().max(150).optional(),
+    status: z.enum(['ACTIVE', 'DRAFT', 'ARCHIVED']).optional(),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(50),
   }),
