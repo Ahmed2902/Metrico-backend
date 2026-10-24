@@ -191,8 +191,20 @@ export class UnifiedPaidEntityRepository {
         ...baseWhere,
         ...(input.campaignId ? { campaignId: input.campaignId } : {}),
         ...(input.groupId ? { groupId: input.groupId } : {}),
-        ...(input.linkState === 'LINKED' ? { productMappings: { some: activeLinks } } : {}),
-        ...(input.linkState === 'NEEDS_REVIEW' ? { productMappings: { none: activeLinks } } : {}),
+        ...(input.linkState === 'LINKED'
+          ? {
+              OR: [
+                { productMappings: { some: activeLinks } },
+                { targetScope: 'STORE' as const, targetScopeConfidence: 1 },
+              ],
+            }
+          : {}),
+        ...(input.linkState === 'NEEDS_REVIEW'
+          ? {
+              productMappings: { none: activeLinks },
+              NOT: { targetScope: 'STORE' as const, targetScopeConfidence: 1 },
+            }
+          : {}),
       };
       const [rows, total] = await Promise.all([
         prisma.advertisingAd.findMany({
@@ -209,6 +221,7 @@ export class UnifiedPaidEntityRepository {
             format: true,
             landingPageUrl: true,
             targetScope: true,
+            targetScopeEvidence: true,
             targetScopeConfidence: true,
             providerData: true,
             creative: {
@@ -221,7 +234,7 @@ export class UnifiedPaidEntityRepository {
                 product: { select: { id: true, title: true, rawJson: true } },
                 variant: { select: { id: true, title: true } },
               },
-              take: 10,
+              take: 50,
               orderBy: { id: 'asc' },
             },
             account: { select: accountSelect },
@@ -249,6 +262,7 @@ export class UnifiedPaidEntityRepository {
             format: row.format,
             landingPageUrl: row.landingPageUrl,
             targetScope: row.targetScope,
+            confirmedTarget: row.targetScopeEvidence,
             targetScopeConfidence:
               row.targetScopeConfidence == null ? null : Number(row.targetScopeConfidence),
             imageUrl: row.creative?.deletedAt

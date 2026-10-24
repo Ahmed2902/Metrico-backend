@@ -1,3 +1,4 @@
+import type { TikTokManualAdTarget } from './tiktok-mapping.schema.js';
 import { AppError } from '../../../errors/app-error.js';
 import {
   advertisingMappingProjectionRepository,
@@ -7,7 +8,6 @@ import { resolveTikTokAd, resolveTikTokCatalogItem } from './tiktok-mapping.reso
 import { TikTokMappingRepository } from './tiktok-mapping.repository.js';
 import type {
   CatalogResolution,
-  TikTokMappingAd,
   TikTokMappingCatalogItem,
   TikTokMappingVariant,
 } from './tiktok-mapping.types.js';
@@ -56,10 +56,14 @@ export class TikTokMappingService {
       }
     }
 
-    const ads: TikTokMappingAd[] = dataset.tiktokAdvertisers.flatMap(
-      (advertiser) => advertiser.ads,
-    );
+    const ads = dataset.tiktokAdvertisers.flatMap((advertiser) => advertiser.ads);
     for (const ad of ads) {
+      const evidence = ad.targetScopeEvidence as { reason?: string } | null;
+      // Page targets deliberately have no product mappings. Keep the confirmed scope too.
+      if (evidence?.reason === 'merchant_confirmed_target') {
+        await this.mappingProjection?.projectTikTokAd(ad.id);
+        continue;
+      }
       const resolution = resolveTikTokAd(ad, variants, catalogItems, catalogResolutions, hosts);
       const mappings = await this.repository.replaceAutomaticAdMappings(
         ad.id,
@@ -106,6 +110,26 @@ export class TikTokMappingService {
       );
     await this.mappingProjection?.projectTikTokAd(mapping.tiktokAdId);
     return mapping;
+  }
+
+  async setManualAdTarget(storeId: string, externalAdId: string, target: TikTokManualAdTarget) {
+    const dataset = await this.requireDataset(storeId);
+    if (
+      !dataset.tiktokAdvertisers.some((account) =>
+        account.ads.some((ad) => ad.tiktokAdId === externalAdId),
+      )
+    ) {
+      throw new AppError('TikTok ad not found in selected advertisers', 404, 'TIKTOK_AD_NOT_FOUND');
+    }
+    const result = await this.repository.replaceManualAdTarget(storeId, externalAdId, target);
+    if (!result)
+      throw new AppError(
+        'Ad target contains an invalid product or variant',
+        400,
+        'TIKTOK_MAPPING_INVALID',
+      );
+    await this.mappingProjection?.projectTikTokAd(result.tiktokAdId);
+    return result;
   }
 
   async setManualCatalogMapping(storeId: string, catalogItemId: string, variantId: string) {

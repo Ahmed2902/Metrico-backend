@@ -1,3 +1,4 @@
+import type { TikTokManualAdTarget } from './tiktok-mapping.schema.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 
@@ -62,6 +63,7 @@ export class TikTokMappingRepository {
                 catalogId: true,
                 productSetId: true,
                 creativeJson: true,
+                targetScopeEvidence: true,
                 rawJson: true,
               },
             },
@@ -161,6 +163,68 @@ export class TikTokMappingRepository {
           }),
         ),
       );
+    });
+  }
+
+  async replaceManualAdTarget(storeId: string, externalAdId: string, target: TikTokManualAdTarget) {
+    const links = target.targetType === 'LANDING_PAGE' ? [] : target.products;
+    if (new Set(links.map((link) => link.productId)).size !== links.length) return null;
+    return prisma.$transaction(async (tx) => {
+      const ad = await tx.tikTokAd.findFirst({
+        where: { tiktokAdId: externalAdId, advertiser: { storeId }, deletedAt: null },
+        select: { id: true },
+      });
+      if (!ad) return null;
+      for (const link of links) {
+        const product = await tx.product.findFirst({
+          where: { id: link.productId, storeId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!product) return null;
+        if (
+          link.variantId &&
+          !(await tx.productVariant.findFirst({
+            where: { id: link.variantId, productId: link.productId, storeId, deletedAt: null },
+            select: { id: true },
+          }))
+        )
+          return null;
+      }
+      await tx.tikTokAdProductMapping.updateMany({
+        where: { tiktokAdId: ad.id, validUntil: null },
+        data: { validUntil: new Date() },
+      });
+      await tx.tikTokAd.update({
+        where: { id: ad.id },
+        data: {
+          targetScope:
+            target.targetType === 'LANDING_PAGE'
+              ? 'STORE'
+              : target.targetType === 'MULTI_PRODUCT'
+                ? 'MULTI_PRODUCT'
+                : links[0]?.variantId
+                  ? 'VARIANT'
+                  : 'PRODUCT',
+          targetScopeConfidence: 1,
+          targetScopeEvidence: json({ reason: 'merchant_confirmed_target', ...target }),
+        },
+      });
+      const mappings = [];
+      for (const link of links)
+        mappings.push(
+          await tx.tikTokAdProductMapping.create({
+            data: {
+              tiktokAdId: ad.id,
+              productId: link.productId,
+              variantId: link.variantId ?? null,
+              granularity: link.variantId ? 'VARIANT' : 'PRODUCT',
+              source: 'MANUAL',
+              confidence: 1,
+              isMerchantConfirmed: true,
+            },
+          }),
+        );
+      return { tiktokAdId: ad.id, targetType: target.targetType, mappings };
     });
   }
 
