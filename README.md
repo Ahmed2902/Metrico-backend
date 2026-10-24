@@ -1,0 +1,69 @@
+# Metrico — Shopify Commerce Intelligence API
+
+**Multi-tenant commerce and advertising-intelligence backend for Shopify merchants.**
+
+Metrico unifies Shopify commerce records with observed advertising performance to help merchants understand product performance, margins, inventory and campaign decisions. This repository contains the Node.js/TypeScript API, PostgreSQL/Prisma data layer, Shopify integrations, background processing and read-only analytical contracts. The merchant interface lives in the [Metrico frontend](https://github.com/Ahmed2902/metrico-frontend).
+
+[Product website](https://metrico.live) · [Architecture rules](./ARCHITECTURE.md) · [Developer guide](./PROJECT_GUIDE.md) · [Demo mode design](./docs/DEMO_DATA_MODE.md)
+
+> **Repository visibility:** Private. Its GitHub link is accessible only to collaborators; share the public product website in a public portfolio instead.
+
+## Technical highlights
+
+- **Shopify commerce source of truth:** catalog, products/variants, orders, refunds, inventory and store operations.
+- **Merchant isolation:** store memberships, role authorization and tenant-scoped data queries.
+- **Marketing intelligence:** observed provider data and Product × Ads evidence are kept distinct from Shopify revenue; reporting is not presented as causal incrementality.
+- **TikTok campaign demo:** deterministic, read-only simulated campaigns joined to an authorized store's real Shopify product and variant identities, with explicit demo labeling.
+- **Operational engineering:** provider integrations, webhooks, asynchronous work, Prisma migrations, automated tests and Azure container deployment.
+- **Technology:** Node.js 22, TypeScript, Express, PostgreSQL, Prisma, PGlite for demo isolation, Zod, Vitest, Docker and GitHub Actions.
+
+## Architecture overview
+
+```mermaid
+flowchart LR
+    Shopify["Shopify Admin API + webhooks"] --> Integration["Sync / webhook ingestion"]
+    TikTok["TikTok advertising integration"] --> Provider["Provider data adapter"]
+    Integration --> API["Express API + authorization"]
+    Provider --> API
+    Client["Metrico Next.js frontend"] --> API
+    API --> Core["Commerce + intelligence services"]
+    Core --> DB[("PostgreSQL / Prisma")]
+    Core --> Workers["Async jobs / reconciliation"]
+    API -. authenticated read-only demo .-> Demo[("Isolated PGlite dataset")]
+    Demo --> Intelligence["Existing analytics logic"]
+```
+
+The diagram is conceptual. Production data flows, supported providers, and review-mode feature visibility evolve independently; use the implementation and linked docs as the source of truth.
+
+## Key engineering decisions
+
+1. **Revenue integrity:** commerce revenue and refunds originate in Shopify, while provider-reported advertising attribution remains labeled separately.
+2. **Trusted identity:** authorization derives from verified user/store membership, not arbitrary store IDs from client input.
+3. **Readable layering:** thin routes and controllers, service-owned business rules, repositories for persistence and explicit provider boundaries.
+4. **Honest demo data:** isolated per-request PGlite reads, no writes to real merchant tables, no event delivery and no billing changes.
+5. **Review readiness:** Shopify authorization, webhook/privacy flows, diagnostics and deployment checks are tracked in `docs/`.
+
+## Local development
+
+Use **Node.js 22**, Docker for local PostgreSQL when needed, and the project-provided `.env.example`:
+
+```bash
+npm ci
+cp .env.example .env
+npm run db:up
+npm run prisma:migrate:deploy
+npm run prisma:generate
+npm run dev
+```
+
+Populate your local `.env` with non-production credentials. Do not commit secrets.
+
+```bash
+npm run lint
+npm run typecheck
+npm run test
+```
+
+See `docs/` for API/provider validation and [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the current layering/security contract. Metrico is under active development; features in historical design docs may not be enabled in the current merchant UI.
+
+**Developer:** [Ahmed Abdelrahman](https://github.com/Ahmed2902)
