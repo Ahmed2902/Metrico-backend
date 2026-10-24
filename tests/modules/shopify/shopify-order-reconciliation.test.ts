@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AppError } from '../../../src/errors/app-error.js';
 import type { ShopifyBulkService } from '../../../src/modules/shopify/bulk/shopify-bulk.service.js';
 import type { ShopifyOrderRepository } from '../../../src/modules/shopify/order/shopify-order.repository.js';
 import { ShopifyOrderService } from '../../../src/modules/shopify/order/shopify-order.service.js';
@@ -141,6 +142,31 @@ function buildService(responses: unknown[]) {
 }
 
 describe('ShopifyOrderService current-order reconciliation', () => {
+  it('imports test orders when Shopify denies optional purchasingEntity access', async () => {
+    const page = orderPage();
+    page.order.test = true;
+    const { service, repository, requestAdminGraphql } = buildService([]);
+    requestAdminGraphql
+      .mockRejectedValueOnce(
+        new AppError(
+          'Shopify GraphQL request failed: Access denied for purchasingEntity field.',
+          502,
+          'SHOPIFY_GRAPHQL_FAILED',
+        ),
+      )
+      .mockResolvedValueOnce(page);
+    await expect(service.reconcileOrder(context, page.order.id)).resolves.toMatchObject({
+      found: true,
+    });
+    expect(requestAdminGraphql.mock.calls[0]![0].query).toContain('purchasingEntity');
+    expect(requestAdminGraphql.mock.calls[1]![0].query).not.toContain('purchasingEntity');
+    expect(requestAdminGraphql.mock.calls[1]![0].query).toContain('firstVisit');
+    expect(repository.upsertOrderWithLineItems).toHaveBeenCalledWith(
+      context.storeId,
+      expect.objectContaining({ test: true }),
+    );
+  });
+
   it('paginates only the line items of the single changed order and persists one complete order', async () => {
     const first = orderPage({
       nodes: [lineItem('gid://shopify/LineItem/1')],

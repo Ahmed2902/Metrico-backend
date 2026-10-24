@@ -7,7 +7,6 @@ const secret = new TextEncoder().encode(env.JWT_ACCESS_SECRET);
 const ACCESS_TTL_SECONDS = 15 * 60;
 export const MCP_AUTHORIZATION_REQUEST_TTL_MS = 10 * 60 * 1000;
 export const MCP_AUTHORIZATION_CODE_TTL_MS = 5 * 60 * 1000;
-export const MCP_REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MCP_READ_SCOPE = 'mcp:read';
 export const MCP_OFFLINE_SCOPE = 'offline_access';
 export const MCP_SUPPORTED_SCOPES = [MCP_READ_SCOPE, MCP_OFFLINE_SCOPE] as const;
@@ -43,7 +42,11 @@ export function parseScopes(value: string | undefined) {
     (scope) => !(MCP_SUPPORTED_SCOPES as readonly string[]).includes(scope),
   );
   if (unsupported.length > 0) {
-    throw new AppError(`Unsupported MCP scope: ${unsupported.join(', ')}`, 400, 'MCP_INVALID_SCOPE');
+    throw new AppError(
+      `Unsupported MCP scope: ${unsupported.join(', ')}`,
+      400,
+      'MCP_INVALID_SCOPE',
+    );
   }
   return scopes;
 }

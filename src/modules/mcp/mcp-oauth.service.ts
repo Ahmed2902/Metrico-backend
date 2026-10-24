@@ -12,7 +12,6 @@ import {
   MCP_AUTHORIZATION_REQUEST_TTL_MS,
   MCP_OFFLINE_SCOPE,
   MCP_READ_SCOPE,
-  MCP_REFRESH_TOKEN_TTL_MS,
   mcpIssuer,
   mcpResource,
   opaqueToken,
@@ -424,7 +423,7 @@ export class McpOAuthService {
     if (
       !current ||
       current.revokedAt ||
-      current.expiresAt <= new Date() ||
+      (current.expiresAt !== null && current.expiresAt <= new Date()) ||
       current.clientId !== input.clientId ||
       current.resource !== resource
     ) {
@@ -443,7 +442,7 @@ export class McpOAuthService {
       clientId: current.clientId,
       scopes: current.scopes,
       resource: current.resource,
-      expiresAt: new Date(Date.now() + MCP_REFRESH_TOKEN_TTL_MS),
+      expiresAt: null,
     });
     if (!rotated) throw new AppError('Refresh token was already used', 400, 'MCP_INVALID_GRANT');
     const accessToken = await issueMcpAccessToken(current);
@@ -466,7 +465,7 @@ export class McpOAuthService {
     await this.repository.createRefreshToken({
       tokenHash: tokenHash(refreshToken),
       ...input,
-      expiresAt: new Date(Date.now() + MCP_REFRESH_TOKEN_TTL_MS),
+      expiresAt: null,
     });
     return this.tokenResponse(accessToken, refreshToken, input.scopes);
   }
