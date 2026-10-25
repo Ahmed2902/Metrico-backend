@@ -2,11 +2,11 @@
 
 The workflow is ready but deliberately disabled until `AZURE_AUTO_DEPLOY_ENABLED=true` is configured in each repository. After setup, merging a release into `main` runs CI, publishes the image and deploys its unique publication tag to the existing Azure Container App. Backend startup applies pending migrations before the API and workers start. Each tag includes the full commit SHA, workflow run ID and attempt, so rebuilding the same commit produces a new tag. Digests remain recorded in the publication summary. The name:tag format keeps Azure portal image editing usable. No manual image edits, Azure migration job or additional hosting service is needed.
 
-This document applies to `Ahmed2902/ShopifyBackend` and `Ahmed2902/metrico-frontend`. Use the frontend repository's current name, not `ShopifyFrontend`.
+This document applies to `Ahmed2902/Metrico-backend` and `Ahmed2902/metrico-frontend`.
 
 ## 1. Finish the first deployment
 
-Create both existing Container Apps, enter their runtime settings and private GHCR registry credentials, and verify they run. Follow [the Azure deployment walkthrough](https://github.com/Ahmed2902/ShopifyBackend/blob/main/docs/AZURE_PORTAL_DEPLOYMENT.md) first. Automation updates existing apps; it does not create resources or enter application secrets.
+Create both existing Container Apps, enter their runtime settings and private GHCR registry credentials, and verify they run. Follow [the Azure deployment walkthrough](https://github.com/Ahmed2902/Metrico-backend/blob/main/docs/AZURE_PORTAL_DEPLOYMENT.md) first. Automation updates existing apps; it does not create resources or enter application secrets.
 
 Before enabling automation, verify:
 
@@ -37,26 +37,26 @@ This identity is only for deployment; it does not replace Shopify, TikTok or Goo
 
 ## 3. Trust the two GitHub main branches
 
-Open the new app registration → **Certificates & secrets → Federated credentials → Add credential**. Select **GitHub Actions deploying Azure resources**.
+Open the deployment app registration → **Certificates & secrets → Federated credentials**. Match the exact subject printed by **Log in to Azure with GitHub identity** in each repository's Actions logs. Issuer, subject and audience matching is case-sensitive.
 
-Create these two credentials:
-
-| Field                | Backend credential     | Frontend credential     |
-| -------------------- | ---------------------- | ----------------------- |
-| Organization / owner | `Ahmed2902`            | `Ahmed2902`             |
-| Repository           | `ShopifyBackend`       | `metrico-frontend`      |
-| Entity type          | Branch                 | Branch                  |
-| Branch               | `main`                 | `main`                  |
-| Name                 | `metrico-backend-main` | `metrico-frontend-main` |
-
-Azure should calculate these exact subjects:
+GitHub repository renames/transfers after July 15, 2026 switch the subject to a format containing owner and repository IDs. Backend publication run `40162445674` confirmed this subject after the rename to `Metrico-backend`:
 
 ```text
-repo:Ahmed2902/ShopifyBackend:ref:refs/heads/main
-repo:Ahmed2902/metrico-frontend:ref:refs/heads/main
+repo:Ahmed2902@91151205/Metrico-backend@1338885743:ref:refs/heads/main
 ```
 
-Keep the GitHub issuer and Azure token-exchange audience supplied by the form. Do not choose Environment or Pull request: these workflows use branch federation, with no GitHub Environment required. Save both credentials. Treat owner/repository/branch spelling and case as exact.
+Add a credential using **Other issuer** when necessary to enter the complete subject directly:
+
+| Field              | Backend value                                                            |
+| ------------------ | ------------------------------------------------------------------------ |
+| Name               | `metrico-backend-main-immutable`                                         |
+| Issuer             | `https://token.actions.githubusercontent.com`                            |
+| Subject identifier | `repo:Ahmed2902@91151205/Metrico-backend@1338885743:ref:refs/heads/main` |
+| Audience           | `api://AzureADTokenExchange`                                             |
+
+Add the new credential alongside the existing backend credential, verify deployment, then remove only the obsolete backend credential. Leave the frontend credential in place. For frontend setup, use its actual logged subject; do not infer whether it uses the legacy or immutable format from the repository name. These workflows use branch federation on `main`, not a GitHub Environment or pull-request identity. No new Azure client secret is needed.
+
+An `AADSTS700213` login failure means the presented subject has no matching trust credential. Rebuilding the container or changing application environment settings cannot repair it. This account-level change must be made by someone with access to the deployment app registration.
 
 ## 4. Grant the identity access to Metrico's resource group
 
@@ -113,10 +113,12 @@ If setup happened after merging, open **Actions → Publish containers → Run w
 
 ## 8. Failure handling and pausing
 
+After an Azure login/setup correction, use **Re-run failed jobs** on the publication run. The deploy job retains the successful publish job's image and publication attempt, while its Azure revision uses the new deployment attempt. Commit, registry, main branch and workflow run checks still apply. This avoids rebuilding an already published container. On older runs whose checked-out workflow lacks this support, merge the recovery fix and let the new main release publish/deploy once; rerunning an old job does not load newer script or workflow code.
+
 A failed CI or image publication cannot trigger deployment. A failed migration cannot start the new backend. The workflow reports failure if the new revision never becomes ready, even when an older revision answers health requests. Azure's Single revision mode controls the readiness-based traffic handover. No automatic application or database rollback is attempted; a migration may already have applied before an application failure.
 
 Keep migrations compatible with the previous application release. For an incompatible/destructive database change, disable backend auto-deployment first and plan maintenance. To pause either service, set its repository variable `AZURE_AUTO_DEPLOY_ENABLED` to `false` before starting another release. A job already running must also be stopped in Actions; changing a variable does not cancel an in-flight deployment. Review the exact deployed/previous revisions under Azure **Revisions and replicas** before a manual rollback.
 
 The automation adds no paid hosting resource. It uses the existing GitHub runners and Azure apps; the deploy job's wait counts toward Actions usage. Frontend and backend release independently, so cross-service changes must remain compatible during their separate rollouts. Live Azure authentication, role assignments and actual rollout can only be verified after completing the account setup above.
 
-References: [Microsoft's GitHub federation setup](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-create-trust?pivots=identity-wif-app-reg-github-actions), [Azure login action](https://github.com/Azure/login), [Container Apps roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers#container-apps-contributor), [Azure Container Apps GitHub deployment](https://learn.microsoft.com/en-us/azure/container-apps/github-actions).
+References: [Microsoft's GitHub federation setup](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-create-trust?pivots=identity-wif-app-reg-github-actions), [migrating immutable GitHub subjects](https://learn.microsoft.com/entra/workload-id/workload-identities-github-immutable-subjects), [GitHub OIDC reference](https://docs.github.com/en/actions/reference/security/oidc), [Azure login action](https://github.com/Azure/login), [Container Apps roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers#container-apps-contributor), [Azure Container Apps GitHub deployment](https://learn.microsoft.com/en-us/azure/container-apps/github-actions).

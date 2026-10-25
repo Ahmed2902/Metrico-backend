@@ -22,7 +22,7 @@ function environment(service = 'backend') {
   return {
     DEPLOY_SERVICE: service,
     GITHUB_REPOSITORY:
-      service === 'backend' ? 'Ahmed2902/ShopifyBackend' : 'Ahmed2902/metrico-frontend',
+      service === 'backend' ? 'Ahmed2902/Metrico-backend' : 'Ahmed2902/metrico-frontend',
     GITHUB_REF: 'refs/heads/main',
     RELEASE_SHA: sha,
     RELEASE_IMAGE: `ghcr.io/ahmed2902/metrico-${service}:${service === 'backend' ? 'azure-' : ''}release-${sha}-123456-1`,
@@ -136,6 +136,21 @@ for (const service of ['backend', 'frontend']) {
     ]);
   });
 }
+test('a deployment-only retry reuses the published image and creates its own revision', async () => {
+  const original = deploymentConfig(environment());
+  const retry = deploymentConfig({
+    ...environment(),
+    GITHUB_RUN_ATTEMPT: '2',
+    PUBLICATION_RUN_ATTEMPT: '1',
+  });
+  assert.equal(retry.image, original.image);
+  assert.notEqual(retry.revision, original.revision);
+  const h = harness(retry);
+  await deployAzure(h.config, h.dependencies);
+  assert.equal(h.mutations.length, 1);
+  assert.equal(h.mutations[0][h.mutations[0].indexOf('--image') + 1], original.image);
+  assert.equal(h.mutations[0][h.mutations[0].indexOf('--revision-suffix') + 1], retry.suffix);
+});
 for (const main of [() => 'c'.repeat(40), (count) => (count === 1 ? sha : 'c'.repeat(40))]) {
   test('does not mutate Azure when main advances before deployment', async () => {
     const h = harness(undefined, { main });
@@ -259,11 +274,21 @@ test('a failed migration/revision fails deployment even if the old revision serv
 for (const overrides of [
   { GITHUB_REF: 'refs/heads/feature' },
   { GITHUB_REPOSITORY: 'someone/fork' },
+  { GITHUB_REPOSITORY: 'Ahmed2902/ShopifyBackend' },
   { RELEASE_SHA: 'main' },
   { RELEASE_IMAGE: 'ghcr.io/ahmed2902/metrico-backend:latest' },
   { RELEASE_IMAGE: `ghcr.io/ahmed2902/metrico-frontend:release-${sha}-123456-1` },
   { RELEASE_IMAGE: `ghcr.io/ahmed2902/metrico-backend:azure-release-${sha}-999999-1` },
   { GITHUB_RUN_ATTEMPT: '2' },
+  { PUBLICATION_RUN_ATTEMPT: '2' },
+  { PUBLICATION_RUN_ATTEMPT: '' },
+  { PUBLICATION_RUN_ATTEMPT: '0' },
+  { PUBLICATION_RUN_ATTEMPT: 'not-an-attempt' },
+  {
+    GITHUB_RUN_ATTEMPT: '2',
+    PUBLICATION_RUN_ATTEMPT: '1',
+    RELEASE_IMAGE: `ghcr.io/ahmed2902/metrico-backend:azure-release-${sha}-999999-1`,
+  },
   { AZURE_RESOURCE_GROUP: '' },
   { AZURE_CONTAINER_APP: '' },
   { GITHUB_RUN_ID: 'not-a-run' },
@@ -272,3 +297,4 @@ for (const overrides of [
     assert.throws(() => deploymentConfig({ ...environment(), ...overrides }));
   });
 }
+
