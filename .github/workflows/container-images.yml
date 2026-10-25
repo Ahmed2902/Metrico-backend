@@ -18,6 +18,7 @@ jobs:
   publish:
     outputs:
       release_sha: ${{ steps.release.outputs.sha }}
+      publication_attempt: ${{ steps.release.outputs.attempt }}
       azure_image: ghcr.io/ahmed2902/metrico-backend:${{ steps.release.outputs.azure_tag }}
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
@@ -39,6 +40,7 @@ jobs:
         run: |
           echo "tag=sha-$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "attempt=${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
           echo "azure_tag=azure-release-$(git rev-parse HEAD)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - name: Require successful main CI for this commit
         uses: actions/github-script@v8
@@ -163,6 +165,7 @@ jobs:
           DEPLOY_SERVICE: backend
           RELEASE_SHA: ${{ needs.publish.outputs.release_sha }}
           RELEASE_IMAGE: ${{ needs.publish.outputs.azure_image }}
+          PUBLICATION_RUN_ATTEMPT: ${{ needs.publish.outputs.publication_attempt }}
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
           AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP }}
           AZURE_CORE_OUTPUT: none

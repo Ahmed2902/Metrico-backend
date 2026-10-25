@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const services = {
   backend: {
-    repository: 'Ahmed2902/ShopifyBackend',
+    repository: 'Ahmed2902/Metrico-backend',
     image: 'ghcr.io/ahmed2902/metrico-backend',
     port: 3001,
     path: '/health/ready',
@@ -50,12 +50,22 @@ export function deploymentConfig(environment) {
   }
   const run = environment.GITHUB_RUN_ID;
   const attempt = environment.GITHUB_RUN_ATTEMPT;
-  if (!/^\d{1,15}$/.test(run ?? '') || !/^\d{1,4}$/.test(attempt ?? '')) {
+  // A failed deployment can be retried without republishing its successful image.
+  // The publication attempt comes from the publish job, not from the image name.
+  const publicationAttempt = environment.PUBLICATION_RUN_ATTEMPT ?? attempt;
+  if (
+    !/^\d{1,15}$/.test(run ?? '') ||
+    !/^[1-9]\d{0,3}$/.test(attempt ?? '') ||
+    !/^[1-9]\d{0,3}$/.test(publicationAttempt ?? '') ||
+    Number(publicationAttempt) > Number(attempt)
+  ) {
     throw new Error('Deployment requires a GitHub Actions run identity.');
   }
-  const tag = `${service === 'backend' ? 'azure-' : ''}release-${sha}-${run}-${attempt}`;
+  const tag = `${service === 'backend' ? 'azure-' : ''}release-${sha}-${run}-${publicationAttempt}`;
   if (image !== `${specification.image}:${tag}`) {
-    throw new Error('Deployment requires the exact publication tag for this commit, run and attempt.');
+    throw new Error(
+      'Deployment requires the exact publication tag for this commit, run and attempt.',
+    );
   }
   const suffix = `gh-${sha.slice(0, 12)}-${run}-${attempt}`;
   return {
@@ -296,3 +306,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
   });
 }
+
