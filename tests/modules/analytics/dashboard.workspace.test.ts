@@ -30,6 +30,7 @@ function buildRead(overrides: Partial<DashboardReadRepository> = {}) {
   return {
     getInventoryPreview: vi.fn().mockResolvedValue({ inventoryMode: 'DISABLED', items: [] }),
     getRecentOrders: vi.fn().mockResolvedValue([]),
+    getTopProducts: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DashboardReadRepository;
 }
@@ -49,6 +50,7 @@ describe('DashboardWorkspace', () => {
     const read = buildRead({
       getInventoryPreview: vi.fn().mockRejectedValue(new Error('inventory unavailable')),
       getRecentOrders: vi.fn().mockRejectedValue(new Error('orders unavailable')),
+      getTopProducts: vi.fn().mockRejectedValue(new Error('products unavailable')),
     });
     const performance = buildPerformance({
       daily: vi.fn().mockRejectedValue(new Error('performance unavailable')),
@@ -67,6 +69,7 @@ describe('DashboardWorkspace', () => {
       intelligence: { available: false, data: null },
       recentOrders: { available: false, data: null },
       performance: { available: false, data: null },
+      topProducts: { available: false, data: null },
     });
   });
 
@@ -83,6 +86,16 @@ describe('DashboardWorkspace', () => {
       } as never),
     });
     const read = buildRead({
+      getTopProducts: vi
+        .fn()
+        .mockResolvedValue([
+          {
+            product: { id: 'product-1', title: 'Core Tee' },
+            orderCount: 1,
+            netUnits: 1,
+            netRevenue: 24,
+          },
+        ]),
       getInventoryPreview: vi.fn().mockResolvedValue({
         inventoryMode: 'TRUSTED',
         items: [
@@ -132,6 +145,25 @@ describe('DashboardWorkspace', () => {
     expect(result.sections.performance).toEqual({
       available: true,
       data: { marker: 'performance' },
+    });
+    expect(read.getTopProducts).toHaveBeenCalledWith({
+      storeId,
+      days: 30,
+      from: undefined,
+      to: undefined,
+      now,
+      limit: 5,
+    });
+    expect(result.sections.topProducts).toEqual({
+      available: true,
+      data: [
+        {
+          product: { id: 'product-1', title: 'Core Tee' },
+          orderCount: 1,
+          netUnits: 1,
+          netRevenue: 24,
+        },
+      ],
     });
   });
 });

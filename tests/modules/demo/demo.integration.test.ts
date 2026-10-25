@@ -20,6 +20,7 @@ import { unifiedPaidEntityService } from '../../../src/modules/advertising/unifi
 import { unifiedProductAdsIntelligenceService } from '../../../src/modules/analytics/unified-product-ads-intelligence.service.js';
 import { unifiedDecisionService } from '../../../src/modules/intelligence/unified-decision.service.js';
 import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor.service.js';
+import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard.read.repository.js';
 
 const storeId = demoId('test-store');
 const now = new Date('2026-10-22T12:00:00Z');
@@ -83,6 +84,113 @@ beforeEach(() => {
 });
 
 describe('isolated demo through production repositories and rules', () => {
+  it('ranks actual demo product sales instead of returning an absent dashboard section', async () =>
+    demo(async () => {
+      const products = await new DashboardReadRepository().getTopProducts({
+        storeId,
+        days: 30,
+        now,
+      });
+      expect(products.length).toBeGreaterThan(0);
+      expect(products[0]!.netRevenue).toBeGreaterThan(0);
+      expect(products[0]!.orderCount).toBeGreaterThan(0);
+      expect(products.map((p) => p.netRevenue)).toEqual(
+        products.map((p) => p.netRevenue).sort((a, b) => b - a),
+      );
+      expect(products.every((p) => p.product.title.startsWith('Product '))).toBe(true);
+    }));
+
+  it('returns a product from one real order, net of refunds, in the store calendar day', async () =>
+    demo(async () => {
+      const shop = await prisma.store.create({
+        data: {
+          id: demoId('single-order-store'),
+          shopifyShopId: 'single-order-shop',
+          name: 'Single order store',
+          myshopifyDomain: 'one-order.myshopify.com',
+          currencyCode: 'USD',
+          ianaTimezone: 'Africa/Cairo',
+        },
+      });
+      try {
+        const product = await prisma.product.create({
+          data: {
+            storeId: shop.id,
+            shopifyProductId: 'one-product',
+            title: 'Everyday shirt',
+            status: 'ACTIVE',
+          },
+        });
+        const makeOrder = async (key: string, patch: Record<string, unknown> = {}) => {
+          const order = await prisma.order.create({
+            data: {
+              storeId: shop.id,
+              shopifyOrderId: key,
+              name: key,
+              shopifyCreatedAt: new Date('2026-10-23T22:30:00Z'),
+              currencyCode: 'USD',
+              currentTotalAmount: 100,
+              isTest: false,
+              ...patch,
+            },
+          });
+          const line = await prisma.orderLineItem.create({
+            data: {
+              orderId: order.id,
+              productId: product.id,
+              shopifyLineItemId: key,
+              title: product.title,
+              quantity: 2,
+              currentQuantity: 2,
+              discountedTotal: 100,
+            },
+          });
+          return { order, line };
+        };
+        const { order, line } = await makeOrder('paid-order');
+        const refund = await prisma.refund.create({
+          data: {
+            orderId: order.id,
+            shopifyRefundId: 'refund',
+            totalRefunded: 50,
+            currencyCode: 'USD',
+          },
+        });
+        await prisma.refundLineItem.create({
+          data: { refundId: refund.id, orderLineItemId: line.id, quantity: 1, subtotal: 50 },
+        });
+        await makeOrder('test-order', { isTest: true });
+        await makeOrder('cancelled-order', { cancelledAt: new Date() });
+        await makeOrder('foreign-currency', { currencyCode: 'EUR' });
+        await makeOrder('previous-store-day', {
+          shopifyCreatedAt: new Date('2026-10-23T20:30:00Z'),
+        });
+        const input = { storeId: shop.id, days: 1, from: '2026-10-24', to: '2026-10-24', now };
+        expect(await new DashboardReadRepository().getTopProducts(input)).toEqual([
+          {
+            product: { id: product.id, title: product.title },
+            orderCount: 1,
+            netUnits: 1,
+            netRevenue: 50,
+          },
+        ]);
+        expect(
+          await new DashboardReadRepository().getTopProducts({
+            ...input,
+            storeId: demoId('no-such-store'),
+          }),
+        ).toEqual([]);
+      } finally {
+        await prisma.refundLineItem.deleteMany({
+          where: { orderLineItem: { order: { storeId: shop.id } } },
+        });
+        await prisma.refund.deleteMany({ where: { order: { storeId: shop.id } } });
+        await prisma.orderLineItem.deleteMany({ where: { order: { storeId: shop.id } } });
+        await prisma.order.deleteMany({ where: { storeId: shop.id } });
+        await prisma.product.deleteMany({ where: { storeId: shop.id } });
+        await prisma.store.delete({ where: { id: shop.id } });
+      }
+    }));
   it('copies only the cached product image URL into the demo catalog', async () => {
     const store = vi
       .spyOn(livePrisma.store, 'findUnique')
@@ -189,6 +297,19 @@ describe('isolated demo through production repositories and rules', () => {
       expect(products.items.length).toBeGreaterThan(0);
       const decisions = await unifiedDecisionService.read(storeId, range, now);
       expect(decisions.recommendations.length).toBeGreaterThan(0);
+      const stockRisk = decisions.recommendations.find(
+        (item) => item.ruleId === 'unified_inventory_paid_spend_conflict',
+      );
+      expect(stockRisk?.entityName).toMatch(/^Product /);
+      expect(stockRisk?.evidence.currency).toBe('USD');
+      expect(stockRisk?.evidence.campaignNames).toEqual(
+        expect.arrayContaining([expect.stringContaining('Demo')]),
+      );
+      const campaignFinding = decisions.recommendations.find(
+        (item) => item.entityType === 'CAMPAIGN',
+      );
+      expect(campaignFinding?.entityName).toBeTruthy();
+      expect(campaignFinding?.evidence.currency).toBe('USD');
     }));
 });
 
@@ -278,6 +399,10 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(response.status, JSON.stringify(response.body).slice(0, 500)).toBe(200);
     expect(response.body.dataMode).toMatchObject({ mode: 'DEMO', simulated: true, readOnly: true });
     expect(response.headers['cache-control']).toBe('no-store');
+    if (path === 'analytics/dashboard') {
+      expect(response.body.sections.topProducts.available).toBe(true);
+      expect(response.body.sections.topProducts.data.length).toBeGreaterThan(0);
+    }
     vi.restoreAllMocks();
   });
   it('serves current catalog product images in demo without reading Shopify credentials', async () => {
@@ -311,9 +436,16 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(groups.status).toBe(200);
     expect(groups.body.pagination.total).toBe(1);
     expect(groups.body.items[0].entity.campaign.id).toBe(campaign.id);
-    await dataset.client.advertisingAd.updateMany({ where: { groupId: group.id }, data: {
-      providerData: { thumbnailUrl: 'https://cdn.tiktok.com/ad-cover.jpg', videoId: 'video-1', tracking: { internalOnly: 'not-public' } },
-    } });
+    await dataset.client.advertisingAd.updateMany({
+      where: { groupId: group.id },
+      data: {
+        providerData: {
+          thumbnailUrl: 'https://cdn.tiktok.com/ad-cover.jpg',
+          videoId: 'video-1',
+          tracking: { internalOnly: 'not-public' },
+        },
+      },
+    });
     const ads = await get(
       `advertising/unified/ads?provider=ALL&groupId=${group.id}&limit=1&page=2`,
     );
@@ -323,7 +455,9 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(ads.body.items[0].entity.metadata.productLinks[0].imageUrl).toMatch(
       /^https:\/\/cdn.shopify.com\//,
     );
-    expect(ads.body.items[0].entity.metadata.thumbnailUrl).toBe('https://cdn.tiktok.com/ad-cover.jpg');
+    expect(ads.body.items[0].entity.metadata.thumbnailUrl).toBe(
+      'https://cdn.tiktok.com/ad-cover.jpg',
+    );
     expect(ads.body.items[0].entity.metadata.tracking).toBeUndefined();
     expect(JSON.stringify(ads.body)).not.toContain('DEMO_NO_CREDENTIALS');
     expect(ads.body.items[0].entity.metadata.rawJson).toBeUndefined();
