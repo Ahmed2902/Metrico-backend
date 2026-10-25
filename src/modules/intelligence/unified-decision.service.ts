@@ -75,11 +75,14 @@ function entitySeverity(value: 'INFO' | 'WARNING' | 'HIGH'): RecommendationSever
 function entityDraft(input: {
   kind: 'CAMPAIGN' | 'GROUP' | 'AD';
   item: {
+    currency?: string | null;
     entity: {
       id: string;
       providerEntityId: string;
       name: string;
       account: { id: string; provider: string };
+      campaign?: { name: string } | null;
+      group?: { name: string } | null;
     };
     current: Record<string, unknown>;
     comparison: Record<string, unknown>;
@@ -141,6 +144,9 @@ function entityDraft(input: {
     evidence: {
       provider: input.item.entity.account.provider,
       accountId: input.item.entity.account.id,
+      currency: input.item.currency ?? null,
+      campaignName: input.item.entity.campaign?.name ?? null,
+      groupName: input.item.entity.group?.name ?? null,
       current: input.item.current,
       comparison: input.item.comparison,
       signal: input.signal.evidence,
@@ -242,18 +248,17 @@ function productDraft(input: {
     });
   }
 
-  if (
-    authoritativeCommerce &&
-    input.item.current.inventory.state === 'OVERSTOCK_WEAK_DEMAND'
-  ) {
+  if (authoritativeCommerce && input.item.current.inventory.state === 'OVERSTOCK_WEAK_DEMAND') {
     drafts.push({
       ...common,
       ruleId: 'unified_inventory_overstock_weak_demand',
       category: 'INVENTORY_SPEND_CONFLICT',
       severity: 'MEDIUM',
       title: 'Overstock meets weak observed demand',
-      summary: 'Trusted inventory evidence shows elevated stock while current product sales velocity is zero.',
-      suggestedAction: 'Review merchandising and demand-generation strategy before committing additional inventory.',
+      summary:
+        'Trusted inventory evidence shows elevated stock while current product sales velocity is zero.',
+      suggestedAction:
+        'Review merchandising and demand-generation strategy before committing additional inventory.',
       impactScore: 0.65,
       urgencyScore: 0.5,
       attributionPrecision: 'SHOPIFY_COMMERCE',
@@ -310,8 +315,10 @@ function productDraft(input: {
       category: 'PRODUCT_ADS_ECONOMICS',
       severity: 'LOW',
       title: 'Profitable product has low mapped paid support',
-      summary: 'Shopify contribution is positive, trusted inventory is healthy, and exact mapped paid-media evidence reports zero spend.',
-      suggestedAction: 'Review whether limited paid support is intentional; validate demand and constraints before any budget increase.',
+      summary:
+        'Shopify contribution is positive, trusted inventory is healthy, and exact mapped paid-media evidence reports zero spend.',
+      suggestedAction:
+        'Review whether limited paid support is intentional; validate demand and constraints before any budget increase.',
       impactScore: 0.45,
       urgencyScore: 0.3,
       evidence: {
@@ -342,7 +349,8 @@ function productDraft(input: {
       title: 'Paid product demand meets weak on-site conversion',
       summary:
         'The product has mapped paid demand and observed storefront views but a low view-to-cart rate; this is correlation evidence, not proof that advertising caused the weakness.',
-      suggestedAction: 'Review product-page offer and landing experience before increasing paid support.',
+      suggestedAction:
+        'Review product-page offer and landing experience before increasing paid support.',
       impactScore: 0.65,
       urgencyScore: 0.55,
       attributionPrecision: 'FIRST_PARTY_OBSERVED',
@@ -354,7 +362,8 @@ function productDraft(input: {
         ...commonLimitations,
         {
           code: 'CORRELATION_NOT_CAUSATION',
-          message: 'Metrico Pixel observations do not establish that advertising caused the funnel weakness.',
+          message:
+            'Metrico Pixel observations do not establish that advertising caused the funnel weakness.',
         },
       ],
     });
@@ -365,11 +374,9 @@ function productDraft(input: {
 
 export class UnifiedDecisionService {
   constructor(
-    private readonly advertising: UnifiedAdvertisingIntelligenceService =
-      unifiedAdvertisingIntelligenceService,
+    private readonly advertising: UnifiedAdvertisingIntelligenceService = unifiedAdvertisingIntelligenceService,
     private readonly entities: UnifiedPaidEntityService = unifiedPaidEntityService,
-    private readonly products: UnifiedProductAdsIntelligenceService =
-      unifiedProductAdsIntelligenceService,
+    private readonly products: UnifiedProductAdsIntelligenceService = unifiedProductAdsIntelligenceService,
     private readonly lifecycle: RecommendationLifecycleService = recommendationLifecycleService,
     private readonly context: IntelligenceContextReadRepository = intelligenceContextReadRepository,
   ) {}
@@ -434,7 +441,9 @@ export class UnifiedDecisionService {
         code: context.storefrontBehaviorRollup.lastError
           ? 'PIXEL_BEHAVIOR_ROLLUP_FAILED'
           : 'PIXEL_STALE',
-        status: context.storefrontBehaviorRollup.lastError ? ('BLOCKED' as const) : ('WARNING' as const),
+        status: context.storefrontBehaviorRollup.lastError
+          ? ('BLOCKED' as const)
+          : ('WARNING' as const),
         surface: 'STOREFRONT',
         message: context.storefrontBehaviorRollup.lastError
           ? 'Metrico Pixel behavior rollup reports an error; storefront recommendations are withheld.'
@@ -490,7 +499,20 @@ export class UnifiedDecisionService {
           comparisonEnd,
           commerceFresh,
           pixelFresh,
-        }),
+        }).map((draft) => ({
+          ...draft,
+          evidence: {
+            ...draft.evidence,
+            currency: products.currency,
+            campaignNames: [
+              ...new Set(
+                (item.mapping.evidence ?? [])
+                  .map((link) => link.campaign?.name)
+                  .filter((name): name is string => Boolean(name)),
+              ),
+            ],
+          },
+        })),
       );
     }
 

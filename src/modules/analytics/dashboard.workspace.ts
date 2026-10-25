@@ -9,19 +9,16 @@ import {
   DashboardReadRepository,
   type DashboardInventoryPreview,
   type DashboardRecentOrder,
+  type DashboardTopProduct,
 } from './dashboard.read.repository.js';
 import {
   performanceAnalyticsWorkspace,
   type PerformanceAnalyticsWorkspace,
 } from './performance-analytics.workspace.js';
 
-type Section<T> =
-  | { available: true; data: T }
-  | { available: false; data: null };
+type Section<T> = { available: true; data: T } | { available: false; data: null };
 
-function compactIntelligence(
-  value: Awaited<ReturnType<IntelligenceSnapshotReadService['read']>>,
-) {
+function compactIntelligence(value: Awaited<ReturnType<IntelligenceSnapshotReadService['read']>>) {
   const recommendations = value.recommendations.slice(0, 4);
   return {
     evaluatedAt: value.evaluatedAt,
@@ -40,10 +37,7 @@ async function optionalSection<T>(
   try {
     return { available: true, data: await loader() };
   } catch (error) {
-    logger.warn(
-      { storeId, dashboardSection: name, error },
-      'optional dashboard section failed',
-    );
+    logger.warn({ storeId, dashboardSection: name, error }, 'optional dashboard section failed');
     return { available: false, data: null };
   }
 }
@@ -60,8 +54,7 @@ async function optionalSection<T>(
 export class DashboardWorkspace {
   constructor(
     private readonly analytics: AnalyticsWorkspace = analyticsWorkspace,
-    private readonly intelligenceReads: IntelligenceSnapshotReadService =
-      intelligenceSnapshotReadService,
+    private readonly intelligenceReads: IntelligenceSnapshotReadService = intelligenceSnapshotReadService,
     private readonly readRepository: DashboardReadRepository = new DashboardReadRepository(),
     private readonly performance: PerformanceAnalyticsWorkspace = performanceAnalyticsWorkspace,
   ) {}
@@ -72,30 +65,43 @@ export class DashboardWorkspace {
     now = new Date(),
     options: { fresh?: boolean } = {},
   ) {
-    const [overview, inventory, intelligence, recentOrders, performance] = await Promise.all([
-      this.analytics.overview(storeId, query, now),
-      optionalSection<DashboardInventoryPreview>(storeId, 'inventory', () =>
-        this.readRepository.getInventoryPreview({
-          storeId,
-          days: query.days,
-          from: query.from,
-          to: query.to,
-          now,
-          limit: 8,
-        }),
-      ),
-      optionalSection(storeId, 'intelligence', async () =>
-        compactIntelligence(
-          await this.intelligenceReads.read(storeId, { fresh: options.fresh ?? false }),
+    const [overview, inventory, intelligence, recentOrders, performance, topProducts] =
+      await Promise.all([
+        this.analytics.overview(storeId, query, now),
+        optionalSection<DashboardInventoryPreview>(storeId, 'inventory', () =>
+          this.readRepository.getInventoryPreview({
+            storeId,
+            days: query.days,
+            from: query.from,
+            to: query.to,
+            now,
+            limit: 8,
+          }),
         ),
-      ),
-      optionalSection<DashboardRecentOrder[]>(storeId, 'recentOrders', () =>
-        this.readRepository.getRecentOrders(storeId, 6),
-      ),
-      query.accountId
-        ? Promise.resolve({ available: false, data: null } as Section<never>)
-        : optionalSection(storeId, 'performance', () => this.performance.daily(storeId, query, now)),
-    ]);
+        optionalSection(storeId, 'intelligence', async () =>
+          compactIntelligence(
+            await this.intelligenceReads.read(storeId, { fresh: options.fresh ?? false }),
+          ),
+        ),
+        optionalSection<DashboardRecentOrder[]>(storeId, 'recentOrders', () =>
+          this.readRepository.getRecentOrders(storeId, 6),
+        ),
+        query.accountId
+          ? Promise.resolve({ available: false, data: null } as Section<never>)
+          : optionalSection(storeId, 'performance', () =>
+              this.performance.daily(storeId, query, now),
+            ),
+        optionalSection<DashboardTopProduct[]>(storeId, 'topProducts', () =>
+          this.readRepository.getTopProducts({
+            storeId,
+            days: query.days,
+            from: query.from,
+            to: query.to,
+            now,
+            limit: 5,
+          }),
+        ),
+      ]);
 
     return {
       overview,
@@ -104,6 +110,7 @@ export class DashboardWorkspace {
         intelligence,
         recentOrders,
         performance,
+        topProducts,
       },
     };
   }
