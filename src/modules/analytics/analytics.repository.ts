@@ -185,8 +185,34 @@ export class AnalyticsRepository {
     });
   }
 
-  async getProductsPage(storeId: string, page: number, limit: number) {
-    const where = { storeId, deletedAt: null };
+  async getProductsPage(
+    storeId: string,
+    page: number,
+    limit: number,
+    filters?: { collectionId?: string; search?: string; status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED' },
+  ) {
+    const where = {
+      storeId,
+      deletedAt: null,
+      ...(filters?.collectionId
+        ? {
+            collections: {
+              some: {
+                collectionId: filters.collectionId,
+                collection: { storeId, deletedAt: null },
+              },
+            },
+          }
+        : {}),
+      ...(filters?.status ? { status: filters.status } : {}),
+      ...(filters?.search
+        ? {
+            OR: ['title', 'handle', 'vendor', 'productType'].map((field) => ({
+              [field]: { contains: filters.search, mode: 'insensitive' as const },
+            })),
+          }
+        : {}),
+    };
     const [total, items] = await Promise.all([
       prisma.product.count({ where }),
       prisma.product.findMany({
@@ -252,7 +278,8 @@ export class AnalyticsRepository {
     return prisma.collection.findFirst({
       where: { id: collectionId, storeId, deletedAt: null },
       select: {
-        id: true, title: true,
+        id: true,
+        title: true,
         products: {
           where: { product: { storeId, deletedAt: null } },
           select: { productId: true },
@@ -415,7 +442,12 @@ export class AnalyticsRepository {
     });
   }
 
-  async getCampaignsPage(storeId: string, selectedAccountIds: string[], page: number, limit: number) {
+  async getCampaignsPage(
+    storeId: string,
+    selectedAccountIds: string[],
+    page: number,
+    limit: number,
+  ) {
     const where = {
       deletedAt: null,
       adAccount: { storeId, metaAccountId: { in: selectedAccountIds } },
@@ -601,7 +633,12 @@ export class AnalyticsRepository {
     });
   }
 
-  async getCreativesPage(storeId: string, selectedAccountIds: string[], page: number, limit: number) {
+  async getCreativesPage(
+    storeId: string,
+    selectedAccountIds: string[],
+    page: number,
+    limit: number,
+  ) {
     const where = {
       deletedAt: null,
       adAccount: { storeId, metaAccountId: { in: selectedAccountIds } },

@@ -12,7 +12,8 @@ import {
 import { analyticsWorkspace, type AnalyticsWorkspace } from './analytics.workspace.js';
 import { productAdsWorkspace, type ProductAdsWorkspace } from './product-ads.workspace.js';
 
-type CachedAnalyticsQuery = AnalyticsRangeQuery & Partial<Pick<AnalyticsListQuery, 'page' | 'limit'>>;
+type CachedAnalyticsQuery = AnalyticsRangeQuery &
+  Partial<Pick<AnalyticsListQuery, 'page' | 'limit' | 'collectionId' | 'search' | 'status'>>;
 
 function entityId(req: Request, key: string): string {
   return analyticsEntityParamsSchema.parse({ entityId: req.params[key] }).entityId;
@@ -34,6 +35,9 @@ function analyticsCacheKey(
     query.accountId ?? '',
     query.page === undefined ? '' : String(query.page),
     query.limit === undefined ? '' : String(query.limit),
+    ...(query.collectionId || query.search || query.status
+      ? [JSON.stringify([query.collectionId ?? '', query.search ?? '', query.status ?? ''])]
+      : []),
   ].join(':');
 }
 
@@ -124,8 +128,13 @@ export class AnalyticsController {
     const collectionId = entityId(req, 'collectionId');
     const query = analyticsRangeQuerySchema.parse(req.query);
     const { fresh } = analyticsReadControlSchema.parse(req.query);
-    const payload = await this.cached(storeId, analyticsCacheKey(storeId, 'collection-performance', query, collectionId), fresh,
-      async () => toJsonSafe(await this.workspace.collectionPerformance(storeId, collectionId, query)));
+    const payload = await this.cached(
+      storeId,
+      analyticsCacheKey(storeId, 'collection-performance', query, collectionId),
+      fresh,
+      async () =>
+        toJsonSafe(await this.workspace.collectionPerformance(storeId, collectionId, query)),
+    );
     res.status(200).json(payload);
   };
 

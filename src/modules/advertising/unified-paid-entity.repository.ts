@@ -64,6 +64,7 @@ export class UnifiedPaidEntityRepository {
     kind: UnifiedPaidEntityKind;
     page: number;
     limit: number;
+    entityId?: string;
     campaignId?: string;
     groupId?: string;
     search?: string;
@@ -73,6 +74,7 @@ export class UnifiedPaidEntityRepository {
     if (accountIds.length === 0) return { items: [], total: 0 };
     const skip = (input.page - 1) * input.limit;
     const baseWhere = {
+      ...(input.entityId ? { id: input.entityId } : {}),
       accountId: { in: accountIds },
       deletedAt: null,
       ...(input.search ? { name: { contains: input.search, mode: 'insensitive' as const } } : {}),

@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { prisma } from '../../lib/prisma.js';
 import { unifiedAdvertisingScopeService } from '../advertising/unified-advertising-scope.service.js';
-import type { UnifiedAdvertisingRangeQuery } from '../advertising/unified-advertising.schema.js';
+import type { UnifiedAdvertisingDailyQuery } from '../advertising/unified-advertising.schema.js';
 import type { UnifiedAdvertisingProvider } from '../advertising/unified-advertising.repository.js';
 import { resolveAnalyticsWindows } from './analytics.dates.js';
 import { windowResponse } from './analytics.shared.js';
@@ -26,7 +26,7 @@ type DailyPoint = {
 };
 
 export class AdvertisingDailyReadService {
-  async read(storeId: string, query: UnifiedAdvertisingRangeQuery, now = new Date()) {
+  async read(storeId: string, query: UnifiedAdvertisingDailyQuery, now = new Date()) {
     const store = await prisma.store.findUnique({
       where: { id: storeId },
       select: { ianaTimezone: true },
@@ -50,7 +50,18 @@ export class AdvertisingDailyReadService {
         by: ['date', 'currency'],
         where: {
           accountId: { in: accounts.map((account) => account.id) },
-          level: provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD',
+          level: query.adId
+            ? 'AD'
+            : query.groupId
+              ? 'GROUP'
+              : query.campaignId
+                ? 'CAMPAIGN'
+                : provider === 'GOOGLE_ADS'
+                  ? 'ACCOUNT'
+                  : 'AD',
+          ...(query.adId ? { adId: query.adId } : {}),
+          ...(query.groupId ? { groupId: query.groupId } : {}),
+          ...(query.campaignId ? { campaignId: query.campaignId } : {}),
           date: {
             gte: bucketDate(windows.current.fromDate),
             lte: bucketDate(windows.current.toDate),
@@ -73,12 +84,17 @@ export class AdvertisingDailyReadService {
       });
 
       for (const row of rows) {
-        const accountCurrencies = [...new Set(
-          accounts
-            .map((account) => account.currency)
-            .filter((value): value is string => Boolean(value)),
-        )];
-        const currency = row.currency ?? query.currency ?? (accountCurrencies.length === 1 ? accountCurrencies[0]! : 'UNKNOWN');
+        const accountCurrencies = [
+          ...new Set(
+            accounts
+              .map((account) => account.currency)
+              .filter((value): value is string => Boolean(value)),
+          ),
+        ];
+        const currency =
+          row.currency ??
+          query.currency ??
+          (accountCurrencies.length === 1 ? accountCurrencies[0]! : 'UNKNOWN');
         const date = row.date.toISOString().slice(0, 10);
         const key = `${date}:${currency}`;
         const point = grouped.get(key) ?? {
@@ -96,14 +112,16 @@ export class AdvertisingDailyReadService {
         point.clicks += numeric(row._sum.clicks);
 
         if (point.purchaseValue !== null) {
-          point.purchaseValue = row._count.conversionValue === row._count._all
-            ? point.purchaseValue + numeric(row._sum.conversionValue)
-            : null;
+          point.purchaseValue =
+            row._count.conversionValue === row._count._all
+              ? point.purchaseValue + numeric(row._sum.conversionValue)
+              : null;
         }
         if (point.purchases !== null) {
-          point.purchases = row._count.conversions === row._count._all
-            ? point.purchases + numeric(row._sum.conversions)
-            : null;
+          point.purchases =
+            row._count.conversions === row._count._all
+              ? point.purchases + numeric(row._sum.conversions)
+              : null;
         }
 
         grouped.set(key, point);
@@ -120,7 +138,10 @@ export class AdvertisingDailyReadService {
         name: account.name,
         currency: account.currency,
       })),
-      points: [...grouped.values()].sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency)),
+      points: [...grouped.values()].sort(
+        (left, right) =>
+          left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency),
+      ),
       methodology: 'CANONICAL_PROVIDER_DAILY_FACTS_NO_CURRENCY_CONVERSION',
     };
   }
