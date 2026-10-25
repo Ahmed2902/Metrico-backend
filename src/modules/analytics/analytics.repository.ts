@@ -334,7 +334,7 @@ export class AnalyticsRepository {
               title: true,
               displayName: true,
               productId: true,
-              product: { select: { id: true, shopifyProductId: true, title: true } },
+              product: { select: { id: true, shopifyProductId: true, title: true, status: true } },
             },
           },
           currentLevels: {

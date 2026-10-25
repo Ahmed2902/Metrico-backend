@@ -403,6 +403,18 @@ describe('demo HTTP boundary across analytics pages', () => {
       expect(response.body.sections.topProducts.available).toBe(true);
       expect(response.body.sections.topProducts.data.length).toBeGreaterThan(0);
     }
+    if (path === 'analytics/inventory') {
+      expect(response.body.items.length).toBeGreaterThan(0);
+      const products = await dataset.client.product.findMany({
+        where: { storeId },
+        select: { id: true, status: true },
+      });
+      for (const item of response.body.items) {
+        expect(item.product.status).toBe(
+          products.find((product) => product.id === item.product.id)!.status,
+        );
+      }
+    }
     vi.restoreAllMocks();
   });
   it('serves current catalog product images in demo without reading Shopify credentials', async () => {
