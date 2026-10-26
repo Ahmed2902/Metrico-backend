@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { releaseStillCurrent } from './require-main-ci.mjs';
 
 const services = {
   backend: {
@@ -262,10 +263,10 @@ export function azureCommand(args, mutation = false, execute = execFileSync) {
 async function main() {
   const config = deploymentConfig(process.env);
   const azure = async (args, mutation = false) => azureCommand(args, mutation);
-  const latestMain = async () => {
+  const readGithub = async (path) => {
     if (!process.env.GH_TOKEN) throw new Error('GitHub deployment token is missing.');
     const response = await fetch(
-      `https://api.github.com/repos/${config.repository}/git/ref/heads/main`,
+      `https://api.github.com/repos/${config.repository}${path}`,
       {
         headers: {
           Authorization: `Bearer ${process.env.GH_TOKEN}`,
@@ -276,10 +277,16 @@ async function main() {
     );
     if (!response.ok)
       throw new Error('Cannot verify the current main release; deployment stopped.');
-    const value = await response.json();
-    if (!/^[a-f0-9]{40}$/.test(value.object?.sha ?? ''))
-      throw new Error('Invalid main release response.');
-    return value.object.sha;
+    return response.json();
+  };
+  const latestMain = async () => {
+    const value = await readGithub('/git/ref/heads/main');
+    const current = await releaseStillCurrent({
+      sha: config.sha,
+      mainSha: value.object?.sha,
+      compare: (base, head) => readGithub(`/compare/${base}...${head}`),
+    });
+    return current ? config.sha : null;
   };
   const healthyHttp = async (url, status) => {
     try {
@@ -306,4 +313,3 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
   });
 }
-

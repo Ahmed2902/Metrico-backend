@@ -137,12 +137,16 @@ jobs:
         with:
           script: |
             const { pathToFileURL } = require('node:url');
-            const { requireMainCi } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/require-main-ci.mjs`).href);
+            const { requireMainCi, releaseStillCurrent } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/require-main-ci.mjs`).href);
             await requireMainCi({ github, repository: context.repo, sha: process.env.RELEASE_SHA, ref: context.ref });
             const { data } = await github.rest.git.getRef({ ...context.repo, ref: 'heads/main' });
-            const current = data.object.sha === process.env.RELEASE_SHA;
+            const current = await releaseStillCurrent({
+              sha: process.env.RELEASE_SHA,
+              mainSha: data.object.sha,
+              compare: async (base, head) => (await github.rest.repos.compareCommits({ ...context.repo, base, head })).data,
+            });
             core.setOutput('current', String(current));
-            if (!current) core.notice('Skipping outdated Azure release: main has advanced.');
+            if (!current) core.notice('Skipping outdated Azure release: deployable files on main have changed.');
       - name: Validate Azure identity settings
         if: steps.gate.outputs.current == 'true'
         env:
