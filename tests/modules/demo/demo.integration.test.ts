@@ -9,6 +9,7 @@ import { shopifyStoreRouter } from '../../../src/modules/shopify/shopify.routes.
 import { intelligenceRouter } from '../../../src/modules/intelligence/intelligence.routes.js';
 import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
+import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 import { errorHandler } from '../../../src/middleware/error-handler.js';
 import { demoContext, isDemoData } from '../../../src/lib/data-mode.js';
@@ -70,7 +71,9 @@ const demo = <T>(work: () => T) => demoContext.run({ client: dataset.client }, w
 const range = { provider: 'TIKTOK' as const, days: 30 };
 beforeEach(() => {
   const billing = {
-    entitlements: { recommendationLimit: 50, maxAdChannels: 1 },
+    effectivePlan: 'PRO',
+    accessActive: true,
+    entitlements: STRIDE_PLAN_CATALOG.PRO,
     essentialsAdProvider: 'TIKTOK',
   };
   vi.spyOn(billingService, 'requireActive').mockImplementation(async () => {
@@ -335,6 +338,33 @@ describe('demo HTTP boundary across analytics pages', () => {
     app.use(errorHandler);
     return { app, token };
   }
+  it.each([
+    'analytics/advertising/unified/campaigns',
+    'analytics/product-ads/unified',
+    'intelligence/snapshot',
+  ])('does not let Demo unlock Pro access to %s on Essentials', async (path) => {
+    const { app, token } = await appFixture();
+    vi.spyOn(billingService, 'requireActive').mockImplementation(async () => {
+      expect(isDemoData()).toBe(false);
+      return {
+        effectivePlan: 'ESSENTIALS',
+        accessActive: true,
+        entitlements: STRIDE_PLAN_CATALOG.ESSENTIALS,
+      } as never;
+    });
+    vi.spyOn(billingService, 'portal').mockResolvedValue({
+      mode: 'INTERNAL_TRIAL',
+      url: null,
+      message: '',
+    });
+    const response = await request(app)
+      .get(`/v1/stores/${storeId}/${path}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Metrico-Data-Mode', 'demo');
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('PLAN_UPGRADE_REQUIRED');
+    expect(response.body.dataMode.mode).toBe('DEMO');
+  });
   it('keeps authentication and tenant authorization before demo initialization', async () => {
     const { app, token } = await appFixture();
     const spy = vi.mocked(demoService.acquireDemoDataset);
