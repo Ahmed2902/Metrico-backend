@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { mcpRateLimit } from '../../middleware/rate-limit.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import {
+  requireActiveSubscription,
+  requireBillingEntitlement,
+} from '../billing/billing.middleware.js';
 import { requireMcpAuth } from './mcp-auth.middleware.js';
 import { mcpController } from './mcp.controller.js';
 import { requireMcpToolEntitlement } from './mcp-entitlement.middleware.js';
@@ -12,6 +15,7 @@ mcpRouter.post(
   mcpRateLimit,
   requireMcpAuth,
   requireActiveSubscription,
+  requireBillingEntitlement('READ_ONLY_MCP'),
   requireMcpToolEntitlement,
   mcpController.post,
 );
@@ -20,6 +24,7 @@ mcpRouter.get(
   mcpRateLimit,
   requireMcpAuth,
   requireActiveSubscription,
+  requireBillingEntitlement('READ_ONLY_MCP'),
   mcpController.methodNotAllowed,
 );
 mcpRouter.delete(
@@ -27,5 +32,6 @@ mcpRouter.delete(
   mcpRateLimit,
   requireMcpAuth,
   requireActiveSubscription,
+  requireBillingEntitlement('READ_ONLY_MCP'),
   mcpController.methodNotAllowed,
 );

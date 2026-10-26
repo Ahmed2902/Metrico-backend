@@ -19,7 +19,12 @@ import {
 export { V1_TRIAL_DAYS } from './billing.catalog.js';
 export type { V1AdProvider, V1BillingPlan } from './billing.catalog.js';
 export type V1Entitlement =
-  'MULTI_AD_CHANNEL' | 'CROSS_CHANNEL_INTELLIGENCE' | 'VISITOR_JOURNEYS' | 'ADVANCED_ATTRIBUTION';
+  | 'ADVERTISING_ANALYTICS'
+  | 'READ_ONLY_MCP'
+  | 'MULTI_AD_CHANNEL'
+  | 'CROSS_CHANNEL_INTELLIGENCE'
+  | 'VISITOR_JOURNEYS'
+  | 'ADVANCED_ATTRIBUTION';
 
 const planCatalog = STRIDE_PLAN_CATALOG;
 
@@ -272,11 +277,15 @@ export class BillingService {
   async requireEntitlement(storeId: string, entitlement: V1Entitlement) {
     const billing = await this.requireActive(storeId);
     const allowed =
-      entitlement === 'MULTI_AD_CHANNEL' || entitlement === 'CROSS_CHANNEL_INTELLIGENCE'
-        ? billing.entitlements.maxAdChannels === null || billing.entitlements.maxAdChannels > 1
-        : entitlement === 'VISITOR_JOURNEYS'
-          ? billing.entitlements.visitorJourneys
-          : billing.entitlements.advancedAttribution;
+      entitlement === 'ADVERTISING_ANALYTICS'
+        ? billing.entitlements.productAds
+        : entitlement === 'READ_ONLY_MCP'
+          ? billing.entitlements.readOnlyMcp
+          : entitlement === 'MULTI_AD_CHANNEL' || entitlement === 'CROSS_CHANNEL_INTELLIGENCE'
+            ? billing.entitlements.maxAdChannels === null || billing.entitlements.maxAdChannels > 1
+            : entitlement === 'VISITOR_JOURNEYS'
+              ? billing.entitlements.visitorJourneys
+              : billing.entitlements.advancedAttribution;
     if (!allowed) {
       const portal = await this.portal(storeId);
       throw new AppError('This feature requires the Pro plan.', 403, 'PLAN_UPGRADE_REQUIRED', {
@@ -383,7 +392,7 @@ export class BillingService {
     const paidActive =
       subscription.status === 'ACTIVE' &&
       (!this.appPricing.isEnabled() || subscription.provider === 'SHOPIFY');
-    const effectivePlan: V1BillingPlan = trialActive ? 'PRO' : subscription.selectedPlan;
+    const effectivePlan: V1BillingPlan = internalTrialActive ? 'PRO' : subscription.selectedPlan;
     const plan = planCatalog[effectivePlan];
 
     return {
@@ -397,7 +406,7 @@ export class BillingService {
         startedAt: subscription.trialStartedAt,
         endsAt: subscription.trialEndsAt,
         days: V1_TRIAL_DAYS,
-        grantsProEntitlements: trialActive,
+        grantsProEntitlements: trialActive && effectivePlan === 'PRO',
       },
       accessActive: trialActive || paidActive,
       currentPeriodEndsAt: subscription.currentPeriodEndsAt,
