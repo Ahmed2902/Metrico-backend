@@ -10,6 +10,7 @@ vi.mock('../../../src/middleware/auth.middleware.js', () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 vi.mock('../../../src/modules/billing/billing.middleware.js', () => ({
+  requireBillingEntitlement: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   requireAdProviderEntitlement: () => billing,
 }));
 vi.mock('../../../src/modules/meta/meta.controller.js', () => ({

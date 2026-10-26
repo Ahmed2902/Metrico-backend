@@ -2,7 +2,10 @@ import { demoDataMiddleware } from '../demo/demo.middleware.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import {
+  requireActiveSubscription,
+  requireBillingEntitlement,
+} from '../billing/billing.middleware.js';
 import { intelligenceController } from './intelligence.controller.js';
 import { inventoryPlanningController } from './inventory-planning.controller.js';
 
@@ -16,7 +19,11 @@ intelligenceRouter.use(
   demoDataMiddleware,
 );
 
-intelligenceRouter.get('/snapshot', intelligenceController.snapshot);
+intelligenceRouter.get(
+  '/snapshot',
+  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
+  intelligenceController.snapshot,
+);
 intelligenceRouter.get('/settings', intelligenceController.settings);
 intelligenceRouter.patch(
   '/settings/inventory',
@@ -31,5 +38,6 @@ intelligenceRouter.patch(
 );
 intelligenceRouter.patch(
   '/recommendations/lifecycle',
+  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
   intelligenceController.updateRecommendationLifecycle,
 );

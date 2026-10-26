@@ -227,7 +227,7 @@ describe('BillingService Shopify App Pricing verification', () => {
     });
   });
 
-  it('grants Pro entitlements while a Shopify-hosted trial is active', async () => {
+  it('keeps a Shopify-hosted Essentials trial on Essentials features', async () => {
     const current = localSubscription({ provider: 'SHOPIFY' });
     const client = pricingClient();
     subscriptionRepository.findUnique.mockResolvedValue(current);
@@ -243,9 +243,14 @@ describe('BillingService Shopify App Pricing verification', () => {
 
     expect(result).toMatchObject({
       selectedPlan: 'ESSENTIALS',
-      effectivePlan: 'PRO',
-      trial: { active: true, days: 14, grantsProEntitlements: true },
-      entitlements: { maxAdChannels: null, recommendationLimit: 50 },
+      effectivePlan: 'ESSENTIALS',
+      trial: { active: true, days: 14, grantsProEntitlements: false },
+      entitlements: {
+        maxAdChannels: 1,
+        recommendationLimit: 10,
+        productAds: false,
+        readOnlyMcp: false,
+      },
     });
   });
 

@@ -1,8 +1,12 @@
+import { restrictAdvertisingResponse } from '../billing/advertising-access.js';
 import { demoDataMiddleware } from '../demo/demo.middleware.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import {
+  requireActiveSubscription,
+  requireBillingEntitlement,
+} from '../billing/billing.middleware.js';
 import { adExposureController } from './ad-exposure.controller.js';
 import { advertisingDailyController } from './advertising-daily.controller.js';
 import { analyticsController } from './analytics.controller.js';
@@ -22,6 +26,25 @@ analyticsRouter.use(
   requireActiveSubscription,
   demoDataMiddleware,
 );
+
+// Plan checks run before cached reads and inside the real billing context, including Demo.
+analyticsRouter.use(
+  [
+    '/advertising',
+    '/campaigns',
+    '/adsets',
+    '/ads',
+    '/creatives',
+    '/ad-exposure',
+    '/product-ads',
+    '/tiktok-monitor',
+    '/unified/home',
+    '/unified/decisions',
+    '/unified/data-quality',
+  ],
+  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
+);
+analyticsRouter.use(restrictAdvertisingResponse);
 
 analyticsRouter.get('/dashboard', dashboardController.read);
 analyticsRouter.get('/report', reportController.read);
