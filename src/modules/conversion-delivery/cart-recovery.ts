@@ -6,6 +6,7 @@ import { AppError } from '../../errors/app-error.js';
 import { loadRoutingSummaries, routingKey } from './source-routing.js';
 
 const RECEIPT_DAYS = 14;
+export const CART_RECEIPT_ATTRIBUTE = '_metrico_touch';
 const claimsSchema = z.object({ v: z.literal(1), storeId: z.uuid(), eventId: z.uuid(),
   generation: z.iso.datetime(), cartHash: z.string().regex(/^[a-f0-9]{64}$/), expires: z.number().int() });
 export const cartRecoverySchema = z.object({ installationId: z.uuid(), collectorToken: z.string().min(16).max(256),

@@ -9,12 +9,15 @@ import { ShopifyAuthService } from '../shopify/shared/shopify-auth.service.js';
 import type { BeforeConversionSend, ConversionDestinationConfig, DeliveryClaim } from './conversion-delivery.types.js';
 import { customerIdentity, normalizeCustomerMatching, type BrowserMatchInput, type MatchEvidence } from './matching.js';
 import { ConversionProviderError } from './providers/conversion-provider.error.js';
+import { CART_RECEIPT_ATTRIBUTE, verifyCartReceipt } from './cart-recovery.js';
+import { recoveryEnabled } from './recovery-policy.js';
 
 const repository = new ShopifyRepository();
 const api = new ShopifyApiService(repository);
 const auth = new ShopifyAuthService(repository, api);
 type Address = { firstName?: string | null; lastName?: string | null; city?: string | null; provinceCode?: string | null; zip?: string | null; countryCodeV2?: string | null };
 type OrderMatch = { id: string; email?: string | null; phone?: string | null; clientIp?: string | null; customer?: { id: string } | null; billingAddress?: Address | null; shippingAddress?: Address | null };
+type OrderProof = { id: string; checkoutToken?: string | null; cartToken?: string | null; customAttributes?: Array<{ key: string; value?: string | null }> };
 
 export function sameCheckoutProof(observed?: string | null, canonical?: string | null) {
   if (!observed || !canonical) return false;
@@ -38,7 +41,10 @@ export async function enrichConversionSignal(delivery: DeliveryClaim, beforeProt
   }
   const config = (delivery.destination.configJson ?? {}) as ConversionDestinationConfig;
   if (!env.SHOPIFY_ENHANCED_MATCHING_APPROVED || config.enhancedMatching !== true || !delivery.sourceOrderId || !delivery.shopifyOrderId) return browser;
-  if (!source?.shopifyCheckoutToken) {
+  // A cart receipt is only an alternative proof, never an alternative consent grant.
+  // It is usable only inside the worker's existing repeated permission checks.
+  const cartRecovery = recoveryEnabled(delivery.storeId) && Boolean(beforeProtectedUse) && Boolean(delivery.sourceEventId) && Boolean(source);
+  if (!source?.shopifyCheckoutToken && !cartRecovery) {
     delivery.matchingReasonCode = 'CHECKOUT_PROOF_UNAVAILABLE'; return browser;
   }
   const store = await prisma.store.findUnique({ where: { id: delivery.storeId }, select: { myshopifyDomain: true, signalIdentityKey: { select: { secretCiphertext: true } }, shopifyConnection: true } });
@@ -52,12 +58,23 @@ export async function enrichConversionSignal(delivery: DeliveryClaim, beforeProt
     const accessToken = await auth.resolveAccessToken(store.myshopifyDomain, connection);
     await beforeProtectedUse?.();
     // Public collector order IDs alone cannot authorize another customer's matching data.
-    const proof = await api.requestAdminGraphql<{ order?: { id: string; checkoutToken?: string | null } | null }>({
+    const proof = await api.requestAdminGraphql<{ order?: OrderProof | null }>({
       shop: store.myshopifyDomain, accessToken, apiVersion: connection.apiVersion, connectionId: connection.id,
-      query: 'query StrideCheckoutProof($id: ID!) { order(id: $id) { id checkoutToken } }',
+      query: cartRecovery && !source?.shopifyCheckoutToken
+        ? 'query MetricoRecoveryProof($id: ID!) { order(id: $id) { id cartToken customAttributes { key value } } }'
+        : 'query StrideCheckoutProof($id: ID!) { order(id: $id) { id checkoutToken } }',
       variables: { id: delivery.shopifyOrderId },
     });
-    if (proof.order?.id !== delivery.shopifyOrderId || !sameCheckoutProof(source.shopifyCheckoutToken, proof.order.checkoutToken)) {
+    let proved = proof.order?.id === delivery.shopifyOrderId && sameCheckoutProof(source?.shopifyCheckoutToken, proof.order?.checkoutToken);
+    if (!proved && cartRecovery && !source?.shopifyCheckoutToken && proof.order?.id === delivery.shopifyOrderId) {
+      const receipts = proof.order.customAttributes?.filter(a => a.key === CART_RECEIPT_ATTRIBUTE) ?? [];
+      // Duplicate receipt attributes are ambiguous and fail closed.
+      const receipt = receipts.length === 1
+        ? verifyCartReceipt(receipts[0]?.value ?? undefined, delivery.storeId, proof.order.cartToken)
+        : null;
+      proved = Boolean(receipt && receipt.eventId === delivery.sourceEventId && receipt.generation === delivery.sourceGenerationAt.toISOString());
+    }
+    if (!proved) {
       delivery.matchingReasonCode = 'CHECKOUT_PROOF_UNAVAILABLE'; return browser;
     }
     await beforeProtectedUse?.();

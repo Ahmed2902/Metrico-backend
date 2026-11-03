@@ -6,11 +6,15 @@ import { requireActiveSubscription } from '../billing/billing.middleware.js';
 import { conversionDeliveryController } from './conversion-delivery.controller.js';
 import { managedConversionSetupController } from './managed-conversion-setup.controller.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
+import { recoveryPreviewRouter } from './recovery.routes.js';
 
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
 
 export const conversionDeliveryRouter = Router({ mergeParams: true });
 conversionDeliveryRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+conversionDeliveryRouter.use('/recovery-preview', ownerOrAdmin, rateLimit({
+  name: 'conversion-recovery-preview', max: 10, windowMs: 60_000, key: req => req.context.storeId!,
+}), recoveryPreviewRouter);
 
 conversionDeliveryRouter.get(
   '/orders/:orderId/routing',

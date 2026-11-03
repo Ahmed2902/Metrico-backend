@@ -8,6 +8,11 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+  // Operator-only rollout. Never add these controls to merchant UI during review.
+  CONVERSION_RECOVERY_V2_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  CONVERSION_RECOVERY_PREVIEW_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  CONVERSION_RECOVERY_STORE_IDS: z.string().default('').transform(v => v.split(',').map(s => s.trim()).filter(Boolean)).pipe(z.array(z.uuid())),
+  SHOPIFY_SERVER_PIXELS_APPROVED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   LEGACY_MERCHANT_AUTH_ENABLED: z
     .enum(['true', 'false'])
     .default('false')

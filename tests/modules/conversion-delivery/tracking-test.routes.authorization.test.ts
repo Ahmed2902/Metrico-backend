@@ -69,3 +69,15 @@ describe('tracking test route authorization', () => {
     expect(testDestination).toHaveBeenCalledOnce();
   });
 });
+
+describe('hidden recovery preview authorization', () => {
+  it('blocks non-admin store members', async () => {
+    await request(app('MEMBER')).get(`/stores/${storeId}/conversion-delivery/recovery-preview/readiness`).expect(403);
+  });
+  it('blocks requests outside store membership', async () => {
+    await request(app('OWNER', false)).get(`/stores/${storeId}/conversion-delivery/recovery-preview/readiness`).expect(404);
+  });
+  it.each(['OWNER', 'ADMIN'] as const)('does not expose the preview to %s while disabled', async role => {
+    await request(app(role)).get(`/stores/${storeId}/conversion-delivery/recovery-preview/readiness`).expect(404);
+  });
+});
