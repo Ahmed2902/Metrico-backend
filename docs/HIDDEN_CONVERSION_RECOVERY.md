@@ -9,6 +9,7 @@ This PR adds a disabled, store-allowlisted recovery upgrade and operator diagnos
 - The ordinary checkout-token path is unchanged when recovery is off. Paid-source routing, canonical purchase values, stable event keys, deduplication, retries, shadow mode and provider validation retain their existing boundaries.
 - Owner/admin-only, subscription-protected and rate-limited preview endpoints explain candidate eligibility, paid routing, destination availability, recorded delivery results and matching-field coverage. They never label API acceptance as actual platform matching or attribution.
 - A setup preflight checks existing Shopify scopes, pixel installation and destination configuration. An optional approved server-pixel status query is read-only. It does not create a pixel, change transport subscriptions or request scopes.
+- A hidden reconciliation report compares one fixed Shopify order cohort with its current-installation purchase queue records. It distinguishes distinct orders from per-destination records, API acceptance from matching, and missing queue records from proven tracking loss. It performs no provider calls or writes.
 
 ## Deliberately blocked dependency: complete browser blocking
 
@@ -38,6 +39,7 @@ The existing `CONVERSION_DELIVERY_ENABLED` and `SHOPIFY_ENHANCED_MATCHING_APPROV
 3. As an owner/admin with an active subscription, call:
    - `GET /v1/stores/:storeId/conversion-delivery/recovery-preview/readiness`
    - `GET /v1/stores/:storeId/conversion-delivery/recovery-preview/orders/:orderId`
+   - `GET /v1/stores/:storeId/conversion-delivery/recovery-preview/reconciliation`
 4. Reuse the existing destination connection-test and isolated development-store purchase-test endpoints to verify credentials and provider responses. Supply secrets only through the existing encrypted credential flow, never in URLs or logs. Do not turn off a merchant's other tracker without a reviewed deduplication/overlap plan.
 5. Once matching approval and permissions are confirmed, enable `CONVERSION_RECOVERY_V2_ENABLED` for that allowlisted pilot. Test normal browsing and a failed final purchase request with the earlier permitted cart receipt intact. Observe the same event key and one logical purchase per destination.
 6. Test withdrawal between capture and send, declined permission, expired receipts, reinstall generation changes, transient provider failures, forged/foreign proof and organic visits. Those cases must remain blocked or correctly retried; absence of evidence is not evidence of an ad blocker.
@@ -48,6 +50,10 @@ Rollback: set `CONVERSION_RECOVERY_V2_ENABLED=false` and `CONVERSION_RECOVERY_PR
 ## Measuring readiness
 
 Measure eligible Shopify purchases, candidates found, queued events, platform-accepted events, missing matching fields, rejected events, duplicates and delivery delay separately. Compare only the same order cohort and accounting definitions. An API acceptance response proves neither successful customer matching nor ad attribution; the preview marks those as `NOT_VERIFIED`.
+
+The reconciliation endpoint defaults to the last 24 hours. Optional ISO timestamps `from` and `to` select a half-open interval `[from, to)`, no longer than seven days and within the last 30 days. The cohort uses `processedAt` (falling back to `shopifyCreatedAt`) and includes only non-test orders from the current active installation. Reads share a repeatable-read database snapshot. At most 500 orders are selected, ordered by newest `shopifyCreatedAt` and then ID. `truncated: true` means every count refers to that sample, not the whole store. Inactive connections return `connected: false` and an empty cohort.
+
+`commerceRulesEligible` evaluates commerce rules without asserting consent, linkage or paid routing. Recorded cart/checkout links are not proof of current permission. Each provider reports distinct orders with/without a queue record and with an accepted request, plus delivery-record statuses, reason counts, matching-field coverage and average event-to-acceptance delay. Current-generation records for disabled destinations remain visible for audit. Multiple destinations can create multiple records per order; coverage uses prepared records as its denominator. Shadow records are separate from accepted/skipped records. Only non-test `PURCHASE` records for the selected orders and exact installation generation are counted. No raw errors, customer values, identifiers, hashes, order IDs or provider request IDs are returned. Use the per-order preview to investigate current eligibility; this aggregate report does not claim to identify ad blockers or actual platform attribution.
 
 Local regression coverage includes real isolated PostgreSQL queries through PGlite: earlier-visit recovery without a final browser event/session row, one logical queued purchase, declined/withdrawn permission, organic routing, foreign-store and reinstall rejection, and shadow mode. Unit tests additionally verify canonical signed receipt proof, protected-access sequencing, malformed/expired/foreign proof, disabled defaults and sanitized preflight outputs. No paid campaigns, customer stores, live conversion requests or production database writes are needed by these tests.
 

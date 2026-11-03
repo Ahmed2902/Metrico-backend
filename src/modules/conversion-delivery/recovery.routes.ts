@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { recoveryReconciliation } from './recovery-reconciliation.js';
 import {
   requireRecoveryPreview,
   purchaseRecoveryPreview,
@@ -14,6 +15,9 @@ recoveryPreviewRouter.use((req, _res, next) => {
 });
 recoveryPreviewRouter.get('/readiness', async (req, res) => {
   res.json(await recoveryReadiness(req.context.storeId!));
+});
+recoveryPreviewRouter.get('/reconciliation', async (req, res) => {
+  res.json(await recoveryReconciliation(req.context.storeId!, req.query));
 });
 recoveryPreviewRouter.get('/orders/:orderId', async (req, res) => {
   res.json(await purchaseRecoveryPreview(req.context.storeId!, z.uuid().parse(req.params.orderId)));
