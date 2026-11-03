@@ -8,6 +8,7 @@ import { deliveryDeadline } from './delivery-policy.js';
 import { ShopifyRepository } from '../shopify/shopify.repository.js';
 import { ShopifyApiService } from '../shopify/shared/shopify-api.service.js';
 import { ShopifyAuthService } from '../shopify/shared/shopify-auth.service.js';
+import { serverPixelTransportReadiness } from '../shopify/server-pixel/server-pixel-transport.service.js';
 
 const repository = new ShopifyRepository();
 const api = new ShopifyApiService(repository);
@@ -93,6 +94,7 @@ export async function recoveryReadiness(storeId: string) {
       fields: env.SHOPIFY_ENHANCED_MATCHING_FIELDS,
     },
     serverPixels: {
+      ...serverPixelTransportReadiness(storeId, connection?.installedAt),
       status: serverPixelStatus,
       missingScopes,
       ingestionReady: false,

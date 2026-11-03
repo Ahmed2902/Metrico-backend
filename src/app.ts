@@ -15,6 +15,8 @@ import {
 } from './middleware/rate-limit.middleware.js';
 import { requestPerformanceMiddleware } from './middleware/request-performance.middleware.js';
 import { router } from './routes.js';
+import { SERVER_PIXEL_PUSH_PATH } from './modules/shopify/server-pixel/server-pixel.config.js';
+import { serverPixelTransportRouter } from './modules/shopify/server-pixel/server-pixel-transport.routes.js';
 
 const RAW_BODY_WEBHOOK_PATHS = [
   '/v1/integrations/shopify/webhooks',
@@ -64,6 +66,10 @@ export function createApp() {
       return pixelCors(req, res, next);
     return applicationCors(req, res, next);
   });
+  // Authenticate the independent transport before reading a potential customer payload.
+  // Disabled/default requests return 404 before JSON decoding or any key/database access.
+  app.use(SERVER_PIXEL_PUSH_PATH, serverPixelTransportRouter);
+
   app.use('/v1', webhookRateLimit, pixelIngressRateLimit, apiRateLimit);
 
   // Shopify's strict web-pixel sandbox can use a simple text/plain POST without a CORS

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { z } from 'zod';
 import { assertShopifyProductionConfig } from './shopify-production.js';
+import { serverPixelBindingsSchema } from '../modules/shopify/server-pixel/server-pixel.config.js';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -13,6 +14,8 @@ const envSchema = z.object({
   CONVERSION_RECOVERY_PREVIEW_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   CONVERSION_RECOVERY_STORE_IDS: z.string().default('').transform(v => v.split(',').map(s => s.trim()).filter(Boolean)).pipe(z.array(z.uuid())),
   SHOPIFY_SERVER_PIXELS_APPROVED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  SHOPIFY_SERVER_PIXEL_TRANSPORT_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  SHOPIFY_SERVER_PIXEL_PUBSUB_BINDINGS: serverPixelBindingsSchema,
   LEGACY_MERCHANT_AUTH_ENABLED: z
     .enum(['true', 'false'])
     .default('false')

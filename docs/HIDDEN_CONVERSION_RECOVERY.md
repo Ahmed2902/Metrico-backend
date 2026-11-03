@@ -10,24 +10,28 @@ This PR adds a disabled, store-allowlisted recovery upgrade and operator diagnos
 - Owner/admin-only, subscription-protected and rate-limited preview endpoints explain candidate eligibility, paid routing, destination availability, recorded delivery results and matching-field coverage. They never label API acceptance as actual platform matching or attribution.
 - A setup preflight checks existing Shopify scopes, pixel installation and destination configuration. An optional approved server-pixel status query is read-only. It does not create a pixel, change transport subscriptions or request scopes.
 - A hidden reconciliation report compares one fixed Shopify order cohort with its current-installation purchase queue records. It distinguishes distinct orders from per-destination records, API acceptance from matching, and missing queue records from proven tracking loss. It performs no provider calls or writes.
+- A separately disabled Google Pub/Sub receiving boundary authenticates push identity before parsing potential customer data. Exact store/subscription/service-account/installation bindings, signed token claims, request limits and sanitized failure handling are implemented. It never acknowledges or forwards an unsupported event. See `SERVER_PIXEL_TRANSPORT.md` for its deliberately limited contract.
+- `npm run smoke:recovery` reads the hidden readiness, reconciliation and optional order-preview APIs and prints a sanitized pilot checklist. It never changes configuration or sends events. API reads cannot mark real-browser/provider validation complete.
 
 ## Deliberately blocked dependency: complete browser blocking
 
 The receipt upgrade still requires an earlier permitted storefront event. An order with no qualifying event remains excluded from marketing delivery. The backend must not infer advertising consent or a paid interaction from an order's existence.
 
-A real independent Shopify server-event ingest path is **not implemented by this PR**. Activation requires Shopify server-pixel approval, installed scopes, an authenticated EventBridge/PubSub transport and a verified event/consent payload contract. Publicly documented server-pixel configuration is not enough to invent that contract. The preflight always reports `ingestionReady: false` and `APPROVED_TRANSPORT_AND_EVENT_CONTRACT_REQUIRED`, even when Shopify reports a connected server pixel. This is an explicit blocker, not a placeholder that accepts unverified webhooks.
+A real independent Shopify server-event ingest path is **not implemented by this PR**. The authenticated Pub/Sub receiving boundary is implemented, but the approved Shopify event/consent parser, transactional inbox/deduplication and integration with delivery still require the verified source contract. Activation also requires Shopify approval, installed scopes and correctly configured cloud IAM. Publicly documented server-pixel configuration is not enough to invent that contract. The preflight always reports `ingestionReady: false` and `APPROVED_TRANSPORT_AND_EVENT_CONTRACT_REQUIRED`, even when Shopify reports a connected server pixel. A validated transport request receives a fixed 503 `SERVER_PIXEL_EVENT_CONTRACT_UNAVAILABLE`; it is never treated as advertising permission.
 
 Do not forward transactional order webhooks as if they independently authorized marketing data sharing. Do not change the public collector to accept a caller-supplied `server` or `trusted` marker. No fingerprinting, synthetic click IDs, automatic campaign changes or guaranteed tracking/ROAS claims are introduced.
 
 ## Defaults and review freeze
 
-All four settings are new and default off/empty:
+All new settings default off/empty:
 
 ```dotenv
 CONVERSION_RECOVERY_V2_ENABLED=false
 CONVERSION_RECOVERY_PREVIEW_ENABLED=false
 CONVERSION_RECOVERY_STORE_IDS=
 SHOPIFY_SERVER_PIXELS_APPROVED=false
+SHOPIFY_SERVER_PIXEL_TRANSPORT_ENABLED=false
+SHOPIFY_SERVER_PIXEL_PUBSUB_BINDINGS=[]
 ```
 
 The existing `CONVERSION_DELIVERY_ENABLED` and `SHOPIFY_ENHANCED_MATCHING_APPROVED` controls are unchanged. The new code does not turn either one on. The scope string and Shopify extension configuration are unchanged. No frontend PR is necessary: all preparation can be tested through backend APIs and local tests.
@@ -46,6 +50,8 @@ The existing `CONVERSION_DELIVERY_ENABLED` and `SHOPIFY_ENHANCED_MATCHING_APPROV
 7. Keep complete-blocker recovery unavailable until the independent transport and contract are implemented and tested with approved Shopify access. Only then change product claims or expose relevant merchant onboarding controls in a separate frontend release.
 
 Rollback: set `CONVERSION_RECOVERY_V2_ENABLED=false` and `CONVERSION_RECOVERY_PREVIEW_ENABLED=false`, or remove a store from the allowlist. Existing destination pause controls remain authoritative. Receipt expiry and permission checks are repeated, so a queued record does not establish a perpetual right to send.
+
+For transport rollback, set `SHOPIFY_SERVER_PIXEL_TRANSPORT_ENABLED=false` and pause/revert the cloud push subscription to pull. This PR never acknowledges unsupported messages. Pub/Sub retries are bounded by cloud retention/dead-letter configuration; a non-2xx response is not an indefinite storage guarantee. Do not connect production traffic while the event contract is unavailable.
 
 ## Measuring readiness
 
