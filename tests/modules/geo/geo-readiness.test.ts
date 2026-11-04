@@ -29,6 +29,7 @@ describe('AI referrer classification', () => {
     ['https://claude.ai/chat', null, 'Claude'],
     [null, 'chatgpt', 'ChatGPT'],
     ['https://www.google.com/search?q=mug', null, null],
+    [null, 'google_ai', null],
     ['https://fakechatgpt.com/', null, null],
     ['not a url', null, null],
   ])('classifies only explicit AI evidence %s', (referrerUrl, utmSource, expected) => {
