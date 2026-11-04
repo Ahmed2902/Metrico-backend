@@ -27,7 +27,7 @@ export async function geoOverview(storeId: string, days: number) {
       where: { storeId, startedAt: { gte: from, lte: to } },
       orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
       take: SESSION_LIMIT + 1,
-      select: { orderId: true, touches: { orderBy: { ordinal: 'asc' },
+      select: { orderId: true, touches: { orderBy: { ordinal: 'asc' }, take: 25,
         select: { referrerUrl: true, utmSource: true } } },
     }),
   ]);
@@ -82,7 +82,7 @@ export async function geoOverview(storeId: string, days: number) {
     referrals: {
       currency: store.currencyCode, total, bySource,
       truncated: sessionTruncated, sessionLimit: SESSION_LIMIT,
-      methodology: 'Distinct observed storefront sessions with a recognized AI referrer or explicit AI UTM source. Linked orders use Shopify order values in store currency, exclude tests/cancellations, and are counted once, not attributed causally.',
+      methodology: 'Distinct observed storefront sessions with a recognized AI referrer or explicit AI UTM source, using the first 25 recorded touches per session. Linked orders use Shopify order values in store currency, exclude tests/cancellations, and are counted once, not attributed causally.',
       limitations: [
         'Direct visits, unavailable referrers, app-to-browser transitions, and Google AI Overview traffic without an explicit AI source may not be identifiable.',
         'Order linking and tracking consent affect coverage. This is not a ranking or impression measurement.',
