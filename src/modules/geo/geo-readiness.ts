@@ -79,7 +79,7 @@ export function identifyAiReferral(touch: { referrerUrl: string | null; utmSourc
   const utm = (touch.utmSource ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   const values: Record<string, AiReferralSource> = {
     chatgpt: 'ChatGPT', openai: 'ChatGPT', perplexity: 'Perplexity',
-    gemini: 'Gemini', google_ai: 'Gemini', copilot: 'Copilot',
+    gemini: 'Gemini', copilot: 'Copilot',
     microsoft_copilot: 'Copilot', claude: 'Claude', poe: 'Other AI',
   };
   return values[utm] ?? null;
