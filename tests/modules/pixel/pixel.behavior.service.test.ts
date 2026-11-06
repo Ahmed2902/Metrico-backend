@@ -254,3 +254,15 @@ describe('PixelBehaviorService', () => {
     expect(result.methodology.interpretation).toContain('no causal attribution');
   });
 });
+
+it('continues a single-store rollup when its dirty session batch is full', async () => {
+  const repository = repositoryMock();
+  const now = new Date('2026-09-05T01:00:00Z');
+  vi.mocked(repository.findDirtyStoreIds).mockResolvedValue([storeId]);
+  vi.mocked(repository.getStoreContext).mockResolvedValue({ id: storeId, ianaTimezone: 'UTC' } as never);
+  const dirty = { id: 'session', startedAt: now, previousStartedAt: null, dirtyAt: now, visitorIds: [], anonymousVisitorId: null };
+  vi.mocked(repository.findDirtySessions).mockResolvedValue(Array.from({ length: 1000 }, (_, i) => ({ ...dirty, id: String(i) })) as never);
+  const service = new PixelBehaviorService(repository, () => now);
+  vi.spyOn(service, 'rebuildStoreDate').mockResolvedValue({ date: '', rows: 0 });
+  await expect(service.rollupDirtyStores()).resolves.toMatchObject({ storesRolled: 1, hasMore: true });
+});

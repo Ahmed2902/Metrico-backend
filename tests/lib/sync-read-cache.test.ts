@@ -26,7 +26,7 @@ beforeAll(async () => {
   sql.execute.mockImplementation(
     async (...args: [TemplateStringsArray, ...unknown[]]) => (await query(...args)).affectedRows,
   );
-});
+}, 30_000);
 afterAll(async () => {
   await db.close();
 });

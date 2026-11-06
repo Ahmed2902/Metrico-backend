@@ -6,7 +6,7 @@ import { billingService, type BillingService } from './billing.service.js';
 export class BillingReconciliationService {
   constructor(private readonly billing: BillingService = billingService) {}
 
-  async processDue(limit = 10, now = new Date()) {
+  async processDue(limit = 10, now = new Date(), afterStoreId?: string) {
     if (!env.SHOPIFY_APP_PRICING_ENABLED) return { selected: 0, succeeded: 0, failed: 0 };
 
     const staleBefore = new Date(
@@ -16,9 +16,10 @@ export class BillingReconciliationService {
       where: {
         provider: 'SHOPIFY',
         status: 'ACTIVE',
+        ...(afterStoreId ? { storeId: { gt: afterStoreId } } : {}),
         OR: [{ lastVerifiedAt: null }, { lastVerifiedAt: { lte: staleBefore } }],
       },
-      orderBy: [{ lastVerifiedAt: 'asc' }, { updatedAt: 'asc' }],
+      orderBy: afterStoreId === undefined ? [{ lastVerifiedAt: 'asc' }, { updatedAt: 'asc' }] : [{ storeId: 'asc' }],
       take: limit,
       select: { storeId: true },
     });
@@ -41,8 +42,29 @@ export class BillingReconciliationService {
       }
     }
 
-    return { selected: subscriptions.length, succeeded, failed };
+    return { selected: subscriptions.length, succeeded, failed,
+      ...(afterStoreId !== undefined ? { lastStoreId: subscriptions.at(-1)?.storeId } : {}),
+    };
   }
+
+  async processAllDue(limit = 10, now = new Date()) {
+    let cursor = '';
+    const total = { selected: 0, succeeded: 0, failed: 0 };
+    for (;;) {
+      const batch = await this.processDue(limit, now, cursor);
+      total.selected += batch.selected;
+      total.succeeded += batch.succeeded;
+      total.failed += batch.failed;
+      // Stable Store IDs let the daily sweep advance past failed subscriptions too, instead of
+      // repeatedly selecting the same failing page or stopping after the first ten stores.
+      const last = 'lastStoreId' in batch ? batch.lastStoreId : undefined;
+      if (batch.selected < limit || !last) break;
+      cursor = last;
+    }
+    return total;
+  }
+
 }
 
 export const billingReconciliationService = new BillingReconciliationService();
+

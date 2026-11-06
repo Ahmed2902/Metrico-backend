@@ -340,6 +340,7 @@ export class PixelBehaviorService {
     let storesRolled = 0;
     let datesRebuilt = 0;
     let failed = 0;
+    let hasMore = false;
 
     for (const storeId of storeIds) {
       try {
@@ -361,6 +362,7 @@ export class PixelBehaviorService {
             datesRebuilt += 1;
           }
           await this.repository.acknowledgeSessions(storeId, dirty, acknowledgedAt);
+          if (dirty.length === DIRTY_SESSION_BATCH) hasMore = true;
           const watermark = dirty.reduce(
             (latest, row) => (row.dirtyAt > latest ? row.dirtyAt : latest),
             dirty[0]!.dirtyAt,
@@ -375,7 +377,7 @@ export class PixelBehaviorService {
       }
     }
 
-    return { selectedStores: storeIds.length, storesRolled, datesRebuilt, failed };
+    return { selectedStores: storeIds.length, storesRolled, datesRebuilt, failed, hasMore };
   }
 
   async rebuildStoreDate(storeId: string, timeZone: string, date: string) {
@@ -644,3 +646,4 @@ export class PixelBehaviorService {
 }
 
 export const pixelBehaviorService = new PixelBehaviorService();
+

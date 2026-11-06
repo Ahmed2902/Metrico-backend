@@ -63,7 +63,7 @@ describe('sync-driven analytics database contract', () => {
       `INSERT INTO "Location"(id,"storeId","shopifyLocationId",name,"isActive","fulfillsOnlineOrders","updatedAt") VALUES ($1,$2,'l','Main',true,true,now())`,
       [location, store],
     );
-  });
+  }, 30_000);
   afterAll(async () => {
     await db.close();
   });

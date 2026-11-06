@@ -312,3 +312,16 @@ describe('ConversionDeliveryService worker billing enforcement', () => {
     expect(repo.markDelivered).not.toHaveBeenCalled();
   });
 });
+
+
+it('wraps the purchase cursor within the notification that concerns an earlier UUID', async () => {
+  const repo = repository({ destinations: [destination('META', 'meta-destination')] });
+  const later = candidate();
+  const earlier = candidate({ orderId: '00000000-0000-0000-0000-000000000002', shopifyOrderId: 'gid://shopify/Order/1002' });
+  repo.findPurchaseCandidates.mockResolvedValueOnce([later]).mockResolvedValueOnce([]).mockResolvedValueOnce([earlier]);
+  const service = new ConversionDeliveryService(repo as never, () => now, billing() as never);
+  await service.enqueuePurchases();
+  await expect(service.enqueuePurchases()).resolves.toMatchObject({ candidates: 1, enqueued: 1 });
+  expect(repo.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ sourceOrderId: earlier.orderId }));
+  expect(repo.findPurchaseCandidates).toHaveBeenCalledTimes(3);
+});

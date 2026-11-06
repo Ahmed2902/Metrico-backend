@@ -25,7 +25,7 @@ const workers = new WorkSignals(
     tiktokWebhook: async () => (await tiktokWebhookService.processDue()).claimed > 0,
     authEmail: async () => (await authEmailDeliveryService.processDue(20)).claimed > 0,
     billing: async () => {
-      await billingReconciliationService.processDue(10);
+      await billingReconciliationService.processAllDue(10);
     },
     reconciliation: async () => (await reconciliationService.processDue(10)).claimed > 0,
     advertising: async () => (await advertisingReconciliationService.processDue(2)).claimed > 0,
@@ -49,12 +49,14 @@ const workers = new WorkSignals(
     pixelBehavior: async () => {
       const result = await pixelBehaviorService.rollupDirtyStores(10);
       const repaired = await pixelRollupStateRepair.repairBehavior(10);
-      return result.storesRolled >= 10 || repaired >= 10;
+      if (result.failed) throw new Error('Storefront rollup needs retry');
+      return result.hasMore || result.storesRolled >= 10 || repaired >= 10;
     },
     pixelAttribution: async () => {
       const result = await pixelAttributionService.rollupDirtyStores(10);
       const repaired = await pixelRollupStateRepair.repairAttribution(10);
-      return result.storesRolled >= 10 || repaired >= 10;
+      if (result.failed) throw new Error('Storefront rollup needs retry');
+      return result.hasMore || result.storesRolled >= 10 || repaired >= 10;
     },
     retention: async () => {
       await pixelService.cleanupExpiredEvents();
