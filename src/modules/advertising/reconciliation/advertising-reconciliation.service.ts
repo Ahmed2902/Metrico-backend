@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type {
   AdvertisingProvider,
   AdvertisingReconciliationState,
@@ -17,14 +17,11 @@ import { tiktokService, type TikTokService } from '../../tiktok/tiktok.service.j
 import { AdvertisingReconciliationRepository } from './advertising-reconciliation.repository.js';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-const CATALOG_INTERVAL_MS = 72 * 60 * 60 * 1_000;
-const DAILY_JITTER_MS = 60 * 60 * 1_000;
-const CATALOG_JITTER_MS = 2 * 60 * 60 * 1_000;
+const CATALOG_INTERVAL_MS = DAY_MS;
 const MANUAL_COOLDOWN_MS = 5 * 60 * 1_000;
-const URGENT_DEBOUNCE_MS = 60 * 1_000;
 const CLAIM_STALE_MS = 60 * 60 * 1_000;
 const ENSURE_INTERVAL_MS = 10 * 60 * 1_000;
-const BACKOFF_MS = [15 * 60 * 1_000, 60 * 60 * 1_000, 4 * 60 * 60 * 1_000] as const;
+const BACKOFF_MS = [DAY_MS, DAY_MS, DAY_MS] as const;
 
 const BILLING_SKIP_CODES = new Set([
   'SUBSCRIPTION_REQUIRED',
@@ -59,28 +56,16 @@ function isReauthError(error: unknown) {
   return code.includes('REAUTH') || code.includes('TOKEN_EXPIRED') || code.includes('OAUTH');
 }
 
-function stableJitter(storeId: string, provider: AdvertisingProvider, purpose: string, maxMs: number) {
-  if (maxMs <= 0) return 0;
-  const digest = createHash('sha256').update(`${storeId}:${provider}:${purpose}`).digest();
-  return digest.readUInt32BE(0) % maxMs;
-}
-
-function initialDaily(storeId: string, provider: AdvertisingProvider, now: Date) {
-  return new Date(
-    now.getTime() + DAY_MS + stableJitter(storeId, provider, 'daily', DAILY_JITTER_MS),
-  );
+function initialDaily(_storeId: string, _provider: AdvertisingProvider, now: Date) {
+  return new Date(now.getTime());
 }
 
 function nextDaily(now: Date) {
   return new Date(now.getTime() + DAY_MS);
 }
 
-function initialCatalog(storeId: string, provider: AdvertisingProvider, now: Date) {
-  return new Date(
-    now.getTime() +
-      CATALOG_INTERVAL_MS +
-      stableJitter(storeId, provider, 'catalog', CATALOG_JITTER_MS),
-  );
+function initialCatalog(_storeId: string, _provider: AdvertisingProvider, now: Date) {
+  return new Date(now);
 }
 
 function nextCatalog(now: Date) {
@@ -226,7 +211,11 @@ export class AdvertisingReconciliationService {
 
     const result = await this.repository.requestManual(storeId, provider, now, MANUAL_COOLDOWN_MS);
     if (result.kind === 'MISSING') {
-      throw new AppError('Advertising reconciliation state is unavailable', 503, 'AD_SYNC_STATE_MISSING');
+      throw new AppError(
+        'Advertising reconciliation state is unavailable',
+        503,
+        'AD_SYNC_STATE_MISSING',
+      );
     }
     if (result.kind === 'COOLDOWN') {
       return {
@@ -244,27 +233,14 @@ export class AdvertisingReconciliationService {
     };
   }
 
-  async markTikTokUrgent(storeId: string, kinds: string[]) {
-    const connection = await this.repository.connectionSnapshot(storeId, 'TIKTOK');
-    if (connection.status !== 'ACTIVE' || !connection.configured) return null;
-    const now = this.now();
-    await this.repository.ensureState({
-      storeId,
-      provider: 'TIKTOK',
-      nextDailyAt: initialDaily(storeId, 'TIKTOK', now),
-      nextCatalogAt: connection.catalogConfigured ? initialCatalog(storeId, 'TIKTOK', now) : null,
-      connectionUpdatedAt: connection.updatedAt,
-    });
-    return this.repository.markUrgent(
-      storeId,
-      'TIKTOK',
-      kinds,
-      new Date(now.getTime() + URGENT_DEBOUNCE_MS),
-    );
+  async markTikTokUrgent(_storeId: string, _kinds: string[]) {
+    // Provider notifications never trigger an additional report import. Reporting is refreshed
+    // on connection, explicit Sync, or the existing 24-hour reconciliation schedule only.
+    return null;
   }
 
   async processDue(limit = 2) {
-    await this.ensureSchedules();
+    await this.ensureSchedules(true);
     const now = this.now();
     const claimToken = randomUUID();
     const states = await this.repository.claimDue(
@@ -318,7 +294,9 @@ export class AdvertisingReconciliationService {
         id: state.id,
         claimToken,
         now: completedAt,
-        ...(result.dailyRan || state.manualRequestedAt ? { nextDailyAt: nextDaily(completedAt) } : {}),
+        ...(result.dailyRan || state.manualRequestedAt
+          ? { nextDailyAt: nextDaily(completedAt) }
+          : {}),
         ...(result.catalogRan ? { nextCatalogAt: nextCatalog(completedAt) } : {}),
         clearManual: state.manualRequestedAt !== null,
         clearUrgent: result.urgentRan,
@@ -341,26 +319,19 @@ export class AdvertisingReconciliationService {
     now: Date,
   ): Promise<ReconciliationResult> {
     const manual = state.manualRequestedAt !== null;
-    const urgentDue = state.urgentAt !== null && state.urgentAt <= now;
     const dailyDue = state.nextDailyAt !== null && state.nextDailyAt <= now;
     const catalogDue = state.nextCatalogAt !== null && state.nextCatalogAt <= now;
-    const urgentKinds = new Set(state.urgentKinds);
 
     const runDaily = manual || dailyDue;
-    const runCatalog =
-      catalogConfigured &&
-      (manual || catalogDue || (urgentDue && urgentKinds.has('CATALOG')));
+    const runCatalog = catalogConfigured && (manual || dailyDue || catalogDue);
 
     if (state.provider === 'META') {
       if (runDaily) await this.meta.syncInsights(state.storeId);
       if (runCatalog) await this.meta.syncCatalogs(state.storeId);
     } else if (state.provider === 'TIKTOK') {
-      const hierarchy = runDaily || (urgentDue && urgentKinds.has('HIERARCHY'));
-      const insights = runDaily || (urgentDue && urgentKinds.has('INSIGHTS'));
-      if (hierarchy) await this.tiktok.syncAdsHierarchy(state.storeId);
-      if (insights) {
-        if (urgentDue && !runDaily) await this.tiktok.syncInsights(state.storeId, 2);
-        else await this.tiktok.syncInsights(state.storeId);
+      if (runDaily) {
+        await this.tiktok.syncAdsHierarchy(state.storeId);
+        await this.tiktok.syncInsights(state.storeId);
       }
       if (runCatalog) await this.tiktok.syncCatalogs(state.storeId);
     } else if (runDaily) {
@@ -372,7 +343,7 @@ export class AdvertisingReconciliationService {
     return {
       dailyRan: runDaily,
       catalogRan: runCatalog,
-      urgentRan: urgentDue,
+      urgentRan: false,
     };
   }
 

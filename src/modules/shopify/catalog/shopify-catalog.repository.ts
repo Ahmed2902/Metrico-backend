@@ -1,3 +1,4 @@
+import { readStoreDataRevision } from '../../../lib/source-data-revision.js';
 import { prisma } from '../../../lib/prisma.js';
 import { enqueueCommerceEntityPixelRepairs } from '../../pixel/pixel-source-invalidation.js';
 import type { ShopifyCollection, ShopifyProduct, ShopifyVariant } from '../shopify.schema.js';
@@ -24,8 +25,9 @@ export class ShopifyCatalogRepository {
 
     const ids = products.map((product) => product.id);
     await prisma.$transaction(async (tx) => {
+      const previousRevision = await readStoreDataRevision(storeId, tx);
       await bulkUpsertProducts(tx, storeId, products);
-      await enqueueCommerceEntityPixelRepairs(storeId, tx, { productIds: ids });
+      if (await readStoreDataRevision(storeId, tx) !== previousRevision) await enqueueCommerceEntityPixelRepairs(storeId, tx, { productIds: ids });
     }, CATALOG_TRANSACTION_OPTIONS);
   }
 
@@ -34,6 +36,7 @@ export class ShopifyCatalogRepository {
 
     const variantExternalIds = variants.map((variant) => variant.id);
     const persisted = await prisma.$transaction(async (tx) => {
+      const previousRevision = await readStoreDataRevision(storeId, tx);
       const productExternalIds = [...new Set(variants.map((variant) => variant.product.id))];
       const products = await tx.product.findMany({
         where: { storeId, shopifyProductId: { in: productExternalIds }, deletedAt: null },
@@ -50,7 +53,7 @@ export class ShopifyCatalogRepository {
         select: { id: true, shopifyVariantId: true },
       });
       if (persistedVariants.length !== variants.length) {
-        await enqueueCommerceEntityPixelRepairs(storeId, tx, { variantIds: variantExternalIds });
+        if (await readStoreDataRevision(storeId, tx) !== previousRevision) await enqueueCommerceEntityPixelRepairs(storeId, tx, { variantIds: variantExternalIds });
         return false;
       }
 
@@ -79,7 +82,7 @@ export class ShopifyCatalogRepository {
         where: { storeId, variantId: { in: persistedIds }, deletedAt: null },
       });
 
-      await enqueueCommerceEntityPixelRepairs(storeId, tx, { variantIds: variantExternalIds });
+      if (await readStoreDataRevision(storeId, tx) !== previousRevision) await enqueueCommerceEntityPixelRepairs(storeId, tx, { variantIds: variantExternalIds });
       return inventoryItemCount === persistedIds.length;
     }, CATALOG_TRANSACTION_OPTIONS);
 
@@ -158,8 +161,9 @@ export class ShopifyCatalogRepository {
     const collectionIds = collections.map((collection) => collection.id);
 
     await prisma.$transaction(async (tx) => {
+      const previousRevision = await readStoreDataRevision(storeId, tx);
       await bulkUpsertCollections(tx, storeId, collections);
-      await enqueueCommerceEntityPixelRepairs(storeId, tx, { collectionIds });
+      if (await readStoreDataRevision(storeId, tx) !== previousRevision) await enqueueCommerceEntityPixelRepairs(storeId, tx, { collectionIds });
     }, CATALOG_TRANSACTION_OPTIONS);
   }
 
@@ -169,6 +173,7 @@ export class ShopifyCatalogRepository {
     shopifyProductIds: string[],
   ): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
+      const previousRevision = await readStoreDataRevision(storeId, tx);
       const [collection, products] = await Promise.all([
         tx.collection.findUnique({
           where: { storeId_shopifyCollectionId: { storeId, shopifyCollectionId } },
@@ -184,6 +189,13 @@ export class ShopifyCatalogRepository {
       if (!collection) return false;
       if (products.length !== new Set(shopifyProductIds).size) return false;
 
+      const current = await tx.productCollection.findMany({
+        where: { collectionId: collection.id }, select: { productId: true, position: true },
+      });
+      const productById = new Map(products.map(product => [product.shopifyProductId, product.id]));
+      if (current.length === shopifyProductIds.length && shopifyProductIds.every((externalId, index) =>
+        current.some(row => row.productId === productById.get(externalId) && row.position === index + 1))) return true;
+
       await tx.productCollection.deleteMany({ where: { collectionId: collection.id } });
       if (products.length > 0) {
         const productByExternalId = new Map(
@@ -198,7 +210,7 @@ export class ShopifyCatalogRepository {
           skipDuplicates: true,
         });
       }
-      await enqueueCommerceEntityPixelRepairs(storeId, tx, {
+      if (await readStoreDataRevision(storeId, tx) !== previousRevision) await enqueueCommerceEntityPixelRepairs(storeId, tx, {
         collectionIds: [shopifyCollectionId],
       });
       return true;
@@ -211,6 +223,7 @@ export class ShopifyCatalogRepository {
     activeShopifyVariantIds: string[],
   ): Promise<{ products: number; variants: number }> {
     return prisma.$transaction(async (tx) => {
+      const previousRevision = await readStoreDataRevision(storeId, tx);
       const now = new Date();
       const [missingVariants, missingProducts] = await Promise.all([
         tx.productVariant.findMany({
@@ -253,7 +266,7 @@ export class ShopifyCatalogRepository {
         });
       }
 
-      await enqueueCommerceEntityPixelRepairs(storeId, tx, {
+      if (await readStoreDataRevision(storeId, tx) !== previousRevision) await enqueueCommerceEntityPixelRepairs(storeId, tx, {
         productIds: missingProducts.map((product) => product.shopifyProductId),
         variantIds: missingVariants.map((variant) => variant.shopifyVariantId),
       });
@@ -263,6 +276,7 @@ export class ShopifyCatalogRepository {
 
   async markMissingCollectionsDeleted(storeId: string, activeIds: string[]): Promise<number> {
     return prisma.$transaction(async (tx) => {
+      const previousRevision = await readStoreDataRevision(storeId, tx);
       const missing = await tx.collection.findMany({
         where: {
           storeId,
@@ -277,7 +291,7 @@ export class ShopifyCatalogRepository {
         where: { id: { in: missing.map((collection) => collection.id) } },
         data: { deletedAt: new Date() },
       });
-      await enqueueCommerceEntityPixelRepairs(storeId, tx, {
+      if (await readStoreDataRevision(storeId, tx) !== previousRevision) await enqueueCommerceEntityPixelRepairs(storeId, tx, {
         collectionIds: missing.map((collection) => collection.shopifyCollectionId),
       });
       return missing.length;
@@ -292,3 +306,4 @@ export class ShopifyCatalogRepository {
     );
   }
 }
+

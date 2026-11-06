@@ -1,3 +1,4 @@
+import { readStoreDataRevision } from '../../../lib/source-data-revision.js';
 import { AppError } from '../../../errors/app-error.js';
 import { z } from 'zod';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
@@ -188,13 +189,18 @@ export class ShopifyWebhookService {
       apiVersion: connection.apiVersion,
     };
 
+    const previousRevision = await readStoreDataRevision(context.storeId);
     const handled = await this.dispatch(delivery.id, delivery.topic, delivery.payload, context);
     if (handled) {
       await this.repository.markProcessed(delivery.id);
       // A normal webhook mutates commerce/inventory/catalog facts directly. Bulk completion is the
       // exception: completeSyncRun already advances the Store generation after the backfill commit,
       // so avoid paying for a second pair of Redis generation bumps here.
-      if (delivery.topic !== 'bulk_operations/finish') {
+      if (delivery.topic !== 'bulk_operations/finish' && await readStoreDataRevision(context.storeId) !== previousRevision) {
+        if (delivery.topic.startsWith('products/')) {
+          const resource = shopifyResourceWebhookSchema.parse(delivery.payload);
+          await this.catalogService.invalidatePixelResolution(context.storeId, shopifyGid('Product', resource.admin_graphql_api_id ?? resource.id));
+        }
         await invalidateStoreDecisionCaches(context.storeId);
       }
     } else {
@@ -223,7 +229,6 @@ export class ShopifyWebhookService {
             reconciled.variantIds,
           );
         }
-        await this.catalogService.invalidatePixelResolution(context.storeId, productId);
         return true;
       }
 
@@ -231,7 +236,6 @@ export class ShopifyWebhookService {
         const resource = shopifyResourceWebhookSchema.parse(payload);
         const productId = shopifyGid('Product', resource.admin_graphql_api_id ?? resource.id);
         await this.repository.markProductDeleted(context.storeId, productId);
-        await this.catalogService.invalidatePixelResolution(context.storeId, productId);
         return true;
       }
 
@@ -382,3 +386,4 @@ export class ShopifyWebhookService {
     });
   }
 }
+

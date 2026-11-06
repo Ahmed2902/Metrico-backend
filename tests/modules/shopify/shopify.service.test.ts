@@ -559,3 +559,17 @@ describe('Shopify OAuth history bootstrap', () => {
     expect(historySpy).not.toHaveBeenCalled();
   });
 });
+
+
+it('includes incremental order/refund reconciliation when the merchant uses Sync', async () => {
+  const lastSyncedAt = new Date('2026-11-05T10:00:00Z');
+  const { service } = buildService({ scopes: ['read_products','read_inventory','read_locations','read_orders'], lastSyncedAt });
+  stubFullCatalogInventorySync();
+  const reconcile = vi.spyOn(service['orderService'], 'reconcileUpdatedOrders').mockResolvedValue({
+    recordsRead: 2, recordsWritten: 2, ordersScanned: 1,
+    breakdown: { orders: 1, lineItems: 1, refunds: 0, refundLineItems: 0 },
+  });
+  const result = await service.syncCatalogAndInventory(storeId);
+  expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({ storeId }), lastSyncedAt);
+  expect(result.recordsRead).toBe(8);
+});

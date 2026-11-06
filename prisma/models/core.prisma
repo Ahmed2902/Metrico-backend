@@ -181,6 +181,8 @@ model StoreSubscription {
 }
 
 model Store {
+  dataRevision StoreDataRevision?
+  analyticsReadCaches AnalyticsReadCache[]
   commerceEvaluations          CommerceEvaluation[]
   commerceBriefs               CommerceBrief[]
   conversionDispatchBudgets    ConversionDispatchBudget[]
@@ -241,3 +243,4 @@ model Store {
   storefrontAttributionRollup     StorefrontAttributionRollupState?
   recommendationLifecycles        RecommendationLifecycle[]
 }
+

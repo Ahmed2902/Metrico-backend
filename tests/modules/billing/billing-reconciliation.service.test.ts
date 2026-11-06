@@ -87,3 +87,14 @@ describe('BillingReconciliationService', () => {
     expect(billing.refreshFromShopify).toHaveBeenCalledTimes(2);
   });
 });
+
+
+it('drains a daily sweep past failed merchants without revisiting the same page', async () => {
+  vi.clearAllMocks();
+  subscriptionRepository.findMany.mockResolvedValueOnce([{ storeId: firstStoreId }, { storeId: secondStoreId }])
+    .mockResolvedValueOnce([{ storeId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }]);
+  const billing = { refreshFromShopify: vi.fn().mockRejectedValueOnce(new Error('temporary failure')).mockResolvedValue({}) };
+  await expect(new BillingReconciliationService(billing as never).processAllDue(2)).resolves.toEqual({ selected: 3, succeeded: 2, failed: 1 });
+  expect(subscriptionRepository.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ storeId: { gt: secondStoreId } }), orderBy: [{ storeId: 'asc' }] }));
+  expect(billing.refreshFromShopify).toHaveBeenCalledTimes(3);
+});

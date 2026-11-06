@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IntegrationService } from '../../../src/modules/integrations/integration.service.js';
 import type { ShopifyCatalogService } from '../../../src/modules/shopify/catalog/shopify-catalog.service.js';
 import type { ShopifyInventoryService } from '../../../src/modules/shopify/inventory/shopify-inventory.service.js';
@@ -7,6 +7,13 @@ import type { ShopifyOrderService } from '../../../src/modules/shopify/order/sho
 import type { ShopifyAuthService } from '../../../src/modules/shopify/shared/shopify-auth.service.js';
 import type { ShopifyWebhookRepository } from '../../../src/modules/shopify/webhook/shopify-webhook.repository.js';
 import { ShopifyWebhookService } from '../../../src/modules/shopify/webhook/shopify-webhook.service.js';
+
+const revision = vi.hoisted(() => ({ value: 0, read: vi.fn() }));
+vi.mock('../../../src/lib/source-data-revision.js', () => ({ readStoreDataRevision: revision.read }));
+beforeEach(() => {
+  revision.value = 0;
+  revision.read.mockReset().mockImplementation(async () => BigInt(revision.value++));
+});
 
 const connectionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -300,4 +307,13 @@ describe('Scope webhook installation generation', () => {
       expect(repository.markProcessed).not.toHaveBeenCalled();
     }
   });
+});
+
+
+it('reuses existing analytics for an unchanged product webhook', async () => {
+  revision.read.mockResolvedValue(0n);
+  const { service, catalogService } = buildService();
+  await expect(service.processDueDeliveries()).resolves.toEqual({ claimed: 1, processed: 1 });
+  expect(catalogService.reconcileProduct).toHaveBeenCalledTimes(1);
+  expect(catalogService.invalidatePixelResolution).not.toHaveBeenCalled();
 });

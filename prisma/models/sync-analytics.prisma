@@ -1,0 +1,21 @@
+model StoreDataRevision {
+  storeId String @id @db.Uuid
+  revision BigInt @default(0)
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+model AnalyticsReadCache {
+  storeId String @db.Uuid
+  namespace String
+  keyHash String
+  revision BigInt
+  payload Json
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  @@id([storeId, namespace, keyHash])
+}
+
+model WorkerSignal {
+  name String @id
+  dueAt DateTime
+  @@index([dueAt])
+}

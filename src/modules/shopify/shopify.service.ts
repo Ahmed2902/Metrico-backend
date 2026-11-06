@@ -440,10 +440,25 @@ export class ShopifyService {
     try {
       const { connection, syncContextBase } = await this.loadSyncTarget(storeId);
       const syncContext: ShopifySyncContext = { ...syncContextBase, syncRunId };
-      const result = await this.syncCatalogInventorySnapshot(
+      const base = await this.syncCatalogInventorySnapshot(
         syncContext,
         connection.lastSyncedAt ? 'MANUAL_RECONCILIATION' : 'INITIAL_SYNC',
       );
+
+      // The existing Sync button also reconciles changed orders/refunds into the saved dataset.
+      // It does not start another historical backfill or wait for the next daily import.
+      const commerce = this.canReadOrders(connection.scopes)
+        ? await this.orderService.reconcileUpdatedOrders(syncContext,
+            connection.lastSyncedAt ?? new Date(Date.now() - FALLBACK_RECONCILIATION_LOOKBACK_MS))
+        : null;
+      const result = commerce ? {
+        ...base,
+        recordsRead: base.recordsRead + commerce.recordsRead,
+        recordsWritten: base.recordsWritten + commerce.recordsWritten,
+        breakdown: { ...base.breakdown, ordersScanned: commerce.ordersScanned,
+          orders: commerce.breakdown.orders, orderLineItems: commerce.breakdown.lineItems,
+          refunds: commerce.breakdown.refunds, refundLineItems: commerce.breakdown.refundLineItems },
+      } : base;
 
       if (leaseToken && leaseWasLost()) {
         throw new AppError('Manual Shopify sync lease was lost', 409, 'SYNC_LEASE_LOST');
@@ -590,3 +605,4 @@ export const shopifyService = new ShopifyService(
   new ShopifyOrderRepository(),
   new ShopifyWebhookRepository(),
 );
+

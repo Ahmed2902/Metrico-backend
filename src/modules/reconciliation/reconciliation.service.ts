@@ -3,7 +3,7 @@ import { shopifyService, type ShopifyService } from '../shopify/shopify.service.
 import { ReconciliationRepository } from './reconciliation.repository.js';
 
 const CLAIM_STALE_MS = 30 * 60_000;
-const FAILURE_RETRY_MS = 15 * 60_000;
+const FAILURE_RETRY_MS = 24 * 60 * 60_000;
 
 export class ReconciliationService {
   constructor(

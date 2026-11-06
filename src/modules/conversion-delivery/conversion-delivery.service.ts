@@ -119,7 +119,7 @@ export class ConversionDeliveryService {
 
   async enqueuePurchases(limit = 500) {
     const bounded = Math.min(Math.max(1, Math.trunc(limit)), MAX_ENQUEUE_BATCH);
-    const [destinations, candidates] = await Promise.all([
+    const [destinations, initialCandidates] = await Promise.all([
       this.repository.activeDestinations(),
       this.repository.findPurchaseCandidates(
         bounded,
@@ -130,8 +130,14 @@ export class ConversionDeliveryService {
       ),
     ]);
 
-    if (!candidates.length && this.purchaseCursor) this.purchaseCursor = undefined;
-    else if (candidates.length) this.purchaseCursor = candidates.at(-1)!.orderId;
+    let candidates = initialCandidates;
+    if (!candidates.length && this.purchaseCursor) {
+      this.purchaseCursor = undefined;
+      // A notification may concern a UUID below the previous cursor. Complete the wrap now;
+      // there is deliberately no idle polling tick to come back and discover that purchase.
+      candidates = await this.repository.findPurchaseCandidates(bounded, undefined, false, undefined, undefined);
+    }
+    if (candidates.length) this.purchaseCursor = candidates.at(-1)!.orderId;
 
     const destinationsByStore = new Map<string, typeof destinations>();
     for (const destination of destinations) {
@@ -584,3 +590,4 @@ export class ConversionDeliveryService {
 }
 
 export const conversionDeliveryService = new ConversionDeliveryService();
+

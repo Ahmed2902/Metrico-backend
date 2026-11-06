@@ -1,3 +1,4 @@
+import { appendInventorySnapshots } from '../shared/shopify-inventory-write.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { ShopifyInventoryLevel, ShopifyLocation } from '../shopify.schema.js';
@@ -157,17 +158,13 @@ export class ShopifyInventoryRepository {
         reconciledAt,
       );
 
-      await tx.inventorySnapshot.createMany({
-        data: rows.map((row) => ({
-          inventoryItemId: row.inventoryItemId,
-          locationId: row.locationId,
-          ...row.quantities,
-          observedAt: row.observedAt,
-          source,
-        })),
-      });
+      await appendInventorySnapshots(tx, rows.map(row => ({
+        inventoryItemId: row.inventoryItemId, locationId: row.locationId,
+        ...row.quantities, observedAt: row.observedAt,
+      })), source);
     });
 
     return true;
   }
 }
+

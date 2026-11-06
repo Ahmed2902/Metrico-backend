@@ -1,7 +1,8 @@
 import { isDemoData } from '../../lib/data-mode.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../errors/app-error.js';
+import { SyncReadCache } from '../../lib/sync-read-cache.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../intelligence/intelligence.dates.js';
 import {
   analyzeCommerce,
@@ -46,6 +47,7 @@ const number = (value: unknown) =>
 
 export class CommerceService {
   private ranges = new Map<string, { snapshot: CommerceSnapshot; expiresAt: number }>();
+  private readonly rangeReads = new SyncReadCache('commerce:ranges:v1');
   private pending = new Map<string, Promise<CommerceSnapshot>>();
 
   async context(storeId: string) {
@@ -65,12 +67,11 @@ export class CommerceService {
     return store;
   }
 
-  async read(storeId: string, days = 7, fresh = false) {
+  async read(storeId: string, days = 7, _fresh = false) {
     const stored = await prisma.commerceEvaluation.findUnique({
       where: { storeId_days: { storeId, days } },
     });
-    if (!fresh && stored?.snapshot && stored.nextRefreshAt > new Date())
-      return stored.snapshot as unknown as CommerceSnapshot;
+    if (stored?.snapshot) return stored.snapshot as unknown as CommerceSnapshot;
     const key = `${isDemoData() ? 'demo' : 'live'}:${storeId}:${days}`;
     const existing = this.pending.get(key);
     if (existing) return existing;
@@ -89,7 +90,7 @@ export class CommerceService {
           data: {
             snapshot: asJson(snapshot),
             claimedAt: null,
-            nextRefreshAt: new Date(Date.now() + 15 * 60_000),
+            nextRefreshAt: new Date('9999-01-01T00:00:00Z'),
           },
         });
         if (saved.count) return snapshot;
@@ -295,38 +296,30 @@ export class CommerceService {
       const inventoryIds = rows.flatMap((r) =>
         r.inventoryItem && !r.inventoryItem.deletedAt ? [r.inventoryItem.id] : [],
       );
+      // Aggregate at the database: one compact result per item, never tens of thousands of
+      // raw history rows over the Supabase connection. Match store-local calendar boundaries.
       const observations = inventoryIds.length
-        ? await prisma.inventorySnapshot.findMany({
-            where: {
-              inventoryItemId: { in: inventoryIds },
-              createdAt: { gte: startOfStoreDate(addDateDays(today, -29), store.ianaTimezone) },
-              location: { isActive: true, deletedAt: null, fulfillsOnlineOrders: true },
-            },
-            select: { inventoryItemId: true, locationId: true, available: true, createdAt: true },
-            orderBy: { createdAt: 'asc' },
-            take: 100_001,
-          })
+        ? await prisma.$queryRaw<
+            {
+              inventoryItemId: string;
+              since: Date;
+              historyDays: bigint;
+              inStockDays: bigint;
+            }[]
+          >(Prisma.sql`
+            SELECT s."inventoryItemId", MIN(s."createdAt") AS since,
+              COUNT(DISTINCT (s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${store.ianaTimezone})::date) AS "historyDays",
+              COUNT(DISTINCT (s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${store.ianaTimezone})::date)
+                FILTER (WHERE s.available > 0) AS "inStockDays"
+            FROM "InventorySnapshot" s JOIN "Location" l ON l.id = s."locationId"
+            WHERE s."inventoryItemId" IN (${Prisma.join(inventoryIds.map((id) => Prisma.sql`${id}::uuid`))})
+              AND s."createdAt" >= ${startOfStoreDate(addDateDays(today, -29), store.ianaTimezone)}
+              AND s."createdAt" < ${startOfStoreDate(today, store.ianaTimezone)}
+              AND l."isActive" = true AND l."deletedAt" IS NULL AND l."fulfillsOnlineOrders" = true
+            GROUP BY s."inventoryItemId"
+          `)
         : [];
-      if (observations.length > 100_000)
-        limitations.push(
-          'Inventory history sampling reached its safety limit; slow-stock signals are withheld for affected batches.',
-        );
-      const historyMap = new Map<
-        string,
-        { days: Set<string>; inStock: Set<string>; since: Date }
-      >();
-      for (const s of observations) {
-        const h = historyMap.get(s.inventoryItemId) ?? {
-          days: new Set<string>(),
-          inStock: new Set<string>(),
-          since: s.createdAt,
-        };
-        const day = storeDate(s.createdAt, store.ianaTimezone);
-        if (day >= today) continue;
-        h.days.add(day);
-        if (s.available > 0) h.inStock.add(day);
-        historyMap.set(s.inventoryItemId, h);
-      }
+      const historyMap = new Map(observations.map((row) => [row.inventoryItemId, row]));
       for (const row of rows) {
         const inventoryItem = row.inventoryItem?.deletedAt ? null : row.inventoryItem;
         const levels =
@@ -350,8 +343,8 @@ export class CommerceService {
           available: levels.length ? levels.reduce((sum, l) => sum + l.available, 0) : null,
           freshAt: times.length && Math.min(...times) > 0 ? new Date(Math.min(...times)) : null,
           observedSince: h?.since ?? null,
-          historyDays: observations.length > 100_000 ? 0 : (h?.days.size ?? 0),
-          inStockDays: h?.inStock.size ?? 0,
+          historyDays: Number(h?.historyDays ?? 0),
+          inStockDays: Number(h?.inStockDays ?? 0),
         });
       }
       if (rows.length < BATCH) break;
@@ -376,7 +369,7 @@ export class CommerceService {
     });
   }
 
-  async rangeFindings(storeId: string, from: string, to: string, fresh = false) {
+  async rangeFindings(storeId: string, from: string, to: string, _fresh = false) {
     const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
     const context = await this.context(storeId);
     if (
@@ -391,22 +384,13 @@ export class CommerceService {
         'INVALID_COMMERCE_RANGE',
       );
     const key = `${isDemoData() ? 'demo' : 'live'}:${storeId}:${from}:${to}`;
-    const cached = this.ranges.get(key);
-    let snapshot = !fresh && cached && cached.expiresAt > Date.now() ? cached.snapshot : undefined;
-    if (!snapshot) {
-      let work = this.pending.get(key);
-      if (!work) {
-        if (this.pending.size >= 20)
-          throw new AppError('Analysis is busy. Please retry shortly.', 503, 'COMMERCE_BUSY');
-        work = this.evaluate(storeId, days, new Date(), { from, to }).finally(() =>
-          this.pending.delete(key),
-        );
-        this.pending.set(key, work);
-      }
-      snapshot = await work;
-      if (this.ranges.size >= 100) this.ranges.delete(this.ranges.keys().next().value!);
-      this.ranges.set(key, { snapshot, expiresAt: Date.now() + 60_000 });
-    }
+    const snapshot = await this.rangeReads.run(
+      key,
+      () => this.evaluate(storeId, days, new Date(), { from, to }),
+      { versionScope: storeId },
+    );
+    if (this.ranges.size >= 100) this.ranges.delete(this.ranges.keys().next().value!);
+    this.ranges.set(key, { snapshot, expiresAt: Number.POSITIVE_INFINITY });
     return this.withFindingStates(storeId, snapshot);
   }
 
