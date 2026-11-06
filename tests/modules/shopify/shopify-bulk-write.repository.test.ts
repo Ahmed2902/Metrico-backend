@@ -130,13 +130,9 @@ describe('Shopify bulk write helpers', () => {
     expect(executeRaw).toHaveBeenCalledTimes(1);
   });
 
-  it('uses two bounded Prisma writes for an inventory-level page', async () => {
-    const deleteMany = vi.fn().mockResolvedValue({ count: 50 });
-    const createMany = vi.fn().mockResolvedValue({ count: 50 });
-    const db = { inventoryLevelCurrent: { deleteMany, createMany } } as unknown as Pick<
-      Prisma.TransactionClient,
-      'inventoryLevelCurrent'
-    >;
+  it('upserts an inventory page without deleting existing rows', async () => {
+    const executeRaw = vi.fn().mockResolvedValue(50);
+    const db = { $executeRaw: executeRaw } as unknown as Pick<Prisma.TransactionClient, '$executeRaw'>;
     const now = new Date('2026-09-20T00:00:00.000Z');
     const rows = Array.from({ length: 50 }, () => ({
       inventoryItemId: randomUUID(),
@@ -154,8 +150,10 @@ describe('Shopify bulk write helpers', () => {
 
     await bulkReplaceInventoryLevels(db, rows, now);
 
-    expect(deleteMany).toHaveBeenCalledTimes(1);
-    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    const parts = executeRaw.mock.calls[0]![0] as TemplateStringsArray;
+    expect(parts.join('')).toContain('ON CONFLICT');
+    expect(parts.join('')).not.toContain('DELETE');
   });
 });
 
@@ -287,3 +285,4 @@ describeDatabase('Shopify bulk write persistence', () => {
     expect(levels[0]?.available).toBe(9);
   });
 });
+

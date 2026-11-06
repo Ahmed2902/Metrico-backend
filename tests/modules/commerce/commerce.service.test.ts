@@ -134,3 +134,10 @@ describe('commerce persistence and normalization', () => {
     expect(result.findings).toEqual([]);
   });
 });
+
+
+it('reuses a stored snapshot even after its former TTL expires and fresh is requested', async () => {
+  db.commerceEvaluation.findUnique.mockResolvedValue({ snapshot: { reused: true }, nextRefreshAt: new Date(0) });
+  await expect(new CommerceService().read(store, 7, true)).resolves.toEqual({ reused: true });
+  expect(db.order.findMany).not.toHaveBeenCalled();
+});

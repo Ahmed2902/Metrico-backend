@@ -11,6 +11,7 @@ function integerValue(name, raw, fallback, min = 0) {
 // worker-side Pixel behavior/attribution rollups, so each worker process must reserve this pool in
 // addition to the Prisma/node-postgres pool. Keep this constant aligned with that runtime pool.
 const BUILT_IN_ADVISORY_LOCK_POOL_MAX = 4;
+const NOTIFICATION_CONNECTIONS_PER_WORKER = 1;
 
 export function calculateDbPoolBudget(input = process.env) {
   const poolMax = integerValue('DATABASE_POOL_MAX', input.DATABASE_POOL_MAX, 10, 1);
@@ -39,8 +40,9 @@ export function calculateDbPoolBudget(input = process.env) {
 
   const prismaPoolConnections = processCount * poolMax;
   const advisoryLockPoolConnections = workerInstances * BUILT_IN_ADVISORY_LOCK_POOL_MAX;
+  const notificationConnections = workerInstances * NOTIFICATION_CONNECTIONS_PER_WORKER;
   const plannedApplicationConnections =
-    prismaPoolConnections + advisoryLockPoolConnections + otherPools;
+    prismaPoolConnections + advisoryLockPoolConnections + notificationConnections + otherPools;
   const usableConnections = connectionLimit > 0 ? Math.max(0, connectionLimit - reserve) : null;
   const safe = usableConnections === null || plannedApplicationConnections <= usableConnections;
 
@@ -52,6 +54,7 @@ export function calculateDbPoolBudget(input = process.env) {
     processCount,
     prismaPoolConnections,
     advisoryLockPoolConnections,
+    notificationConnections,
     plannedApplicationConnections,
     connectionLimit: connectionLimit || null,
     reserve: connectionLimit > 0 ? reserve : null,
@@ -75,7 +78,7 @@ function runSelfTest() {
   });
   assert(safe.prismaPoolConnections === 15, 'Prisma pool arithmetic');
   assert(safe.advisoryLockPoolConnections === 4, 'built-in advisory pool arithmetic');
-  assert(safe.plannedApplicationConnections === 21, 'planned connection arithmetic');
+  assert(safe.plannedApplicationConnections === 22, 'planned connection arithmetic');
   assert(safe.usableConnections === 30 && safe.safe, 'safe plan classification');
 
   const unsafe = calculateDbPoolBudget({
@@ -125,3 +128,4 @@ if (process.argv.includes('--self-test')) {
     );
   }
 }
+

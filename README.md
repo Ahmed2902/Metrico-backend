@@ -67,3 +67,27 @@ npm run test
 See `docs/` for API/provider validation and [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the current layering/security contract. Metrico is under active development; features in historical design docs may not be enabled in the current merchant UI.
 
 **Developer:** [Ahmed Abdelrahman](https://github.com/Ahmed2902)
+
+
+## Sync-driven reporting and workers
+
+Shopify and advertising imports run on connection, the existing manual Sync action, and every
+24 hours. Shopify webhooks reconcile only the affected resource into the existing local dataset.
+Report reads never initiate provider imports. TikTok report notifications do not trigger extra
+report imports. Failed scheduled imports wait for the next daily attempt.
+
+Analytics results are persisted by store, report key and source-data revision. Unchanged syncs,
+duplicate webhooks, timestamp-only writes, process restarts and `fresh=true` report requests do not
+expire those results. Changed canonical data invalidates only the affected store. Inventory history
+is summarized inside PostgreSQL rather than downloading raw snapshots for each evaluation.
+
+Workers use durable database signals and PostgreSQL LISTEN/NOTIFY instead of recurring queue polls.
+They drain known work, retain explicit retry/lease deadlines, and recover queues at startup/reconnect.
+Daily reconciliation, billing reconciliation and privacy retention remain scheduled; analytics has
+no recurring evaluation worker. Incoming webhooks and server-side conversion delivery remain active.
+
+The notification connection requires a direct or session-mode PostgreSQL endpoint. For Supabase's
+shared transaction pooler on port 6543, the worker automatically uses its session endpoint on 5432
+with the same credentials. Set `DATABASE_LISTENER_URL` when a different session/direct endpoint is
+needed. Each worker process reserves one additional database connection; the pool-budget check
+includes it. Apply committed Prisma migrations before starting the new worker code.

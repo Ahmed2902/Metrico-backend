@@ -1,3 +1,4 @@
+import { appendInventorySnapshots } from './shared/shopify-inventory-write.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type {
@@ -382,15 +383,8 @@ export class ShopifyRepository {
         },
       });
 
-      await tx.inventorySnapshot.create({
-        data: {
-          inventoryItemId: item.id,
-          locationId: location.id,
-          ...quantities,
-          observedAt,
-          source,
-        },
-      });
+      await appendInventorySnapshots(tx, [{ inventoryItemId: item.id, locationId: location.id,
+        ...quantities, observedAt }], source);
 
       return true;
     });
@@ -501,12 +495,8 @@ export class ShopifyRepository {
   async markConnectionSynced(connectionId: string) {
     const completedAt = new Date();
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.shopifyConnection.findUniqueOrThrow({
-        where: { id: connectionId },
-        select: { reconciliationIntervalMinutes: true },
-      });
       const nextReconciliationAt = new Date(
-        completedAt.getTime() + connection.reconciliationIntervalMinutes * 60_000,
+        completedAt.getTime() + 24 * 60 * 60_000,
       );
       return tx.shopifyConnection.update({
         where: { id: connectionId },
@@ -531,3 +521,4 @@ export class ShopifyRepository {
     });
   }
 }
+

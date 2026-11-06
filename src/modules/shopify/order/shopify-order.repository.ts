@@ -162,6 +162,15 @@ export class ShopifyOrderRepository {
     }
 
     return prisma.$transaction(async (tx) => {
+      // Refund line replacement would otherwise invalidate reports on every unchanged sync.
+      // Compare inside PostgreSQL and return only the equality marker, never the raw payload.
+      const [existing] = await tx.$queryRaw<{ unchanged: boolean }[]>`
+        SELECT "rawJson" = ${JSON.stringify(refund)}::jsonb AS unchanged
+        FROM "Refund" WHERE "orderId" = ${order.id}::uuid AND "shopifyRefundId" = ${refund.id}
+        FOR UPDATE
+      `;
+      if (existing?.unchanged) return true;
+
       const locationIds = [
         ...new Set(
           refund.refundLineItems.nodes
@@ -309,3 +318,4 @@ export class ShopifyOrderRepository {
     return [...new Set(items.map(select).filter((id): id is string => Boolean(id)))];
   }
 }
+

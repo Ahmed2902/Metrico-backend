@@ -254,6 +254,8 @@ model InventorySnapshot {
   location      Location      @relation(fields: [locationId], references: [id], onDelete: Restrict)
 
   @@index([inventoryItemId, locationId, observedAt])
+  @@index([inventoryItemId, locationId, createdAt], map: "InventorySnapshot_item_location_created_idx")
   @@index([locationId])
   @@index([observedAt])
 }
+

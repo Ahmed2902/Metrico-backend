@@ -108,7 +108,7 @@ describe('AdvertisingReconciliationService', () => {
     expect(repository.completeSuccess).toHaveBeenCalledWith(expect.objectContaining({
       now: completedAt,
       nextDailyAt: new Date(completedAt.getTime() + 24 * 60 * 60_000),
-      nextCatalogAt: new Date(completedAt.getTime() + 72 * 60 * 60_000),
+      nextCatalogAt: new Date(completedAt.getTime() + 24 * 60 * 60_000),
     }));
   });
   it('runs Meta daily reconciliation through the rolling Insights path and schedules the next day', async () => {
@@ -156,7 +156,7 @@ describe('AdvertisingReconciliationService', () => {
     expect(tiktok.syncInsights).toHaveBeenCalledWith(claimed.storeId);
   });
 
-  it('turns a TikTok report webhook into a small two-day insights refresh without hierarchy work', async () => {
+  it('does not import reports in response to a TikTok report webhook', async () => {
     const claimed = state('TIKTOK', {
       nextDailyAt: new Date(now.getTime() + 60_000),
       urgentAt: new Date(now.getTime() - 1),
@@ -167,9 +167,9 @@ describe('AdvertisingReconciliationService', () => {
     await service.processDue();
 
     expect(tiktok.syncAdsHierarchy).not.toHaveBeenCalled();
-    expect(tiktok.syncInsights).toHaveBeenCalledWith(claimed.storeId, 2);
+    expect(tiktok.syncInsights).not.toHaveBeenCalled();
     expect(repository.completeSuccess).toHaveBeenCalledWith(
-      expect.objectContaining({ clearUrgent: true }),
+      expect.objectContaining({ clearUrgent: false }),
     );
   });
 
@@ -212,7 +212,7 @@ describe('AdvertisingReconciliationService', () => {
     expect(repository.completeSkipped).toHaveBeenCalledWith(
       expect.objectContaining({
         nextDailyAt: new Date(now.getTime() + 24 * 60 * 60 * 1_000),
-        nextCatalogAt: new Date(now.getTime() + 72 * 60 * 60 * 1_000),
+        nextCatalogAt: new Date(now.getTime() + 24 * 60 * 60 * 1_000),
       }),
     );
   });
@@ -233,7 +233,7 @@ describe('AdvertisingReconciliationService', () => {
     );
   });
 
-  it('backs transient failures off at 15 minutes before retrying', async () => {
+  it('defers failed report imports until the next daily attempt', async () => {
     const claimed = state('META');
     const { service, repository } = build({
       claimed: [claimed],
@@ -245,7 +245,7 @@ describe('AdvertisingReconciliationService', () => {
     expect(repository.markBackoff).toHaveBeenCalledWith(
       expect.objectContaining({
         failureCount: 1,
-        retryAt: new Date(now.getTime() + 15 * 60 * 1_000),
+        retryAt: new Date(now.getTime() + 24 * 60 * 60 * 1_000),
       }),
     );
   });
@@ -302,3 +302,4 @@ describe('AdvertisingReconciliationService', () => {
     expect(repository.requestManual).not.toHaveBeenCalled();
   });
 });
+
