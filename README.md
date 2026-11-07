@@ -71,6 +71,13 @@ See `docs/` for API/provider validation and [`ARCHITECTURE.md`](./ARCHITECTURE.m
 
 ## Sync-driven reporting and workers
 
+Raw provider-response debugging is disabled by default (`EXTERNAL_PAYLOAD_LOGGING_ENABLED=false`).
+Daily retention prunes completed-import diagnostics older than seven days, preserving copies
+linked to webhooks, unfinished syncs or active leases. Debug writes return only the ID, avoiding JSON
+round trips. Webhook inboxes, sync progress,
+conversion deduplication, normalized catalog/order data and inventory history remain operational.
+See [`docs/SUPABASE_MIGRATION.md`](./docs/SUPABASE_MIGRATION.md) for backup, restore and cutover steps.
+
 Shopify and advertising imports run on connection, the existing manual Sync action, and every
 24 hours. Shopify webhooks reconcile only the affected resource into the existing local dataset.
 Report reads never initiate provider imports. TikTok report notifications do not trigger extra
@@ -91,3 +98,4 @@ shared transaction pooler on port 6543, the worker automatically uses its sessio
 with the same credentials. Set `DATABASE_LISTENER_URL` when a different session/direct endpoint is
 needed. Each worker process reserves one additional database connection; the pool-budget check
 includes it. Apply committed Prisma migrations before starting the new worker code.
+

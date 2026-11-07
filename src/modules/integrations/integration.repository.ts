@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { INTEGRATION_PROVIDERS, type IntegrationProviderName } from './integration.schema.js';
+import { recordExternalPayload } from './external-payload.js';
 
 const QUEUED_SYNC_LEASE_MS = 30 * 60_000;
 
@@ -375,7 +376,7 @@ export class IntegrationRepository {
     syncRunId: string | null;
     webhookDeliveryId: string | null;
   }) {
-    return prisma.externalPayload.create({ data: input });
+    return recordExternalPayload(prisma, input);
   }
 
   findConnectionIds(storeId: string) {
@@ -409,3 +410,4 @@ export class IntegrationRepository {
     });
   }
 }
+

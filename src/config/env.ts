@@ -46,6 +46,10 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  EXTERNAL_PAYLOAD_LOGGING_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   SLOW_REQUEST_THRESHOLD_MS: z.coerce.number().int().positive().default(1_000),
   REDIS_REST_URL: z.string().url(),
   REDIS_REST_TOKEN: z.string().min(1),

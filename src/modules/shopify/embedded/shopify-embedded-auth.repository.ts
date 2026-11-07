@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { recordExternalPayload } from '../../integrations/external-payload.js';
 import { AppError } from '../../../errors/app-error.js';
 import type { ShopifyShopProfile } from '../shopify.schema.js';
 import type { ShopifyAssociatedUser } from './shopify-embedded.schema.js';
@@ -282,14 +283,12 @@ export class ShopifyEmbeddedAuthRepository {
           });
         }
 
-        await tx.externalPayload.create({
-          data: {
-            provider: 'SHOPIFY',
-            resourceType: 'Shop',
-            externalId: input.profile.id,
-            apiVersion: input.apiVersion,
-            payload: input.profile as unknown as Prisma.InputJsonValue,
-          },
+        await recordExternalPayload(tx, {
+          provider: 'SHOPIFY',
+          resourceType: 'Shop',
+          externalId: input.profile.id,
+          apiVersion: input.apiVersion,
+          payload: input.profile as unknown as Prisma.InputJsonValue,
         });
       }
 
@@ -354,3 +353,4 @@ export class ShopifyEmbeddedAuthRepository {
 }
 
 export const shopifyEmbeddedAuthRepository = new ShopifyEmbeddedAuthRepository();
+

@@ -105,7 +105,7 @@ That separation is intentional:
 - products, then variants and inventory items;
 - locations, then inventory levels for each location.
 
-Every Shopify page is validated and saved as an `ExternalPayload` for traceability. Current local records are upserted. Records absent from a full result are soft-deleted (or, for current inventory levels, removed), so repeated syncs are idempotent.
+Every Shopify page is validated before current local records are upserted. Duplicate raw `ExternalPayload` copies are disabled by default; optional debugging requires `EXTERNAL_PAYLOAD_LOGGING_ENABLED=true`. Daily retention prunes completed-import or unlinked diagnostics older than seven days, preserving copies linked to webhooks, unfinished syncs or active leases. The durable webhook inbox and sync lifecycle records remain independent. Records absent from a full result are soft-deleted (or, for current inventory levels, removed), so repeated syncs are idempotent.
 
 ### 3. Order-history backfill
 
@@ -316,3 +316,4 @@ For a new provider-backed capability, follow the existing pattern:
 7. Add focused tests and run `npm run ci`.
 
 Keep OAuth token handling, shared Shopify transport behavior, and `SyncRun`/`ExternalPayload` ownership in the existing shared services unless the design genuinely requires a new shared abstraction.
+

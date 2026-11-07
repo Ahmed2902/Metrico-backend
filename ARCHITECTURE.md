@@ -210,7 +210,7 @@ TikTok should follow the same shape. Shared cross-platform abstractions are intr
 
 ## Sync lifecycle
 
-Shared integration infrastructure owns provider-neutral operational records such as `SyncRun` and raw `ExternalPayload` persistence.
+Shared integration infrastructure owns provider-neutral operational records such as `SyncRun` and optional raw `ExternalPayload` diagnostics. Raw copies are disabled by default across provider imports and both Shopify installation paths. If explicitly enabled, only the inserted ID is returned to the application. Daily retention prunes copies older than seven days from completed imports or unlinked diagnostics, in bounded server-side batches. Copies linked to webhooks, unfinished syncs or active leases are preserved. Durable webhook retries and normalized commerce never read these diagnostic copies.
 
 Every provider sync must:
 
@@ -261,3 +261,4 @@ Before adding a new abstraction, ask:
 4. Can the same result be achieved with one focused service/helper instead?
 
 Prefer the smallest design that remains secure, testable and explicit.
+

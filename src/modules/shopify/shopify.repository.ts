@@ -1,6 +1,7 @@
 import { appendInventorySnapshots } from './shared/shopify-inventory-write.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { recordExternalPayload } from '../integrations/external-payload.js';
 import type {
   ShopifyInventoryLevel,
   ShopifyLocation,
@@ -131,14 +132,12 @@ export class ShopifyRepository {
         },
       });
 
-      await tx.externalPayload.create({
-        data: {
-          provider: 'SHOPIFY',
-          resourceType: 'Shop',
-          externalId: input.profile.id,
-          apiVersion: input.apiVersion,
-          payload: input.profile as unknown as Prisma.InputJsonValue,
-        },
+      await recordExternalPayload(tx, {
+        provider: 'SHOPIFY',
+        resourceType: 'Shop',
+        externalId: input.profile.id,
+        apiVersion: input.apiVersion,
+        payload: input.profile as unknown as Prisma.InputJsonValue,
       });
 
       return store;
@@ -521,4 +520,5 @@ export class ShopifyRepository {
     });
   }
 }
+
 
