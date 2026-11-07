@@ -1,6 +1,8 @@
 import { enqueueFunnelEvents } from './modules/conversion-delivery/funnel.repository.js';
 import { reportDeliveryAlerts } from './modules/conversion-delivery/dispatch-control.js';
 import { logger } from './lib/logger.js';
+import { prisma } from './lib/prisma.js';
+import { cleanupExternalPayloads } from './modules/integrations/external-payload.js';
 import { WorkSignals } from './lib/work-signals.js';
 import { advertisingReconciliationService } from './modules/advertising/reconciliation/advertising-reconciliation.service.js';
 import { authEmailDeliveryService } from './modules/auth/auth.email-delivery.js';
@@ -59,6 +61,7 @@ const workers = new WorkSignals(
       return result.hasMore || result.storesRolled >= 10 || repaired >= 10;
     },
     retention: async () => {
+      await cleanupExternalPayloads(prisma);
       await pixelService.cleanupExpiredEvents();
       await pixelJourneyService.repairDirtySessions(500);
       await pixelJourneyService.cleanupExpiredSessions();
@@ -78,3 +81,4 @@ export function workerHealth() {
 export async function stopWorkers(): Promise<void> {
   await workers.stop();
 }
+
