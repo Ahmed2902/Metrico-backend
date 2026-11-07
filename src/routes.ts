@@ -6,6 +6,7 @@ import { intelligenceRouter } from './modules/intelligence/intelligence.routes.j
 import { metaRouter, metaStoreRouter } from './modules/meta/meta.routes.js';
 import { tiktokRouter, tiktokStoreRouter } from './modules/tiktok/tiktok.routes.js';
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
+import { geoRouter } from './modules/geo/geo.routes.js';
 import { Router } from 'express';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -46,6 +47,7 @@ router.use('/v1/stores/:storeId/integrations', integrationRouter);
 router.use('/v1/stores/:storeId/analytics', analyticsRouter);
 router.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
 router.use('/v1/stores/:storeId/commerce', commerceRouter);
+router.use('/v1/stores/:storeId/geo', geoRouter);
 router.use('/v1/integrations/meta', metaRouter);
 router.use('/v1/integrations/tiktok', tiktokRouter);
 router.use('/v1/stores/:storeId/integrations/meta', metaStoreRouter);
