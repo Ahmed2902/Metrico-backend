@@ -54,7 +54,8 @@ describe('Shopify plan selection permissions', () => {
         mode: 'SHOPIFY_APP_PRICING',
         url: pricingPage,
       });
-      expect(portal).toHaveBeenCalledExactlyOnceWith(storeId);
+      expect(portal).toHaveBeenCalledOnce();
+      expect(portal).toHaveBeenCalledWith(storeId);
     });
   }
 
