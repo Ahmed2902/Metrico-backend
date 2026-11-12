@@ -13,39 +13,36 @@ Configure these as public monthly plans in Shopify's Partner/Dev Dashboard:
 | Essentials | **$49.99 USD** | every 30 days | **14 days** |
 | Pro | **$84.99 USD** | every 30 days | **14 days** |
 
-The 14-day trial is Pro-equivalent inside Metrico: while Shopify reports an active trial, `effectivePlan=PRO` even if the merchant selected Essentials. When the trial ends, entitlements fall back to the selected Shopify plan.
+The 14-day trial preserves the Shopify-selected plan in Metrico. An Essentials trial receives Essentials entitlements; a Pro trial receives Pro entitlements. Shopify determines actual trial eligibility, including on reinstall.
 
 ## Essentials
 
 One Shopify store and one supported paid-media provider at a time:
 
 - Shopify commerce/product/customer aggregate/inventory analytics
-- campaign + supported creative intelligence
-- Product × Ads
-- inventory-aware intelligence
-- Metrico Pixel + storefront funnels
-- Session Explorer
-- up to 10 current recommendations
-- read-only MCP
-- Shopify-backed server-side purchase conversions for the selected paid provider
+- Shopify commerce/product/order/inventory analytics
+- Metrico Pixel + supported storefront sessions and funnels
+- available commerce and inventory intelligence
+- eligible consented TikTok Purchase tracking and event testing in the submitted TikTok-only launch
 
 Not included:
 
-- multiple simultaneous paid providers
-- cross-channel intelligence
-- multi-session Visitor Journeys
-- advanced Attribution Paths
+- campaign and ad analytics (including Pro-only TikTok reporting)
+- Product × Ads
+- read-only MCP / AI assistant access
+- advanced recommendations, cross-channel intelligence and multi-session Visitor Journeys
 
 ## Pro
 
 Everything in Essentials plus:
 
-- all supported paid-media providers
-- cross-channel intelligence
-- multi-session Visitor Journeys
-- advanced Attribution Paths
+- TikTok campaign and ad analytics and supported creative evidence
+- Product × Ads mapping and inventory-aware recommendations
+- read-only MCP / AI assistant access
+- advanced attribution and multi-session Visitor Journeys where supported data exists
 - up to 50 current recommendations
-- server-side purchase conversions across all configured supported providers
+
+The submitted public launch must advertise only TikTok. Meta, Google and cross-provider capabilities are not reviewer-ready until each production connection and end-to-end flow is exposed and verifiable.
 
 ## Dashboard configuration
 
@@ -101,8 +98,8 @@ No-charge identification follows [Shopify's App Pricing instructions](https://sh
 Use a development/review store and verify:
 
 1. fresh install with no plan -> Shopify hosted pricing page;
-2. start Essentials -> 14-day Pro-equivalent trial;
-3. start Pro -> 14-day Pro-equivalent trial;
+2. start Essentials -> eligible 14-day Essentials trial;
+3. start Pro -> eligible 14-day Pro trial;
 4. Essentials after trial -> one paid provider / 10 recommendations / no advanced journeys;
 5. Pro after trial -> all providers / 50 recommendations / journeys + attribution;
 6. Essentials -> Pro upgrade;
