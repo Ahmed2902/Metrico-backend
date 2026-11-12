@@ -31,7 +31,7 @@ Metrico uses Shopify App Pricing.
 
 - Essentials: $49.99 USD every 30 days
 - Pro: $84.99 USD every 30 days
-- Trial: 14 days on both plans for eligible stores, with Pro-equivalent Metrico access while Shopify reports the trial active. Shopify determines remaining trial eligibility after reinstall.
+- Trial: 14 days on both plans for eligible stores. Trial features follow the selected plan (Essentials or Pro); Shopify determines remaining eligibility after reinstall.
 
 Review steps:
 
@@ -64,23 +64,16 @@ Expected surfaces:
 
 ## Advertising provider review path
 
-Use one reviewer-safe provider path:
-
-### Meta
-
-- Account/test asset: `<details>`
-- Connection path: **Connections** at `/app/integrations`; authorize Meta, select the review ad account and observe synchronization.
-- Expected data: `<campaign/ad/creative fixtures or live test account>`
+The submitted public launch exposes **TikTok Ads** only. Meta and Google Ads are not included in submitted screenshots, listing copy or reviewer instructions.
 
 ### TikTok
 
-- Account/test asset: `<details or N/A if not submitted as launch-ready>`
+- Account/test asset: `<reviewer-safe TikTok advertiser and access path>`
+- Connection path: **Connections** at `/app/integrations`; authorize TikTok and select the reviewer-safe advertiser.
+- Review evidence: `<exact campaign/ad data or clearly labelled, usable Demo Mode>`
+- Authentication: `<test account that works without live OTP/2FA, or permitted static verification method>`
 
-### Google Ads
-
-- Account/test asset: `<details or N/A if not submitted as launch-ready>`
-
-Do not list a provider as launch-ready in the App Store listing unless the reviewer can validate its connection and core data flow.
+Do not submit until a reviewer can complete this flow without contacting support or needing a changing one-time verification code.
 
 ## Core Metrico features to review
 
@@ -90,7 +83,7 @@ Do not list a provider as launch-ready in the App Store listing unless the revie
 4. **Inventory-aware intelligence** — stock context shown beside paid activity where required evidence exists.
 5. **Metrico Pixel** — first-party storefront sessions/funnel behavior where the review store has events.
 6. **Recommendations** — deterministic, read-only findings; Metrico does not automatically change campaign budgets.
-7. **Billing/entitlements** — `/app/billing`: Essentials one-channel limit and Pro advanced/multi-channel access.
+7. **Billing/entitlements** — `/app/billing`: Essentials trial grants Essentials features; Pro unlocks supported TikTok campaign/ad reporting, Product × Ads and read-only AI access. Shopify hosts upgrades and downgrades.
 8. **Merchant collection actions** — `/app/collections`: an owner/admin can explicitly create a collection and add selected products. This is why `write_products` is requested; recommendations do not perform these writes automatically.
 
 ## Protected customer data

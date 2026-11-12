@@ -1,6 +1,6 @@
 # Metrico — Shopify account setup
 
-Commercial terms confirmed by Ahmed on 2026-10-03 (Africa/Cairo): Essentials **$49.99 USD every 30 days**, Pro **$84.99 USD every 30 days**, **14 trial days on both plans for eligible stores**. An active Shopify-confirmed trial gets Pro-equivalent Metrico features. Shopify determines returning-store eligibility; uninstalling does not promise a fresh trial.
+Commercial terms confirmed by Ahmed on 2026-10-03 (Africa/Cairo): Essentials **$49.99 USD every 30 days**, Pro **$84.99 USD every 30 days**, **14 trial days on both plans for eligible stores**. An active Shopify-confirmed trial retains the features of its selected Essentials or Pro plan. Shopify determines returning-store eligibility; uninstalling does not promise a fresh trial.
 
 This document separates prepared application configuration from values that exist only in the actual Shopify account. No plans, credentials, approvals or charges were created by writing it.
 
@@ -26,10 +26,10 @@ Pricing and the App Store listing are in the **Partner Dashboard**, even if app 
 | Billing period | Every 30 days | Every 30 days |
 | Free trial duration | 14 days | 14 days |
 | Welcome path within Metrico's `/app` root | `/billing` | `/billing` |
-| Active advertising providers | One selected provider | All supported configured providers |
+| Public-launch advertising | TikTok Purchase tracking | TikTok campaign/ad reporting plus Purchase tracking |
 | Current recommendation limit | 10 | 50 |
 
-Both plans include Shopify analytics, Product × Ads, inventory intelligence, storefront funnels, Session Explorer, read-only MCP and server-side purchase conversions within their channel allowance. Pro adds cross-channel intelligence, Visitor Journeys and advanced attribution.
+Essentials includes Shopify commerce/inventory analytics, supported storefront sessions/funnels and eligible consented TikTok Purchase tracking. Pro additionally includes TikTok campaign/ad analysis, Product × Ads, inventory-aware recommendations and read-only MCP access. Keep Meta, Google Ads and cross-channel launch claims out of review instructions until those flows are approved and testable.
 
 Copy the actual subscription-item handles into `SHOPIFY_ESSENTIALS_PLAN_HANDLE` and `SHOPIFY_PRO_PLAN_HANDLE`; do not infer handles from the display names. Set `SHOPIFY_APP_HANDLE` from the actual hosted pricing URL. Confirm the resolved welcome destination is `/app/billing` in the linked installation. Keep pricing in the listing's designated pricing fields.
 
