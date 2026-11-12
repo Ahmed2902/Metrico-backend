@@ -121,7 +121,6 @@ describe('reviewer-shaped Shopify App Pricing contract, through real response pa
       trial: { active: true, endsAt: new Date(trialEndsAt) },
       currentPeriodEndsAt: new Date(trialEndsAt),
       shopifyPlanHandle: handle,
-      shopifyAppSubscriptionId: null,
       verification: { stale: false },
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -144,6 +143,7 @@ describe('reviewer-shaped Shopify App Pricing contract, through real response pa
         selectedPlan: plan,
         provider: 'SHOPIFY',
         status: 'ACTIVE',
+        shopifyAppSubscriptionId: null,
         lastVerifiedAt: approvedAt,
       }),
     }));
