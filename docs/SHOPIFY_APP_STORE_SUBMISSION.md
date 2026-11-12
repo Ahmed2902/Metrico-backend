@@ -2,7 +2,7 @@
 
 This is the launch gate for Metrico as a public embedded Shopify app.
 
-Commercial terms are confirmed: Essentials $49.99 / Pro $84.99 USD every 30 days and 14 trial days on both plans for eligible stores. Use [account setup](SHOPIFY_APP_ACCOUNT_SETUP.md), [the protected-data application draft](SHOPIFY_PROTECTED_DATA_APPLICATION.md), and the frontend listing package. Contacts/domain remain pending; account configuration and approvals have not been performed.
+Commercial terms are confirmed: Essentials $49.99 / Pro $84.99 USD every 30 days and 14 trial days on both plans for eligible stores, with features limited to the Shopify-selected plan. Use [account setup](SHOPIFY_APP_ACCOUNT_SETUP.md), [the protected-data application draft](SHOPIFY_PROTECTED_DATA_APPLICATION.md), and the frontend listing package. Contacts/domain remain pending; account configuration and approvals have not been performed.
 
 Run first:
 
@@ -65,7 +65,7 @@ Configure public monthly plans in Partner Dashboard:
 
 - Essentials — **$49.99 USD/month**
 - Pro — **$84.99 USD/month**
-- 14-day eligible trial on both plans, with Pro-equivalent Metrico access
+- 14-day eligible trial on both plans, with Essentials or Pro features matching the selected plan
 
 Confirm:
 
@@ -114,7 +114,7 @@ Record an English screencast (or English subtitles) showing the full review path
 8. Open Product × Ads.
 9. Show Metrico Pixel / storefront analytics where test data exists.
 10. Show recommendations/read-only decision workflow.
-11. Show billing upgrade/downgrade path.
+11. Show billing upgrade/downgrade path and verify that Essentials trial users do not get Pro-only features.
 12. Show disconnect/uninstall behavior where practical.
 
 ## 8. Reviewer access/instructions
