@@ -35,13 +35,13 @@ Metrico uses Shopify App Pricing.
 
 Review steps:
 
-1. Open **Plan & billing** at `/app/billing`.
-2. Select **Manage plan**.
+1. Open **Settings & billing** at `/app/settings`.
+2. Select **Manage plan in Shopify**. Every authenticated Shopify store member can open the hosted pricing page; Shopify controls whether their staff permissions permit approving a charge.
 3. Shopify opens the hosted pricing page.
 4. Select Essentials or Pro.
 5. Return to Metrico and refresh billing state.
 
-No external payment processor or card form is used by Metrico.
+No external payment processor or card form is used by Metrico. Reviewers who are not store owners can reach the pricing page; ensure the Shopify test identity has the necessary Shopify-level charge-approval permission so it can complete the plan selection.
 
 ## Shopify data setup
 
