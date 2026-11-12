@@ -11,6 +11,38 @@ beforeEach(() => {
 afterEach(() => { Object.assign(env, original); vi.unstubAllGlobals(); });
 
 describe('Shopify App Pricing response boundary', () => {
+  it('parses a no-charge review trial with a retired price and no billing cycle', async () => {
+    const subscription = {
+      shop: {
+        id: 'gid://shopify/Shop/123',
+        myshopifyDomain: 'review.myshopify.com',
+      },
+      billingPeriod: 'EVERY_30_DAYS',
+      cancelAtEndOfCycle: false,
+      trialEndsAt: '2026-11-26T11:23:08Z',
+      currentBillingCycle: null,
+      items: [
+        {
+          handle: 'essentials',
+          description: 'Essentials',
+          price: {
+            __typename: 'FlatRatePrice',
+            active: false,
+            currency: 'USD',
+            amount: '0.0',
+          },
+        },
+      ],
+      legacySubscriptionId: 'gid://shopify/AppSubscription/123',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ data: { activeSubscription: subscription } })),
+    );
+    await expect(
+      new ShopifyAppPricingClient().activeSubscription('gid://shopify/Shop/123'),
+    ).resolves.toEqual(subscription);
+  });
   it('recognizes only an explicit null as no active subscription', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ data: { activeSubscription: null } })));
     await expect(new ShopifyAppPricingClient().activeSubscription('gid://shopify/Shop/123')).resolves.toBeNull();
@@ -21,3 +53,4 @@ describe('Shopify App Pricing response boundary', () => {
     await expect(new ShopifyAppPricingClient().activeSubscription('gid://shopify/Shop/123')).rejects.toMatchObject({ code: 'SHOPIFY_BILLING_UNAVAILABLE', statusCode: 503 });
   });
 });
+

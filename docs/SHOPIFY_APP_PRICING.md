@@ -77,22 +77,24 @@ The Partner API credential must be kept server-side and have the permissions nee
 - the billing display may retain stale data with its stale indicator during a transient Partner API outage; displayed state never bypasses paid guards;
 - uninstall immediately clears Shopify credentials, cancels cached entitlement, disables Pixel/conversion destinations and revokes MCP refresh grants;
 - in-flight verification can grant access only to the same active installation generation; a reinstall invalidates the old billing verification;
-- a zero-dollar priced contract is accepted only after the authenticated Admin API verifies that the same shop is a partner development store. Live stores still require the exact paid price.
+- a live Partner API contract for the same installed shop and a configured paid-plan handle accepts either the exact paid amount or Shopify's zero-dollar no-charge approval. Billing does not require a separate Admin API development-store check: Shopify staff/review stores need not have `partnerDevelopment=true`.
 
 ## Configuration drift protection
 
 Recognizing a plan handle is not enough. On fresh verification Metrico also requires the Shopify subscription item to match the launch contract:
 
 - `FlatRatePrice`
-- active price
+- one subscription item (the price's `active` flag describes the catalog price, not subscription activity)
 - USD
 - `EVERY_30_DAYS`
-- Essentials = `49.99`
-- Pro = `84.99`
+- Essentials = `49.99`, or `0` for a Shopify-confirmed no-charge approval
+- Pro = `84.99`, or `0` for a Shopify-confirmed no-charge approval
 
 If the Partner Dashboard still contains the old `$49/$99` configuration (or a wrong currency/period), verification fails with `SHOPIFY_PLAN_CONFIGURATION_MISMATCH` rather than silently granting access against the wrong commercial contract.
 
 The configured trial length cannot be proven from the active-subscription price item alone. The Partner Dashboard plan must therefore be manually checked for **14 days** before App Store submission, and the end-to-end test must exercise a real development/review installation.
+
+No-charge identification follows [Shopify's App Pricing instructions](https://shopify.dev/docs/apps/launch/billing/shopify-app-pricing#find-no-charge-subscriptions). Zero by itself, a browser parameter, or a development-store flag never grants access: the active Partner API contract, configured handle, tenant identity, USD, monthly interval, flat-rate type, single item and current installation generation remain required. Unknown plans, wrong nonzero amounts and uninstalled stores remain blocked.
 
 ## Required billing test matrix before submission
 
@@ -115,3 +117,4 @@ Use a development/review store and verify:
 - `StoreSubscription` is a local reconciled cache used for authorization and resilience.
 - `STRIDE_PLAN_CATALOG` is the application's expected commercial/entitlement contract.
 - Public frontend pricing must match this contract exactly.
+

@@ -3,7 +3,6 @@ import { AppError } from '../../errors/app-error.js';
 import { InFlightCoalescer } from '../../lib/in-flight-coalescer.js';
 import { logger } from '../../lib/logger.js';
 import { prisma } from '../../lib/prisma.js';
-import { verifyShopifyDevelopmentStore } from './shopify-development-store.js';
 import {
   STRIDE_PLAN_CATALOG,
   V1_TRIAL_DAYS,
@@ -52,10 +51,7 @@ function moneyCents(value: string | undefined): number | null {
 export class BillingService {
   private readonly verificationReads = new InFlightCoalescer(250);
 
-  constructor(
-    private readonly appPricing: ShopifyAppPricingClient = shopifyAppPricingClient,
-    private readonly verifyDevelopmentStore = verifyShopifyDevelopmentStore,
-  ) {}
+  constructor(private readonly appPricing: ShopifyAppPricingClient = shopifyAppPricingClient) {}
 
   async ensureSubscription(storeId: string, now = new Date()) {
     let subscription = await prisma.storeSubscription.findUnique({ where: { storeId } });
@@ -550,12 +546,7 @@ export class BillingService {
           'SHOPIFY_PLAN_CONFIGURATION_MISMATCH',
         );
       }
-      // Shopify App Pricing creates zero-dollar contracts on eligible Partner development
-      // stores. Never infer this exemption from a browser flag or the zero price itself.
-      const isDevelopmentStore = remote.items.some((item) => moneyCents(item.price.amount) === 0)
-        ? await this.verifyDevelopmentStore(storeId, store.shopifyShopId)
-        : false;
-      selectedPlan = this.planFromRemote(remote, isDevelopmentStore);
+      selectedPlan = this.planFromRemote(remote);
     } catch (error) {
       if (
         error instanceof AppError &&
@@ -615,10 +606,7 @@ export class BillingService {
     return this.remotePlanItem(remote)?.handle ?? null;
   }
 
-  private planFromRemote(
-    remote: ShopifyAppPricingSubscription,
-    isDevelopmentStore = false,
-  ): V1BillingPlan {
+  private planFromRemote(remote: ShopifyAppPricingSubscription): V1BillingPlan {
     const item = this.remotePlanItem(remote);
     const handles = this.appPricing.planHandles();
     const selectedPlan: V1BillingPlan | null =
@@ -644,11 +632,16 @@ export class BillingService {
     // identifies the current catalog price; Shopify sets it false when a price is replaced.
     // Retired prices remain valid here only if every launch-contract check still matches.
     // https://shopify.dev/docs/api/partner/latest/objects/FlatRatePrice#field-active
+    // Shopify confirms no-charge approvals through this live Partner API contract:
+    // a configured paid-plan handle has an effective price of zero. Staff/review
+    // stores need not have shop.plan.partnerDevelopment=true, so billing must not
+    // depend on a separate Admin API development-store check.
+    // https://shopify.dev/docs/apps/launch/billing/shopify-app-pricing#find-no-charge-subscriptions
     const contractMatches =
       remote.billingPeriod === expected.billingPeriod &&
       item.price.__typename === 'FlatRatePrice' &&
       item.price.currency === expected.currency &&
-      (actualCents === expectedCents || (isDevelopmentStore && actualCents === 0)) &&
+      (actualCents === expectedCents || actualCents === 0) &&
       remote.items.length === 1;
 
     if (!contractMatches) {
@@ -679,3 +672,4 @@ export class BillingService {
 }
 
 export const billingService = new BillingService();
+
