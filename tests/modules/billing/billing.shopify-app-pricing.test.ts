@@ -405,37 +405,56 @@ describe('BillingService Shopify App Pricing verification', () => {
     },
   );
 
-  it.each([true, false])(
-    'accepts a zero-dollar contract only when the Admin API verifies a development store (%s)',
-    async (development) => {
+  it.each([
+    ['stride-essentials', '0', 'ESSENTIALS'],
+    ['stride-essentials', '0.0', 'ESSENTIALS'],
+    ['stride-essentials', '0.00', 'ESSENTIALS'],
+    ['stride-pro', '0', 'PRO'],
+    ['stride-pro', '0.0', 'PRO'],
+    ['stride-pro', '0.00', 'PRO'],
+  ] as const)(
+    'accepts a Shopify-approved no-charge trial without an Admin API store-plan lookup (%s, $%s)',
+    async (handle, amount, plan) => {
       const current = localSubscription();
       subscriptionRepository.findUnique.mockResolvedValue(current);
       makeUpdateReturn(current);
       const client = pricingClient();
-      const remote = remoteSubscription('stride-pro');
-      remote.items[0]!.price.amount = '0.00';
-      vi.mocked(client.activeSubscription).mockResolvedValue(remote);
-      const verify = vi.fn().mockResolvedValue(development);
-      const result = new BillingService(client, verify).read(storeId, now, {
-        fresh: true,
-        failOnVerificationError: true,
+      const remote = remoteSubscription(handle, {
+        trialEndsAt: '2026-11-26T11:23:08Z',
+        currentBillingCycle: null,
       });
-      if (development)
-        await expect(result).resolves.toMatchObject({ selectedPlan: 'PRO', accessActive: true });
-      else
-        await expect(result).rejects.toMatchObject({ code: 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH' });
-      expect(verify).toHaveBeenCalledWith(storeId, 'gid://shopify/Shop/123');
+      remote.items[0]!.price.amount = amount;
+      remote.items[0]!.price.active = false;
+      vi.mocked(client.activeSubscription).mockResolvedValue(remote);
+      const adminRequest = vi
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new Error('Admin API store-plan lookup must not be needed for billing'));
+
+      await expect(
+        new BillingService(client).read(storeId, new Date('2026-11-12T11:24:00Z'), {
+          fresh: true,
+          failOnVerificationError: true,
+        }),
+      ).resolves.toMatchObject({
+        selectedPlan: plan,
+        effectivePlan: plan,
+        status: 'ACTIVE',
+        accessActive: true,
+        trial: { active: true },
+        currentPeriodEndsAt: new Date('2026-11-26T11:23:08Z'),
+      });
+      expect(adminRequest).not.toHaveBeenCalled();
     },
   );
 
   it.each([
-    ['stride-essentials', '49.99', false, 'ESSENTIALS'],
-    ['stride-pro', '84.99', false, 'PRO'],
-    ['stride-essentials', '0.0', true, 'ESSENTIALS'],
-    ['stride-pro', '0.0', true, 'PRO'],
+    ['stride-essentials', '49.99', 'ESSENTIALS'],
+    ['stride-pro', '84.99', 'PRO'],
+    ['stride-essentials', '0.0', 'ESSENTIALS'],
+    ['stride-pro', '0.0', 'PRO'],
   ] as const)(
     'accepts an active subscription with a retired catalog price (%s, $%s)',
-    async (handle, amount, development, plan) => {
+    async (handle, amount, plan) => {
       const current = localSubscription();
       subscriptionRepository.findUnique.mockResolvedValue(current);
       makeUpdateReturn(current);
@@ -444,75 +463,69 @@ describe('BillingService Shopify App Pricing verification', () => {
       remote.items[0]!.price.amount = amount;
       remote.items[0]!.price.active = false;
       vi.mocked(client.activeSubscription).mockResolvedValue(remote);
-      const verify = vi.fn().mockResolvedValue(development);
 
       await expect(
-        new BillingService(client, verify).read(storeId, now, {
+        new BillingService(client).read(storeId, now, {
           fresh: true,
           failOnVerificationError: true,
         }),
       ).resolves.toMatchObject({ selectedPlan: plan, accessActive: true });
-
-      if (development) expect(verify).toHaveBeenCalledWith(storeId, 'gid://shopify/Shop/123');
-      else expect(verify).not.toHaveBeenCalled();
     },
   );
 
   it.each([
-    'production-zero',
+    'unknown-plan',
+    'shop-id',
+    'shop-domain',
     'amount',
+    'malformed-amount',
     'currency',
     'interval',
     'price-type',
     'extra-item',
+    'missing-item',
   ] as const)(
-    'still rejects a retired catalog price with an invalid contract (%s)',
+    'still revokes a cached grant when a no-charge contract is invalid (%s)',
     async (mismatch) => {
-      const current = localSubscription({ provider: 'SHOPIFY', status: 'ACTIVE' });
+      const current = localSubscription({
+        provider: 'SHOPIFY',
+        status: 'ACTIVE',
+      });
       subscriptionRepository.findUnique.mockResolvedValue(current);
       makeUpdateReturn(current);
       const client = pricingClient();
       const remote = remoteSubscription('stride-pro');
       const item = remote.items[0]!;
+      item.price.amount = '0.0';
       item.price.active = false;
-      if (mismatch === 'production-zero') item.price.amount = '0.0';
+      if (mismatch === 'unknown-plan') item.handle = 'private-test-plan';
+      if (mismatch === 'shop-id') remote.shop.id = 'gid://shopify/Shop/9999';
+      if (mismatch === 'shop-domain') remote.shop.myshopifyDomain = 'other.myshopify.com';
       if (mismatch === 'amount') item.price.amount = '99.00';
+      if (mismatch === 'malformed-amount') item.price.amount = 'zero';
       if (mismatch === 'currency') item.price.currency = 'EUR';
       if (mismatch === 'interval') remote.billingPeriod = 'ANNUAL';
       if (mismatch === 'price-type') item.price.__typename = 'TieredPrice';
       if (mismatch === 'extra-item') remote.items.push({ ...item, price: { ...item.price } });
+      if (mismatch === 'missing-item') remote.items = [];
       vi.mocked(client.activeSubscription).mockResolvedValue(remote);
-      const verify = vi.fn().mockResolvedValue(false);
 
       await expect(
-        new BillingService(client, verify).read(storeId, now, {
+        new BillingService(client).read(storeId, now, {
           fresh: true,
           failOnVerificationError: true,
         }),
-      ).rejects.toMatchObject({ code: 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH' });
+      ).rejects.toMatchObject({
+        code: ['unknown-plan', 'missing-item'].includes(mismatch)
+          ? 'SHOPIFY_PLAN_UNRECOGNIZED'
+          : 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH',
+      });
       expect(subscriptionRepository.update).toHaveBeenCalledWith({
         where: expect.objectContaining({ storeId }),
         data: expect.objectContaining({ status: 'EXPIRED' }),
       });
     },
   );
-
-  it('fails closed if development-store verification is unavailable', async () => {
-    const current = localSubscription();
-    subscriptionRepository.findUnique.mockResolvedValue(current);
-    const client = pricingClient();
-    const remote = remoteSubscription('stride-pro');
-    remote.items[0]!.price.amount = '0';
-    vi.mocked(client.activeSubscription).mockResolvedValue(remote);
-    await expect(
-      new BillingService(client, vi.fn().mockRejectedValue(new Error('offline'))).read(
-        storeId,
-        now,
-        { fresh: true, failOnVerificationError: true },
-      ),
-    ).rejects.toThrow('offline');
-    expect(subscriptionRepository.update).not.toHaveBeenCalled();
-  });
 
   it('does not contact Partner API or grant access to an uninstalled store', async () => {
     const current = localSubscription({ provider: 'SHOPIFY', status: 'ACTIVE' });
@@ -539,3 +552,4 @@ describe('BillingService Shopify App Pricing verification', () => {
     ).resolves.toMatchObject({ accessActive: false, trial: { active: false } });
   });
 });
+
