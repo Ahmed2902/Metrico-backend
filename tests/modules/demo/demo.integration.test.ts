@@ -22,6 +22,7 @@ import { unifiedProductAdsIntelligenceService } from '../../../src/modules/analy
 import { unifiedDecisionService } from '../../../src/modules/intelligence/unified-decision.service.js';
 import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor.service.js';
 import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard.read.repository.js';
+import { PixelJourneyService } from '../../../src/modules/pixel/journey/pixel-journey.service.js';
 
 const storeId = demoId('test-store');
 const now = new Date('2026-10-22T12:00:00Z');
@@ -87,6 +88,35 @@ beforeEach(() => {
 });
 
 describe('isolated demo through production repositories and rules', () => {
+  it('materializes visits, filters, timelines and linked purchases matching the demo funnel', async () =>
+    demo(async () => {
+      const journey = new PixelJourneyService();
+      const all = await journey.listSessions(storeId, { page: 1, limit: 25 });
+      const totals = await prisma.storefrontBehaviorDaily.aggregate({
+        where: { storeId, dimension: 'STORE' },
+        _sum: { sessionCount: true, linkedPurchaseSessionCount: true },
+      });
+      expect(all.pagination.total).toBe(totals._sum.sessionCount);
+      expect(all.pagination.total).toBeGreaterThan(0);
+      const purchases = await journey.listSessions(storeId, {
+        page: 1, limit: 25, source: 'TIKTOK', checkoutCompleted: true,
+      });
+      expect(purchases.pagination.total).toBe(totals._sum.linkedPurchaseSessionCount);
+      const session = purchases.items[0]!;
+      expect(session.orderLinkStatus).toBe('LINKED');
+      expect(session.order?.id).toBeTruthy();
+      const detail = await journey.getSession(storeId, session.id);
+      expect(detail.timeline.length).toBe(detail.eventCount);
+      expect(detail.timeline.at(-1)?.eventName).toBe('CHECKOUT_COMPLETED');
+      expect(detail.products[0]?.productId).toBeTruthy();
+      const visitor = await journey.getVisitorJourney(storeId, session.anonymousVisitorId!);
+      expect(visitor.sessions.length).toBeGreaterThan(1);
+      const direct = await journey.listSessions(storeId, {
+        page: 1, limit: 25, source: 'DIRECT', checkoutCompleted: false,
+      });
+      expect(direct.items.length).toBeGreaterThan(0);
+      expect(direct.items.every((item) => item.checkoutCompletedAt === null)).toBe(true);
+    }));
   it('ranks actual demo product sales instead of returning an absent dashboard section', async () =>
     demo(async () => {
       const products = await new DashboardReadRepository().getTopProducts({
@@ -411,6 +441,7 @@ describe('demo HTTP boundary across analytics pages', () => {
     'pixel/analytics/overview',
     'pixel/analytics/products',
     'pixel/attribution/sources',
+    'pixel/sessions',
     'integrations/shopify/products',
     'integrations/shopify/inventory',
     'integrations/shopify/orders',
@@ -419,7 +450,7 @@ describe('demo HTTP boundary across analytics pages', () => {
   ])('serves %s from the simulated database with explicit labeling', async (path) => {
     const { app, token } = await appFixture();
     const query =
-      path === 'integrations/shopify/orders' || path.includes('?')
+      path === 'integrations/shopify/orders' || path === 'pixel/sessions' || path.includes('?')
         ? ''
         : '?from=2026-10-01&to=2026-10-21&provider=TIKTOK';
     const response = await request(app)
@@ -429,6 +460,7 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(response.status, JSON.stringify(response.body).slice(0, 500)).toBe(200);
     expect(response.body.dataMode).toMatchObject({ mode: 'DEMO', simulated: true, readOnly: true });
     expect(response.headers['cache-control']).toBe('no-store');
+    if (path === 'pixel/sessions') expect(response.body.items.length).toBeGreaterThan(0);
     if (path === 'analytics/dashboard') {
       expect(response.body.sections.topProducts.available).toBe(true);
       expect(response.body.sections.topProducts.data.length).toBeGreaterThan(0);
@@ -548,6 +580,19 @@ describe('demo HTTP boundary across analytics pages', () => {
       });
     }
   });
+  it('labels array locations without losing demo inventory totals', async () => {
+    const { app, token } = await appFixture();
+    const response = await request(app)
+      .get(`/v1/stores/${storeId}/integrations/shopify/locations`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Metrico-Data-Mode', 'demo');
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.dataMode).toMatchObject({
+      mode: 'DEMO', simulated: true, readOnly: true, responseShape: 'ARRAY',
+    });
+    expect(response.body.items[0]).toMatchObject({ name: 'Demo warehouse' });
+    expect(response.body.items[0].availableInventory).toBeGreaterThan(0);
+  });
   it.each([
     'commerce/findings',
     'intelligence/recommendations/lifecycle',
@@ -565,3 +610,4 @@ describe('demo HTTP boundary across analytics pages', () => {
     vi.restoreAllMocks();
   });
 });
+

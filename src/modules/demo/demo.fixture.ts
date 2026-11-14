@@ -3,6 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../intelligence/intelligence.dates.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
+import { seedDemoSessions, type DemoSessionPurchase } from './demo.sessions.js';
 
 // Only explicitly selected catalog fields cross from live storage into the simulation.
 export type DemoCatalog = {
@@ -375,6 +376,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const lines: Prisma.OrderLineItemCreateManyInput[] = [];
   const behavior: Prisma.StorefrontBehaviorDailyCreateManyInput[] = [];
   const attribution: Prisma.StorefrontAttributionDailyCreateManyInput[] = [];
+  const sessionPurchases: DemoSessionPurchase[] = [];
   for (let day = oldestDay; day >= 0; day--) {
     const dateText = addDateDays(today, -day);
     const date = new Date(`${dateText}T00:00:00Z`);
@@ -499,6 +501,17 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           sourceName: 'web',
           rawJson: { demo: true },
         });
+        sessionPurchases.push({
+          key: `${dateText}:${i}:${n}`,
+          recent,
+          orderId,
+          shopifyOrderId: `demo-order-${dateText}-${i}-${n}`,
+          processedAt,
+          product: {
+            ...ad.product,
+            handle: catalog.products.find((product) => product.id === ad.product.productId)?.handle ?? null,
+          },
+        });
         lines.push({
           orderId,
           productId: ad.product.productId,
@@ -618,6 +631,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(native, (data) => client.tikTokInsightDaily.createMany({ data }));
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
+  await seedDemoSessions(client, s, sessionPurchases, now, id);
   await batches(behavior, (data) => client.storefrontBehaviorDaily.createMany({ data }));
   await batches(attribution, (data) => client.storefrontAttributionDaily.createMany({ data }));
   await client.pixelInstallation.create({
@@ -636,3 +650,4 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     data: { storeId: s.id, lastRolledUpAt: now },
   });
 }
+

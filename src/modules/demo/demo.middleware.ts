@@ -64,12 +64,15 @@ export const demoDataMiddleware: RequestHandler = async (req, res, next) => {
       productSource: 'CURRENT_STORE_SHOPIFY_CATALOG',
     };
     const result = json(
-      body && typeof body === 'object' && !Array.isArray(body)
-        ? { ...body, dataMode: metadata }
-        : body,
+      Array.isArray(body)
+        ? { items: body, dataMode: { ...metadata, responseShape: 'ARRAY' } }
+        : body && typeof body === 'object'
+          ? { ...body, dataMode: metadata }
+          : body,
     );
     release();
     return result;
   };
   demoContext.run({ client: dataset.client }, next);
 };
+
