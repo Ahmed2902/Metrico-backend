@@ -15,7 +15,8 @@ function setup(stored: FxStoredRow[] = [], rows: unknown[] = []) {
     }),
     observationsFor: vi.fn().mockResolvedValue([]),
   } as unknown as FxRepository;
-  const fetchRates = vi.fn().mockResolvedValue(rows);
+  // The fixture rows are USD-based; the EGP-based request returns nothing.
+  const fetchRates = vi.fn(async (url: string) => (url.includes('base=USD') ? rows : []));
   const service = new FxService(repository, fetchRates, () => new Date('2026-12-02T10:00:00Z'));
   return { service, inserted, fetchRates, repository };
 }
