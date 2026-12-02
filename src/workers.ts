@@ -13,6 +13,7 @@ import { pixelBehaviorService } from './modules/pixel/behavior/pixel-behavior.se
 import { pixelJourneyService } from './modules/pixel/journey/pixel-journey.service.js';
 import { pixelService } from './modules/pixel/pixel.service.js';
 import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-state-repair.js';
+import { fxService } from './modules/fx/fx.service.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
@@ -60,6 +61,12 @@ const workers = new WorkSignals(
       if (result.failed) throw new Error('Storefront rollup needs retry');
       return result.hasMore || result.storesRolled >= 10 || repaired >= 10;
     },
+    // Rates are global, so the earliest store-local 03:00 triggers the refresh (idempotent).
+    fxRefresh: async () => {
+      await fxService.refresh();
+      const next = await fxService.nextRefreshAt();
+      await prisma.$executeRaw`SELECT metrico_schedule_work('fxRefresh', ${next}::timestamptz)`;
+    },
     retention: async () => {
       await cleanupExternalPayloads(prisma);
       await pixelService.cleanupExpiredEvents();
@@ -81,4 +88,3 @@ export function workerHealth() {
 export async function stopWorkers(): Promise<void> {
   await workers.stop();
 }
-
