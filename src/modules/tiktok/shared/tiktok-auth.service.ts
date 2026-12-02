@@ -56,14 +56,26 @@ export class TikTokAuthService {
   async getApiContext(storeId: string): Promise<TikTokApiContext> {
     requireTikTokAppCredentials();
     const connection = await this.repository.findConnectionForStore(storeId);
-    if (!connection) throw new AppError('TikTok is not connected for this store', 409, 'TIKTOK_NOT_CONNECTED');
+    if (!connection)
+      throw new AppError('TikTok is not connected for this store', 409, 'TIKTOK_NOT_CONNECTED');
     if (connection.status !== 'ACTIVE') {
-      throw new AppError('TikTok connection requires merchant attention', 409, 'TIKTOK_CONNECTION_INACTIVE');
+      throw new AppError(
+        'TikTok connection requires merchant attention',
+        409,
+        'TIKTOK_CONNECTION_INACTIVE',
+      );
     }
 
-    if (connection.accessTokenExpiresAt && connection.accessTokenExpiresAt.getTime() <= Date.now()) {
+    if (
+      connection.accessTokenExpiresAt &&
+      connection.accessTokenExpiresAt.getTime() <= Date.now()
+    ) {
       await this.repository.markConnectionReauthRequired(connection.id);
-      throw new AppError('TikTok access token requires reauthorization', 401, 'TIKTOK_REAUTH_REQUIRED');
+      throw new AppError(
+        'TikTok access token requires reauthorization',
+        401,
+        'TIKTOK_REAUTH_REQUIRED',
+      );
     }
 
     return {

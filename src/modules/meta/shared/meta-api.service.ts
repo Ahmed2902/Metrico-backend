@@ -1,5 +1,6 @@
 import { env } from '../../../config/env.js';
 import { metaCallbackUrl } from '../../../config/public-urls.js';
+import { usageBudgetService } from '../../usage-budget/usage-budget.service.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
 import { measureRequestPerformanceSpan } from '../../../observability/request-performance.js';
@@ -169,6 +170,7 @@ export class MetaApiService {
     params: Record<string, string> = {},
   ): Promise<unknown> {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      await usageBudgetService.assertAdmitted(context.storeId, 'META');
       const url = this.graphUrl(path, context.apiVersion);
       for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
       url.searchParams.set(
@@ -192,7 +194,7 @@ export class MetaApiService {
         continue;
       }
 
-      const body = await this.parseResponseBody(response);
+      const body = await this.parseResponseBody(response, context.storeId);
       const graph = metaGraphErrorSchema.safeParse(body);
       if (response.ok && !graph.success) return body;
 
@@ -289,8 +291,9 @@ export class MetaApiService {
     return new URL(`https://graph.facebook.com/${apiVersion}${normalizedPath}`);
   }
 
-  private async parseResponseBody(response: Response): Promise<unknown> {
+  private async parseResponseBody(response: Response, meterStoreId?: string): Promise<unknown> {
     const text = await response.text();
+    if (meterStoreId) await usageBudgetService.record(meterStoreId, 'META', text);
     if (!text) return null;
     try {
       return JSON.parse(text) as unknown;
