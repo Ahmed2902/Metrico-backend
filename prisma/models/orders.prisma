@@ -129,7 +129,8 @@ model Refund {
   updatedAt        DateTime  @updatedAt
 
   order     Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  lineItems RefundLineItem[]
+  lineItems    RefundLineItem[]
+  transactions RefundTransaction[]
 
   @@unique([orderId, shopifyRefundId])
   @@index([orderId, shopifyCreatedAt])
@@ -191,4 +192,30 @@ model RestockLine {
 
   @@unique([restockId, variantId])
   @@index([variantId])
+}
+
+/// Money movement for a refund. A Refund record alone is not proof the customer was paid back;
+/// only a SUCCESS transaction is. Other statuses are kept as reported by Shopify.
+model RefundTransaction {
+  id                      String    @id @default(uuid()) @db.Uuid
+  refundId                String    @db.Uuid
+  shopifyTransactionId    String
+  parentShopifyTransactionId String?
+  kind                    String
+  status                  String
+  gateway                 String?
+  amount                  Decimal?  @db.Decimal(20, 6)
+  currencyCode            String?
+  presentmentAmount       Decimal?  @db.Decimal(20, 6)
+  presentmentCurrencyCode String?
+  shopifyCreatedAt        DateTime?
+  processedAt             DateTime?
+  rawJson                 Json?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Cascade)
+
+  @@unique([refundId, shopifyTransactionId])
+  @@index([refundId, status])
 }

@@ -75,8 +75,32 @@ export const shopifyRefundLineItemConnectionSchema = z.object({
   pageInfo: pageInfoSchema,
 });
 
+export const shopifyRefundTransactionSchema = z.object({
+  id: z.string().min(1),
+  kind: z.string().min(1),
+  status: z.string().min(1),
+  gateway: z.string().nullable().optional(),
+  amountSet: shopifyMoneyBagSchema,
+  parentTransaction: z.object({ id: z.string().min(1) }).nullable().optional(),
+  createdAt: z.string().datetime().nullable().optional(),
+  processedAt: z.string().datetime().nullable().optional(),
+});
+
+export const shopifyRefundTransactionConnectionSchema = z.object({
+  nodes: z.array(shopifyRefundTransactionSchema),
+  pageInfo: pageInfoSchema,
+});
+
+export const shopifyRefundTransactionsQuerySchema = z.object({
+  refund: z
+    .object({ id: z.string().min(1), transactions: shopifyRefundTransactionConnectionSchema })
+    .nullable(),
+});
+
 export const shopifyRefundSchema = shopifyRefundHeaderSchema.extend({
   refundLineItems: shopifyRefundLineItemConnectionSchema,
+  /** Loaded by a separate paginated query; absent on records stored before transactions existed. */
+  transactions: z.array(shopifyRefundTransactionSchema).optional(),
 });
 
 export const shopifyRefundQuerySchema = z.object({
@@ -151,4 +175,5 @@ export type ShopifyOrderLineItem = z.infer<typeof shopifyOrderLineItemSchema>;
 export type ShopifyBulkOrderLineItem = z.infer<typeof shopifyBulkOrderLineItemSchema>;
 export type ShopifyRefundHeader = z.infer<typeof shopifyRefundHeaderSchema>;
 export type ShopifyRefund = z.infer<typeof shopifyRefundSchema>;
+export type ShopifyRefundTransaction = z.infer<typeof shopifyRefundTransactionSchema>;
 export type ShopifyRefundLineItem = z.infer<typeof shopifyRefundLineItemSchema>;

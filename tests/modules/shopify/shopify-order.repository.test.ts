@@ -93,6 +93,27 @@ function refundFixture(): ShopifyRefund {
       ],
       pageInfo: { hasNextPage: false, endCursor: null },
     },
+    transactions: [
+      {
+        id: 'gid://shopify/OrderTransaction/9001',
+        kind: 'REFUND',
+        status: 'SUCCESS',
+        gateway: 'cash_on_delivery',
+        amountSet: money('49.50'),
+        parentTransaction: { id: 'gid://shopify/OrderTransaction/9000' },
+        createdAt: '2026-08-02T10:00:00.000Z',
+        processedAt: '2026-08-02T10:01:00.000Z',
+      },
+      {
+        id: 'gid://shopify/OrderTransaction/9002',
+        kind: 'REFUND',
+        status: 'PENDING',
+        gateway: null,
+        amountSet: money('10.00'),
+        createdAt: null,
+        processedAt: null,
+      },
+    ],
   };
 }
 
@@ -168,6 +189,40 @@ describeDatabase('ShopifyOrderRepository', () => {
     expect(persisted.refunds[0]?.shopifyCreatedAt).toBeNull();
     expect(persisted.refunds[0]?.lineItems).toHaveLength(1);
     expect(persisted.refunds[0]?.lineItems[0]?.shopifyRefundLineId).toBeNull();
+
+    const transactions = await prisma.refundTransaction.findMany({
+      where: { refundId: persisted.refunds[0]!.id },
+      orderBy: { shopifyTransactionId: 'asc' },
+    });
+    expect(transactions.map((t) => [t.shopifyTransactionId, t.status])).toEqual([
+      ['gid://shopify/OrderTransaction/9001', 'SUCCESS'],
+      ['gid://shopify/OrderTransaction/9002', 'PENDING'],
+    ]);
+    expect(transactions[0]?.parentShopifyTransactionId).toBe('gid://shopify/OrderTransaction/9000');
+    expect(transactions[0]?.amount?.toString()).toBe('49.5');
+  });
+
+  it('keeps a refund with no successful transaction distinguishable and replays without duplicates', async () => {
+    const store = await createStore('order-refund-transactions');
+    const repository = new ShopifyOrderRepository();
+    const order = orderFixture();
+    const refund = { ...refundFixture(), transactions: [refundFixture().transactions![1]!] };
+
+    const persistedOrder = await repository.upsertOrderWithLineItems(store.id, order);
+    await repository.upsertRefundWithLineItems(store.id, persistedOrder!, refund);
+    await repository.upsertRefundWithLineItems(store.id, persistedOrder!, refund);
+    // The same transaction later succeeds: the current row is updated, not duplicated.
+    const succeeded = {
+      ...refund,
+      transactions: [{ ...refund.transactions![0]!, status: 'SUCCESS' }],
+    };
+    await repository.upsertRefundWithLineItems(store.id, persistedOrder!, succeeded);
+
+    const rows = await prisma.refundTransaction.findMany({
+      where: { refund: { orderId: persistedOrder!.id } },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.status).toBe('SUCCESS');
   });
 
   it('refuses to recreate an order after a Shopify privacy redaction tombstone exists', async () => {

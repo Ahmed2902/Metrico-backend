@@ -4,7 +4,11 @@ import { verifyCartReceipt } from '../../conversion-delivery/cart-recovery.js';
 import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../pixel/pixel.privacy.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import type { ShopifyOrderLineItem, ShopifyRefund } from './shopify-order.schema.js';
+import type {
+  ShopifyOrderLineItem,
+  ShopifyRefund,
+  ShopifyRefundTransaction,
+} from './shopify-order.schema.js';
 import type { PersistedShopifyOrder, ShopifyImportedOrder } from './shopify-order.types.js';
 
 function optionalDate(value: string | null | undefined): Date | null {
@@ -203,6 +207,19 @@ export class ShopifyOrderRepository {
         select: { id: true },
       });
 
+      for (const transaction of refund.transactions ?? []) {
+        await tx.refundTransaction.upsert({
+          where: {
+            refundId_shopifyTransactionId: {
+              refundId: savedRefund.id,
+              shopifyTransactionId: transaction.id,
+            },
+          },
+          create: { refundId: savedRefund.id, ...this.transactionData(transaction) },
+          update: this.transactionData(transaction),
+        });
+      }
+
       await tx.refundLineItem.deleteMany({ where: { refundId: savedRefund.id } });
       if (refund.refundLineItems.nodes.length > 0) {
         await tx.refundLineItem.createMany({
@@ -299,6 +316,24 @@ export class ShopifyOrderRepository {
       requiresShipping: lineItem.requiresShipping,
       restockable: lineItem.restockable,
       rawJson: asJson(lineItem),
+    };
+  }
+
+  /** Status stays exactly as Shopify reports it; shop and presentment amounts stay separate. */
+  private transactionData(transaction: ShopifyRefundTransaction) {
+    return {
+      shopifyTransactionId: transaction.id,
+      parentShopifyTransactionId: transaction.parentTransaction?.id ?? null,
+      kind: transaction.kind,
+      status: transaction.status,
+      gateway: transaction.gateway ?? null,
+      amount: moneyAmount(transaction.amountSet),
+      currencyCode: transaction.amountSet.shopMoney.currencyCode,
+      presentmentAmount: transaction.amountSet.presentmentMoney.amount,
+      presentmentCurrencyCode: transaction.amountSet.presentmentMoney.currencyCode,
+      shopifyCreatedAt: optionalDate(transaction.createdAt),
+      processedAt: optionalDate(transaction.processedAt),
+      rawJson: asJson(transaction),
     };
   }
 
