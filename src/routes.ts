@@ -16,6 +16,7 @@ import { mcpOAuthRouter } from './modules/mcp/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
+import { syncHealthRouter } from './modules/sync-health/sync-health.routes.js';
 import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 
@@ -56,6 +57,7 @@ router.use('/v1/stores/:storeId/advertising/reconciliation', advertisingReconcil
 router.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
 router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/attribution', conversionDeliveryRouter);
+router.use('/v1/stores/:storeId/sync-health', syncHealthRouter);
 router.use('/v1/stores', storeRouter);
 
 export { router };
