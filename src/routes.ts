@@ -16,6 +16,7 @@ import { mcpOAuthRouter } from './modules/mcp/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
+import { businessPerformanceRouter } from './modules/business-performance/business-performance.routes.js';
 import { featureFlagRouter } from './modules/feature-flags/feature-flags.routes.js';
 import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
@@ -58,6 +59,7 @@ router.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
 router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/attribution', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/feature-flags', featureFlagRouter);
+router.use('/v1/stores/:storeId/business-performance', businessPerformanceRouter);
 router.use('/v1/stores', storeRouter);
 
 export { router };
