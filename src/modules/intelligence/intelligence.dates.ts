@@ -111,3 +111,109 @@ export function completedWindow(
   const fromDate = addDateDays(toDate, -(days - 1));
   return dateWindow(fromDate, toDate, timeZone);
 }
+
+/*
+ * Store-local calendar and schedule boundaries (AHM-87, TZ-01..TZ-05, SYNC-07..SYNC-08).
+ * Instants are always UTC; the store IANA timezone is the only authority for
+ * local day/week/month boundaries and the daily sync schedule. Never derive
+ * these from a fixed UTC offset.
+ */
+
+/** Every enabled daily provider sync (Shopify, Bosta, Meta, TikTok, Google Ads, FX) runs at this store-local hour. */
+export const DAILY_SYNC_LOCAL_HOUR = 3;
+
+export type LocalTimeResolution = 'exact' | 'gap-shifted' | 'repeated-first';
+
+export interface ResolvedLocalInstant {
+  instant: Date;
+  resolution: LocalTimeResolution;
+}
+
+/**
+ * Resolve a store-local wall-clock time on a local calendar date to a UTC instant.
+ * - Nonexistent local time (DST gap): the next valid local instant, i.e. the transition instant.
+ * - Repeated local time (DST overlap): the first occurrence.
+ */
+export function resolveStoreLocalInstant(
+  date: string,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): ResolvedLocalInstant {
+  const [year, month, day] = date.split('-').map(Number);
+  const naive = Date.UTC(year!, month! - 1, day!, hour, minute, 0);
+  const DAY_MS = 86_400_000;
+  const offsets = new Set([
+    offsetAt(new Date(naive - DAY_MS), timeZone),
+    offsetAt(new Date(naive), timeZone),
+    offsetAt(new Date(naive + DAY_MS), timeZone),
+  ]);
+  const valid = [...offsets]
+    .map((offset) => naive - offset)
+    .filter((candidate) => naive - offsetAt(new Date(candidate), timeZone) === candidate)
+    .sort((a, b) => a - b);
+
+  if (valid.length > 0) {
+    return {
+      instant: new Date(valid[0]!),
+      resolution: valid.length > 1 ? 'repeated-first' : 'exact',
+    };
+  }
+
+  // Gap: bracket the transition and binary-search the first instant whose offset changed.
+  const all = [...offsets].map((offset) => naive - offset).sort((a, b) => a - b);
+  let low = all[0]!;
+  let high = all[all.length - 1]!;
+  // offsetAt works on whole seconds; floor probes so sub-second noise never looks like a transition.
+  const offsetAtSecond = (ms: number) => offsetAt(new Date(Math.floor(ms / 1000) * 1000), timeZone);
+  const lowOffset = offsetAtSecond(low);
+  while (high - low > 1000) {
+    const mid = Math.floor((low + high) / 2000) * 1000;
+    if (offsetAtSecond(mid) === lowOffset) low = mid;
+    else high = mid;
+  }
+  return { instant: new Date(high), resolution: 'gap-shifted' };
+}
+
+/** UTC instant of the 03:00 store-local daily sync for a store-local calendar date. */
+export function dailySyncInstant(date: string, timeZone: string): ResolvedLocalInstant {
+  return resolveStoreLocalInstant(date, DAILY_SYNC_LOCAL_HOUR, 0, timeZone);
+}
+
+/** The next daily sync instant strictly after `now`, computed from the store IANA timezone. */
+export function nextDailySyncInstant(now: Date, timeZone: string): Date {
+  let date = storeDate(now, timeZone);
+  for (let i = 0; i < 3; i += 1) {
+    const { instant } = dailySyncInstant(date, timeZone);
+    if (instant.getTime() > now.getTime()) return instant;
+    date = addDateDays(date, 1);
+  }
+  throw new Error(`Unable to compute next daily sync for ${timeZone}`);
+}
+
+function dayOfWeek(date: string): number {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year!, month! - 1, day!)).getUTCDay();
+}
+
+/** Reporting weeks run Sunday through Saturday. Returns the Sunday of the week containing `date`. */
+export function startOfReportingWeek(date: string): string {
+  return addDateDays(date, -dayOfWeek(date));
+}
+
+/** Sunday-through-Saturday window containing the store-local date, as inclusive local dates plus UTC bounds. */
+export function reportingWeekWindow(date: string, timeZone: string): HistoricalDateWindow {
+  const from = startOfReportingWeek(date);
+  return dateWindow(from, addDateDays(from, 6), timeZone);
+}
+
+/** Calendar-month window containing the store-local date. */
+export function reportingMonthWindow(date: string, timeZone: string): HistoricalDateWindow {
+  const [year, month] = date.split('-').map(Number);
+  const first = isoDate({ year: year!, month: month!, day: 1 });
+  const nextFirst =
+    month === 12
+      ? isoDate({ year: year! + 1, month: 1, day: 1 })
+      : isoDate({ year: year!, month: month! + 1, day: 1 });
+  return dateWindow(first, addDateDays(nextFirst, -1), timeZone);
+}
