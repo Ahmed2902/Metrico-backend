@@ -1,4 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../src/modules/usage-budget/usage-budget.service.js', () => ({
+  usageBudgetService: {
+    assertAdmitted: vi.fn().mockResolvedValue(undefined),
+    record: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
 import { encryptSecret } from '../../../src/modules/integrations/integration.utils.js';
 import type { IntegrationService } from '../../../src/modules/integrations/integration.service.js';
 import type { ShopifyCatalogRepository } from '../../../src/modules/shopify/catalog/shopify-catalog.repository.js';
@@ -560,13 +567,17 @@ describe('Shopify OAuth history bootstrap', () => {
   });
 });
 
-
 it('includes incremental order/refund reconciliation when the merchant uses Sync', async () => {
   const lastSyncedAt = new Date('2026-11-05T10:00:00Z');
-  const { service } = buildService({ scopes: ['read_products','read_inventory','read_locations','read_orders'], lastSyncedAt });
+  const { service } = buildService({
+    scopes: ['read_products', 'read_inventory', 'read_locations', 'read_orders'],
+    lastSyncedAt,
+  });
   stubFullCatalogInventorySync();
   const reconcile = vi.spyOn(service['orderService'], 'reconcileUpdatedOrders').mockResolvedValue({
-    recordsRead: 2, recordsWritten: 2, ordersScanned: 1,
+    recordsRead: 2,
+    recordsWritten: 2,
+    ordersScanned: 1,
     breakdown: { orders: 1, lineItems: 1, refunds: 0, refundLineItems: 0 },
   });
   const result = await service.syncCatalogAndInventory(storeId);
