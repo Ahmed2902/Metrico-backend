@@ -21,6 +21,7 @@ export class ShopifyBulkService {
       accessToken: input.accessToken,
       apiVersion: input.apiVersion,
       connectionId: input.connectionId,
+      storeId: input.storeId,
       query: BULK_OPERATION_RUN_QUERY,
       variables: { query },
     });
@@ -58,6 +59,7 @@ export class ShopifyBulkService {
       accessToken: input.accessToken,
       apiVersion: input.apiVersion,
       connectionId: input.connectionId,
+      storeId: input.storeId,
       query: BULK_OPERATION_STATUS_QUERY,
       variables: { id: operationId },
     });

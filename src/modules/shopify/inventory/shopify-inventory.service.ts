@@ -74,6 +74,7 @@ export class ShopifyInventoryService {
       accessToken: input.accessToken,
       apiVersion: input.apiVersion,
       connectionId: input.connectionId,
+      storeId: input.storeId,
       query: LOCATION_BY_ID_QUERY,
       variables: { id: locationId },
     });
@@ -103,6 +104,7 @@ export class ShopifyInventoryService {
       accessToken: input.accessToken,
       apiVersion: input.apiVersion,
       connectionId: input.connectionId,
+      storeId: input.storeId,
       query: INVENTORY_LEVEL_BY_ITEM_LOCATION_QUERY,
       variables: { inventoryItemId, locationId },
     });
@@ -152,6 +154,7 @@ export class ShopifyInventoryService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: LOCATIONS_QUERY,
         variables: { first: SHOPIFY_PAGE_SIZE, after: cursor },
       });
@@ -188,6 +191,7 @@ export class ShopifyInventoryService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: LOCATION_INVENTORY_QUERY,
         variables: { locationId, first: SHOPIFY_PAGE_SIZE, after: cursor },
       });

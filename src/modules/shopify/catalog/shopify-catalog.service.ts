@@ -73,6 +73,7 @@ export class ShopifyCatalogService {
       accessToken: input.accessToken,
       apiVersion: input.apiVersion,
       connectionId: input.connectionId,
+      storeId: input.storeId,
       query: PRODUCT_BY_ID_QUERY,
       variables: { id: productId },
     });
@@ -108,6 +109,7 @@ export class ShopifyCatalogService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: PRODUCT_VARIANTS_BY_ID_QUERY,
         variables: { id: productId, first: SHOPIFY_PAGE_SIZE, after: cursor },
       });
@@ -159,6 +161,7 @@ export class ShopifyCatalogService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: PRODUCTS_QUERY,
         variables: { first: SHOPIFY_PAGE_SIZE, after: cursor },
       });
@@ -191,6 +194,7 @@ export class ShopifyCatalogService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: PRODUCT_VARIANTS_QUERY,
         variables: { first: SHOPIFY_PAGE_SIZE, after: cursor },
       });
@@ -230,6 +234,7 @@ export class ShopifyCatalogService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: COLLECTIONS_QUERY,
         variables: { first: SHOPIFY_PAGE_SIZE, after: cursor },
       });
@@ -281,6 +286,7 @@ export class ShopifyCatalogService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: COLLECTION_PRODUCTS_QUERY,
         variables: {
           id: collectionId,
