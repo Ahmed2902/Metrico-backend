@@ -182,6 +182,9 @@ model StoreSubscription {
 
 model Store {
   dataRevision StoreDataRevision?
+  usageBudgetEntries UsageBudgetEntry[]
+  featureFlags StoreFeatureFlag[]
+  featureFlagAudits StoreFeatureFlagAudit[]
   analyticsReadCaches AnalyticsReadCache[]
   commerceEvaluations          CommerceEvaluation[]
   commerceBriefs               CommerceBrief[]
