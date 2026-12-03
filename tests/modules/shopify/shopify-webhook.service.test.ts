@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '../../../src/errors/app-error.js';
 import type { IntegrationService } from '../../../src/modules/integrations/integration.service.js';
 import type { ShopifyCatalogService } from '../../../src/modules/shopify/catalog/shopify-catalog.service.js';
 import type { ShopifyInventoryService } from '../../../src/modules/shopify/inventory/shopify-inventory.service.js';
@@ -59,6 +60,7 @@ function buildService(currentDelivery = delivery('products/update', { id: 1 })) 
     markProcessed: vi.fn().mockResolvedValue(undefined),
     markIgnored: vi.fn().mockResolvedValue(undefined),
     markFailed: vi.fn().mockResolvedValue(undefined),
+    deferForBudget: vi.fn().mockResolvedValue(undefined),
     markConnectionUninstalled: vi.fn().mockResolvedValue(undefined),
     updateConnectionScopes: vi.fn().mockResolvedValue(true),
     markProductDeleted: vi.fn().mockResolvedValue(true),
@@ -291,6 +293,26 @@ describe('ShopifyWebhookService', () => {
       1,
       'temporary Shopify failure',
     );
+  });
+
+  it('waits for the budget reset instead of failing the delivery when provider reads are paused', async () => {
+    const { repository, catalogService, service } = buildService(
+      delivery('products/update', { id: 1 }),
+    );
+    const resumeAt = '2026-12-04T22:00:00.000Z';
+    vi.mocked(catalogService.reconcileProduct).mockRejectedValue(
+      new AppError('paused', 429, 'PROVIDER_BUDGET_PAUSED', { resumeAt }),
+    );
+
+    await service.processDueDeliveries();
+
+    expect(repository.deferForBudget).toHaveBeenCalledWith(
+      deliveryId,
+      new Date(resumeAt),
+      1,
+      'paused',
+    );
+    expect(repository.markFailed).not.toHaveBeenCalled();
   });
 });
 

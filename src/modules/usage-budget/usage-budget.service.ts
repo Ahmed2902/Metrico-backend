@@ -11,6 +11,17 @@ import {
 } from './usage-budget.policy.js';
 import { UsageBudgetRepository } from './usage-budget.repository.js';
 
+/**
+ * When an error means "paused until the daily budget resets", returns when work may resume.
+ * Queues use it to wait for the reset instead of burning retry attempts and losing the work.
+ */
+export function budgetPauseResumeAt(error: unknown): Date | null {
+  if (!(error instanceof AppError) || error.code !== 'PROVIDER_BUDGET_PAUSED') return null;
+  const raw = (error.details as { resumeAt?: unknown } | undefined)?.resumeAt;
+  const at = typeof raw === 'string' ? new Date(raw) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : null;
+}
+
 const purposeStore = new AsyncLocalStorage<ReadPurpose>();
 
 /** Reads made while reconciling a webhook may use the reserved capacity (SYNC-05). */
