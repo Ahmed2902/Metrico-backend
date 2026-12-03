@@ -3,6 +3,7 @@ import { AppError } from '../../../errors/app-error.js';
 import { z } from 'zod';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
 import type { IntegrationService } from '../../integrations/integration.service.js';
+import { budgetPauseResumeAt } from '../../usage-budget/usage-budget.service.js';
 import { toErrorMessage } from '../../integrations/integration.utils.js';
 import type { ShopifyCatalogService } from '../catalog/shopify-catalog.service.js';
 import type { ShopifyInventoryService } from '../inventory/shopify-inventory.service.js';
@@ -99,7 +100,12 @@ export class ShopifyWebhookService {
         processed += 1;
       } catch (error) {
         const delivery = await this.repository.getDelivery(id);
-        await this.repository.markFailed(id, delivery?.attempts ?? 1, toErrorMessage(error));
+        const resumeAt = budgetPauseResumeAt(error);
+        if (resumeAt) {
+          await this.repository.deferForBudget(id, resumeAt, delivery?.attempts ?? 1, toErrorMessage(error));
+        } else {
+          await this.repository.markFailed(id, delivery?.attempts ?? 1, toErrorMessage(error));
+        }
       }
     }
 

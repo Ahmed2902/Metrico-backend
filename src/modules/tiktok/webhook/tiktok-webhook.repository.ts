@@ -136,6 +136,20 @@ export class TikTokWebhookRepository {
     });
   }
 
+  /** Waits for the budget reset without using up a retry attempt, so paused work is never lost. */
+  deferForBudget(id: string, resumeAt: Date, attempts: number, message: string) {
+    return prisma.webhookDelivery.update({
+      where: { id },
+      data: {
+        status: 'QUEUED',
+        processingStartedAt: null,
+        nextAttemptAt: resumeAt,
+        attempts: Math.max(0, attempts - 1),
+        lastError: message.slice(0, 4000),
+      },
+    });
+  }
+
   markFailed(id: string, attempts: number, message: string) {
     const terminal = attempts >= MAX_ATTEMPTS;
     const delaySeconds = Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));

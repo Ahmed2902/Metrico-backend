@@ -1,3 +1,4 @@
+import { budgetPauseResumeAt } from '../../usage-budget/usage-budget.service.js';
 import { env } from '../../../config/env.js';
 import {
   advertisingReconciliationService,
@@ -135,8 +136,13 @@ export class TikTokWebhookService {
         processed += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        await this.repository.markFailed(id, delivery.attempts, message);
-        failed += 1;
+        const resumeAt = budgetPauseResumeAt(error);
+        if (resumeAt) {
+          await this.repository.deferForBudget(id, resumeAt, delivery.attempts, message);
+        } else {
+          await this.repository.markFailed(id, delivery.attempts, message);
+          failed += 1;
+        }
       }
     }
 
