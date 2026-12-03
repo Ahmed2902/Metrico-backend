@@ -17,6 +17,8 @@ export type CommerceOrder = {
   id: string;
   date: Date;
   paid: boolean;
+  /** Canonical demand eligibility (COM-02/COM-09): genuine orders count regardless of payment. Defaults to true. */
+  demandEligible?: boolean;
   lines: Array<{
     productId: string | null;
     variantId: string | null;
@@ -182,6 +184,12 @@ export function analyzeCommerce(input: {
     if (input.range ? date > today || order.date > input.now : date >= today) continue;
     if (!order.paid) {
       if (date >= currentWindow.fromDate && date <= currentWindow.toDate) unpaidOrders++;
+      // Unpaid/COD orders are still demand (INV-11); only paid-sales metrics skip them.
+      if (order.demandEligible !== false && date >= addDateDays(today, -28)) {
+        for (const line of order.lines)
+          if (line.variantId)
+            units28.set(line.variantId, (units28.get(line.variantId) ?? 0) + line.quantity);
+      }
       continue;
     }
     const period =
