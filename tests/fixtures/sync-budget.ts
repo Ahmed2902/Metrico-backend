@@ -2,7 +2,6 @@
  * FXT-SYNC-001: provider-read budget and staleness cases (AHM-113, AHM-74).
  * Synthetic data only. Byte counts are written as MB for readability. Rule IDs are exact.
  */
-const MB = 1024 * 1024;
 
 export interface BudgetFixture {
   fixtureId: string;
