@@ -185,6 +185,7 @@ model Store {
   usageBudgetEntries UsageBudgetEntry[]
   featureFlags StoreFeatureFlag[]
   featureFlagAudits StoreFeatureFlagAudit[]
+  metaBetaAccessRequests MetaBetaAccessRequest[]
   analyticsReadCaches AnalyticsReadCache[]
   commerceEvaluations          CommerceEvaluation[]
   commerceBriefs               CommerceBrief[]

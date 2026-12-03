@@ -151,6 +151,11 @@ const envSchema = z.object({
   TIKTOK_STATE_SECRET: z.string().default(''),
   TIKTOK_WEBHOOK_URL: z.string().url().optional(),
   TIKTOK_WEBHOOK_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(300),
+  // Temporary Meta beta gate (AHM-141). Operators are listed by user ID; empty means no operator exists.
+  PLATFORM_OPERATOR_USER_IDS: z.string().default(''),
+  // Read as plain strings so a typo fails closed to manual_beta instead of stopping the server.
+  META_ACCESS_MODE: z.string().optional(),
+  META_SELF_SERVE_APPROVAL_CONFIRMED: z.string().optional(),
 });
 
 const parsedEnv = envSchema.parse(process.env);

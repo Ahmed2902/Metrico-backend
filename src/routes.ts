@@ -12,6 +12,10 @@ import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { integrationRouter } from './modules/integrations/integration.routes.js';
+import {
+  metaBetaAccessOperatorRouter,
+  metaBetaAccessStoreRouter,
+} from './modules/meta-beta-access/meta-beta-access.routes.js';
 import { mcpOAuthRouter } from './modules/mcp/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
@@ -53,6 +57,8 @@ router.use('/v1/stores/:storeId/commerce', commerceRouter);
 router.use('/v1/stores/:storeId/geo', geoRouter);
 router.use('/v1/integrations/meta', metaRouter);
 router.use('/v1/integrations/tiktok', tiktokRouter);
+router.use('/v1/stores/:storeId/integrations/meta/beta-access', metaBetaAccessStoreRouter);
+router.use('/v1/operator/meta-beta-access', metaBetaAccessOperatorRouter);
 router.use('/v1/stores/:storeId/integrations/meta', metaStoreRouter);
 router.use('/v1/stores/:storeId/integrations/tiktok', tiktokStoreRouter);
 router.use('/v1/stores/:storeId/advertising/reconciliation', advertisingReconciliationRouter);
