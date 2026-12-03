@@ -197,3 +197,31 @@ export const REFUND_DETAILS_QUERY = `#graphql
     presentmentMoney { amount currencyCode }
   }
 `;
+
+// Refund transactions are the proof that money was (or was not) returned. They paginate on their
+// own cursor, separately from refund line items.
+export const REFUND_TRANSACTIONS_QUERY = `#graphql
+  query RefundTransactions($refundId: ID!, $first: Int!, $after: String) {
+    refund(id: $refundId) {
+      id
+      transactions(first: $first, after: $after) {
+        nodes {
+          id
+          kind
+          status
+          gateway
+          createdAt
+          processedAt
+          parentTransaction { id }
+          amountSet { ...MoneyBagFields }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+
+  fragment MoneyBagFields on MoneyBag {
+    shopMoney { amount currencyCode }
+    presentmentMoney { amount currencyCode }
+  }
+`;

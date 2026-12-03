@@ -7,6 +7,7 @@ import {
   ORDER_DETAILS_QUERY,
   ORDER_HISTORY_BULK_QUERY,
   REFUND_DETAILS_QUERY,
+  REFUND_TRANSACTIONS_QUERY,
   UPDATED_ORDERS_QUERY,
 } from './shopify-order.queries.js';
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
@@ -15,9 +16,11 @@ import {
   shopifyOrderDetailsSchema,
   shopifyOrderHeaderSchema,
   shopifyRefundQuerySchema,
+  shopifyRefundTransactionsQuerySchema,
   shopifyUpdatedOrderConnectionSchema,
   type ShopifyOrderHeader,
   type ShopifyRefund,
+  type ShopifyRefundTransaction,
 } from './shopify-order.schema.js';
 import type {
   ShopifyImportedOrder,
@@ -370,7 +373,51 @@ export class ShopifyOrderService {
         nodes,
         pageInfo: hydratedRefund.refundLineItems.pageInfo,
       },
+      transactions: await this.loadRefundTransactions(input, header.id),
     };
+  }
+
+  /** Pages through every refund transaction; an unusable cursor fails loudly, never half-loads. */
+  private async loadRefundTransactions(
+    input: ShopifyRequestContext,
+    refundId: string,
+  ): Promise<ShopifyRefundTransaction[]> {
+    const transactions: ShopifyRefundTransaction[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | null = null;
+
+    while (true) {
+      const data = await this.apiService.requestAdminGraphql<unknown>({
+        shop: input.shop,
+        accessToken: input.accessToken,
+        apiVersion: input.apiVersion,
+        connectionId: input.connectionId,
+        query: REFUND_TRANSACTIONS_QUERY,
+        variables: { refundId, first: DETAIL_PAGE_SIZE, after: cursor },
+      });
+      const parsed = shopifyRefundTransactionsQuerySchema.safeParse(data);
+      if (!parsed.success || !parsed.data.refund || parsed.data.refund.id !== refundId) {
+        throw new AppError(
+          'Shopify refund transactions could not be loaded during order reconciliation',
+          502,
+          'SHOPIFY_ORDER_INCONSISTENT',
+        );
+      }
+      const page = parsed.data.refund.transactions;
+      transactions.push(...page.nodes);
+      if (!page.pageInfo.hasNextPage) return transactions;
+
+      const nextCursor = page.pageInfo.endCursor;
+      if (!nextCursor || seenCursors.has(nextCursor)) {
+        throw new AppError(
+          'Shopify refund transaction pagination returned an invalid cursor',
+          502,
+          'SHOPIFY_BAD_RESPONSE',
+        );
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    }
   }
 
   private emptyResult(): ShopifyOrderBackfillResult {
