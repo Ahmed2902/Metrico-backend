@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { deriveOrderFacts } from '../../../src/modules/commerce/order-facts.js';
 import { dailySyncInstant } from '../../../src/modules/intelligence/intelligence.dates.js';
-import { FXT_COM_001, FXT_REV_001, FXT_TZ_001 } from '../../fixtures/purchase-optimization.js';
+import { FXT_COM_001, FXT_REV_001, FXT_REV_002, FXT_TZ_001 } from '../../fixtures/purchase-optimization.js';
 
-const orderFixtures = [...FXT_COM_001, ...FXT_REV_001];
+const orderFixtures = [...FXT_COM_001, ...FXT_REV_001, ...FXT_REV_002];
 const allFixtures = [...orderFixtures, ...FXT_TZ_001];
 
 describe('purchase-optimization fixture catalogue', () => {

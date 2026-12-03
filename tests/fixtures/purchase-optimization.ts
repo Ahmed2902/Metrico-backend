@@ -1,6 +1,6 @@
 /**
  * Backend fixture catalogue for the locked purchase-optimization rules (AHM-113).
- * First batch: FXT-COM-001, FXT-REV-001, FXT-TZ-001. Synthetic data only, no PII.
+ * Batches: FXT-COM-001, FXT-REV-001, FXT-TZ-001, FXT-REV-002. Synthetic data only, no PII.
  * Each fixture has a stable fixtureId, exact decisionIds (no ranges) and a no-PII source label.
  */
 import type { OrderFactsInput } from '../../src/modules/commerce/order-facts.js';
@@ -105,6 +105,71 @@ export const FXT_REV_001: OrderFactsFixture[] = [
     sourceLabel: 'synthetic Shopify-fulfilled order without courier proof',
     input: { ...baseOrder, displayFulfillmentStatus: 'FULFILLED' },
     expected: { demandEligible: true, revenueState: 'ASSUMED' },
+  },
+];
+
+/**
+ * AHM-62 verification. The revenue state depends only on courier connection and verified shipment
+ * evidence, never on the store's country, currency or timezone (SYS-09, REV-02).
+ */
+const stores = [
+  { label: 'Egypt', currencyCode: 'EGP', timezone: 'Africa/Cairo' },
+  { label: 'United States', currencyCode: 'USD', timezone: 'America/New_York' },
+  { label: 'Germany', currencyCode: 'EUR', timezone: 'Europe/Berlin' },
+  { label: 'Japan', currencyCode: 'JPY', timezone: 'Asia/Tokyo' },
+];
+
+export const FXT_REV_002: OrderFactsFixture[] = [
+  ...stores.flatMap((store) => [
+    {
+      fixtureId: `FXT-REV-002/no-courier-assumed-${store.label}`,
+      decisionIds: ['REV-02', 'SYS-09'],
+      sourceLabel: `synthetic ${store.label} store, no courier connected`,
+      input: { ...baseOrder, currencyCode: store.currencyCode, timezone: store.timezone },
+      expected: { demandEligible: true, revenueState: 'ASSUMED' },
+    },
+    {
+      fixtureId: `FXT-REV-002/courier-connected-unmatched-${store.label}`,
+      decisionIds: ['REV-02', 'SYS-09'],
+      sourceLabel: `synthetic ${store.label} store, courier connected, no shipment match`,
+      input: { ...baseOrder, currencyCode: store.currencyCode, timezone: store.timezone, courier: { connected: true } },
+      expected: { demandEligible: true, revenueState: 'PENDING_UNVERIFIED' },
+    },
+  ]),
+  {
+    fixtureId: 'FXT-REV-002/cod-unpaid-assumed-immediately',
+    decisionIds: ['REV-02'],
+    sourceLabel: 'synthetic unpaid COD order, no courier connected',
+    input: { ...baseOrder, displayFinancialStatus: 'PENDING' },
+    expected: { demandEligible: true, revenueState: 'ASSUMED' },
+  },
+  {
+    fixtureId: 'FXT-REV-002/test-order-no-assumed-revenue',
+    decisionIds: ['REV-02', 'REV-03'],
+    sourceLabel: 'synthetic test order, no courier connected',
+    input: { ...baseOrder, isTest: true },
+    expected: { demandEligible: false, revenueState: 'EXCLUDED' },
+  },
+  {
+    fixtureId: 'FXT-REV-002/assumed-then-courier-connected',
+    decisionIds: ['REV-02'],
+    sourceLabel: 'synthetic order assumed before a courier connected and history imported',
+    input: { ...baseOrder, courier: { connected: true, assumedBeforeConnection: true } },
+    expected: { demandEligible: true, revenueState: 'ASSUMED' },
+  },
+  {
+    fixtureId: 'FXT-REV-002/matched-delivery',
+    decisionIds: ['REV-02', 'REV-17'],
+    sourceLabel: 'synthetic order with a verified matched courier delivery',
+    input: { ...baseOrder, courier: { connected: true, assumedBeforeConnection: true, verifiedOutcome: 'DELIVERED' } },
+    expected: { demandEligible: true, revenueState: 'DELIVERED' },
+  },
+  {
+    fixtureId: 'FXT-REV-002/matched-return',
+    decisionIds: ['REV-02', 'REV-18'],
+    sourceLabel: 'synthetic order with a verified matched courier return',
+    input: { ...baseOrder, courier: { connected: true, verifiedOutcome: 'RETURNED' } },
+    expected: { demandEligible: true, revenueState: 'EXCLUDED' },
   },
 ];
 
