@@ -18,6 +18,7 @@ import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.route
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
 import { businessPerformanceRouter } from './modules/business-performance/business-performance.routes.js';
 import { featureFlagRouter } from './modules/feature-flags/feature-flags.routes.js';
+import { syncHealthRouter } from './modules/sync-health/sync-health.routes.js';
 import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 
@@ -60,6 +61,7 @@ router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/attribution', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/feature-flags', featureFlagRouter);
 router.use('/v1/stores/:storeId/business-performance', businessPerformanceRouter);
+router.use('/v1/stores/:storeId/sync-health', syncHealthRouter);
 router.use('/v1/stores', storeRouter);
 
 export { router };
