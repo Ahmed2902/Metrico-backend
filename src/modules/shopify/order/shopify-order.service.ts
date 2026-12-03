@@ -103,6 +103,7 @@ export class ShopifyOrderService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: UPDATED_ORDERS_QUERY,
         variables: {
           first: UPDATED_ORDER_PAGE_SIZE,
@@ -167,6 +168,7 @@ export class ShopifyOrderService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query:
           input.apiVersion >= '2026-07'
             ? ORDER_DETAILS_QUERY
@@ -314,6 +316,7 @@ export class ShopifyOrderService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: REFUND_DETAILS_QUERY,
         variables: {
           refundId: header.id,

@@ -135,6 +135,7 @@ export class GoogleAdsService {
           apiVersion: context.apiVersion,
           customerId: current.customerId,
           loginCustomerId: current.loginCustomerId,
+          storeId: context.storeId,
           query:
             'SELECT customer_client.id, customer_client.client_customer, customer_client.descriptive_name, customer_client.currency_code, customer_client.time_zone, customer_client.manager, customer_client.test_account, customer_client.status, customer_client.level FROM customer_client WHERE customer_client.level <= 1',
         });
@@ -145,6 +146,7 @@ export class GoogleAdsService {
             apiVersion: context.apiVersion,
             customerId: current.customerId,
             loginCustomerId: current.loginCustomerId,
+            storeId: context.storeId,
             query:
               'SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account, customer.status FROM customer LIMIT 1',
           })
@@ -356,6 +358,7 @@ export class GoogleAdsService {
       apiVersion: context.apiVersion,
       customerId: customer.customerId,
       loginCustomerId: customer.loginCustomerId,
+      storeId: context.storeId,
     };
     const [campaignRows, adGroupRows, assetGroupRows, adRows, assetRows] = await Promise.all([
       this.api.search({
@@ -634,6 +637,7 @@ export class GoogleAdsService {
       apiVersion: context.apiVersion,
       customerId: customer.customerId,
       loginCustomerId: customer.loginCustomerId,
+      storeId: context.storeId,
     };
     const completed = new Set<string>();
     if (resumable) {
