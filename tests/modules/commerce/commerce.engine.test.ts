@@ -92,6 +92,20 @@ describe('automatic Shopify commerce evidence', () => {
     expect(result.unpaidOrders).toBe(1);
     expect(result.current.net).toBe(100);
   });
+  it('counts unpaid/COD orders as inventory demand while paid sales stay paid-only (INV-11, COM-09)', () => {
+    const unpaid = order('unpaid', '2026-10-15', 'a', 3);
+    unpaid.paid = false;
+    const result = run([unpaid, order('paid', '2026-10-15', 'a', 2)], [variant()]);
+    expect(result.current.net).toBe(100); // paid sales unchanged
+    expect(result.variants.find((v) => v.id === 'a')?.sold28).toBe(5); // demand includes unpaid
+  });
+  it('excludes orders marked not demand-eligible (test orders) from demand', () => {
+    const test = order('test', '2026-10-15', 'a', 4);
+    test.paid = false;
+    test.demandEligible = false;
+    const result = run([test, order('paid', '2026-10-15', 'a', 2)], [variant()]);
+    expect(result.variants.find((v) => v.id === 'a')?.sold28).toBe(2);
+  });
   it('uses store-local completed days at a UTC boundary', () => {
     const o = order('cairo-day');
     o.date = new Date('2026-10-17T22:30:00Z');

@@ -110,6 +110,29 @@ function refundResponse() {
   };
 }
 
+function refundTransactionsResponse() {
+  return {
+    refund: {
+      id: 'gid://shopify/Refund/1',
+      transactions: {
+        nodes: [
+          {
+            id: 'gid://shopify/OrderTransaction/1',
+            kind: 'REFUND',
+            status: 'SUCCESS',
+            gateway: 'cash_on_delivery',
+            createdAt: '2026-08-20T10:00:00.000Z',
+            processedAt: null,
+            parentTransaction: null,
+            amountSet: money('10.00'),
+          },
+        ],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    },
+  };
+}
+
 function buildService(responses: unknown[]) {
   const repository = {
     upsertOrderWithLineItems: vi.fn().mockResolvedValue({
@@ -209,6 +232,7 @@ describe('ShopifyOrderService current-order reconciliation', () => {
     const { repository, service } = buildService([
       orderPage({ refunds: [refundHeader] }),
       refundResponse(),
+      refundTransactionsResponse(),
     ]);
 
     const result = await service.reconcileOrder(context, 'gid://shopify/Order/1');

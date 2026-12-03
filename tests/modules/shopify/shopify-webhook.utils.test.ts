@@ -25,6 +25,15 @@ describe('Shopify webhook utilities', () => {
     );
   });
 
+  it('rejects a missing or empty HMAC header', () => {
+    const body = Buffer.from('{"id":123}');
+    for (const missing of ['', ' ']) {
+      expect(() => verifyShopifyWebhookHmac(body, missing)).toThrowError(
+        expect.objectContaining({ code: 'INVALID_SHOPIFY_WEBHOOK_HMAC' }),
+      );
+    }
+  });
+
   it('rejects malformed JSON after signature verification', () => {
     expect(() => parseShopifyWebhookJson(Buffer.from('{bad json'))).toThrowError(
       expect.objectContaining({ code: 'INVALID_SHOPIFY_WEBHOOK_BODY' }),

@@ -1,0 +1,94 @@
+/// Frankfurter v2 reference rates (AHM-30). A correction is a new version row; rows are never updated.
+model FxRate {
+  id          String    @id @default(uuid()) @db.Uuid
+  source      String
+  base        String
+  quote       String
+  rateDate    DateTime  @db.Date
+  rate        Decimal   @db.Decimal(38, 18)
+  version     Int       @default(1)
+  publishedAt DateTime?
+  fetchedAt   DateTime  @default(now())
+
+  @@unique([source, base, quote, rateDate, version])
+  @@index([base, quote, rateDate])
+}
+
+/// Provider response bytes charged against the store-local daily budget (AHM-41).
+model UsageBudgetEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  storeId   String   @db.Uuid
+  provider  String
+  budgetDay DateTime @db.Date
+  bytes     BigInt
+  category  String   @default("PROVIDER_READ")
+  createdAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, budgetDay])
+}
+
+/// Per-store rollout flag. A missing row means disabled (AHM-69).
+model StoreFeatureFlag {
+  storeId         String   @db.Uuid
+  key             String
+  enabled         Boolean  @default(false)
+  updatedAt       DateTime @default(now()) @updatedAt
+  updatedByUserId String?
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, key])
+}
+
+model StoreFeatureFlagAudit {
+  id          String   @id @default(uuid()) @db.Uuid
+  storeId     String   @db.Uuid
+  key         String
+  previous    Boolean?
+  next        Boolean
+  actorUserId String?
+  createdAt   DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+}
+
+/// Temporary Meta Tester-invitation request (AHM-141). The identifier is encrypted and cleared once an
+/// operator no longer needs it. At most one active request per store (partial unique index in SQL).
+model MetaBetaAccessRequest {
+  id                   String    @id @default(uuid()) @db.Uuid
+  storeId              String    @db.Uuid
+  requestedByUserId    String?   @db.Uuid
+  identifierKind       String
+  identifierCiphertext String?
+  status               String    @default("PENDING")
+  consentAt            DateTime
+  operatorReason       String?
+  identifierPurgedAt   DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  store  Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  audits MetaBetaAccessAudit[]
+
+  @@index([status, createdAt])
+  @@index([storeId, createdAt])
+}
+
+/// Minimal status trail. It never holds the identifier or the operator's free-text reason.
+model MetaBetaAccessAudit {
+  id          String   @id @default(uuid()) @db.Uuid
+  requestId   String   @db.Uuid
+  fromStatus  String?
+  toStatus    String
+  actorKind   String
+  actorUserId String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  request MetaBetaAccessRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+}

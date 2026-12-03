@@ -1,0 +1,37 @@
+import { AppError } from '../../errors/app-error.js';
+import { logger } from '../../lib/logger.js';
+import { isRolloutEnabled, isRolloutKey, ROLLOUT_KEYS, type RolloutKey } from './feature-flags.js';
+import { FeatureFlagRepository } from './feature-flags.repository.js';
+
+export class FeatureFlagService {
+  constructor(private readonly repository: FeatureFlagRepository) {}
+
+  /** Every registered key with its effective state; unset keys are disabled. */
+  async list(storeId: string): Promise<Record<RolloutKey, boolean>> {
+    const rows = await this.repository.list(storeId);
+    return Object.fromEntries(
+      ROLLOUT_KEYS.map((key) => [key, isRolloutEnabled(rows, key)]),
+    ) as Record<RolloutKey, boolean>;
+  }
+
+  /**
+   * Server-side check for owning services. Fails closed to the current behavior if the state
+   * cannot be read. It does not replace role or plan checks.
+   */
+  async isEnabled(storeId: string, key: string): Promise<boolean> {
+    if (!isRolloutKey(key)) return false;
+    try {
+      return isRolloutEnabled(await this.repository.list(storeId), key);
+    } catch (err) {
+      logger.warn({ err, key }, 'Feature flag read failed; using the current behavior');
+      return false;
+    }
+  }
+
+  async set(storeId: string, key: string, enabled: boolean, actorUserId: string | null) {
+    if (!isRolloutKey(key)) throw new AppError('Unknown rollout key', 400, 'UNKNOWN_ROLLOUT_KEY');
+    return this.repository.set(storeId, key, enabled, actorUserId);
+  }
+}
+
+export const featureFlagService = new FeatureFlagService(new FeatureFlagRepository());

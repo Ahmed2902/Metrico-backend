@@ -12,10 +12,17 @@ import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { integrationRouter } from './modules/integrations/integration.routes.js';
+import {
+  metaBetaAccessOperatorRouter,
+  metaBetaAccessStoreRouter,
+} from './modules/meta-beta-access/meta-beta-access.routes.js';
 import { mcpOAuthRouter } from './modules/mcp/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
+import { businessPerformanceRouter } from './modules/business-performance/business-performance.routes.js';
+import { featureFlagRouter } from './modules/feature-flags/feature-flags.routes.js';
+import { syncHealthRouter } from './modules/sync-health/sync-health.routes.js';
 import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 
@@ -50,12 +57,17 @@ router.use('/v1/stores/:storeId/commerce', commerceRouter);
 router.use('/v1/stores/:storeId/geo', geoRouter);
 router.use('/v1/integrations/meta', metaRouter);
 router.use('/v1/integrations/tiktok', tiktokRouter);
+router.use('/v1/stores/:storeId/integrations/meta/beta-access', metaBetaAccessStoreRouter);
+router.use('/v1/operator/meta-beta-access', metaBetaAccessOperatorRouter);
 router.use('/v1/stores/:storeId/integrations/meta', metaStoreRouter);
 router.use('/v1/stores/:storeId/integrations/tiktok', tiktokStoreRouter);
 router.use('/v1/stores/:storeId/advertising/reconciliation', advertisingReconciliationRouter);
 router.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
 router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/attribution', conversionDeliveryRouter);
+router.use('/v1/stores/:storeId/feature-flags', featureFlagRouter);
+router.use('/v1/stores/:storeId/business-performance', businessPerformanceRouter);
+router.use('/v1/stores/:storeId/sync-health', syncHealthRouter);
 router.use('/v1/stores', storeRouter);
 
 export { router };
