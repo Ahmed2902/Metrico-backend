@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  mayStartMetaOAuth,
   merchantMessage,
   parseFacebookId,
   resolveAccessMode,
 } from '../../../src/modules/meta-beta-access/meta-beta-access.policy.js';
 
 describe('Meta beta policy', () => {
-  it('lets only an ACCEPTED request start OAuth while the gate is on', () => {
-    expect(mayStartMetaOAuth('manual_beta', null)).toBe(false);
-    expect(mayStartMetaOAuth('manual_beta', 'PENDING')).toBe(false);
-    expect(mayStartMetaOAuth('manual_beta', 'DECLINED')).toBe(false);
-    expect(mayStartMetaOAuth('manual_beta', 'ACCEPTED')).toBe(true);
-    expect(mayStartMetaOAuth('self_serve', null)).toBe(true);
-  });
-
   it('fails closed to manual_beta unless both self-serve values are exact', () => {
     expect(resolveAccessMode(undefined, undefined)).toBe('manual_beta');
     expect(resolveAccessMode('self_serve', undefined)).toBe('manual_beta');

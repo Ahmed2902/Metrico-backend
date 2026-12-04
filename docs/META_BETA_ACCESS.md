@@ -10,9 +10,11 @@ Temporary, until the tax ID, Meta Business Verification, Tech Provider verificat
    UPDATE "MetaBetaAccessRequest" SET "status" = 'ACCEPTED', "updatedAt" = now() WHERE "id" = '<request id>';
    ```
    Use `'DECLINED'` to decline. There is no operator API.
-4. The merchant's Connections page now shows "accepted", how to accept Meta's tester invitation (Facebook → Settings → Apps and Websites → Requests → Accept), and the Connect Meta Ads button. Only an `ACCEPTED` request lets `POST .../integrations/meta/install` start OAuth; before that it returns `403 META_BETA_ACCESS_REQUIRED`.
+4. The merchant's Connections page shows "accepted" and how to accept Meta's tester invitation (Facebook → Settings → Apps and Websites → Requests → Accept).
 
-Statuses: `PENDING`, `ACCEPTED`, `DECLINED`. A declined or pending merchant can submit again, which sets the row back to `PENDING` and sends a new email. An `ACCEPTED` request can only be changed in SQL.
+**Connect Meta is never blocked by Metrico.** `POST .../integrations/meta/install` always starts OAuth for an Owner or Admin. Meta itself sends an account that was not invited to its own error page, so the request status is guidance only. The Facebook ID form also stays available at all times, including after `ACCEPTED`, so a merchant can switch to another Facebook account: that replaces the ID, sets the request back to `PENDING` and emails you again with the previous ID (`Switching from: …`).
+
+Statuses: `PENDING`, `ACCEPTED`, `DECLINED`. Any merchant can submit again at any time, which sets the row back to `PENDING` and sends a new email.
 
 ## Why one table
 The first version had a second table (`MetaBetaAccessAudit`) recording every status change and who made it, because it assumed several operators using an API. With one owner changing one column in SQL there is nobody to audit, so it was dropped.
@@ -20,7 +22,6 @@ The first version had a second table (`MetaBetaAccessAudit`) recording every sta
 ## Configuration
 - `RESEND_API_KEY` and `RESEND_FROM`: the owner email is sent from and to `RESEND_FROM`, so it must be a mailbox you read. There is no separate notification setting.
 - Cutover is fail-closed. `self_serve` needs `META_ACCESS_MODE=self_serve` and `META_SELF_SERVE_APPROVAL_CONFIRMED=true`. Anything else is `manual_beta`.
-- Stores that already have a Meta connection can still reconnect.
 
 ## Failure behaviour
 The database write comes first. If the email cannot be sent (or Resend is not configured), the merchant still sees their request as pending and gets no error; the failure is logged as `META_BETA_NOTIFY_FAILED` with the request ID. Find unnoticed requests with:

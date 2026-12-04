@@ -27,6 +27,14 @@ describe('Meta beta owner email', () => {
     expect(text).toMatch(/Tester/);
   });
 
+  it('tells the owner which ID is being replaced when the merchant switches accounts', () => {
+    const { text, html } = buildNoticeEmail({ ...notice, previousFacebookId: '100000000000001' });
+    expect(text).toContain('Switching from: 100000000000001');
+    expect(html).toContain('Switching from:');
+    expect(buildNoticeEmail({ ...notice, previousFacebookId: notice.facebookId }).text).not.toContain('Switching from');
+    expect(buildNoticeEmail(notice).text).not.toContain('Switching from');
+  });
+
   it('escapes merchant-controlled text in the HTML body', () => {
     const { html } = buildNoticeEmail(notice);
     expect(html).not.toContain('<b>Shop</b>');

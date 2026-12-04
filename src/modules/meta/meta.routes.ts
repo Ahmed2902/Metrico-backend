@@ -5,7 +5,6 @@ import {
   requireAdProviderEntitlement,
   requireBillingEntitlement,
 } from '../billing/billing.middleware.js';
-import { requireMetaBetaAccess } from '../meta-beta-access/meta-beta-access.middleware.js';
 import { metaMappingController } from './mapping/meta-mapping.controller.js';
 import { metaController } from './meta.controller.js';
 import { metaTrackingController } from './tracking/meta-tracking.controller.js';
@@ -45,8 +44,8 @@ metaStoreRouter.get('/mappings/ads/:adId/suggestions', metaMappingController.sug
 metaStoreRouter.get('/tracking', ownerOrAdmin, metaTrackingController.audit);
 metaStoreRouter.get('/tracking/manual', ownerOrAdmin, metaTrackingController.manualConfiguration);
 
-// Temporary invite-only gate (AHM-141). It limits only starting a new OAuth connection.
-metaStoreRouter.post('/install', ownerOrAdmin, requireMetaBetaAccess, metaController.startInstall);
+// Meta itself rejects accounts that are not testers of the beta app, so Connect is always allowed here.
+metaStoreRouter.post('/install', ownerOrAdmin, metaController.startInstall);
 metaStoreRouter.post('/configure', ownerOrAdmin, metaController.configure);
 metaStoreRouter.post('/catalogs/configure', ownerOrAdmin, metaController.configureCatalogs);
 metaStoreRouter.post('/sync', ownerOrAdmin, metaController.sync);

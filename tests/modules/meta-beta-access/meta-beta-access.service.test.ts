@@ -15,18 +15,14 @@ const NOW = new Date('2026-12-04T10:00:00Z');
 /** In-memory stand-in with the same one-row-per-store rule as the database unique index. */
 class FakeRepository {
   rows = new Map<string, RequestRow>();
-  connected = new Set<string>();
   private seq = 0;
 
   async findByStore(storeId: string) {
     return this.rows.get(storeId) ?? null;
   }
-  async hasMetaConnection(storeId: string) {
-    return this.connected.has(storeId);
-  }
   async submit(input: { storeId: string; facebookId: string }) {
     const existing = this.rows.get(input.storeId);
-    if (existing?.status === 'ACCEPTED') return 'ALREADY_ACCEPTED' as const;
+    const previousFacebookId = existing?.facebookId ?? null;
     const row: RequestRow = existing ?? {
       id: `req-${++this.seq}`,
       storeId: input.storeId,
@@ -38,7 +34,7 @@ class FakeRepository {
     row.facebookId = input.facebookId;
     row.status = 'PENDING';
     this.rows.set(input.storeId, row);
-    return row;
+    return { row, previousFacebookId };
   }
   async storeLabel() {
     return { name: 'Acme', myshopifyDomain: 'acme.myshopify.com' };
@@ -75,20 +71,15 @@ function setup(mode: 'manual_beta' | 'self_serve' = 'manual_beta') {
 const send = (facebookId = '100012345678901') => ({ facebookId, consent: true });
 
 describe('MetaBetaAccessService (AHM-141)', () => {
-  it('starts with no request and no OAuth', async () => {
+  it('starts with no request', async () => {
     const { service } = setup();
-    expect(await service.getForStore('s1')).toMatchObject({ request: null, canConnect: false });
-    await expect(service.assertMayStartOAuth('s1')).rejects.toMatchObject({
-      statusCode: 403,
-      code: 'META_BETA_ACCESS_REQUIRED',
-    });
+    expect(await service.getForStore('s1')).toEqual({ mode: 'manual_beta', request: null });
   });
 
   it('saves the request and emails the owner the Facebook ID', async () => {
     const { service, notifier } = setup();
     const view = await service.submit('s1', 'u1', send());
     expect(view.request).toMatchObject({ status: 'PENDING', facebookId: '100012345678901' });
-    expect(view.canConnect).toBe(false);
     expect(notifier.sent).toHaveLength(1);
     expect(notifier.sent[0]).toMatchObject({
       facebookId: '100012345678901',
@@ -103,25 +94,17 @@ describe('MetaBetaAccessService (AHM-141)', () => {
     expect(notifier.sent[0]?.facebookId).toBe('100012345678901');
   });
 
-  it('keeps OAuth closed until the owner marks the request ACCEPTED', async () => {
+  it('shows ACCEPTED once the owner sets it in the database', async () => {
     const { service, repo } = setup();
     await service.submit('s1', 'u1', send());
-    await expect(service.assertMayStartOAuth('s1')).rejects.toMatchObject({ statusCode: 403 });
-
     repo.ownerSets('s1', 'ACCEPTED');
-    expect(await service.getForStore('s1')).toMatchObject({
-      request: { status: 'ACCEPTED' },
-      canConnect: true,
-    });
-    await expect(service.assertMayStartOAuth('s1')).resolves.toBeUndefined();
+    expect(await service.getForStore('s1')).toMatchObject({ request: { status: 'ACCEPTED' } });
   });
 
-  it('keeps OAuth closed for a declined request, which may submit again', async () => {
+  it('lets a declined merchant submit again', async () => {
     const { service, repo, notifier } = setup();
     await service.submit('s1', 'u1', send());
     repo.ownerSets('s1', 'DECLINED');
-    await expect(service.assertMayStartOAuth('s1')).rejects.toMatchObject({ statusCode: 403 });
-
     const again = await service.submit('s1', 'u1', send('100099999999999'));
     expect(again.request).toMatchObject({ status: 'PENDING', facebookId: '100099999999999' });
     expect(notifier.sent).toHaveLength(2);
@@ -135,15 +118,18 @@ describe('MetaBetaAccessService (AHM-141)', () => {
     expect(notifier.sent.map((n) => n.facebookId)).toEqual(['100000000000001', '100000000000002']);
   });
 
-  it('does not reopen an accepted request', async () => {
+  it('lets an accepted merchant switch accounts: back to PENDING, owner told the old ID', async () => {
     const { service, repo, notifier } = setup();
-    await service.submit('s1', 'u1', send());
+    await service.submit('s1', 'u1', send('100000000000001'));
     repo.ownerSets('s1', 'ACCEPTED');
-    await expect(service.submit('s1', 'u1', send('100000000000009'))).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'ALREADY_ACCEPTED',
+    const view = await service.submit('s1', 'u1', send('100000000000002'));
+    expect(view.request).toMatchObject({ status: 'PENDING', facebookId: '100000000000002' });
+    expect(repo.rows.size).toBe(1);
+    expect(notifier.sent).toHaveLength(2);
+    expect(notifier.sent[1]).toMatchObject({
+      facebookId: '100000000000002',
+      previousFacebookId: '100000000000001',
     });
-    expect(notifier.sent).toHaveLength(1);
   });
 
   it('rejects a missing consent and anything that is not a Facebook ID', async () => {
@@ -185,15 +171,8 @@ describe('MetaBetaAccessService (AHM-141)', () => {
     );
   });
 
-  it('is closed in self-serve mode, where OAuth needs no request', async () => {
+  it('is closed in self-serve mode, where there is nothing to request', async () => {
     const { service } = setup('self_serve');
     await expect(service.submit('s1', 'u1', send())).rejects.toMatchObject({ code: 'META_BETA_CLOSED' });
-    await expect(service.assertMayStartOAuth('s1')).resolves.toBeUndefined();
-  });
-
-  it('lets a store with an existing Meta connection reconnect', async () => {
-    const { service, repo } = setup();
-    repo.connected.add('s1');
-    await expect(service.assertMayStartOAuth('s1')).resolves.toBeUndefined();
   });
 });
