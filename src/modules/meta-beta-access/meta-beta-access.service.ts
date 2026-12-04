@@ -1,5 +1,6 @@
 import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
+import { logger } from '../../lib/logger.js';
 import { ResendMetaBetaNotifier, type MetaBetaNotifier } from './meta-beta-access.email.js';
 import {
   mayStartMetaOAuth,
@@ -94,15 +95,6 @@ export class MetaBetaAccessService {
     }
     const parsed = parseFacebookId(input.facebookId);
     if (!parsed.ok) throw new AppError(parsed.reason, 400, 'INVALID_FACEBOOK_ID');
-    // Refuse before saving: a request nobody is told about would sit pending forever.
-    if (!this.notifier.isConfigured()) {
-      throw new AppError(
-        'Requests cannot be sent right now. Please contact support.',
-        503,
-        'META_BETA_NOTIFY_NOT_CONFIGURED',
-      );
-    }
-
     const now = this.now();
     const outcome = await this.repository.submit({
       storeId,
@@ -114,11 +106,13 @@ export class MetaBetaAccessService {
       throw new AppError('Access is already confirmed for this store.', 409, 'ALREADY_ACCEPTED');
     }
 
-    const [store, requesterEmail] = await Promise.all([
-      this.repository.storeLabel(storeId),
-      this.repository.userEmail(userId),
-    ]);
+    // The request is already saved. A failed email must not turn into an error for the merchant: the
+    // owner can still find the row with status PENDING, and the merchant can resend to retry the email.
     try {
+      const [store, requesterEmail] = await Promise.all([
+        this.repository.storeLabel(storeId),
+        this.repository.userEmail(userId),
+      ]);
       await this.notifier.notifyRequest({
         requestId: outcome.id,
         facebookId: parsed.value,
@@ -128,12 +122,10 @@ export class MetaBetaAccessService {
         requesterEmail,
         submittedAt: outcome.updatedAt,
       });
-    } catch {
-      // The request is saved, so sending the form again simply retries the email.
-      throw new AppError(
-        'We saved your request but could not notify our team. Please send it again.',
-        502,
-        'META_BETA_NOTIFY_FAILED',
+    } catch (error) {
+      logger.error(
+        { err: error, requestId: outcome.id, storeId, code: 'META_BETA_NOTIFY_FAILED' },
+        'Meta beta request saved but the owner email failed',
       );
     }
     return this.view(outcome);

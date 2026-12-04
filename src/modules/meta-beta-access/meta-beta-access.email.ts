@@ -15,8 +15,6 @@ export interface MetaBetaRequestNotice {
 }
 
 export interface MetaBetaNotifier {
-  /** True when an owner address is configured. Checked before anything is saved. */
-  isConfigured(): boolean;
   notifyRequest(notice: MetaBetaRequestNotice): Promise<void>;
 }
 
@@ -66,13 +64,22 @@ ${code(sql.decline)}
   return { subject, text: lines.join('\n'), html };
 }
 
-export class ResendMetaBetaNotifier implements MetaBetaNotifier {
-  isConfigured(): boolean {
-    return Boolean(env.META_BETA_NOTIFY_EMAIL && env.RESEND_API_KEY && env.RESEND_FROM);
-  }
+/**
+ * The owner is notified at the RESEND_FROM address. It may be written `Metrico <hello@metrico.app>`, so
+ * the bare address is taken from inside the angle brackets.
+ */
+export function ownerAddress(from: string | undefined): string | null {
+  const value = from?.trim();
+  if (!value) return null;
+  const bracketed = /<([^<>\s]+@[^<>\s]+)>/.exec(value);
+  const address = bracketed ? bracketed[1]! : value;
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) ? address : null;
+}
 
+export class ResendMetaBetaNotifier implements MetaBetaNotifier {
   async notifyRequest(notice: MetaBetaRequestNotice): Promise<void> {
-    if (!env.META_BETA_NOTIFY_EMAIL) {
+    const to = ownerAddress(env.RESEND_FROM);
+    if (!to) {
       throw new AppError('Meta beta notifications are not configured', 503, 'META_BETA_NOTIFY_NOT_CONFIGURED');
     }
     const { subject, text, html } = buildNoticeEmail(notice);
@@ -81,7 +88,7 @@ export class ResendMetaBetaNotifier implements MetaBetaNotifier {
       .update(`${notice.requestId}:${notice.facebookId}:${notice.submittedAt.toISOString()}`)
       .digest('hex');
     await sendEmail({
-      to: env.META_BETA_NOTIFY_EMAIL,
+      to,
       subject,
       text,
       html,

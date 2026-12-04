@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildNoticeEmail,
+  ownerAddress,
   ownerSql,
 } from '../../../src/modules/meta-beta-access/meta-beta-access.email.js';
 
@@ -36,5 +37,19 @@ describe('Meta beta owner email', () => {
     expect(ownerSql(notice.requestId).accept).toBe(
       `UPDATE "MetaBetaAccessRequest" SET "status" = 'ACCEPTED', "updatedAt" = now() WHERE "id" = '${notice.requestId}';`,
     );
+  });
+});
+
+describe('ownerAddress (recipient comes from RESEND_FROM)', () => {
+  it.each([
+    ['hello@metrico.app', 'hello@metrico.app'],
+    ['Metrico <hello@metrico.app>', 'hello@metrico.app'],
+    ['  "Metrico Team" <no-reply@mail.metrico.app> ', 'no-reply@mail.metrico.app'],
+  ])('reads %j', (from, expected) => {
+    expect(ownerAddress(from)).toBe(expected);
+  });
+
+  it.each([undefined, '', '   ', 'Metrico', 'Metrico <not-an-address>'])('rejects %j', (from) => {
+    expect(ownerAddress(from)).toBeNull();
   });
 });

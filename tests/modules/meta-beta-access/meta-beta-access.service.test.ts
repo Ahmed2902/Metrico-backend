@@ -54,11 +54,7 @@ class FakeRepository {
 
 class FakeNotifier implements MetaBetaNotifier {
   sent: MetaBetaRequestNotice[] = [];
-  configured = true;
   fail = false;
-  isConfigured() {
-    return this.configured;
-  }
   async notifyRequest(notice: MetaBetaRequestNotice) {
     if (this.fail) throw new Error('resend down');
     this.sent.push(notice);
@@ -163,25 +159,19 @@ describe('MetaBetaAccessService (AHM-141)', () => {
     expect(repo.rows.size).toBe(0);
   });
 
-  it('saves nothing when no owner address is configured', async () => {
-    const { service, repo, notifier } = setup();
-    notifier.configured = false;
-    await expect(service.submit('s1', 'u1', send())).rejects.toMatchObject({
-      statusCode: 503,
-      code: 'META_BETA_NOTIFY_NOT_CONFIGURED',
-    });
-    expect(repo.rows.size).toBe(0);
-  });
-
-  it('keeps the request when the email fails and lets the merchant retry', async () => {
+  it('still succeeds when the owner email fails: the row is saved and the merchant sees no error', async () => {
     const { service, repo, notifier } = setup();
     notifier.fail = true;
-    await expect(service.submit('s1', 'u1', send())).rejects.toMatchObject({
-      statusCode: 502,
-      code: 'META_BETA_NOTIFY_FAILED',
-    });
+    const view = await service.submit('s1', 'u1', send());
+    expect(view.request).toMatchObject({ status: 'PENDING', facebookId: '100012345678901' });
     expect(repo.rows.get('s1')?.status).toBe('PENDING');
+    expect(notifier.sent).toHaveLength(0);
+  });
 
+  it('sends the email again when the merchant resubmits after a failure', async () => {
+    const { service, notifier } = setup();
+    notifier.fail = true;
+    await service.submit('s1', 'u1', send());
     notifier.fail = false;
     await service.submit('s1', 'u1', send());
     expect(notifier.sent).toHaveLength(1);
