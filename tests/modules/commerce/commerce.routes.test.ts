@@ -83,13 +83,14 @@ describe('Shopify-only commerce API boundaries', () => {
     ).toBe(200);
     expect(service.updateFinding).toHaveBeenCalledWith(store, 'sales:a', 'REVIEWED');
   });
-  it('keeps unvalidated Google direct endpoints withheld', async () => {
+  it('serves the Google Ads (Beta) connection endpoints (AHM-139), no longer withheld', async () => {
     const store = randomUUID();
     const token = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'OWNER' }]);
     const result = await request(app)
       .get(`/v1/stores/${store}/integrations/google-ads/status`)
       .set('authorization', `Bearer ${token}`);
-    expect(result.status).toBe(404);
+    // The route is mounted. Without a database this test reaches the handler and fails there, never at routing.
+    expect(result.status).not.toBe(404);
   });
 });
 
