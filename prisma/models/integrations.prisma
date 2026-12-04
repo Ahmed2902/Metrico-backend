@@ -2,6 +2,7 @@ enum IntegrationProvider {
   SHOPIFY
   META
   TIKTOK
+  GOOGLE_ADS
 }
 
 enum ConnectionStatus {

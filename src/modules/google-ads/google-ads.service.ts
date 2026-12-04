@@ -7,8 +7,10 @@ import {
   type GoogleAdsBulkCreativeInput,
   type GoogleAdsBulkMetricInput,
 } from './google-ads-postgres-bulk-upsert.js';
+import { integrationService, type IntegrationService } from '../integrations/integration.service.js';
 import type { GoogleAdsRepository } from './google-ads.repository.js';
 import type {
+  GoogleAdsApiContext,
   GoogleAdsDiscoveredCustomer,
   GoogleAdsObject,
   GoogleAdsSyncStats,
@@ -75,7 +77,26 @@ export class GoogleAdsService {
     private readonly repository: GoogleAdsRepository,
     private readonly auth: GoogleAdsAuthService,
     private readonly api: GoogleAdsApiService,
+    private readonly syncRuns: Pick<
+      IntegrationService,
+      'startSyncRun' | 'completeSyncRun' | 'failSyncRun'
+    > = integrationService,
   ) {}
+
+  /** Sync history is best effort: a bookkeeping failure must never fail the provider sync. */
+  private async recordSyncStart(context: GoogleAdsApiContext, mode: string) {
+    try {
+      return await this.syncRuns.startSyncRun({
+        provider: 'GOOGLE_ADS',
+        connectionId: context.connectionId,
+        resourceType: 'AdSync',
+        mode,
+        apiVersion: context.apiVersion,
+      });
+    } catch {
+      return null;
+    }
+  }
 
   startOAuthInstall(userId: string, storeId: string) {
     return this.auth.startInstall(userId, storeId);
@@ -296,6 +317,7 @@ export class GoogleAdsService {
       partial: false,
       failures: [],
     };
+    const syncRun = await this.recordSyncStart(context, mode);
     for (const customer of customers) {
       try {
         const hierarchy = await this.syncHierarchy(context, customer);
@@ -316,6 +338,7 @@ export class GoogleAdsService {
             status: 'FAILED',
             error: error.code,
           });
+          if (syncRun) await this.syncRuns.failSyncRun(syncRun.id, error).catch(() => undefined);
           throw error;
         }
         stats.partial = true;
@@ -337,6 +360,21 @@ export class GoogleAdsService {
     });
     if (mode === 'HISTORICAL' && status === 'SUCCEEDED') {
       await this.repository.clearSyncCheckpoints(context.connectionId);
+    }
+    if (syncRun) {
+      if (status === 'FAILED') {
+        await this.syncRuns
+          .failSyncRun(syncRun.id, 'Google Ads sync failed for all selected customers')
+          .catch(() => undefined);
+      } else {
+        await this.syncRuns
+          .completeSyncRun(syncRun.id, {
+            recordsRead: stats.recordsRead,
+            recordsWritten: stats.recordsWritten,
+            partial: stats.partial,
+          })
+          .catch(() => undefined);
+      }
     }
     if (status === 'FAILED') {
       throw new AppError(
