@@ -22,6 +22,7 @@ export class StoreRepository {
         shopifyConnection: { select: { status: true, lastSyncedAt: true } },
         metaConnection: { select: { status: true, lastSyncedAt: true } },
         tiktokConnection: { select: { status: true, lastSyncedAt: true } },
+        googleAdsConnection: { select: { status: true, lastSyncedAt: true } },
         pixelInstallation: {
           select: { status: true, lastEventAt: true, lastError: true },
         },
@@ -46,6 +47,7 @@ export class StoreRepository {
         shopifyConnection: { select: { status: true, lastSyncedAt: true } },
         metaConnection: { select: { status: true, lastSyncedAt: true } },
         tiktokConnection: { select: { status: true, lastSyncedAt: true } },
+        googleAdsConnection: { select: { status: true, lastSyncedAt: true } },
         pixelInstallation: {
           select: { status: true, lastEventAt: true, lastError: true },
         },
