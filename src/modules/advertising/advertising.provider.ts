@@ -11,6 +11,12 @@ import {
   type CanonicalPaidMediaReadService,
 } from './canonical-paid-media.read.service.js';
 import type { AdvertisingDeliveryGroupKind, AdvertisingPlatform } from './advertising.types.js';
+import {
+  PROVIDER_METRIC_SUPPORT,
+  supportsMetric,
+  type MetricSupport,
+  type PaidMediaMetric,
+} from './provider-metric-support.js';
 
 export type PaidMediaLevel = 'CAMPAIGN' | 'GROUP' | 'AD' | 'CREATIVE';
 
@@ -29,6 +35,8 @@ export interface PaidMediaProviderCapabilities {
   groupLabel: 'Ad Set' | 'Ad Group' | 'Ad Group / Asset Group';
   supportsCreativeAnalytics: boolean;
   supportsVideoRetention: boolean;
+  /** Per-metric support. An unsupported metric is Unknown for this provider, never 0. */
+  metrics: Record<PaidMediaMetric, MetricSupport>;
   attributionModel: 'PROVIDER_REPORTED';
   currencyPolicy: 'SEPARATE_BY_PROVIDER_CURRENCY';
   limitations: string[];
@@ -75,7 +83,8 @@ export class MetaAdvertisingEvidenceProvider implements AdvertisingEvidenceProvi
       groupKinds: ['AD_SET'],
       groupLabel: 'Ad Set',
       supportsCreativeAnalytics: true,
-      supportsVideoRetention: true,
+      supportsVideoRetention: supportsMetric('META', 'videoRetention'),
+      metrics: PROVIDER_METRIC_SUPPORT.META,
       attributionModel: 'PROVIDER_REPORTED',
       currencyPolicy: 'SEPARATE_BY_PROVIDER_CURRENCY',
       limitations: [
@@ -166,7 +175,8 @@ export class TikTokAdvertisingEvidenceProvider implements AdvertisingEvidencePro
       groupKinds: ['AD_GROUP'],
       groupLabel: 'Ad Group',
       supportsCreativeAnalytics: false,
-      supportsVideoRetention: false,
+      supportsVideoRetention: supportsMetric('TIKTOK', 'videoRetention'),
+      metrics: PROVIDER_METRIC_SUPPORT.TIKTOK,
       attributionModel: 'PROVIDER_REPORTED',
       currencyPolicy: 'SEPARATE_BY_PROVIDER_CURRENCY',
       limitations: [

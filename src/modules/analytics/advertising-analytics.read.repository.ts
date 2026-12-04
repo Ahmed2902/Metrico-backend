@@ -39,6 +39,7 @@ export interface AdvertisingOverviewAggregateRow {
   purchases: number | null;
   purchaseValue: number | null;
   weightedFrequency: number;
+  frequencyImpressions: number;
   attributionSettings: string[];
 }
 
@@ -103,6 +104,7 @@ export class AdvertisingAnalyticsReadRepository {
         purchases: row.conversions,
         purchaseValue: row.conversionValue,
         weightedFrequency: row.weightedFrequency,
+        frequencyImpressions: row.frequencyImpressions,
         attributionSettings: row.attributionSettings,
       }));
   }

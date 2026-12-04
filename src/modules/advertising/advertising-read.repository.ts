@@ -14,6 +14,7 @@ export interface AdvertisingAggregateRow {
   conversions: number | null;
   conversionValue: number | null;
   weightedFrequency: number;
+  frequencyImpressions: number;
   attributionSettings: string[];
 }
 
@@ -58,6 +59,7 @@ type RawAggregateRow = {
   conversions: Prisma.Decimal | string | number | null;
   conversion_value: Prisma.Decimal | string | number | null;
   weighted_frequency: Prisma.Decimal | string | number | null;
+  frequency_impressions: Prisma.Decimal | string | number | null;
   attribution_settings: string[] | null;
 };
 
@@ -107,6 +109,7 @@ function aggregate(row: RawAggregateRow): AdvertisingAggregateRow {
     conversions: nullableNumeric(row.conversions),
     conversionValue: nullableNumeric(row.conversion_value),
     weightedFrequency: numeric(row.weighted_frequency),
+    frequencyImpressions: numeric(row.frequency_impressions),
     attributionSettings: row.attribution_settings ?? [],
   };
 }
@@ -184,6 +187,15 @@ export class AdvertisingReadRepository {
           ),
           0
         ) AS weighted_frequency,
+        COALESCE(
+          SUM(
+            CASE
+              WHEN scoped."frequency" IS NOT NULL AND scoped."impressions" > 0 THEN scoped."impressions"
+              ELSE 0
+            END
+          ),
+          0
+        ) AS frequency_impressions,
         COALESCE(
           ARRAY_AGG(DISTINCT scoped.attribution_setting) FILTER (
             WHERE scoped.attribution_setting IS NOT NULL
@@ -302,7 +314,16 @@ export class AdvertisingReadRepository {
             END
           ),
           0
-        ) AS weighted_frequency
+        ) AS weighted_frequency,
+        COALESCE(
+          SUM(
+            CASE
+              WHEN metric."frequency" IS NOT NULL AND metric."impressions" > 0 THEN metric."impressions"
+              ELSE 0
+            END
+          ),
+          0
+        ) AS frequency_impressions
       FROM "AdvertisingDailyMetric" metric
       INNER JOIN "AdvertisingAccount" account ON account."id" = metric."accountId"
       WHERE account."storeId" = ${input.storeId}::uuid
@@ -328,6 +349,7 @@ export class AdvertisingReadRepository {
       conversions: nullableNumeric(row.conversions),
       conversionValue: nullableNumeric(row.conversion_value),
       weightedFrequency: numeric(row.weighted_frequency),
+      frequencyImpressions: numeric(row.frequency_impressions),
     }));
   }
 
@@ -379,7 +401,16 @@ export class AdvertisingReadRepository {
             END
           ),
           0
-        ) AS weighted_frequency
+        ) AS weighted_frequency,
+        COALESCE(
+          SUM(
+            CASE
+              WHEN metric."frequency" IS NOT NULL AND metric."impressions" > 0 THEN metric."impressions"
+              ELSE 0
+            END
+          ),
+          0
+        ) AS frequency_impressions
       FROM "AdvertisingDailyMetric" metric
       INNER JOIN "AdvertisingAccount" account ON account."id" = metric."accountId"
       WHERE account."storeId" = ${input.storeId}::uuid
@@ -405,6 +436,7 @@ export class AdvertisingReadRepository {
       conversions: nullableNumeric(row.conversions),
       conversionValue: nullableNumeric(row.conversion_value),
       weightedFrequency: numeric(row.weighted_frequency),
+      frequencyImpressions: numeric(row.frequency_impressions),
     }));
   }
 

@@ -71,6 +71,7 @@ interface MetaAccumulator {
   conversionsAvailable: boolean;
   conversionValueAvailable: boolean;
   weightedFrequency: number;
+  frequencyImpressions: number;
 }
 
 interface ProductAccumulator {
@@ -156,6 +157,7 @@ function emptyMeta(): MetaAccumulator {
     conversionsAvailable: true,
     conversionValueAvailable: true,
     weightedFrequency: 0,
+    frequencyImpressions: 0,
   };
 }
 
@@ -180,7 +182,12 @@ function addMeta(target: MetaAccumulator, row: MetaMetricRow): void {
   if (conversionValueAvailable) {
     target.purchaseValue += directValue > 0 ? directValue : spend * (fallbackRoas ?? 0);
   }
-  if (frequency !== null && impressions > 0) target.weightedFrequency += frequency * impressions;
+  if (frequency !== null && impressions > 0) {
+    target.weightedFrequency += frequency * impressions;
+    // Only impressions that carry a frequency count towards the average, so a provider that does
+    // not report frequency never drags the blended value towards 0.
+    target.frequencyImpressions += impressions;
+  }
 }
 
 function finishMeta(value: MetaAccumulator): MetaMetrics {
@@ -201,7 +208,7 @@ function finishMeta(value: MetaAccumulator): MetaMetrics {
     cpc: value.clicks > 0 ? value.spend / value.clicks : null,
     cpm: value.impressions > 0 ? (value.spend / value.impressions) * 1_000 : null,
     averageDailyFrequency:
-      value.impressions > 0 ? value.weightedFrequency / value.impressions : null,
+      value.frequencyImpressions > 0 ? value.weightedFrequency / value.frequencyImpressions : null,
   };
 }
 

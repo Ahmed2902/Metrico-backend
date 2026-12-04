@@ -14,6 +14,7 @@ export interface ProductAdsMetaAggregateRow {
   purchases: number | null;
   purchaseValue: number | null;
   weightedFrequency: number;
+  frequencyImpressions: number;
 }
 
 export interface ProductAdsMappingSummaryRow {
@@ -117,6 +118,7 @@ export class ProductAdsReadRepository {
         purchases: row.conversions,
         purchaseValue: row.conversionValue,
         weightedFrequency: row.weightedFrequency,
+        frequencyImpressions: row.frequencyImpressions,
       }));
   }
 }

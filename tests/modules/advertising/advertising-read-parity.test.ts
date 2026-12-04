@@ -422,6 +422,7 @@ describeDatabase('canonical advertising read parity', () => {
         purchases: row.conversions,
         purchaseValue: row.conversionValue,
         weightedFrequency: row.weightedFrequency,
+        frequencyImpressions: row.frequencyImpressions,
         attributionSettings: row.attributionSettings,
       })),
     ).toEqual(legacyOverviewRows);
@@ -460,6 +461,7 @@ describeDatabase('canonical advertising read parity', () => {
         purchases: row.conversions,
         purchaseValue: row.conversionValue,
         weightedFrequency: row.weightedFrequency,
+        frequencyImpressions: row.frequencyImpressions,
       })),
     ).toEqual(legacyCampaignRows);
 
@@ -495,6 +497,7 @@ describeDatabase('canonical advertising read parity', () => {
         purchases: row.conversions,
         purchaseValue: row.conversionValue,
         weightedFrequency: row.weightedFrequency,
+        frequencyImpressions: row.frequencyImpressions,
       })),
     ).toEqual(legacyAdRows);
 

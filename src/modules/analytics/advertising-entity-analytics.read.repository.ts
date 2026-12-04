@@ -13,6 +13,7 @@ export interface AdvertisingEntityAggregateRow {
   purchases: number | null;
   purchaseValue: number | null;
   weightedFrequency: number;
+  frequencyImpressions: number;
 }
 
 export class AdvertisingEntityAnalyticsReadRepository {
@@ -54,6 +55,7 @@ export class AdvertisingEntityAnalyticsReadRepository {
         purchases: row.conversions,
         purchaseValue: row.conversionValue,
         weightedFrequency: row.weightedFrequency,
+        frequencyImpressions: row.frequencyImpressions,
       }));
   }
 }

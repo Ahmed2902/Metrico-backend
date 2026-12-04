@@ -95,6 +95,7 @@ function build() {
         purchases: 2,
         purchaseValue: 150,
         weightedFrequency: 1_200,
+        frequencyImpressions: 1_000,
       },
     ]),
   } as unknown as AdvertisingEntityAnalyticsReadRepository;
