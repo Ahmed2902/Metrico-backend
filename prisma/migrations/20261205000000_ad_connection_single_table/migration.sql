@@ -34,6 +34,13 @@ CREATE UNIQUE INDEX "AdConnection_storeId_provider_key" ON "AdConnection"("store
 CREATE INDEX "AdConnection_provider_status_idx" ON "AdConnection"("provider", "status");
 ALTER TABLE "AdConnection" ADD CONSTRAINT "AdConnection_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES "Store"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- Backend-only table: row-level security on, no browser-role grants (CI verifies this for every table).
+ALTER TABLE "AdConnection" ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN REVOKE ALL ON TABLE "AdConnection" FROM anon; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN REVOKE ALL ON TABLE "AdConnection" FROM authenticated; END IF;
+END $$;
+
 INSERT INTO "AdConnection" ("id","storeId","provider","status","externalUserId","externalBusinessId","selectedAccountIds","selectedCatalogIds","accessTokenCiphertext","accessTokenExpiresAt","scopes","apiVersion","lastSyncedAt","createdAt","updatedAt")
 SELECT "id","storeId",'META',"status","metaUserId","metaBusinessId","selectedAdAccountIds","selectedCatalogIds","accessTokenCiphertext","tokenExpiresAt","scopes","apiVersion","lastSyncedAt","createdAt","updatedAt"
 FROM "MetaConnection";
