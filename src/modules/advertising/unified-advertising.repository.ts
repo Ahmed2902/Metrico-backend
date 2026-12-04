@@ -1,6 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AD_PROVIDERS } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
+import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../ad-connections/ad-selection.js';
 
 export type UnifiedAdvertisingProvider = 'META' | 'TIKTOK' | 'GOOGLE_ADS';
 export type UnifiedAdvertisingPeriod = 'CURRENT' | 'COMPARISON';
@@ -59,7 +60,7 @@ export class UnifiedAdvertisingRepository {
         id: true,
         provider: true,
         status: true,
-        selectedAccountIds: true,
+        ...anySelectedAccountsSelect,
         lastSyncedAt: true,
         lastSyncStatus: true,
       },
@@ -81,7 +82,7 @@ export class UnifiedAdvertisingRepository {
         return {
           provider,
           status: connection?.status ?? null,
-          selectedExternalIds: connection?.selectedAccountIds ?? [],
+          selectedExternalIds: selectedAccountIdsOf(connection),
           lastSyncedAt: connection?.lastSyncedAt ?? null,
           lastSyncStatus: connection?.lastSyncStatus ?? latestRun?.status ?? null,
         };

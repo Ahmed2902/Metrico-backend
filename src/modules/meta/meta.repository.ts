@@ -1,6 +1,12 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { adConnectionKey } from '../ad-connections/ad-connection.js';
+import {
+  clearSelection,
+  selectedCatalogIdsOf,
+  selectedCatalogsSelect,
+  setSelectedAccounts,
+} from '../ad-connections/ad-selection.js';
 import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
 import { enqueueMetaHierarchyPixelRepairs } from '../pixel/pixel-source-invalidation.js';
 import type { MetaAdAccountAsset } from './meta.types.js';
@@ -15,19 +21,21 @@ const adAccountSelect = {
   lastSyncedAt: true,
 } satisfies Prisma.MetaAdAccountSelect;
 
+/** Ad accounts of a connection, with the flag that says which the merchant selected. */
+const accountsWithSelection = { select: { ...adAccountSelect, selected: true } } as const;
+
 const connectionSelect = {
   id: true,
   storeId: true,
   status: true,
   externalUserId: true,
   externalBusinessId: true,
-  selectedAccountIds: true,
-  selectedCatalogIds: true,
   accessTokenExpiresAt: true,
   scopes: true,
   apiVersion: true,
   lastSyncedAt: true,
-  metaAdAccounts: { select: adAccountSelect },
+  metaAdAccounts: accountsWithSelection,
+  ...selectedCatalogsSelect.META,
 } satisfies Prisma.AdConnectionSelect;
 
 type MetaConnectionRow = Prisma.AdConnectionGetPayload<{ select: typeof connectionSelect }>;
@@ -37,14 +45,17 @@ type MetaConnectionRow = Prisma.AdConnectionGetPayload<{ select: typeof connecti
  * keeps its own vocabulary (`metaUserId`, `selectedAdAccountIds`) and the API contract is unchanged.
  */
 export function toMetaConnection<R extends Partial<MetaConnectionRow>>(row: R) {
-  const { externalUserId, externalBusinessId, selectedAccountIds, accessTokenExpiresAt, metaAdAccounts, ...rest } = row;
+  const { externalUserId, externalBusinessId, accessTokenExpiresAt, metaAdAccounts, metaCatalogs, ...rest } = row;
+  const accounts = (metaAdAccounts ?? []) as MetaConnectionRow['metaAdAccounts'];
   return {
     ...rest,
     metaUserId: externalUserId as MetaConnectionRow['externalUserId'],
     metaBusinessId: externalBusinessId as MetaConnectionRow['externalBusinessId'],
-    selectedAdAccountIds: selectedAccountIds as MetaConnectionRow['selectedAccountIds'],
+    selectedAdAccountIds: accounts.filter((account) => account.selected).map((account) => account.metaAccountId),
+    selectedCatalogIds: selectedCatalogIdsOf({ metaCatalogs }),
     tokenExpiresAt: accessTokenExpiresAt as MetaConnectionRow['accessTokenExpiresAt'],
-    adAccounts: metaAdAccounts as MetaConnectionRow['metaAdAccounts'],
+    // The `selected` flag is storage detail; the API keeps returning the same account fields.
+    adAccounts: accounts.map(({ selected: _selected, ...account }) => account),
   };
 }
 
@@ -81,8 +92,6 @@ export class MetaRepository {
         ...(input.resetAssets
           ? {
               externalBusinessId: null,
-              selectedAccountIds: [],
-              selectedCatalogIds: [],
               lastSyncedAt: null,
             }
           : {}),
@@ -92,16 +101,23 @@ export class MetaRepository {
         storeId: true,
         externalUserId: true,
         externalBusinessId: true,
-        selectedAccountIds: true,
-        selectedCatalogIds: true,
         scopes: true,
         apiVersion: true,
         accessTokenExpiresAt: true,
+        metaAdAccounts: accountsWithSelection,
+        ...selectedCatalogsSelect.META,
       },
     } satisfies Prisma.AdConnectionUpsertArgs;
     if (!input.resetAssets) return prisma.adConnection.upsert(query).then(toMetaConnection);
     return prisma.$transaction(async (tx) => {
-      const connection = toMetaConnection(await tx.adConnection.upsert(query));
+      const upserted = await tx.adConnection.upsert(query);
+      // A replacement identity starts with nothing selected.
+      await clearSelection(tx, 'META', upserted.id);
+      const connection = toMetaConnection({
+        ...upserted,
+        metaAdAccounts: upserted.metaAdAccounts.map((account) => ({ ...account, selected: false })),
+        metaCatalogs: [],
+      });
       // A replacement identity must not keep sending to the previous identity's pixel.
       await tx.conversionDestination.updateMany({
         where: { storeId: input.storeId, provider: 'META' },
@@ -151,10 +167,7 @@ export class MetaRepository {
     return prisma.$transaction(async (tx) => {
       const connection = await tx.adConnection.update({
         where: { id: input.connectionId },
-        data: {
-          externalBusinessId: input.metaBusinessId,
-          selectedAccountIds: input.adAccounts.map((account) => account.id),
-        },
+        data: { externalBusinessId: input.metaBusinessId },
       });
 
       for (const account of input.adAccounts) {
@@ -208,6 +221,9 @@ export class MetaRepository {
           updatedAt: nativeAccount.updatedAt,
         });
       }
+
+      // Rows exist now, so the selection can be recorded on them.
+      await setSelectedAccounts(tx, 'META', input.connectionId, input.adAccounts.map((account) => account.id));
 
       // Selected account scope is part of provider truth. A deselected account stops syncing, so
       // retained Pixel touches must re-resolve immediately rather than continuing to treat stale

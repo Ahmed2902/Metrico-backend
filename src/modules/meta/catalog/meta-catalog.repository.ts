@@ -1,5 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { setSelectedCatalogs } from '../../ad-connections/ad-selection.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { MetaCatalogAsset } from '../meta.types.js';
@@ -62,11 +62,9 @@ export class MetaCatalogRepository {
           update: data,
         });
       }
-      return tx.adConnection.update({
-        where: { id: connectionId },
-        data: { selectedCatalogIds: catalogs.map((catalog) => catalog.id) },
-        select: { selectedCatalogIds: true },
-      });
+      const selectedCatalogIds = catalogs.map((catalog) => catalog.id);
+      await setSelectedCatalogs(tx, 'META', connectionId, selectedCatalogIds);
+      return { selectedCatalogIds };
     });
   }
 
@@ -188,11 +186,11 @@ export class MetaCatalogRepository {
   }
 
   async requireSelectedCatalog(storeId: string, metaCatalogId: string) {
-    const connection = await prisma.adConnection.findUnique({
-      where: adConnectionKey(storeId, 'META'),
-      select: { selectedCatalogIds: true },
+    const selected = await prisma.metaProductCatalog.findFirst({
+      where: { storeId, metaCatalogId, selected: true },
+      select: { id: true },
     });
-    if (!connection?.selectedCatalogIds.includes(metaCatalogId)) {
+    if (!selected) {
       throw new AppError('Meta catalog is not selected for this store', 404, 'META_CATALOG_NOT_FOUND');
     }
   }

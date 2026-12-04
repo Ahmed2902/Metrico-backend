@@ -6,6 +6,7 @@ import {
   TikTokMonitorReadRepository,
   type TikTokMonitorLevel,
 } from './tiktok-monitor.read.repository.js';
+import { selectedAccountIdsOf } from '../ad-connections/ad-selection.js';
 
 function reportingWindow(days: number, now: Date) {
   const boundedDays = Math.min(Math.max(Math.trunc(days), 1), 90);
@@ -28,7 +29,7 @@ export class TikTokMonitorEntityReadService {
     now = new Date(),
   ) {
     const connection = await this.repository.getConnection(storeId);
-    const selectedAdvertiserIds = connection?.selectedAccountIds ?? [];
+    const selectedAdvertiserIds = selectedAccountIdsOf(connection);
     const configured = connection?.status === 'ACTIVE' && selectedAdvertiserIds.length > 0;
     const window = reportingWindow(input.days, now);
 

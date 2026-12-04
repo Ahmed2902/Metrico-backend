@@ -1,6 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { TikTokMonitorReadRepository } from './tiktok-monitor.read.repository.js';
 import type { TikTokMonitorQuery } from './tiktok-monitor.schema.js';
+import { selectedAccountIdsOf } from '../ad-connections/ad-selection.js';
 
 function reportingWindow(days: number, now: Date) {
   const toDate = now.toISOString().slice(0, 10);
@@ -15,7 +16,7 @@ export class TikTokMonitorService {
 
   async read(storeId: string, query: TikTokMonitorQuery, now = new Date()) {
     const connection = await this.repository.getConnection(storeId);
-    const selectedAdvertiserIds = connection?.selectedAccountIds ?? [];
+    const selectedAdvertiserIds = selectedAccountIdsOf(connection);
     const configured = connection?.status === 'ACTIVE' && selectedAdvertiserIds.length > 0;
     const window =
       query.from && query.to

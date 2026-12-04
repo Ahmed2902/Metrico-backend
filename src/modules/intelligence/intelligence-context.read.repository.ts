@@ -56,7 +56,11 @@ export class IntelligenceContextReadRepository {
         history."recordsWritten" AS history_records_written,
         history."finishedAt" AS history_finished_at,
         meta."status" AS meta_status,
-        meta."selectedAccountIds" AS selected_ad_account_ids,
+        COALESCE((
+          SELECT array_agg(account."metaAccountId" ORDER BY account."metaAccountId")
+          FROM "MetaAdAccount" account
+          WHERE account."adConnectionId" = meta."id" AND account."selected"
+        ), ARRAY[]::text[]) AS selected_ad_account_ids,
         meta_freshness.latest_synced_at AS latest_meta_insight_synced_at,
         pixel."status" AS pixel_status,
         pixel."lastEventAt" AS pixel_last_event_at,

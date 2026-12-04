@@ -67,7 +67,6 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       provider: 'TIKTOK',
       accessTokenCiphertext: 'DEMO_NO_CREDENTIALS',
       apiVersion: 'demo',
-      selectedAccountIds: ['demo-tiktok-advertiser'],
       lastSyncedAt: now,
     },
   });
@@ -114,6 +113,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       storeId: s.id,
       adConnectionId: tt.id,
       advertiserId: 'demo-tiktok-advertiser',
+      selected: true,
       name: 'Demo · TikTok Growth',
       status: 'ACTIVE',
       currency: s.currencyCode,

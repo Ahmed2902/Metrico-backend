@@ -6,7 +6,7 @@ import { MetaAdMappingLookup } from '../../../src/modules/meta/mapping/meta-mapp
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 function build(found = true) {
-  const findUnique = vi.fn().mockResolvedValue({ selectedAccountIds: ['act-selected'] });
+  const findUnique = vi.fn().mockResolvedValue({ metaAdAccounts: [{ metaAccountId: 'act-selected' }] });
   const findFirst = vi.fn().mockResolvedValue(found ? {
     id: 'ad-local-1',
     metaAdId: 'meta-ad-1',

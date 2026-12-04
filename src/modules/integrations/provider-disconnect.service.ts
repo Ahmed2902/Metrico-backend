@@ -1,6 +1,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { invalidateStoreDecisionCaches } from '../../lib/store-decision-cache.js';
 import type { AdProvider } from '../ad-connections/ad-connection.js';
+import { clearSelection } from '../ad-connections/ad-selection.js';
 
 /**
  * Disconnect this store from one advertising channel. Never revoke a token that another store may
@@ -9,6 +10,11 @@ import type { AdProvider } from '../ad-connections/ad-connection.js';
  */
 export async function disconnectAdvertisingProvider(storeId: string, provider: AdProvider) {
   await prisma.$transaction(async (tx) => {
+    const connection = await tx.adConnection.findUnique({
+      where: { storeId_provider: { storeId, provider } },
+      select: { id: true },
+    });
+    if (connection) await clearSelection(tx, provider, connection.id);
     await tx.adConnection.updateMany({
       where: { provider, storeId },
       data: {
@@ -20,8 +26,6 @@ export async function disconnectAdvertisingProvider(storeId: string, provider: A
         externalUserId: null,
         externalBusinessId: null,
         scopes: [],
-        selectedAccountIds: [],
-        selectedCatalogIds: [],
       },
     });
     // Also erase manually supplied Events API tokens and stop queued dispatches. Historical

@@ -4,6 +4,7 @@ import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { deriveScopeFromMappings } from './meta-mapping.resolver.js';
 import type { AdResolution } from './meta-mapping.types.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
 
 function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
   return value === null || value === undefined
@@ -668,9 +669,9 @@ export class MetaCollectionMappingRepository {
   async countConfirmedForStore(storeId: string) {
     const connection = await prisma.adConnection.findUnique({
       where: adConnectionKey(storeId, 'META'),
-      select: { selectedAccountIds: true },
+      select: selectedAccountsSelect.META,
     });
-    const selectedAccountIds = connection?.selectedAccountIds ?? [];
+    const selectedAccountIds = selectedAccountIdsOf(connection);
     if (selectedAccountIds.length === 0) return 0;
     return prisma.adCollectionMapping.count({
       where: {

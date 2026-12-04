@@ -1,5 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect, selectedCatalogIdsOf, selectedCatalogsSelect } from '../../ad-connections/ad-selection.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { deriveScopeFromMappings } from './meta-mapping.resolver.js';
@@ -83,8 +84,8 @@ export class MetaMappingRepository {
       where: adConnectionKey(storeId, 'META'),
       select: {
         id: true,
-        selectedAccountIds: true,
-        selectedCatalogIds: true,
+        ...selectedAccountsSelect.META,
+        ...selectedCatalogsSelect.META,
         store: {
           select: {
             myshopifyDomain: true,
@@ -117,7 +118,7 @@ export class MetaMappingRepository {
       prisma.metaCatalogItem.findMany({
         where: {
           deletedAt: null,
-          catalog: { storeId, metaCatalogId: { in: connection.selectedCatalogIds } },
+          catalog: { storeId, metaCatalogId: { in: selectedCatalogIdsOf(connection) } },
         },
         select: {
           id: true,
@@ -145,7 +146,7 @@ export class MetaMappingRepository {
       prisma.metaAd.findMany({
         where: {
           deletedAt: null,
-          adAccount: { storeId, metaAccountId: { in: connection.selectedAccountIds } },
+          adAccount: { storeId, metaAccountId: { in: selectedAccountIdsOf(connection) } },
         },
         select: {
           id: true,
@@ -391,14 +392,14 @@ export class MetaMappingRepository {
       const [connection, item] = await Promise.all([
         tx.adConnection.findUnique({
           where: adConnectionKey(storeId, 'META'),
-          select: { selectedCatalogIds: true },
+          select: selectedCatalogsSelect.META,
         }),
         tx.metaCatalogItem.findFirst({
           where: { metaProductItemId, deletedAt: null, catalog: { storeId } },
           select: { id: true, catalog: { select: { metaCatalogId: true } } },
         }),
       ]);
-      if (!item || !connection?.selectedCatalogIds.includes(item.catalog.metaCatalogId)) {
+      if (!item || !selectedCatalogIdsOf(connection).includes(item.catalog.metaCatalogId)) {
         throw new AppError('Meta catalog item was not found', 404, 'META_CATALOG_ITEM_NOT_FOUND');
       }
 
@@ -574,9 +575,9 @@ export class MetaMappingRepository {
   async listAdMappings(storeId: string, page: number, limit: number) {
     const connection = await prisma.adConnection.findUnique({
       where: adConnectionKey(storeId, 'META'),
-      select: { selectedAccountIds: true },
+      select: selectedAccountsSelect.META,
     });
-    const selected = connection?.selectedAccountIds ?? [];
+    const selected = selectedAccountIdsOf(connection);
     const where = {
       deletedAt: null,
       adAccount: { storeId, metaAccountId: { in: selected } },
@@ -620,9 +621,9 @@ export class MetaMappingRepository {
   async mappingSummary(storeId: string) {
     const connection = await prisma.adConnection.findUnique({
       where: adConnectionKey(storeId, 'META'),
-      select: { selectedAccountIds: true },
+      select: selectedAccountsSelect.META,
     });
-    const selected = connection?.selectedAccountIds ?? [];
+    const selected = selectedAccountIdsOf(connection);
     const adWhere = {
       deletedAt: null,
       adAccount: { storeId, metaAccountId: { in: selected } },

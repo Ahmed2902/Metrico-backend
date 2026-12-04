@@ -5,6 +5,7 @@ import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { advertisingWriteRepository } from '../../advertising/advertising-write.repository.js';
 import type { MetaInsightActionRow, MetaInsightRow } from './meta-insights.schema.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
 
 function stableHash(parts: Array<string | null | undefined>): string {
   return createHash('sha256').update(parts.map((part) => part ?? '').join('\u001f')).digest('hex');
@@ -374,9 +375,9 @@ export class MetaInsightsRepository {
   ) {
     const connection = await prisma.adConnection.findUnique({
       where: adConnectionKey(storeId, 'META'),
-      select: { selectedAccountIds: true },
+      select: selectedAccountsSelect.META,
     });
-    const selectedIds = connection?.selectedAccountIds ?? [];
+    const selectedIds = selectedAccountIdsOf(connection);
     if (selectedIds.length === 0) return { items: [], total: 0 };
 
     const where = {

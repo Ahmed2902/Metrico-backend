@@ -1,9 +1,11 @@
 /// One row per store per advertising channel. Everything every channel shares (OAuth credential,
-/// lifecycle, selected accounts and catalogs, sync bookkeeping) lives here, so adding a channel is
+/// lifecycle, sync bookkeeping) lives here, so adding a channel is
 /// a new `AdvertisingProvider` value plus a provider module, not a new table. Provider-specific
 /// shapes (ad accounts, catalogs, campaigns) stay in their own child tables, which reference this
 /// row. `externalUserId` / `externalBusinessId` hold the provider's user and business-manager
-/// identifiers (Meta user and business, TikTok open id and business center); `settings` carries
+/// identifiers (Meta user and business, TikTok open id and business center). Which accounts and
+/// catalogs are selected is a `selected` flag on the account and catalog rows, not a list here;
+/// `settings` carries
 /// channel configuration that does not deserve a column.
 model AdConnection {
   id                     String              @id @default(uuid()) @db.Uuid
@@ -12,8 +14,6 @@ model AdConnection {
   status                 ConnectionStatus    @default(ACTIVE)
   externalUserId         String?
   externalBusinessId     String?
-  selectedAccountIds     String[]            @default([])
-  selectedCatalogIds     String[]            @default([])
   accessTokenCiphertext  String
   accessTokenExpiresAt   DateTime?
   refreshTokenCiphertext String?

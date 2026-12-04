@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { connectionFor } from '../ad-connections/ad-connection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../ad-connections/ad-selection.js';
 
 const SHARED_COLLECTION_MEMBER_LIMIT = 50;
 const PURCHASE_ACTION_TYPE = 'offsite_conversion.fb_pixel_purchase';
@@ -94,7 +95,7 @@ export class IntelligenceRepository {
         },
         adConnections: {
           where: { provider: 'META' },
-          select: { provider: true, status: true, selectedAccountIds: true },
+          select: { provider: true, status: true, ...selectedAccountsSelect.META },
         },
       },
     });
@@ -105,7 +106,7 @@ export class IntelligenceRepository {
     return {
       ...rest,
       metaConnection: meta
-        ? { status: meta.status, selectedAdAccountIds: meta.selectedAccountIds }
+        ? { status: meta.status, selectedAdAccountIds: selectedAccountIdsOf(meta) }
         : null,
     };
   }

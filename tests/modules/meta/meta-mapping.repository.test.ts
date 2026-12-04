@@ -25,7 +25,6 @@ async function createFixture() {
       storeId: store.id,
       accessTokenCiphertext: 'test-ciphertext',
       apiVersion: 'v26.0',
-      selectedAccountIds: ['act_mapping_test'],
     },
   });
   const account = await prisma.metaAdAccount.create({
@@ -33,6 +32,7 @@ async function createFixture() {
       storeId: store.id,
       adConnectionId: connection.id,
       metaAccountId: 'act_mapping_test',
+      selected: true,
       name: 'Mapping Test Account',
       currency: 'USD',
     },

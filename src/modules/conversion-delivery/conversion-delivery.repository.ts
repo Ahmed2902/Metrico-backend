@@ -11,6 +11,7 @@ import type {
 import { Prisma as PrismaSql } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { ConfigureDestinationInput, PurchaseCandidate } from './conversion-delivery.types.js';
+import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../ad-connections/ad-selection.js';
 
 const PUBLIC_DESTINATION_SELECT = {
   id: true,
@@ -528,7 +529,7 @@ export class ConversionDeliveryRepository {
       };
       const providerConnection = await prisma.adConnection.findUnique({
         where: adConnectionKey(claim.storeId, claim.provider),
-        select: { status: true, scopes: true, selectedAccountIds: true },
+        select: { status: true, scopes: true, ...anySelectedAccountsSelect },
       });
       // A manually configured Meta dataset uses its own token, independently of an old OAuth login.
       if (
@@ -542,21 +543,21 @@ export class ConversionDeliveryRepository {
         config?.authSource === 'META_CONNECTION' &&
         (!providerConnection ||
           !providerConnection.scopes.includes('ads_management') ||
-          !providerConnection.selectedAccountIds.includes(String(config.adAccountId)))
+          !selectedAccountIdsOf(providerConnection).includes(String(config.adAccountId)))
       )
         return unavailable();
       if (
         claim.provider === 'GOOGLE_ADS' &&
         (!providerConnection ||
           !providerConnection.scopes.includes('https://www.googleapis.com/auth/datamanager') ||
-          !providerConnection.selectedAccountIds.includes(String(config?.customerId)))
+          !selectedAccountIdsOf(providerConnection).includes(String(config?.customerId)))
       )
         return unavailable();
       if (
         claim.provider === 'TIKTOK' &&
         config?.authSource === 'TIKTOK_CONNECTION' &&
         (!providerConnection ||
-          !providerConnection.selectedAccountIds.includes(String(config.advertiserId)))
+          !selectedAccountIdsOf(providerConnection).includes(String(config.advertiserId)))
       )
         return unavailable();
       if (claim.clickId && claim.sourceOrderId) {

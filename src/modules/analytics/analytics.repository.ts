@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
 import { connectionFor } from '../ad-connections/ad-connection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../ad-connections/ad-selection.js';
 
 interface MetaEvidenceFilter {
   campaignIds?: string[];
@@ -46,7 +47,7 @@ export class AnalyticsRepository {
         },
         adConnections: {
           where: { provider: 'META' },
-          select: { provider: true, status: true, selectedAccountIds: true },
+          select: { provider: true, status: true, ...selectedAccountsSelect.META },
         },
       },
     });
@@ -57,7 +58,7 @@ export class AnalyticsRepository {
     return {
       ...rest,
       metaConnection: meta
-        ? { status: meta.status, selectedAdAccountIds: meta.selectedAccountIds }
+        ? { status: meta.status, selectedAdAccountIds: selectedAccountIdsOf(meta) }
         : null,
     };
   }

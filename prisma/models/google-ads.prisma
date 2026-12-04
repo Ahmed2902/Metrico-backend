@@ -5,6 +5,8 @@ model GoogleAdsCustomer {
   storeId               String   @db.Uuid
   adConnectionId        String   @db.Uuid
   customerId            String
+  /// Merchant picked this customer for syncing and reporting.
+  selected              Boolean  @default(false)
   loginCustomerId       String?
   descriptiveName       String
   status                String?

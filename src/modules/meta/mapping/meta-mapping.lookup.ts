@@ -3,6 +3,7 @@ import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { MetaCollectionMappingRepository } from './meta-collection-mapping.repository.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
 
 const adMappingSelect = {
   id: true,
@@ -50,9 +51,9 @@ export class MetaAdMappingLookup {
   async find(storeId: string, metaAdId: string) {
     const connection = await this.db.adConnection.findUnique({
       where: adConnectionKey(storeId, 'META'),
-      select: { selectedAccountIds: true },
+      select: selectedAccountsSelect.META,
     });
-    const selected = connection?.selectedAccountIds ?? [];
+    const selected = selectedAccountIdsOf(connection);
 
     const ad = await this.db.metaAd.findFirst({
       where: {
