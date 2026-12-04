@@ -3,19 +3,34 @@
 Temporary, until the tax ID, Meta Business Verification, Tech Provider verification and App Review are confirmed (AHM-140).
 
 ## Flow
-1. Merchant (store Owner/Admin) submits one Facebook account email or numeric Facebook User ID with consent: `POST /v1/stores/:storeId/integrations/meta/beta-access`. Limited to 5 per hour per store and user.
-2. A Metrico operator reads the queue at `GET /v1/operator/meta-beta-access`, adds the person as a **Tester** in Meta for Developers → App Roles by hand, then sets `INVITATION_SENT`.
-3. After checking the Meta App Dashboard the operator sets `ACCEPTED`: `PATCH /v1/operator/meta-beta-access/:requestId` with `{ "status": "ACCEPTED" }`.
-4. Only then does `POST .../integrations/meta/install` start the existing OAuth flow. Before that it returns `403 META_BETA_ACCESS_REQUIRED`.
+1. The merchant (store Owner/Admin) enters their **Facebook ID** with consent: `POST /v1/stores/:storeId/integrations/meta/beta-access` with `{ "facebookId", "consent": true }`. Limited to 5 per hour per store and user. A numeric ID, a profile link or a username is accepted; only the ID or username is kept.
+2. The request is saved as `PENDING` (one row per store) and an email is sent through Resend to the address in `RESEND_FROM` (the bare address is read out of `Name <address>`). It contains the Facebook ID, the store, the requester, the request ID and the SQL to accept or decline.
+3. The owner adds the ID as a **Tester** in the Metrico app in Meta for Developers (App roles), then runs in the database:
+   ```sql
+   UPDATE "MetaBetaAccessRequest" SET "status" = 'ACCEPTED', "updatedAt" = now() WHERE "id" = '<request id>';
+   ```
+   Use `'DECLINED'` to decline. There is no operator API.
+4. The merchant's Connections page now shows "accepted", how to accept Meta's tester invitation (Facebook → Settings → Apps and Websites → Requests → Accept), and the Connect Meta Ads button. Only an `ACCEPTED` request lets `POST .../integrations/meta/install` start OAuth; before that it returns `403 META_BETA_ACCESS_REQUIRED`.
 
-States: `PENDING`, `INVITATION_SENT`, `ACCEPTED`, `DECLINED_BLOCKED`, `WITHDRAWN`, `EXPIRED`. Terminal states are final. The merchant can withdraw before acceptance.
+Statuses: `PENDING`, `ACCEPTED`, `DECLINED`. A declined or pending merchant can submit again, which sets the row back to `PENDING` and sends a new email. An `ACCEPTED` request can only be changed in SQL.
 
-## Decisions to review
-- **Operator authorization did not exist.** Operators are the user IDs in `PLATFORM_OPERATOR_USER_IDS`. Empty means nobody; non-operators get a 404. Store roles never grant it. Replace this with a real platform-admin model when one exists.
-- **Cutover is fail-closed.** `self_serve` needs `META_ACCESS_MODE=self_serve` and `META_SELF_SERVE_APPROVAL_CONFIRMED=true`. Anything else is `manual_beta`.
-- **Existing Meta connections are untouched.** A store that already has a connection can still reconnect.
+## Why one table
+The first version had a second table (`MetaBetaAccessAudit`) recording every status change and who made it, because it assumed several operators using an API. With one owner changing one column in SQL there is nobody to audit, so it was dropped.
+
+## Configuration
+- `RESEND_API_KEY` and `RESEND_FROM`: the owner email is sent from and to `RESEND_FROM`, so it must be a mailbox you read. There is no separate notification setting.
+- Cutover is fail-closed. `self_serve` needs `META_ACCESS_MODE=self_serve` and `META_SELF_SERVE_APPROVAL_CONFIRMED=true`. Anything else is `manual_beta`.
+- Stores that already have a Meta connection can still reconnect.
+
+## Failure behaviour
+The database write comes first. If the email cannot be sent (or Resend is not configured), the merchant still sees their request as pending and gets no error; the failure is logged as `META_BETA_NOTIFY_FAILED` with the request ID. Find unnoticed requests with:
+```sql
+SELECT "id", "storeId", "facebookId", "createdAt" FROM "MetaBetaAccessRequest" WHERE "status" = 'PENDING' ORDER BY "createdAt";
+```
+Submitting again re-sends the email.
 
 ## Privacy
-The identifier is encrypted at rest, returned only to operators, and cleared when the request is accepted or ends. The audit trail holds statuses and actors only, never the identifier or the operator's reason. No password, token or tax ID is collected. No call to Meta is made: Meta's roles API does not support creating invitations.
+The Facebook ID is stored in plain text so the owner can find it in the database. It is returned only to the merchant who entered it. No password, token or tax ID is collected, and no call to Meta is made: Meta's roles API does not support creating invitations.
 
-The migration `20261203000000_meta_beta_access` is a file only and is not applied to any database.
+## Migration
+`20261204000000_meta_beta_access_single_table` drops the audit table and the old columns and adds `facebookId`. It deletes old requests that were not yet accepted, because their identifiers were encrypted and the owner can no longer act on them; accepted stores keep access. Apply it with `prisma migrate deploy`. It has not been applied to any database by this change.
