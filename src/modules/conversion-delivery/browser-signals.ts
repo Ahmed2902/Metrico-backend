@@ -80,7 +80,10 @@ export async function permittedBrowserPairs(
       AND (d."configJson"->>'authSource' IS DISTINCT FROM 'META_CONNECTION' OR
         (mc.id IS NOT NULL AND 'ads_management' = ANY(mc.scopes)
           AND (mc."accessTokenExpiresAt" IS NULL OR mc."accessTokenExpiresAt" > NOW())
-          AND d."configJson"->>'adAccountId' = ANY(mc."selectedAccountIds")))
+          AND EXISTS (
+            SELECT 1 FROM "MetaAdAccount" ma
+            WHERE ma."adConnectionId" = mc.id AND ma.selected
+              AND ma."metaAccountId" = d."configJson"->>'adAccountId')))
       AND NOT EXISTS (SELECT 1 FROM "StorefrontConsentWithdrawal" w WHERE w."storeId" = e."storeId"
         AND w."revokedBefore" >= LEAST(e."eventAt", e."receivedAt") AND (w."scopeKey" = 'session:' || e."sessionId" OR w."scopeKey" = 'visitor:' || e."anonymousVisitorId"))
       AND (SELECT latest."adSharingAllowed" FROM "StorefrontEvent" latest WHERE latest."storeId" = e."storeId"

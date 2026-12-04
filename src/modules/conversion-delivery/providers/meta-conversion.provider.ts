@@ -1,5 +1,6 @@
 import { retryAfterMs } from '../delivery-policy.js';
 import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
 import { metaCustomData } from '../conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
 import { metaUserData, sha256 } from '../matching.js';
@@ -53,7 +54,7 @@ async function resolveMetaCredentials(
       scopes: true,
       accessTokenCiphertext: true,
       accessTokenExpiresAt: true,
-      selectedAccountIds: true,
+      ...selectedAccountsSelect.META,
     },
   });
   if (!connection || connection.status !== 'ACTIVE') {
@@ -78,7 +79,7 @@ async function resolveMetaCredentials(
     );
   }
 
-  if (!config.adAccountId || !connection.selectedAccountIds.includes(config.adAccountId))
+  if (!config.adAccountId || !selectedAccountIdsOf(connection).includes(config.adAccountId))
     throw new ConversionProviderError(
       'Selected Meta account no longer authorizes this destination',
       false,

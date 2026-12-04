@@ -23,28 +23,36 @@ async function fixture() {
     },
   });
   stores.push(store.id);
-  await prisma.adConnection.create({
+  const meta = await prisma.adConnection.create({
     data: {
       storeId: store.id,
       provider: 'META',
       accessTokenCiphertext: 'meta-credential',
-      selectedAccountIds: ['account-a'],
-      selectedCatalogIds: ['catalog-a'],
       scopes: ['ads_read'],
       apiVersion: 'v26.0',
     },
   });
-  await prisma.adConnection.create({
+  await prisma.metaAdAccount.create({
+    data: { storeId: store.id, adConnectionId: meta.id, metaAccountId: `account-${key}`, selected: true, name: 'A', currency: 'USD' },
+  });
+  await prisma.metaProductCatalog.create({
+    data: { storeId: store.id, adConnectionId: meta.id, metaCatalogId: `catalog-${key}`, selected: true, name: 'C' },
+  });
+  const tiktok = await prisma.adConnection.create({
     data: {
       storeId: store.id,
       provider: 'TIKTOK',
       accessTokenCiphertext: 'tiktok-credential',
       refreshTokenCiphertext: 'refresh-credential',
-      selectedAccountIds: ['advertiser-a'],
-      selectedCatalogIds: ['catalog-b'],
       scopes: ['65'],
       apiVersion: 'v1.3',
     },
+  });
+  await prisma.tikTokAdvertiser.create({
+    data: { storeId: store.id, adConnectionId: tiktok.id, advertiserId: `advertiser-${key}`, selected: true, name: 'T' },
+  });
+  await prisma.tikTokCatalog.create({
+    data: { storeId: store.id, adConnectionId: tiktok.id, tiktokCatalogId: `catalog-${key}`, selected: true, name: 'TC' },
   });
   const now = new Date(Date.now() + 86400_000);
   await prisma.storeSubscription.create({
@@ -89,6 +97,10 @@ afterEach(async () => {
   for (const id of stores.splice(0)) {
     await prisma.conversionDelivery.deleteMany({ where: { storeId: id } });
     await prisma.conversionDestination.deleteMany({ where: { storeId: id } });
+    await prisma.metaAdAccount.deleteMany({ where: { storeId: id } });
+    await prisma.metaProductCatalog.deleteMany({ where: { storeId: id } });
+    await prisma.tikTokAdvertiser.deleteMany({ where: { storeId: id } });
+    await prisma.tikTokCatalog.deleteMany({ where: { storeId: id } });
     await prisma.adConnection.deleteMany({ where: { storeId: id } });
     await prisma.pixelInstallation.deleteMany({ where: { storeId: id } });
     await prisma.storeSubscription.deleteMany({ where: { storeId: id } });
@@ -116,6 +128,15 @@ database('Disconnect persistence and dispatch guards', () => {
       expect(current.status).toBe('DISCONNECTED');
       expect(connection.status).toBe('DISCONNECTED');
       expect(connection.accessTokenCiphertext).toBe('');
+      // The disconnected channel keeps its account rows but nothing is selected; the other
+      // channel and the other store keep their selection.
+      const selectedAccounts = async (storeId: string, p: 'META' | 'TIKTOK') =>
+        p === 'META'
+          ? prisma.metaAdAccount.count({ where: { storeId, selected: true } })
+          : prisma.tikTokAdvertiser.count({ where: { storeId, selected: true } });
+      expect(await selectedAccounts(own.id, provider)).toBe(0);
+      expect(await selectedAccounts(own.id, provider === 'META' ? 'TIKTOK' : 'META')).toBe(1);
+      expect(await selectedAccounts(other.id, provider)).toBe(1);
       const destinations = await prisma.conversionDestination.findMany({
         where: { storeId: { in: [own.id, other.id] } },
       });

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { TikTokMonitorReadRepository } from '../../../src/modules/analytics/tiktok-monitor.read.repository.js';
+import { selectedAccountIdsOf } from '../../../src/modules/ad-connections/ad-selection.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const stores: string[] = [];
@@ -21,7 +22,6 @@ async function fixture() {
   const connection = await prisma.adConnection.create({ data: { provider: 'TIKTOK',
       storeId: store.id,
       status: 'ACTIVE',
-      selectedAccountIds: ['adv_selected'],
       accessTokenCiphertext: 'ciphertext',
       scopes: ['advertiser.read'],
       apiVersion: 'v1.3',
@@ -35,6 +35,7 @@ async function fixture() {
         storeId: store.id,
         adConnectionId: connection.id,
         advertiserId,
+        selected: advertiserId === 'adv_selected',
         name,
         currency: 'USD',
       },
@@ -175,7 +176,7 @@ describeDatabase('TikTokMonitorReadRepository', () => {
     const to = new Date('2026-09-07T00:00:00.000Z');
 
     const connection = await repository.getConnection(store.id);
-    const selected = connection!.selectedAccountIds;
+    const selected = selectedAccountIdsOf(connection!);
     const [counts, summary, page] = await Promise.all([
       repository.getCounts(store.id, selected),
       repository.getSummary(store.id, selected, from, to),

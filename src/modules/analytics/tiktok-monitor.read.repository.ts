@@ -2,6 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
 import type { TikTokMonitorQuery } from './tiktok-monitor.schema.js';
+import { selectedAccountsSelect } from '../ad-connections/ad-selection.js';
 
 export type TikTokMonitorLevel = TikTokMonitorQuery['level'];
 
@@ -85,7 +86,7 @@ export class TikTokMonitorReadRepository {
       where: adConnectionKey(storeId, 'TIKTOK'),
       select: {
         status: true,
-        selectedAccountIds: true,
+        ...selectedAccountsSelect.TIKTOK,
         lastSyncedAt: true,
       },
     });

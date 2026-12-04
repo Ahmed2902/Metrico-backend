@@ -13,6 +13,7 @@ import type {
   MetaCampaignPayload,
   MetaCreativePayload,
 } from './meta-ads.schema.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
 
 function optionalDate(value: string | null | undefined): Date | null {
   if (!value) return null;
@@ -374,9 +375,9 @@ export class MetaAdsRepository {
   private async selectedAccountIds(storeId: string): Promise<string[]> {
     const connection = await prisma.adConnection.findUnique({
       where: adConnectionKey(storeId, 'META'),
-      select: { selectedAccountIds: true },
+      select: selectedAccountsSelect.META,
     });
-    return connection?.selectedAccountIds ?? [];
+    return selectedAccountIdsOf(connection);
   }
 
   async listAdAccounts(storeId: string) {

@@ -1,8 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const { tx, invalidate } = vi.hoisted(() => ({
   tx: {
-    adConnection: { updateMany: vi.fn() },
+    adConnection: { findUnique: vi.fn(), updateMany: vi.fn() },
     conversionDestination: { updateMany: vi.fn() },
+    metaAdAccount: { updateMany: vi.fn() },
+    metaProductCatalog: { updateMany: vi.fn() },
+    tikTokAdvertiser: { updateMany: vi.fn() },
+    tikTokCatalog: { updateMany: vi.fn() },
+    googleAdsCustomer: { updateMany: vi.fn() },
   },
   invalidate: vi.fn(),
 }));
@@ -15,6 +20,7 @@ vi.mock('../../../src/lib/store-decision-cache.js', () => ({
 import { disconnectAdvertisingProvider } from '../../../src/modules/integrations/provider-disconnect.service.js';
 beforeEach(() => {
   vi.resetAllMocks();
+  tx.adConnection.findUnique.mockResolvedValue({ id: 'connection-a' });
 });
 it.each(['META', 'TIKTOK'] as const)(
   'erases %s authorization and every destination credential, scoped to this store',
@@ -34,9 +40,18 @@ it.each(['META', 'TIKTOK'] as const)(
         externalUserId: null,
         externalBusinessId: null,
         scopes: [],
-        selectedAccountIds: [],
-        selectedCatalogIds: [],
       }),
+    });
+    // Selection is a flag on the account and catalog rows: every one of them is deselected.
+    const accounts = provider === 'META' ? tx.metaAdAccount : tx.tikTokAdvertiser;
+    const catalogs = provider === 'META' ? tx.metaProductCatalog : tx.tikTokCatalog;
+    expect(accounts.updateMany).toHaveBeenCalledWith({
+      where: { adConnectionId: 'connection-a' },
+      data: { selected: false },
+    });
+    expect(catalogs.updateMany).toHaveBeenCalledWith({
+      where: { adConnectionId: 'connection-a' },
+      data: { selected: false },
     });
     expect(tx.conversionDestination.updateMany).toHaveBeenCalledWith({
       where: { storeId: 'store-a', provider },

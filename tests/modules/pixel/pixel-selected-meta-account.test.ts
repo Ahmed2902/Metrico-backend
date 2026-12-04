@@ -48,7 +48,6 @@ describeDatabase('Pixel selected Meta account scope', () => {
         storeId: store.id,
         accessTokenCiphertext: 'test',
         apiVersion: 'v26.0',
-        selectedAccountIds: ['act_selected'],
       },
     });
     const selectedAccount = await prisma.metaAdAccount.create({
@@ -56,6 +55,7 @@ describeDatabase('Pixel selected Meta account scope', () => {
         storeId: store.id,
         adConnectionId: connection.id,
         metaAccountId: 'act_selected',
+      selected: true,
         name: 'Selected',
         currency: 'USD',
       },

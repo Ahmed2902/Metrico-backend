@@ -11,11 +11,30 @@ Every advertising channel (Meta, TikTok, Google Ads) is one row in `AdConnection
 | `provider`, `status`, `scopes`, `apiVersion` | Meta: `MetaAdAccount`, `MetaProductCatalog`, campaigns, ads, insights |
 | `accessTokenCiphertext`, `accessTokenExpiresAt`, `refreshTokenCiphertext`, `refreshTokenExpiresAt` | TikTok: `TikTokAdvertiser`, `TikTokCatalog`, campaigns, ads, insights |
 | `externalUserId`, `externalBusinessId` (Meta user and business, TikTok open id and business center) | Google Ads: `GoogleAdsCustomer`, `GoogleAdsSyncCheckpoint` |
-| `selectedAccountIds`, `selectedCatalogIds` (Meta ad accounts, TikTok advertisers, Google customers) | |
+| | `selected` flag on each account / catalog row (see Selection) |
 | `lastSyncedAt`, `lastSyncStatus`, `lastSyncError`, `settings` (JSON for anything without a column) | |
 
 Provider tables reference the row through `adConnectionId`. `SyncRun` and `WebhookDelivery` use the
 same single `adConnectionId` instead of one nullable column per provider.
+
+## Selection
+
+Which accounts and catalogs a merchant picked is a `selected` boolean on each account and catalog row
+(`MetaAdAccount`, `MetaProductCatalog`, `TikTokAdvertiser`, `TikTokCatalog`, `GoogleAdsCustomer`),
+not a list of ids on the connection. A selection therefore always points at a row that exists, and it
+can be joined and indexed like any other column. `src/modules/ad-connections/ad-selection.ts` is the
+only place that knows which table holds which channel's rows:
+
+- `setSelectedAccounts` / `setSelectedCatalogs` replace the selection as a whole; ids with no row are
+  ignored, so providers upsert the account first, then select.
+- `clearSelection` deselects everything (reconnect with a new identity, disconnect). The rows stay, so
+  history is kept.
+- `selectedAccountsSelect[provider]` is the Prisma `select` fragment that loads the selected ids, and
+  `selectedAccountIdsOf(row)` reads them back. `hasSelectedAccount` is the relation filter for "this
+  connection has at least one selected account".
+
+`scopes` stays a `text[]` column: it is the set of OAuth scopes the provider granted, always read and
+written as a whole and never queried by a single scope.
 
 ## Reading and writing
 
@@ -39,7 +58,8 @@ deploy.
    it to `AD_PROVIDERS`.
 2. Create the provider module (OAuth, API client, repository). Upsert its connection with
    `adConnectionKey(storeId, '<PROVIDER>')`; put identity in `externalUserId` / `externalBusinessId`,
-   selections in `selectedAccountIds`, anything else in `settings`.
+   anything else in `settings`. Selection is the `selected` flag on the provider's account and
+   catalog rows, written with `setSelectedAccounts`.
 3. Put any provider-specific entities in their own tables with an `adConnectionId` foreign key.
 4. Register it in the unified advertising and reconciliation providers. Billing, sync health,
    disconnect and the privacy purge pick it up from the shared table.

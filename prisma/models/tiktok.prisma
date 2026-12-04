@@ -20,6 +20,8 @@ model TikTokAdvertiser {
   storeId            String   @db.Uuid
   adConnectionId     String   @db.Uuid
   advertiserId       String
+  /// Merchant picked this advertiser for syncing and reporting.
+  selected           Boolean  @default(false)
   name               String
   status             String?
   currency           String?
@@ -179,6 +181,8 @@ model TikTokCatalog {
   storeId            String   @db.Uuid
   adConnectionId     String   @db.Uuid
   tiktokCatalogId    String
+  /// Merchant picked this catalog for syncing.
+  selected           Boolean  @default(false)
   name               String
   businessCenterId   String?
   catalogType        String?

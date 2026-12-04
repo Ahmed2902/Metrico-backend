@@ -1,5 +1,13 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { adConnectionKey } from '../ad-connections/ad-connection.js';
+import {
+  selectedAccountIdsOf,
+  selectedAccountsSelect,
+  selectedCatalogIdsOf,
+  selectedCatalogsSelect,
+  setSelectedAccounts,
+  setSelectedCatalogs,
+} from '../ad-connections/ad-selection.js';
 import { prisma } from '../../lib/prisma.js';
 import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
 
@@ -8,14 +16,20 @@ import { advertisingWriteRepository } from '../advertising/advertising-write.rep
  * keeps its own vocabulary (`openId`, `businessCenterId`, `selectedAdvertiserIds`).
  */
 function toTikTokConnection<
-  R extends { externalUserId: string | null; externalBusinessId: string | null; selectedAccountIds: string[] },
+  R extends {
+    externalUserId: string | null;
+    externalBusinessId: string | null;
+    tiktokAdvertisers: Array<{ advertiserId: string }>;
+    tiktokCatalogs: Array<{ tiktokCatalogId: string }>;
+  },
 >(row: R) {
-  const { externalUserId, externalBusinessId, selectedAccountIds, ...rest } = row;
+  const { externalUserId, externalBusinessId, tiktokAdvertisers, tiktokCatalogs, ...rest } = row;
   return {
     ...rest,
     openId: externalUserId,
     businessCenterId: externalBusinessId,
-    selectedAdvertiserIds: selectedAccountIds,
+    selectedAdvertiserIds: selectedAccountIdsOf({ tiktokAdvertisers }),
+    selectedCatalogIds: selectedCatalogIdsOf({ tiktokCatalogs }),
   };
 }
 
@@ -67,8 +81,8 @@ export class TikTokRepository {
         status: true,
         externalUserId: true,
         externalBusinessId: true,
-        selectedAccountIds: true,
-        selectedCatalogIds: true,
+        ...selectedAccountsSelect.TIKTOK,
+        ...selectedCatalogsSelect.TIKTOK,
         accessTokenCiphertext: true,
         accessTokenExpiresAt: true,
         refreshTokenCiphertext: true,
@@ -86,17 +100,19 @@ export class TikTokRepository {
   }
 
   configureAssets(connectionId: string, businessCenterId: string | null, advertiserIds: string[]) {
-    return prisma.adConnection.update({
-      where: { id: connectionId },
-      data: { externalBusinessId: businessCenterId, selectedAccountIds: advertiserIds },
+    return prisma.$transaction(async (tx) => {
+      const connection = await tx.adConnection.update({
+        where: { id: connectionId },
+        data: { externalBusinessId: businessCenterId },
+      });
+      // Advertisers were upserted before this call, so the selection lands on existing rows.
+      await setSelectedAccounts(tx, 'TIKTOK', connectionId, advertiserIds);
+      return connection;
     });
   }
 
   configureCatalogs(connectionId: string, catalogIds: string[]) {
-    return prisma.adConnection.update({
-      where: { id: connectionId },
-      data: { selectedCatalogIds: catalogIds },
-    });
+    return setSelectedCatalogs(prisma, 'TIKTOK', connectionId, catalogIds);
   }
 
   markConnectionSynced(connectionId: string) {

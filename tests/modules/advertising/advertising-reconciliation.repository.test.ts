@@ -115,7 +115,6 @@ describeDatabase('AdvertisingReconciliationRepository', () => {
     const connection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
         status: 'ACTIVE',
-        selectedAccountIds: ['act_test'],
         accessTokenCiphertext: 'test-token',
         scopes: ['ads_read'],
         apiVersion: 'v24.0',

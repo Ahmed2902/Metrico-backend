@@ -47,7 +47,6 @@ async function fixture() {
       storeId: store.id,
       accessTokenCiphertext: 'test-ciphertext',
       apiVersion: 'v26.0',
-      selectedAccountIds: ['act_selected'],
     },
   });
   const account = await prisma.metaAdAccount.create({
@@ -55,6 +54,7 @@ async function fixture() {
       storeId: store.id,
       adConnectionId: connection.id,
       metaAccountId: 'act_selected',
+      selected: true,
       name: 'Selected account',
       currency: 'USD',
     },

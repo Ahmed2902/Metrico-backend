@@ -1,5 +1,12 @@
 import { Prisma, type AdvertisingProvider } from '../../../generated/prisma/client.js';
 import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import {
+  anySelectedAccountsSelect,
+  anySelectedCatalogsSelect,
+  hasSelectedAccount,
+  selectedAccountIdsOf,
+  selectedCatalogIdsOf,
+} from '../../ad-connections/ad-selection.js';
 import { prisma } from '../../../lib/prisma.js';
 
 export type ProviderConnectionSnapshot = {
@@ -20,13 +27,13 @@ export class AdvertisingReconciliationRepository {
   async listConfiguredActiveConnections(): Promise<ConfiguredConnection[]> {
     // Every channel shares one connection shape, so one query covers all of them.
     const connections = await prisma.adConnection.findMany({
-      where: { status: 'ACTIVE', NOT: { selectedAccountIds: { isEmpty: true } } },
-      select: { storeId: true, provider: true, selectedCatalogIds: true, updatedAt: true },
+      where: { status: 'ACTIVE', ...hasSelectedAccount },
+      select: { storeId: true, provider: true, ...anySelectedCatalogsSelect, updatedAt: true },
     });
     return connections.map((connection) => ({
       storeId: connection.storeId,
       provider: connection.provider,
-      catalogConfigured: connection.selectedCatalogIds.length > 0,
+      catalogConfigured: selectedCatalogIdsOf(connection).length > 0,
       updatedAt: connection.updatedAt,
     }));
   }
@@ -39,15 +46,15 @@ export class AdvertisingReconciliationRepository {
       where: adConnectionKey(storeId, provider),
       select: {
         status: true,
-        selectedAccountIds: true,
-        selectedCatalogIds: true,
+        ...anySelectedAccountsSelect,
+        ...anySelectedCatalogsSelect,
         updatedAt: true,
       },
     });
     return {
       status: connection?.status ?? null,
-      configured: (connection?.selectedAccountIds.length ?? 0) > 0,
-      catalogConfigured: (connection?.selectedCatalogIds.length ?? 0) > 0,
+      configured: selectedAccountIdsOf(connection).length > 0,
+      catalogConfigured: selectedCatalogIdsOf(connection).length > 0,
       updatedAt: connection?.updatedAt ?? null,
     };
   }

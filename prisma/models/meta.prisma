@@ -58,6 +58,9 @@ model MetaAdAccount {
   storeId             String   @db.Uuid
   adConnectionId      String   @db.Uuid
   metaAccountId       String
+  /// Merchant picked this account for syncing and reporting. One row per account, so selection is
+  /// a property of the account itself rather than a list of ids on the connection.
+  selected            Boolean  @default(false)
   name                String
   status              String?
   currency            String
@@ -255,6 +258,8 @@ model MetaProductCatalog {
   storeId          String   @db.Uuid
   adConnectionId   String   @db.Uuid
   metaCatalogId    String
+  /// Merchant picked this catalog for syncing.
+  selected         Boolean  @default(false)
   name             String
   businessId       String?
   ownerBusinessId  String?

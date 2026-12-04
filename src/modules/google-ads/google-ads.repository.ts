@@ -2,11 +2,17 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
 import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
+import {
+  clearSelection,
+  selectedAccountIdsOf,
+  selectedAccountsSelect,
+  setSelectedAccounts,
+} from '../ad-connections/ad-selection.js';
 
 /** Google Ads' view of the shared `AdConnection` row: the selected accounts are customer ids. */
-function toGoogleAdsConnection<R extends { selectedAccountIds: string[] }>(row: R) {
-  const { selectedAccountIds, ...rest } = row;
-  return { ...rest, selectedCustomerIds: selectedAccountIds };
+function toGoogleAdsConnection<R extends { googleCustomers: Array<{ customerId: string }> }>(row: R) {
+  const { googleCustomers, ...rest } = row;
+  return { ...rest, selectedCustomerIds: selectedAccountIdsOf({ googleCustomers }) };
 }
 
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
@@ -27,10 +33,9 @@ export class GoogleAdsRepository {
     return prisma.$transaction(async (tx) => {
       const connection = await tx.adConnection.upsert({
         where: adConnectionKey(input.storeId, 'GOOGLE_ADS'),
-        create: { ...input, provider: 'GOOGLE_ADS', status: 'ACTIVE', selectedAccountIds: [] },
+        create: { ...input, provider: 'GOOGLE_ADS', status: 'ACTIVE' },
         update: {
           status: 'ACTIVE',
-          selectedAccountIds: [],
           accessTokenCiphertext: input.accessTokenCiphertext,
           accessTokenExpiresAt: input.accessTokenExpiresAt,
           refreshTokenCiphertext: input.refreshTokenCiphertext,
@@ -58,7 +63,10 @@ export class GoogleAdsRepository {
   }
 
   async findConnectionForStore(storeId: string) {
-    const row = await prisma.adConnection.findUnique({ where: adConnectionKey(storeId, 'GOOGLE_ADS') });
+    const row = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'GOOGLE_ADS'),
+      include: selectedAccountsSelect.GOOGLE_ADS,
+    });
     return row ? toGoogleAdsConnection(row) : null;
   }
 
@@ -71,14 +79,18 @@ export class GoogleAdsRepository {
   }
 
   disconnect(storeId: string) {
-    return prisma.adConnection.update({
-      where: adConnectionKey(storeId, 'GOOGLE_ADS'),
-      data: { status: 'DISCONNECTED', selectedAccountIds: [], accessTokenCiphertext: '', refreshTokenCiphertext: '', accessTokenExpiresAt: null },
+    return prisma.$transaction(async (tx) => {
+      const connection = await tx.adConnection.update({
+        where: adConnectionKey(storeId, 'GOOGLE_ADS'),
+        data: { status: 'DISCONNECTED', accessTokenCiphertext: '', refreshTokenCiphertext: '', accessTokenExpiresAt: null },
+      });
+      await clearSelection(tx, 'GOOGLE_ADS', connection.id);
+      return connection;
     });
   }
 
   configureCustomers(connectionId: string, selectedCustomerIds: string[]) {
-    return prisma.adConnection.update({ where: { id: connectionId }, data: { selectedAccountIds: selectedCustomerIds } });
+    return setSelectedAccounts(prisma, 'GOOGLE_ADS', connectionId, selectedCustomerIds);
   }
 
   async upsertDiscoveredCustomer(input: {

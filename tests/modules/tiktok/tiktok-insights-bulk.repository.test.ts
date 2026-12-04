@@ -41,7 +41,6 @@ async function fixture(options: { canonical: boolean }) {
   stores.push(store.id);
   const connection = await prisma.adConnection.create({ data: { provider: 'TIKTOK',
       storeId: store.id,
-      selectedAccountIds: [`adv-${suffix}`],
       accessTokenCiphertext: 'test-token',
       apiVersion: 'v1.3',
     },
@@ -57,6 +56,7 @@ async function fixture(options: { canonical: boolean }) {
       storeId: store.id,
       adConnectionId: connection.id,
       advertiserId: `adv-${suffix}`,
+      selected: true,
       name: 'Bulk advertiser',
       currency: 'USD',
     },
