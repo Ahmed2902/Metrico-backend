@@ -189,6 +189,7 @@ export class IntegrationService {
         SHOPIFY: connections.shopifyConnection?.id ?? null,
         META: connectionFor(connections, 'META')?.id ?? null,
         TIKTOK: connectionFor(connections, 'TIKTOK')?.id ?? null,
+        GOOGLE_ADS: connectionFor(connections, 'GOOGLE_ADS')?.id ?? null,
       },
       provider,
       limit,
