@@ -50,6 +50,7 @@ type RawEvidenceRow = {
   conversions: Prisma.Decimal | string | number | null;
   conversion_value: Prisma.Decimal | string | number | null;
   weighted_frequency: Prisma.Decimal | string | number | null;
+  frequency_impressions: Prisma.Decimal | string | number | null;
   campaign_id: string | null;
   campaign_external_id: string | null;
   campaign_name: string | null;
@@ -121,6 +122,15 @@ export class AdvertisingIntelligenceReadRepository {
           ),
           0
         ) AS weighted_frequency,
+        COALESCE(
+          SUM(
+            CASE
+              WHEN metric."frequency" IS NOT NULL AND metric."impressions" > 0 THEN metric."impressions"
+              ELSE 0
+            END
+          ),
+          0
+        ) AS frequency_impressions,
         campaign."id" AS campaign_id,
         campaign."providerEntityId" AS campaign_external_id,
         campaign."name" AS campaign_name,
@@ -167,6 +177,7 @@ export class AdvertisingIntelligenceReadRepository {
     return rows.map((row) => {
       const impressions = numeric(row.impressions);
       const weightedFrequency = numeric(row.weighted_frequency);
+      const frequencyImpressions = numeric(row.frequency_impressions);
       const date =
         row.bucket === 'CURRENT'
           ? input.currentFrom
@@ -182,7 +193,7 @@ export class AdvertisingIntelligenceReadRepository {
         spend: numeric(row.spend),
         impressions,
         clicks: numeric(row.clicks),
-        frequency: impressions > 0 ? weightedFrequency / impressions : null,
+        frequency: frequencyImpressions > 0 ? weightedFrequency / frequencyImpressions : null,
         conversions: numeric(row.conversions),
         conversionValue: numeric(row.conversion_value),
         campaign:

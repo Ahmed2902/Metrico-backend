@@ -25,6 +25,7 @@ interface MetaAccumulator {
   purchases: number;
   purchaseValue: number;
   weightedFrequency: number;
+  frequencyImpressions: number;
 }
 
 interface EntityIdentity {
@@ -58,6 +59,7 @@ function emptyMetaAccumulator(): MetaAccumulator {
     purchases: 0,
     purchaseValue: 0,
     weightedFrequency: 0,
+    frequencyImpressions: 0,
   };
 }
 
@@ -115,7 +117,12 @@ function addMetaRow(target: MetaAccumulator, row: MetaRow): void {
   target.clicks += Number.isFinite(clicks) ? clicks : 0;
   target.purchases += purchases;
   target.purchaseValue += purchaseValue;
-  if (frequency !== null && impressions > 0) target.weightedFrequency += frequency * impressions;
+  if (frequency !== null && impressions > 0) {
+    target.weightedFrequency += frequency * impressions;
+    // Only impressions that carry a frequency count towards the average, so a provider that does
+    // not report frequency never drags the blended value towards 0.
+    target.frequencyImpressions += impressions;
+  }
 }
 
 function finishMetaMetrics(value: MetaAccumulator): HistoricalMetrics {
@@ -132,7 +139,8 @@ function finishMetaMetrics(value: MetaAccumulator): HistoricalMetrics {
     ctr: value.impressions > 0 ? value.clicks / value.impressions : null,
     cpc: value.clicks > 0 ? value.spend / value.clicks : null,
     cpm: value.impressions > 0 ? (value.spend / value.impressions) * 1_000 : null,
-    frequency: value.impressions > 0 ? value.weightedFrequency / value.impressions : null,
+    frequency:
+      value.frequencyImpressions > 0 ? value.weightedFrequency / value.frequencyImpressions : null,
   };
 }
 

@@ -3,6 +3,7 @@ import { advertisingAccountScopeService } from '../advertising/advertising-accou
 import { canonicalPaidMediaReadService } from '../advertising/canonical-paid-media.read.service.js';
 import type { AdvertisingEvidenceProvider, PaidMediaLevel, PaidMediaProviderCapabilities, PaidMediaReadQuery } from '../advertising/advertising.provider.js';
 import { GoogleAdsRepository } from './google-ads.repository.js';
+import { PROVIDER_METRIC_SUPPORT, supportsMetric } from '../advertising/provider-metric-support.js';
 
 function bounded(query: PaidMediaReadQuery = {}) {
   return {
@@ -24,7 +25,8 @@ export class GoogleAdsAdvertisingEvidenceProvider implements AdvertisingEvidence
       groupKinds: ['AD_GROUP', 'ASSET_GROUP'],
       groupLabel: 'Ad Group / Asset Group',
       supportsCreativeAnalytics: false,
-      supportsVideoRetention: false,
+      supportsVideoRetention: supportsMetric('GOOGLE_ADS', 'videoRetention'),
+      metrics: PROVIDER_METRIC_SUPPORT.GOOGLE_ADS,
       attributionModel: 'PROVIDER_REPORTED',
       currencyPolicy: 'SEPARATE_BY_PROVIDER_CURRENCY',
       limitations: [

@@ -71,6 +71,7 @@ function aggregateMetrics(row: {
   purchases: number | null;
   purchaseValue: number | null;
   weightedFrequency: number;
+  frequencyImpressions: number;
 } | undefined): MetaMetrics {
   if (!row) return emptyMetaMetrics();
   return {
@@ -87,7 +88,7 @@ function aggregateMetrics(row: {
     cpc: row.clicks > 0 ? row.spend / row.clicks : null,
     cpm: row.impressions > 0 ? (row.spend / row.impressions) * 1_000 : null,
     averageDailyFrequency:
-      row.impressions > 0 ? row.weightedFrequency / row.impressions : null,
+      row.frequencyImpressions > 0 ? row.weightedFrequency / row.frequencyImpressions : null,
   };
 }
 

@@ -211,6 +211,10 @@ export function creativeFatigueRule(evidence: CreativeEvidence): RecommendationD
     return null;
   }
 
+  // Fatigue needs repeat exposure. A provider that does not report frequency (Google Ads) has an
+  // Unknown frequency, so the rule does not run for it; a missing value is never read as 0.
+  if (evidence.current.frequency === null || evidence.comparison.frequency === null) return null;
+
   const frequencyChange = change(evidence.current.frequency, evidence.comparison.frequency);
   const ctrChange = change(evidence.current.ctr, evidence.comparison.ctr);
   const cpaChange = change(evidence.current.cpa, evidence.comparison.cpa);

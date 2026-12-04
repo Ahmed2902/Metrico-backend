@@ -44,6 +44,7 @@ describe('AdvertisingAnalyticsService fast list reads', () => {
         purchases: 10,
         purchaseValue: 300,
         weightedFrequency: 15_000,
+        frequencyImpressions: 10_000,
       },
       {
         period: 'COMPARISON',
@@ -55,6 +56,7 @@ describe('AdvertisingAnalyticsService fast list reads', () => {
         purchases: 9,
         purchaseValue: 270,
         weightedFrequency: 12_600,
+        frequencyImpressions: 9_000,
       },
     ]);
 

@@ -34,3 +34,27 @@ No further TikTok code gap is evidenced, so none is manufactured (AC 10).
 
 Both children are resolved by disposition plus the shared-budget change in PR #227. No false
 Google/TikTok/Meta parity is introduced.
+
+## Capability flags (AHM-170)
+
+Every gap above is a machine-readable flag in `src/modules/advertising/provider-metric-support.ts`,
+exposed as `capabilities().metrics` on each provider. An unsupported metric is Unknown ("Not
+available from <provider>"), never 0. Advisor rules skip providers that lack a metric they need.
+
+| Metric                      | Meta | TikTok | Google Ads | Gap it encodes                                                                      |
+| --------------------------- | ---- | ------ | ---------- | ----------------------------------------------------------------------------------- |
+| `frequency`                 | yes  | yes    | **no**     | Not requested from Google. Creative fatigue (frequency plus CTR) does not run.      |
+| `reach`                     | no   | no     | no         | Period reach cannot be summed across days or entities. Already `UNAVAILABLE_REACH`. |
+| `videoRetention`            | yes  | **no** | **no**     | Retention analysis is built for Meta only.                                          |
+| `conversionValue`           | yes  | **no** | yes        | TikTok reports a rate and ROAS but no monetary value; a rate is never converted.    |
+| `conversionActionBreakdown` | yes  | yes    | **no**     | `segments.conversion_action` is not requested (row multiplication, budget).         |
+| `assetLevelDelivery`        | yes  | yes    | **no**     | Google asset-level delivery is not synced; asset groups stay provider-native.       |
+
+Behaviour that follows from a flag:
+
+- Data quality lists one `METRIC_UNAVAILABLE` warning per unsupported metric of each selected
+  provider. It is a static capability note, so it never lowers evidence confidence.
+- Frequency averages divide by the impressions of rows that report a frequency
+  (`frequencyImpressions`), so a provider without frequency cannot pull a blended value toward 0.
+  With no reporting rows the value is null.
+- `creativeFatigueRule` returns no finding when frequency is null in either window.

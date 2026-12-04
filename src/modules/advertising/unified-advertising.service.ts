@@ -9,6 +9,7 @@ import {
   type UnifiedAdvertisingScopeService,
 } from './unified-advertising-scope.service.js';
 import type { UnifiedAdvertisingRangeQuery } from './unified-advertising.schema.js';
+import { unsupportedMetrics } from './provider-metric-support.js';
 import {
   UnifiedAdvertisingRepository,
   type UnifiedAdvertisingAccountRow,
@@ -542,6 +543,21 @@ export class UnifiedAdvertisingService {
           provider: account.provider,
           accountId: account.id,
           message: 'Account currency is missing, so its spend cannot enter blended economics.',
+        });
+      }
+    }
+    // A metric a selected provider does not report is Unknown for that provider, never 0. Say so
+    // once per provider so the advisor and merchant can see which comparisons are not being made.
+    for (const provider of new Set(input.scopedAccounts.map((account) => account.provider))) {
+      for (const gap of unsupportedMetrics(provider)) {
+        if (gap.metric === 'reach') continue; // covered by UNAVAILABLE_REACH below
+        items.push({
+          code: 'METRIC_UNAVAILABLE',
+          status: 'WARNING',
+          surface: 'PAID_MEDIA',
+          provider,
+          message: `${gap.metric} is not available from ${provider}: ${gap.reason}${gap.consequence ? ` ${gap.consequence}` : ''}`,
+          metrics: { metric: gap.metric },
         });
       }
     }

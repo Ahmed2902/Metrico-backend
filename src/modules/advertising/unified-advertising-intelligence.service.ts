@@ -42,7 +42,9 @@ export function unifiedEvidenceConfidence(
   items: UnifiedDataQualityItem[],
   comparisonComplete: boolean,
 ): UnifiedEvidenceConfidence {
-  const relevant = items.filter((item) => item.code !== 'UNAVAILABLE_REACH');
+  const relevant = items.filter(
+    (item) => item.code !== 'UNAVAILABLE_REACH' && item.code !== 'METRIC_UNAVAILABLE',
+  );
   if (relevant.some((item) => item.status === 'BLOCKED')) return 'LOW';
   if (relevant.some((item) => item.status === 'WARNING') || !comparisonComplete) return 'MEDIUM';
   return 'HIGH';

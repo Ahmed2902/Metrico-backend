@@ -219,6 +219,7 @@ describe('AnalyticsWorkspace', () => {
           purchases: 2,
           purchaseValue: 240,
           weightedFrequency: 1_500,
+          frequencyImpressions: 1_000,
           attributionSettings: ['7d_click_1d_view'],
         },
       ]),

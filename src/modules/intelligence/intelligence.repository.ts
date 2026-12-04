@@ -62,6 +62,7 @@ type RawIntelligenceMetaEvidenceRow = {
   purchases: Prisma.Decimal | string | number | null;
   purchase_value: Prisma.Decimal | string | number | null;
   weighted_frequency: Prisma.Decimal | string | number | null;
+  frequency_impressions: Prisma.Decimal | string | number | null;
   campaign_id: string | null;
   campaign_external_id: string | null;
   campaign_name: string | null;
@@ -285,6 +286,15 @@ export class IntelligenceRepository {
           ),
           0
         ) AS weighted_frequency,
+        COALESCE(
+          SUM(
+            CASE
+              WHEN scoped."frequency" IS NOT NULL AND scoped."impressions" > 0 THEN scoped."impressions"
+              ELSE 0
+            END
+          ),
+          0
+        ) AS frequency_impressions,
         scoped.campaign_id,
         scoped.campaign_external_id,
         scoped.campaign_name,
@@ -316,6 +326,7 @@ export class IntelligenceRepository {
     return rows.map((row) => {
       const impressions = numeric(row.impressions);
       const weightedFrequency = numeric(row.weighted_frequency);
+      const frequencyImpressions = numeric(row.frequency_impressions);
       const purchases = numeric(row.purchases);
       const purchaseValue = numeric(row.purchase_value);
       const date =
@@ -333,7 +344,7 @@ export class IntelligenceRepository {
         spend: numeric(row.spend),
         impressions,
         clicks: numeric(row.clicks),
-        frequency: impressions > 0 ? weightedFrequency / impressions : null,
+        frequency: frequencyImpressions > 0 ? weightedFrequency / frequencyImpressions : null,
         campaign:
           row.campaign_id && row.campaign_external_id && row.campaign_name
             ? {

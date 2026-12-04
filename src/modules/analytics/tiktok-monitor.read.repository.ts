@@ -15,6 +15,7 @@ type RawSummaryRow = {
   conversions: Prisma.Decimal | string | number | null;
   conversion_value: Prisma.Decimal | string | number | null;
   weighted_frequency: Prisma.Decimal | string | number | null;
+  frequency_impressions: Prisma.Decimal | string | number | null;
 };
 
 type RawEntityMetricRow = {
@@ -150,7 +151,16 @@ export class TikTokMonitorReadRepository {
             END
           ),
           0
-        ) AS weighted_frequency
+        ) AS weighted_frequency,
+        COALESCE(
+          SUM(
+            CASE
+              WHEN insight."frequency" IS NOT NULL AND insight."impressions" > 0 THEN insight."impressions"
+              ELSE 0
+            END
+          ),
+          0
+        ) AS frequency_impressions
       FROM "TikTokInsightDaily" insight
       INNER JOIN "TikTokAdvertiser" advertiser ON advertiser."id" = insight."advertiserDbId"
       WHERE advertiser."storeId" = ${storeId}::uuid
@@ -177,7 +187,10 @@ export class TikTokMonitorReadRepository {
           conversionValue,
         }),
         rowCount: Number(row.row_count),
-        frequency: impressions > 0 ? numeric(row.weighted_frequency) / impressions : null,
+        frequency:
+          numeric(row.frequency_impressions) > 0
+            ? numeric(row.weighted_frequency) / numeric(row.frequency_impressions)
+            : null,
       };
     });
   }
