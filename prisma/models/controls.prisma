@@ -56,39 +56,22 @@ model StoreFeatureFlagAudit {
   @@index([storeId, createdAt])
 }
 
-/// Temporary Meta Tester-invitation request (AHM-141). The identifier is encrypted and cleared once an
-/// operator no longer needs it. At most one active request per store (partial unique index in SQL).
+/// Temporary Meta Tester access request (AHM-141). One row per store. The merchant enters a Facebook ID,
+/// the owner is emailed, adds that ID in the Meta app and sets `status = 'ACCEPTED'` in the database by
+/// hand. There is deliberately no audit table: a single person changes a single column.
 model MetaBetaAccessRequest {
-  id                   String    @id @default(uuid()) @db.Uuid
-  storeId              String    @db.Uuid
-  requestedByUserId    String?   @db.Uuid
-  identifierKind       String
-  identifierCiphertext String?
-  status               String    @default("PENDING")
-  consentAt            DateTime
-  operatorReason       String?
-  identifierPurgedAt   DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  id                String   @id @default(uuid()) @db.Uuid
+  storeId           String   @unique @db.Uuid
+  requestedByUserId String?  @db.Uuid
+  /// Numeric Facebook ID or username, as the merchant entered it. Null only on rows kept from the old flow.
+  facebookId        String?
+  /// PENDING (default), ACCEPTED or DECLINED. Changed by the owner in SQL.
+  status            String   @default("PENDING")
+  consentAt         DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  store  Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  audits MetaBetaAccessAudit[]
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   @@index([status, createdAt])
-  @@index([storeId, createdAt])
-}
-
-/// Minimal status trail. It never holds the identifier or the operator's free-text reason.
-model MetaBetaAccessAudit {
-  id          String   @id @default(uuid()) @db.Uuid
-  requestId   String   @db.Uuid
-  fromStatus  String?
-  toStatus    String
-  actorKind   String
-  actorUserId String?  @db.Uuid
-  createdAt   DateTime @default(now())
-
-  request MetaBetaAccessRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
-
-  @@index([requestId, createdAt])
 }

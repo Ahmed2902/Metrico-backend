@@ -1,34 +1,23 @@
 import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
-import { decryptSecret, encryptSecret } from '../integrations/integration.utils.js';
+import { ResendMetaBetaNotifier, type MetaBetaNotifier } from './meta-beta-access.email.js';
 import {
-  canTransition,
-  isTerminal,
   mayStartMetaOAuth,
-  merchantCanWithdraw,
   merchantMessage,
   META_BETA_STATUSES,
-  OPERATOR_INSTRUCTIONS,
-  parseIdentifier,
+  parseFacebookId,
   resolveAccessMode,
-  shouldPurgeIdentifier,
   type AccessMode,
   type MetaBetaStatus,
 } from './meta-beta-access.policy.js';
-import {
-  isUniqueViolation,
-  MetaBetaAccessRepository,
-  type RequestRow,
-} from './meta-beta-access.repository.js';
-
-const OPERATOR_QUEUE_STATUSES: readonly MetaBetaStatus[] = ['PENDING', 'INVITATION_SENT'];
-const OPERATOR_QUEUE_LIMIT = 200;
+import { MetaBetaAccessRepository, type RequestRow } from './meta-beta-access.repository.js';
 
 export interface MerchantView {
   mode: AccessMode;
   request: {
     status: MetaBetaStatus;
-    identifierKind: string;
+    /** The merchant's own entry, shown back to them so they can spot a typo. */
+    facebookId: string | null;
     message: string;
     submittedAt: string;
     updatedAt: string;
@@ -47,9 +36,10 @@ function asStatus(value: string): MetaBetaStatus {
 export class MetaBetaAccessService {
   constructor(
     private readonly repository: MetaBetaAccessRepository,
-    private readonly now: () => Date = () => new Date(),
+    private readonly notifier: MetaBetaNotifier = new ResendMetaBetaNotifier(),
     private readonly mode: () => AccessMode = () =>
       resolveAccessMode(env.META_ACCESS_MODE, env.META_SELF_SERVE_APPROVAL_CONFIRMED),
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   currentMode(): AccessMode {
@@ -62,10 +52,9 @@ export class MetaBetaAccessService {
     const status = asStatus(row.status);
     return {
       mode,
-      // The identifier and operator notes are never returned to the merchant.
       request: {
         status,
-        identifierKind: row.identifierKind,
+        facebookId: row.facebookId,
         message: merchantMessage(status),
         submittedAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
@@ -75,15 +64,15 @@ export class MetaBetaAccessService {
   }
 
   async getForStore(storeId: string): Promise<MerchantView> {
-    return this.view(await this.repository.latestForStore(storeId));
+    return this.view(await this.repository.findByStore(storeId));
   }
 
   /** Throws unless this store may start Meta OAuth under the current access mode. */
   async assertMayStartOAuth(storeId: string): Promise<void> {
     if (this.mode() === 'self_serve') return;
     if (await this.repository.hasMetaConnection(storeId)) return;
-    const active = await this.repository.activeForStore(storeId);
-    if (!mayStartMetaOAuth('manual_beta', active ? asStatus(active.status) : null)) {
+    const row = await this.repository.findByStore(storeId);
+    if (!mayStartMetaOAuth('manual_beta', row ? asStatus(row.status) : null)) {
       throw new AppError(
         'Meta Ads is in invite-only beta. Request access first.',
         403,
@@ -95,7 +84,7 @@ export class MetaBetaAccessService {
   async submit(
     storeId: string,
     userId: string,
-    input: { identifier: string; consent: boolean },
+    input: { facebookId: string; consent: boolean },
   ): Promise<MerchantView> {
     if (this.mode() === 'self_serve') {
       throw new AppError('Meta Ads access requests are closed.', 409, 'META_BETA_CLOSED');
@@ -103,93 +92,51 @@ export class MetaBetaAccessService {
     if (input.consent !== true) {
       throw new AppError('Consent is required to submit a request.', 400, 'CONSENT_REQUIRED');
     }
-    const parsed = parseIdentifier(input.identifier);
-    if (!parsed.ok) throw new AppError(parsed.reason, 400, 'INVALID_IDENTIFIER');
-
-    let outcome;
-    try {
-      outcome = await this.repository.submit({
-        storeId,
-        userId,
-        kind: parsed.kind,
-        ciphertext: encryptSecret(parsed.value),
-        now: this.now(),
-      });
-    } catch (error) {
-      // Two simultaneous submissions hit the one-active-request index; the second can simply retry.
-      if (isUniqueViolation(error)) {
-        throw new AppError('A request is already open for this store.', 409, 'REQUEST_ALREADY_OPEN');
-      }
-      throw error;
+    const parsed = parseFacebookId(input.facebookId);
+    if (!parsed.ok) throw new AppError(parsed.reason, 400, 'INVALID_FACEBOOK_ID');
+    // Refuse before saving: a request nobody is told about would sit pending forever.
+    if (!this.notifier.isConfigured()) {
+      throw new AppError(
+        'Requests cannot be sent right now. Please contact support.',
+        503,
+        'META_BETA_NOTIFY_NOT_CONFIGURED',
+      );
     }
+
+    const now = this.now();
+    const outcome = await this.repository.submit({
+      storeId,
+      userId,
+      facebookId: parsed.value,
+      now,
+    });
     if (outcome === 'ALREADY_ACCEPTED') {
       throw new AppError('Access is already confirmed for this store.', 409, 'ALREADY_ACCEPTED');
     }
-    return this.view(outcome.row);
-  }
 
-  async withdraw(storeId: string, userId: string): Promise<MerchantView> {
-    const active = await this.repository.activeForStore(storeId);
-    if (!active) throw new AppError('No open request to withdraw.', 404, 'REQUEST_NOT_FOUND');
-    const status = asStatus(active.status);
-    if (!merchantCanWithdraw(status)) {
-      throw new AppError('This request can no longer be withdrawn.', 409, 'CANNOT_WITHDRAW');
+    const [store, requesterEmail] = await Promise.all([
+      this.repository.storeLabel(storeId),
+      this.repository.userEmail(userId),
+    ]);
+    try {
+      await this.notifier.notifyRequest({
+        requestId: outcome.id,
+        facebookId: parsed.value,
+        storeId,
+        storeName: store?.name ?? 'Unknown store',
+        storeDomain: store?.myshopifyDomain ?? storeId,
+        requesterEmail,
+        submittedAt: outcome.updatedAt,
+      });
+    } catch {
+      // The request is saved, so sending the form again simply retries the email.
+      throw new AppError(
+        'We saved your request but could not notify our team. Please send it again.',
+        502,
+        'META_BETA_NOTIFY_FAILED',
+      );
     }
-    const row = await this.repository.transition({
-      id: active.id,
-      from: status,
-      to: 'WITHDRAWN',
-      purgeIdentifier: true,
-      reason: null,
-      actorKind: 'MERCHANT',
-      actorUserId: userId,
-      now: this.now(),
-    });
-    if (!row) throw new AppError('The request changed. Reload and try again.', 409, 'REQUEST_CHANGED');
-    return this.view(row);
-  }
-
-  /** Cross-tenant queue for platform operators only. The decrypted identifier appears only here. */
-  async operatorQueue() {
-    const rows = await this.repository.listByStatus(OPERATOR_QUEUE_STATUSES, OPERATOR_QUEUE_LIMIT);
-    return {
-      instructions: OPERATOR_INSTRUCTIONS,
-      requests: rows.map((row) => ({
-        id: row.id,
-        storeId: row.storeId,
-        status: asStatus(row.status),
-        identifierKind: row.identifierKind,
-        identifier: row.identifierCiphertext ? decryptSecret(row.identifierCiphertext) : null,
-        submittedAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      })),
-    };
-  }
-
-  async operatorSetStatus(
-    id: string,
-    to: MetaBetaStatus,
-    reason: string | null,
-    operatorUserId: string,
-  ) {
-    const current = await this.repository.findById(id);
-    if (!current) throw new AppError('Request not found', 404, 'REQUEST_NOT_FOUND');
-    const from = asStatus(current.status);
-    if (isTerminal(from) || !canTransition(from, to)) {
-      throw new AppError(`Cannot move a ${from} request to ${to}.`, 409, 'INVALID_TRANSITION');
-    }
-    const row = await this.repository.transition({
-      id,
-      from,
-      to,
-      purgeIdentifier: shouldPurgeIdentifier(to),
-      reason,
-      actorKind: 'OPERATOR',
-      actorUserId: operatorUserId,
-      now: this.now(),
-    });
-    if (!row) throw new AppError('The request changed. Reload and try again.', 409, 'REQUEST_CHANGED');
-    return { id: row.id, storeId: row.storeId, status: asStatus(row.status) };
+    return this.view(outcome);
   }
 }
 

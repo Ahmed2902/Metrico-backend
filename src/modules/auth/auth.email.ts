@@ -20,7 +20,7 @@ function authEmailIdempotencyKey(kind: AuthEmailKind, token: string): string {
   return `stride-auth/${kind}/${tokenFingerprint}`;
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -75,7 +75,7 @@ function authEmailHtml(input: {
 </html>`;
 }
 
-async function sendEmail(input: {
+export async function sendEmail(input: {
   to: string;
   subject: string;
   text: string;
