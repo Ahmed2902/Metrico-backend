@@ -31,39 +31,34 @@ export class MetaBetaAccessRepository {
 
   /**
    * One row per store. Submitting again replaces the Facebook ID and puts the request back to PENDING,
-   * unless the owner already accepted it. The owner's manual status change is the only way out of ACCEPTED.
+   * including after ACCEPTED, so a merchant can switch to another Facebook account. The previous ID is
+   * returned so the owner can see what changed.
    */
   submit(input: {
     storeId: string;
     userId: string;
     facebookId: string;
     now: Date;
-  }): Promise<RequestRow | 'ALREADY_ACCEPTED'> {
+  }): Promise<{ row: RequestRow; previousFacebookId: string | null }> {
     return prisma.$transaction(async (tx) => {
       const existing = await tx.metaBetaAccessRequest.findUnique({
         where: { storeId: input.storeId },
         select,
       });
-      if (existing?.status === 'ACCEPTED') return 'ALREADY_ACCEPTED' as const;
       const data = {
         facebookId: input.facebookId,
         status: 'PENDING',
         consentAt: input.now,
         requestedByUserId: input.userId,
       };
-      return tx.metaBetaAccessRequest.upsert({
+      const row = await tx.metaBetaAccessRequest.upsert({
         where: { storeId: input.storeId },
         create: { storeId: input.storeId, ...data },
         update: data,
         select,
       });
+      return { row, previousFacebookId: existing?.facebookId ?? null };
     });
-  }
-
-  /** A store that already connected Meta keeps its connection, so it may reconnect. */
-  async hasMetaConnection(storeId: string): Promise<boolean> {
-    const row = await prisma.metaConnection.findUnique({ where: { storeId }, select: { storeId: true } });
-    return row !== null;
   }
 
   storeLabel(storeId: string): Promise<StoreLabel | null> {

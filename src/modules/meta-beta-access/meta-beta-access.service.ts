@@ -3,7 +3,6 @@ import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { ResendMetaBetaNotifier, type MetaBetaNotifier } from './meta-beta-access.email.js';
 import {
-  mayStartMetaOAuth,
   merchantMessage,
   META_BETA_STATUSES,
   parseFacebookId,
@@ -23,8 +22,6 @@ export interface MerchantView {
     submittedAt: string;
     updatedAt: string;
   } | null;
-  /** True only when the merchant may start the existing Meta OAuth flow now. */
-  canConnect: boolean;
 }
 
 function asStatus(value: string): MetaBetaStatus {
@@ -49,7 +46,7 @@ export class MetaBetaAccessService {
 
   private view(row: RequestRow | null): MerchantView {
     const mode = this.mode();
-    if (!row) return { mode, request: null, canConnect: mayStartMetaOAuth(mode, null) };
+    if (!row) return { mode, request: null };
     const status = asStatus(row.status);
     return {
       mode,
@@ -60,26 +57,11 @@ export class MetaBetaAccessService {
         submittedAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       },
-      canConnect: mayStartMetaOAuth(mode, status),
     };
   }
 
   async getForStore(storeId: string): Promise<MerchantView> {
     return this.view(await this.repository.findByStore(storeId));
-  }
-
-  /** Throws unless this store may start Meta OAuth under the current access mode. */
-  async assertMayStartOAuth(storeId: string): Promise<void> {
-    if (this.mode() === 'self_serve') return;
-    if (await this.repository.hasMetaConnection(storeId)) return;
-    const row = await this.repository.findByStore(storeId);
-    if (!mayStartMetaOAuth('manual_beta', row ? asStatus(row.status) : null)) {
-      throw new AppError(
-        'Meta Ads is in invite-only beta. Request access first.',
-        403,
-        'META_BETA_ACCESS_REQUIRED',
-      );
-    }
   }
 
   async submit(
@@ -102,9 +84,6 @@ export class MetaBetaAccessService {
       facebookId: parsed.value,
       now,
     });
-    if (outcome === 'ALREADY_ACCEPTED') {
-      throw new AppError('Access is already confirmed for this store.', 409, 'ALREADY_ACCEPTED');
-    }
 
     // The request is already saved. A failed email must not turn into an error for the merchant: the
     // owner can still find the row with status PENDING, and the merchant can resend to retry the email.
@@ -114,21 +93,23 @@ export class MetaBetaAccessService {
         this.repository.userEmail(userId),
       ]);
       await this.notifier.notifyRequest({
-        requestId: outcome.id,
+        requestId: outcome.row.id,
+        previousFacebookId: outcome.previousFacebookId,
         facebookId: parsed.value,
         storeId,
         storeName: store?.name ?? 'Unknown store',
         storeDomain: store?.myshopifyDomain ?? storeId,
         requesterEmail,
-        submittedAt: outcome.updatedAt,
+        submittedAt: outcome.row.updatedAt,
       });
     } catch (error) {
       logger.error(
-        { err: error, requestId: outcome.id, storeId, code: 'META_BETA_NOTIFY_FAILED' },
+        { err: error, requestId: outcome.row.id,
+        previousFacebookId: outcome.previousFacebookId, storeId, code: 'META_BETA_NOTIFY_FAILED' },
         'Meta beta request saved but the owner email failed',
       );
     }
-    return this.view(outcome);
+    return this.view(outcome.row);
   }
 }
 

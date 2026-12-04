@@ -2,8 +2,9 @@
  * Temporary pre-tax-ID Meta access gate (AHM-141, policy in AHM-140).
  *
  * Pure rules only. A merchant submits a Facebook ID, the owner is emailed, adds that person as a Tester
- * in the Meta app and sets the request to ACCEPTED in the database by hand. Only an ACCEPTED request lets
- * the merchant start the existing Meta OAuth flow. Nothing here calls Meta.
+ * in the Meta app and sets the request to ACCEPTED in the database by hand. The status is only shown to
+ * the merchant: Connect Meta is never blocked here, because Meta itself refuses accounts that are not
+ * testers. A merchant may send another ID at any time to switch accounts. Nothing here calls Meta.
  */
 
 export const META_BETA_STATUSES = ['PENDING', 'ACCEPTED', 'DECLINED'] as const;
@@ -22,11 +23,6 @@ export function resolveAccessMode(
   return mode?.trim() === 'self_serve' && approvalConfirmed?.trim() === 'true'
     ? 'self_serve'
     : 'manual_beta';
-}
-
-/** Only an accepted request lets a merchant start OAuth while the manual gate is on. */
-export function mayStartMetaOAuth(mode: AccessMode, status: MetaBetaStatus | null): boolean {
-  return mode === 'self_serve' || status === 'ACCEPTED';
 }
 
 const NUMERIC_ID = /^[0-9]{5,32}$/;

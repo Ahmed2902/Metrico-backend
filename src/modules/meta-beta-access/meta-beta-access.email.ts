@@ -7,6 +7,8 @@ import { escapeHtml, sendEmail } from '../auth/auth.email.js';
 export interface MetaBetaRequestNotice {
   requestId: string;
   facebookId: string;
+  /** Set when the merchant is switching from a different ID, so the owner knows to replace it. */
+  previousFacebookId?: string | null;
   storeName: string;
   storeDomain: string;
   storeId: string;
@@ -28,10 +30,12 @@ export function ownerSql(requestId: string) {
 
 export function buildNoticeEmail(notice: MetaBetaRequestNotice) {
   const sql = ownerSql(notice.requestId);
+  const changed = Boolean(notice.previousFacebookId && notice.previousFacebookId !== notice.facebookId);
   const lines = [
     `A merchant asked for access to the Metrico Meta beta.`,
     ``,
     `Facebook ID: ${notice.facebookId}`,
+    ...(changed ? [`Switching from: ${notice.previousFacebookId} (the merchant sent a different ID)`] : []),
     `Store: ${notice.storeName} (${notice.storeDomain})`,
     `Requested by: ${notice.requesterEmail ?? 'unknown'}`,
     `Request ID: ${notice.requestId}`,
@@ -49,6 +53,7 @@ export function buildNoticeEmail(notice: MetaBetaRequestNotice) {
   const html = `<!doctype html><html lang="en"><body style="font-family:Inter,ui-sans-serif,-apple-system,'Segoe UI',sans-serif;color:#24282d;line-height:1.6;">
 <h2 style="margin:0 0 12px;">Meta beta access requested</h2>
 <p style="margin:0 0 4px;"><strong>Facebook ID:</strong> ${escapeHtml(notice.facebookId)}</p>
+${changed ? `<p style="margin:0 0 4px;"><strong>Switching from:</strong> ${escapeHtml(notice.previousFacebookId!)}</p>` : ''}
 <p style="margin:0 0 4px;"><strong>Store:</strong> ${escapeHtml(notice.storeName)} (${escapeHtml(notice.storeDomain)})</p>
 <p style="margin:0 0 4px;"><strong>Requested by:</strong> ${escapeHtml(notice.requesterEmail ?? 'unknown')}</p>
 <p style="margin:0 0 16px;"><strong>Request ID:</strong> ${escapeHtml(notice.requestId)}</p>
