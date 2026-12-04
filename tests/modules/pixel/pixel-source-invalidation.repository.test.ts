@@ -40,7 +40,7 @@ async function createMaterializedSession(storeId: string, browserSessionId: stri
 afterEach(async () => {
   while (createdStoreIds.length > 0) {
     const storeId = createdStoreIds.pop()!;
-    await prisma.metaConnection.deleteMany({ where: { storeId } });
+    await prisma.adConnection.deleteMany({ where: { storeId } });
     await prisma.store.deleteMany({ where: { id: storeId } });
   }
 });
@@ -108,10 +108,9 @@ describeDatabase('Pixel source-domain invalidation', () => {
 
   it('rotates materialized Pixel repair generations after Meta hierarchy sync', async () => {
     const store = await createStore();
-    const connection = await prisma.metaConnection.create({
-      data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
-        metaUserId: 'meta-user',
+        externalUserId: 'meta-user',
         accessTokenCiphertext: 'ciphertext',
         scopes: ['ads_read'],
         apiVersion: 'v25.0',
@@ -216,10 +215,9 @@ describeDatabase('Pixel source-domain invalidation', () => {
 
   it('rotates the ingestion repair generation for raw-only sessions when provider truth changes', async () => {
     const store = await createStore();
-    const connection = await prisma.metaConnection.create({
-      data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
-        metaUserId: 'meta-user-raw',
+        externalUserId: 'meta-user-raw',
         accessTokenCiphertext: 'ciphertext',
         scopes: ['ads_read'],
         apiVersion: 'v25.0',

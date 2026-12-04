@@ -1,5 +1,6 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
 import { enqueueMetaHierarchyPixelRepairs } from '../pixel/pixel-source-invalidation.js';
 import type { MetaAdAccountAsset } from './meta.types.js';
@@ -18,16 +19,34 @@ const connectionSelect = {
   id: true,
   storeId: true,
   status: true,
-  metaUserId: true,
-  metaBusinessId: true,
-  selectedAdAccountIds: true,
+  externalUserId: true,
+  externalBusinessId: true,
+  selectedAccountIds: true,
   selectedCatalogIds: true,
-  tokenExpiresAt: true,
+  accessTokenExpiresAt: true,
   scopes: true,
   apiVersion: true,
   lastSyncedAt: true,
-  adAccounts: { select: adAccountSelect },
-} satisfies Prisma.MetaConnectionSelect;
+  metaAdAccounts: { select: adAccountSelect },
+} satisfies Prisma.AdConnectionSelect;
+
+type MetaConnectionRow = Prisma.AdConnectionGetPayload<{ select: typeof connectionSelect }>;
+
+/**
+ * Meta's view of the shared `AdConnection` row. Storage is provider-neutral; the Meta service
+ * keeps its own vocabulary (`metaUserId`, `selectedAdAccountIds`) and the API contract is unchanged.
+ */
+export function toMetaConnection<R extends Partial<MetaConnectionRow>>(row: R) {
+  const { externalUserId, externalBusinessId, selectedAccountIds, accessTokenExpiresAt, metaAdAccounts, ...rest } = row;
+  return {
+    ...rest,
+    metaUserId: externalUserId as MetaConnectionRow['externalUserId'],
+    metaBusinessId: externalBusinessId as MetaConnectionRow['externalBusinessId'],
+    selectedAdAccountIds: selectedAccountIds as MetaConnectionRow['selectedAccountIds'],
+    tokenExpiresAt: accessTokenExpiresAt as MetaConnectionRow['accessTokenExpiresAt'],
+    adAccounts: metaAdAccounts as MetaConnectionRow['metaAdAccounts'],
+  };
+}
 
 export class MetaRepository {
   findMembership(userId: string, storeId: string) {
@@ -48,21 +67,21 @@ export class MetaRepository {
   }) {
     const data = {
       status: 'ACTIVE' as const,
-      metaUserId: input.metaUserId,
+      externalUserId: input.metaUserId,
       accessTokenCiphertext: input.accessTokenCiphertext,
-      tokenExpiresAt: input.tokenExpiresAt,
+      accessTokenExpiresAt: input.tokenExpiresAt,
       scopes: input.scopes,
       apiVersion: input.apiVersion,
     };
     const query = {
-      where: { storeId: input.storeId },
-      create: { storeId: input.storeId, ...data },
+      where: adConnectionKey(input.storeId, 'META'),
+      create: { storeId: input.storeId, provider: 'META' as const, ...data },
       update: {
         ...data,
         ...(input.resetAssets
           ? {
-              metaBusinessId: null,
-              selectedAdAccountIds: [],
+              externalBusinessId: null,
+              selectedAccountIds: [],
               selectedCatalogIds: [],
               lastSyncedAt: null,
             }
@@ -71,18 +90,18 @@ export class MetaRepository {
       select: {
         id: true,
         storeId: true,
-        metaUserId: true,
-        metaBusinessId: true,
-        selectedAdAccountIds: true,
+        externalUserId: true,
+        externalBusinessId: true,
+        selectedAccountIds: true,
         selectedCatalogIds: true,
         scopes: true,
         apiVersion: true,
-        tokenExpiresAt: true,
+        accessTokenExpiresAt: true,
       },
-    } satisfies Prisma.MetaConnectionUpsertArgs;
-    if (!input.resetAssets) return prisma.metaConnection.upsert(query);
+    } satisfies Prisma.AdConnectionUpsertArgs;
+    if (!input.resetAssets) return prisma.adConnection.upsert(query).then(toMetaConnection);
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.metaConnection.upsert(query);
+      const connection = toMetaConnection(await tx.adConnection.upsert(query));
       // A replacement identity must not keep sending to the previous identity's pixel.
       await tx.conversionDestination.updateMany({
         where: { storeId: input.storeId, provider: 'META' },
@@ -93,23 +112,24 @@ export class MetaRepository {
     });
   }
 
-  findConnectionForStore(storeId: string) {
-    return prisma.metaConnection.findUnique({
-      where: { storeId },
+  async findConnectionForStore(storeId: string) {
+    const row = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
       select: { ...connectionSelect, accessTokenCiphertext: true },
     });
+    return row ? toMetaConnection(row) : null;
   }
 
   markConnectionReauthRequired(connectionId: string) {
-    return prisma.metaConnection.updateMany({
-      where: { id: connectionId, status: 'ACTIVE' },
+    return prisma.adConnection.updateMany({
+      where: { id: connectionId, provider: 'META', status: 'ACTIVE' },
       data: { status: 'REAUTH_REQUIRED' },
     });
   }
 
   async markConnectionSynced(connectionId: string, syncedAt = new Date()) {
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.metaConnection.update({
+      const connection = await tx.adConnection.update({
         where: { id: connectionId },
         data: { lastSyncedAt: syncedAt },
       });
@@ -129,17 +149,17 @@ export class MetaRepository {
     adAccounts: MetaAdAccountAsset[];
   }) {
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.metaConnection.update({
+      const connection = await tx.adConnection.update({
         where: { id: input.connectionId },
         data: {
-          metaBusinessId: input.metaBusinessId,
-          selectedAdAccountIds: input.adAccounts.map((account) => account.id),
+          externalBusinessId: input.metaBusinessId,
+          selectedAccountIds: input.adAccounts.map((account) => account.id),
         },
       });
 
       for (const account of input.adAccounts) {
         const data = {
-          metaConnectionId: input.connectionId,
+          adConnectionId: input.connectionId,
           name: account.name,
           status: account.accountStatus === null ? null : String(account.accountStatus),
           currency: account.currency,
@@ -197,7 +217,11 @@ export class MetaRepository {
     });
   }
 
-  getStatus(storeId: string) {
-    return prisma.metaConnection.findUnique({ where: { storeId }, select: connectionSelect });
+  async getStatus(storeId: string) {
+    const row = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: connectionSelect,
+    });
+    return row ? toMetaConnection(row) : null;
   }
 }

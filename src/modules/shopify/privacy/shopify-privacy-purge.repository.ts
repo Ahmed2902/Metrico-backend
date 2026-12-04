@@ -10,24 +10,19 @@ export class ShopifyPrivacyPurgeRepository {
           select: {
             id: true,
             shopifyConnection: { select: { id: true } },
-            metaConnection: { select: { id: true } },
-            tiktokConnection: { select: { id: true } },
-            googleAdsConnection: { select: { id: true } },
+            adConnections: { select: { id: true } },
           },
         });
         if (!store) return false;
 
         const shopifyConnectionId = store.shopifyConnection?.id ?? null;
-        const metaConnectionId = store.metaConnection?.id ?? null;
-        const tiktokConnectionId = store.tiktokConnection?.id ?? null;
-        const googleAdsConnectionId = store.googleAdsConnection?.id ?? null;
+        const adConnectionIds = store.adConnections.map((connection) => connection.id);
 
         const syncRuns = await tx.syncRun.findMany({
           where: {
             OR: [
               ...(shopifyConnectionId ? [{ shopifyConnectionId }] : []),
-              ...(metaConnectionId ? [{ metaConnectionId }] : []),
-              ...(tiktokConnectionId ? [{ tiktokConnectionId }] : []),
+              ...(adConnectionIds.length > 0 ? [{ adConnectionId: { in: adConnectionIds } }] : []),
             ],
           },
           select: { id: true },
@@ -39,8 +34,7 @@ export class ShopifyPrivacyPurgeRepository {
             id: { not: currentDeliveryId },
             OR: [
               ...(shopifyConnectionId ? [{ shopifyConnectionId }] : []),
-              ...(metaConnectionId ? [{ metaConnectionId }] : []),
-              ...(tiktokConnectionId ? [{ tiktokConnectionId }] : []),
+              ...(adConnectionIds.length > 0 ? [{ adConnectionId: { in: adConnectionIds } }] : []),
             ],
           },
           select: { id: true },
@@ -153,12 +147,8 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.collection.deleteMany({ where: { storeId } });
         await tx.location.deleteMany({ where: { storeId } });
 
-        if (metaConnectionId) await tx.metaConnection.delete({ where: { id: metaConnectionId } });
-        if (tiktokConnectionId) {
-          await tx.tikTokConnection.delete({ where: { id: tiktokConnectionId } });
-        }
-        if (googleAdsConnectionId) {
-          await tx.googleAdsConnection.delete({ where: { id: googleAdsConnectionId } });
+        if (adConnectionIds.length > 0) {
+          await tx.adConnection.deleteMany({ where: { id: { in: adConnectionIds } } });
         }
         if (shopifyConnectionId) {
           await tx.shopifyConnection.delete({ where: { id: shopifyConnectionId } });

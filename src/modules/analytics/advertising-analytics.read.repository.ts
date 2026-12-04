@@ -126,7 +126,7 @@ export class AdvertisingAnalyticsReadRepository {
           provider: 'META',
           resourceType: 'AdInsightsDaily',
           status: 'SUCCEEDED',
-          metaConnection: { is: { storeId } },
+          adConnection: { is: { storeId, provider: 'META' } },
         },
         orderBy: { createdAt: 'desc' },
         select: { finishedAt: true },

@@ -131,8 +131,7 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     const shopifyConnectionId = store.shopifyConnection!.id;
     const now = new Date('2026-09-06T12:00:00.000Z');
 
-    const metaConnection = await prisma.metaConnection.create({
-      data: {
+    const metaConnection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
         status: 'ACTIVE',
         accessTokenCiphertext: 'meta-token',
@@ -143,7 +142,7 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     const adAccount = await prisma.metaAdAccount.create({
       data: {
         storeId: store.id,
-        metaConnectionId: metaConnection.id,
+        adConnectionId: metaConnection.id,
         metaAccountId: `act_${randomUUID()}`,
         name: 'Privacy Meta Account',
         currency: 'USD',
@@ -186,8 +185,7 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       },
     });
 
-    const tiktokConnection = await prisma.tikTokConnection.create({
-      data: {
+    const tiktokConnection = await prisma.adConnection.create({ data: { provider: 'TIKTOK',
         storeId: store.id,
         status: 'ACTIVE',
         accessTokenCiphertext: 'tiktok-token',
@@ -198,7 +196,7 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     const advertiser = await prisma.tikTokAdvertiser.create({
       data: {
         storeId: store.id,
-        tiktokConnectionId: tiktokConnection.id,
+        adConnectionId: tiktokConnection.id,
         advertiserId: `advertiser-${randomUUID()}`,
         name: 'Privacy Advertiser',
       },
@@ -407,8 +405,8 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.product.findUnique({ where: { id: product.id } })).toBeNull();
     expect(await prisma.store.findUnique({ where: { id: store.id } })).toBeNull();
     expect(await prisma.shopifyConnection.findUnique({ where: { id: shopifyConnectionId } })).toBeNull();
-    expect(await prisma.metaConnection.findUnique({ where: { id: metaConnection.id } })).toBeNull();
-    expect(await prisma.tikTokConnection.findUnique({ where: { id: tiktokConnection.id } })).toBeNull();
+    expect(await prisma.adConnection.findUnique({ where: { id: metaConnection.id } })).toBeNull();
+    expect(await prisma.adConnection.findUnique({ where: { id: tiktokConnection.id } })).toBeNull();
     expect(await prisma.order.findUnique({ where: { id: order.id } })).toBeNull();
     expect(await prisma.storefrontEvent.findFirst({ where: { storeId: store.id } })).toBeNull();
     expect(await prisma.externalPayload.findUnique({ where: { id: externalPayload.id } })).toBeNull();

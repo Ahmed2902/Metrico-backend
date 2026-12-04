@@ -1,4 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { Prisma as PrismaSql } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { StorefrontJourneySource } from '../pixel.types.js';
@@ -93,11 +94,11 @@ export class PixelJourneyRepository {
     storeId: string,
     input: { campaignIds: string[]; adSetIds: string[]; adIds: string[] },
   ) {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdAccountIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: { selectedAccountIds: true },
     });
-    const selectedAdAccountIds = connection?.selectedAdAccountIds ?? [];
+    const selectedAdAccountIds = connection?.selectedAccountIds ?? [];
     if (selectedAdAccountIds.length === 0) {
       return { campaigns: [], adSets: [], ads: [] };
     }

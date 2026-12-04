@@ -1,4 +1,5 @@
 import { retryAfterMs } from '../delivery-policy.js';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { metaCustomData } from '../conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
 import { metaUserData, sha256 } from '../matching.js';
@@ -45,14 +46,14 @@ async function resolveMetaCredentials(
     );
   }
 
-  const connection = await prisma.metaConnection.findUnique({
-    where: { storeId: delivery.storeId },
+  const connection = await prisma.adConnection.findUnique({
+    where: adConnectionKey(delivery.storeId, 'META'),
     select: {
       status: true,
       scopes: true,
       accessTokenCiphertext: true,
-      tokenExpiresAt: true,
-      selectedAdAccountIds: true,
+      accessTokenExpiresAt: true,
+      selectedAccountIds: true,
     },
   });
   if (!connection || connection.status !== 'ACTIVE') {
@@ -69,7 +70,7 @@ async function resolveMetaCredentials(
       'META_CAPI_PERMISSION_REQUIRED',
     );
   }
-  if (connection.tokenExpiresAt && connection.tokenExpiresAt.getTime() <= Date.now()) {
+  if (connection.accessTokenExpiresAt && connection.accessTokenExpiresAt.getTime() <= Date.now()) {
     throw new ConversionProviderError(
       'Meta needs to be reconnected before purchase sharing can continue',
       true,
@@ -77,7 +78,7 @@ async function resolveMetaCredentials(
     );
   }
 
-  if (!config.adAccountId || !connection.selectedAdAccountIds.includes(config.adAccountId))
+  if (!config.adAccountId || !connection.selectedAccountIds.includes(config.adAccountId))
     throw new ConversionProviderError(
       'Selected Meta account no longer authorizes this destination',
       false,

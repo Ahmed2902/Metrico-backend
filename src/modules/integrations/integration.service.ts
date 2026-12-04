@@ -1,4 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { connectionFor } from '../ad-connections/ad-connection.js';
 import { AppError } from '../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../lib/store-decision-cache.js';
 import { IntegrationRepository } from './integration.repository.js';
@@ -7,15 +8,9 @@ import { toErrorMessage } from './integration.utils.js';
 
 function storeIdFromSyncRun(run: {
   shopifyConnection?: { storeId: string } | null;
-  metaConnection?: { storeId: string } | null;
-  tiktokConnection?: { storeId: string } | null;
+  adConnection?: { storeId: string } | null;
 }) {
-  return (
-    run.shopifyConnection?.storeId ??
-    run.metaConnection?.storeId ??
-    run.tiktokConnection?.storeId ??
-    null
-  );
+  return run.shopifyConnection?.storeId ?? run.adConnection?.storeId ?? null;
 }
 
 export class IntegrationService {
@@ -24,10 +19,30 @@ export class IntegrationService {
   async getSummary(storeId: string) {
     const store = await this.repository.findSummary(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const meta = connectionFor(store, 'META');
+    const tiktok = connectionFor(store, 'TIKTOK');
+    // The response keeps one object per channel with each channel's own vocabulary.
     return {
       shopify: store.shopifyConnection,
-      meta: store.metaConnection,
-      tiktok: store.tiktokConnection,
+      meta: meta && {
+        id: meta.id,
+        status: meta.status,
+        scopes: meta.scopes,
+        apiVersion: meta.apiVersion,
+        tokenExpiresAt: meta.accessTokenExpiresAt,
+        lastSyncedAt: meta.lastSyncedAt,
+        adAccounts: meta.metaAdAccounts,
+      },
+      tiktok: tiktok && {
+        id: tiktok.id,
+        status: tiktok.status,
+        scopes: tiktok.scopes,
+        apiVersion: tiktok.apiVersion,
+        accessTokenExpiresAt: tiktok.accessTokenExpiresAt,
+        refreshTokenExpiresAt: tiktok.refreshTokenExpiresAt,
+        lastSyncedAt: tiktok.lastSyncedAt,
+        advertisers: tiktok.tiktokAdvertisers,
+      },
     };
   }
 
@@ -172,8 +187,8 @@ export class IntegrationService {
     return this.repository.listSyncRuns(
       {
         SHOPIFY: connections.shopifyConnection?.id ?? null,
-        META: connections.metaConnection?.id ?? null,
-        TIKTOK: connections.tiktokConnection?.id ?? null,
+        META: connectionFor(connections, 'META')?.id ?? null,
+        TIKTOK: connectionFor(connections, 'TIKTOK')?.id ?? null,
       },
       provider,
       limit,

@@ -39,10 +39,9 @@ async function fixture(options: { canonical: boolean }) {
     },
   });
   stores.push(store.id);
-  const connection = await prisma.tikTokConnection.create({
-    data: {
+  const connection = await prisma.adConnection.create({ data: { provider: 'TIKTOK',
       storeId: store.id,
-      selectedAdvertiserIds: [`adv-${suffix}`],
+      selectedAccountIds: [`adv-${suffix}`],
       accessTokenCiphertext: 'test-token',
       apiVersion: 'v1.3',
     },
@@ -56,7 +55,7 @@ async function fixture(options: { canonical: boolean }) {
     data: {
       id: accountId,
       storeId: store.id,
-      tiktokConnectionId: connection.id,
+      adConnectionId: connection.id,
       advertiserId: `adv-${suffix}`,
       name: 'Bulk advertiser',
       currency: 'USD',
@@ -175,7 +174,7 @@ afterEach(async () => {
       await prisma.tikTokCampaign.deleteMany({ where: { advertiserDbId: { in: advertiserIds } } });
       await prisma.tikTokAdvertiser.deleteMany({ where: { id: { in: advertiserIds } } });
     }
-    await prisma.tikTokConnection.deleteMany({ where: { storeId } });
+    await prisma.adConnection.deleteMany({ where: { storeId } });
     await prisma.store.delete({ where: { id: storeId } });
   }
 });

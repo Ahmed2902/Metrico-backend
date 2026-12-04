@@ -1,6 +1,13 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
 import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
+
+/** Google Ads' view of the shared `AdConnection` row: the selected accounts are customer ids. */
+function toGoogleAdsConnection<R extends { selectedAccountIds: string[] }>(row: R) {
+  const { selectedAccountIds, ...rest } = row;
+  return { ...rest, selectedCustomerIds: selectedAccountIds };
+}
 
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
 
@@ -18,12 +25,12 @@ export class GoogleAdsRepository {
     apiVersion: string;
   }) {
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.googleAdsConnection.upsert({
-        where: { storeId: input.storeId },
-        create: { ...input, status: 'ACTIVE', selectedCustomerIds: [] },
+      const connection = await tx.adConnection.upsert({
+        where: adConnectionKey(input.storeId, 'GOOGLE_ADS'),
+        create: { ...input, provider: 'GOOGLE_ADS', status: 'ACTIVE', selectedAccountIds: [] },
         update: {
           status: 'ACTIVE',
-          selectedCustomerIds: [],
+          selectedAccountIds: [],
           accessTokenCiphertext: input.accessTokenCiphertext,
           accessTokenExpiresAt: input.accessTokenExpiresAt,
           refreshTokenCiphertext: input.refreshTokenCiphertext,
@@ -38,7 +45,7 @@ export class GoogleAdsRepository {
       // A successful OAuth exchange is a fresh authorization boundary. Provider-native discovery
       // and resume state from the previous credentials cannot authorize the new identity.
       await tx.googleAdsSyncCheckpoint.deleteMany({
-        where: { googleAdsConnectionId: connection.id },
+        where: { adConnectionId: connection.id },
       });
       await tx.googleAdsCustomer.deleteMany({
         where: { storeId: input.storeId },
@@ -50,27 +57,28 @@ export class GoogleAdsRepository {
     });
   }
 
-  findConnectionForStore(storeId: string) {
-    return prisma.googleAdsConnection.findUnique({ where: { storeId } });
+  async findConnectionForStore(storeId: string) {
+    const row = await prisma.adConnection.findUnique({ where: adConnectionKey(storeId, 'GOOGLE_ADS') });
+    return row ? toGoogleAdsConnection(row) : null;
   }
 
   updateAccessToken(id: string, accessTokenCiphertext: string, accessTokenExpiresAt: Date) {
-    return prisma.googleAdsConnection.update({ where: { id }, data: { accessTokenCiphertext, accessTokenExpiresAt, status: 'ACTIVE' } });
+    return prisma.adConnection.update({ where: { id }, data: { accessTokenCiphertext, accessTokenExpiresAt, status: 'ACTIVE' } });
   }
 
   markReauthRequired(id: string) {
-    return prisma.googleAdsConnection.update({ where: { id }, data: { status: 'REAUTH_REQUIRED' } });
+    return prisma.adConnection.update({ where: { id }, data: { status: 'REAUTH_REQUIRED' } });
   }
 
   disconnect(storeId: string) {
-    return prisma.googleAdsConnection.update({
-      where: { storeId },
-      data: { status: 'DISCONNECTED', selectedCustomerIds: [], accessTokenCiphertext: '', refreshTokenCiphertext: '', accessTokenExpiresAt: null },
+    return prisma.adConnection.update({
+      where: adConnectionKey(storeId, 'GOOGLE_ADS'),
+      data: { status: 'DISCONNECTED', selectedAccountIds: [], accessTokenCiphertext: '', refreshTokenCiphertext: '', accessTokenExpiresAt: null },
     });
   }
 
   configureCustomers(connectionId: string, selectedCustomerIds: string[]) {
-    return prisma.googleAdsConnection.update({ where: { id: connectionId }, data: { selectedCustomerIds } });
+    return prisma.adConnection.update({ where: { id: connectionId }, data: { selectedAccountIds: selectedCustomerIds } });
   }
 
   async upsertDiscoveredCustomer(input: {
@@ -110,14 +118,14 @@ export class GoogleAdsRepository {
         where: { storeId_customerId: { storeId: input.storeId, customerId: input.customerId } },
         create: {
           ...(historicalAccount ? { id: historicalAccount.id } : {}),
-          storeId: input.storeId, googleAdsConnectionId: input.connectionId, customerId: input.customerId,
+          storeId: input.storeId, adConnectionId: input.connectionId, customerId: input.customerId,
           loginCustomerId, descriptiveName: input.descriptiveName, status: input.status,
           currencyCode: input.currencyCode, timeZone: input.timeZone, manager: input.manager,
           testAccount: input.testAccount, level: input.level, parentCustomerId: input.parentCustomerId,
           rawJson: json(input.raw), lastDiscoveredAt: new Date(),
         },
         update: {
-          googleAdsConnectionId: input.connectionId, loginCustomerId,
+          adConnectionId: input.connectionId, loginCustomerId,
           descriptiveName: input.descriptiveName, status: input.status, currencyCode: input.currencyCode,
           timeZone: input.timeZone, manager: input.manager, testAccount: input.testAccount,
           level: input.level, parentCustomerId: input.parentCustomerId, rawJson: json(input.raw), lastDiscoveredAt: new Date(),
@@ -137,7 +145,7 @@ export class GoogleAdsRepository {
     return prisma.googleAdsCustomer.deleteMany({
       where: {
         storeId,
-        googleAdsConnectionId: connectionId,
+        adConnectionId: connectionId,
         ...(currentCustomerIds.length > 0
           ? { customerId: { notIn: currentCustomerIds } }
           : {}),
@@ -157,7 +165,7 @@ export class GoogleAdsRepository {
   listSyncCheckpoints(connectionId: string, customerId: string, kindPrefix = 'METRICS_') {
     return prisma.googleAdsSyncCheckpoint.findMany({
       where: {
-        googleAdsConnectionId: connectionId,
+        adConnectionId: connectionId,
         customerId,
         kind: { startsWith: kindPrefix },
       },
@@ -174,8 +182,8 @@ export class GoogleAdsRepository {
   }) {
     return prisma.googleAdsSyncCheckpoint.upsert({
       where: {
-        googleAdsConnectionId_customerId_kind_windowStart_windowEnd: {
-          googleAdsConnectionId: input.connectionId,
+        adConnectionId_customerId_kind_windowStart_windowEnd: {
+          adConnectionId: input.connectionId,
           customerId: input.customerId,
           kind: input.kind,
           windowStart: input.windowStart,
@@ -183,7 +191,7 @@ export class GoogleAdsRepository {
         },
       },
       create: {
-        googleAdsConnectionId: input.connectionId,
+        adConnectionId: input.connectionId,
         customerId: input.customerId,
         kind: input.kind,
         windowStart: input.windowStart,
@@ -195,12 +203,12 @@ export class GoogleAdsRepository {
 
   clearSyncCheckpoints(connectionId: string, kindPrefix = 'METRICS_') {
     return prisma.googleAdsSyncCheckpoint.deleteMany({
-      where: { googleAdsConnectionId: connectionId, kind: { startsWith: kindPrefix } },
+      where: { adConnectionId: connectionId, kind: { startsWith: kindPrefix } },
     });
   }
 
   markSyncResult(connectionId: string, input: { status: 'SUCCEEDED' | 'PARTIAL' | 'FAILED'; error?: string | null }) {
-    return prisma.googleAdsConnection.update({
+    return prisma.adConnection.update({
       where: { id: connectionId },
       data: {
         ...(input.status === 'SUCCEEDED' ? { lastSyncedAt: new Date() } : {}),

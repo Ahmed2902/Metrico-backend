@@ -24,7 +24,7 @@ async function createStore() {
 
 afterEach(async () => {
   for (const storeId of createdStoreIds.splice(0)) {
-    await prisma.metaConnection.deleteMany({ where: { storeId } });
+    await prisma.adConnection.deleteMany({ where: { storeId } });
     await prisma.store.delete({ where: { id: storeId } });
   }
 });
@@ -112,11 +112,10 @@ describeDatabase('AdvertisingReconciliationRepository', () => {
     const store = await createStore();
     const repository = new AdvertisingReconciliationRepository();
     const now = new Date();
-    const connection = await prisma.metaConnection.create({
-      data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
         status: 'ACTIVE',
-        selectedAdAccountIds: ['act_test'],
+        selectedAccountIds: ['act_test'],
         accessTokenCiphertext: 'test-token',
         scopes: ['ads_read'],
         apiVersion: 'v24.0',
@@ -145,9 +144,9 @@ describeDatabase('AdvertisingReconciliationRepository', () => {
     expect(unchanged.nextDailyAt).toBeNull();
 
     await new Promise((resolve) => setTimeout(resolve, 10));
-    const reconnectedConnection = await prisma.metaConnection.update({
-      where: { storeId: store.id },
-      data: { metaUserId: 'reconnected-user' },
+    const reconnectedConnection = await prisma.adConnection.update({
+      where: { storeId_provider: { storeId: store.id, provider: 'META' } },
+      data: { externalUserId: 'reconnected-user' },
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
 

@@ -15,7 +15,7 @@ export class TikTokMonitorService {
 
   async read(storeId: string, query: TikTokMonitorQuery, now = new Date()) {
     const connection = await this.repository.getConnection(storeId);
-    const selectedAdvertiserIds = connection?.selectedAdvertiserIds ?? [];
+    const selectedAdvertiserIds = connection?.selectedAccountIds ?? [];
     const configured = connection?.status === 'ACTIVE' && selectedAdvertiserIds.length > 0;
     const window =
       query.from && query.to

@@ -3,6 +3,7 @@ import { AppError } from '../../errors/app-error.js';
 import { InFlightCoalescer } from '../../lib/in-flight-coalescer.js';
 import { logger } from '../../lib/logger.js';
 import { prisma } from '../../lib/prisma.js';
+import { AD_PROVIDERS, connectionFor, isConnectedStatus } from '../ad-connections/ad-connection.js';
 import {
   STRIDE_PLAN_CATALOG,
   V1_TRIAL_DAYS,
@@ -29,10 +30,6 @@ const planCatalog = STRIDE_PLAN_CATALOG;
 
 function internalTrialEnd(startedAt: Date) {
   return new Date(startedAt.getTime() + V1_TRIAL_DAYS * 24 * 60 * 60 * 1000);
-}
-
-function isConnected(status: string | null | undefined) {
-  return status === 'ACTIVE' || status === 'REAUTH_REQUIRED';
 }
 
 function dateOrNull(value: string | null | undefined) {
@@ -443,19 +440,11 @@ export class BillingService {
   private async connectedProviders(storeId: string): Promise<V1AdProvider[]> {
     const store = await prisma.store.findUnique({
       where: { id: storeId },
-      select: {
-        metaConnection: { select: { status: true } },
-        tiktokConnection: { select: { status: true } },
-        googleAdsConnection: { select: { status: true } },
-      },
+      select: { adConnections: { select: { provider: true, status: true } } },
     });
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
 
-    const connected: V1AdProvider[] = [];
-    if (isConnected(store.metaConnection?.status)) connected.push('META');
-    if (isConnected(store.tiktokConnection?.status)) connected.push('TIKTOK');
-    if (isConnected(store.googleAdsConnection?.status)) connected.push('GOOGLE_ADS');
-    return connected;
+    return AD_PROVIDERS.filter((provider) => isConnectedStatus(connectionFor(store, provider)?.status));
   }
 
   private async adChannelLimitError(

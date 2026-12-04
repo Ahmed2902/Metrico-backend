@@ -1,4 +1,5 @@
 import { DELIVERY_AGE_MS, DELIVERY_SAFETY_MARGIN_MS } from './delivery-policy.js';
+import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { loadRoutingSummaries, routingKey, type RoutingInput } from './source-routing.js';
 import { ConversionProviderError } from './providers/conversion-provider.error.js';
 import { acquireDispatch, recordProviderOutcome } from './dispatch-control.js';
@@ -525,21 +526,10 @@ export class ConversionDeliveryRepository {
           );
         return false;
       };
-      const providerConnection =
-        claim.provider === 'META'
-          ? await prisma.metaConnection.findUnique({
-              where: { storeId: claim.storeId },
-              select: { status: true, scopes: true, selectedAdAccountIds: true },
-            })
-          : claim.provider === 'TIKTOK'
-            ? await prisma.tikTokConnection.findUnique({
-                where: { storeId: claim.storeId },
-                select: { status: true, selectedAdvertiserIds: true },
-              })
-            : await prisma.googleAdsConnection.findUnique({
-                where: { storeId: claim.storeId },
-                select: { status: true, scopes: true, selectedCustomerIds: true },
-              });
+      const providerConnection = await prisma.adConnection.findUnique({
+        where: adConnectionKey(claim.storeId, claim.provider),
+        select: { status: true, scopes: true, selectedAccountIds: true },
+      });
       // A manually configured Meta dataset uses its own token, independently of an old OAuth login.
       if (
         providerConnection &&
@@ -551,32 +541,22 @@ export class ConversionDeliveryRepository {
         claim.provider === 'META' &&
         config?.authSource === 'META_CONNECTION' &&
         (!providerConnection ||
-          !('scopes' in providerConnection) ||
-          !Array.isArray(providerConnection.scopes) ||
           !providerConnection.scopes.includes('ads_management') ||
-          !('selectedAdAccountIds' in providerConnection) ||
-          !Array.isArray(providerConnection.selectedAdAccountIds) ||
-          !providerConnection.selectedAdAccountIds.includes(String(config.adAccountId)))
+          !providerConnection.selectedAccountIds.includes(String(config.adAccountId)))
       )
         return unavailable();
       if (
         claim.provider === 'GOOGLE_ADS' &&
         (!providerConnection ||
-          !('scopes' in providerConnection) ||
-          !Array.isArray(providerConnection.scopes) ||
           !providerConnection.scopes.includes('https://www.googleapis.com/auth/datamanager') ||
-          !('selectedCustomerIds' in providerConnection) ||
-          !Array.isArray(providerConnection.selectedCustomerIds) ||
-          !providerConnection.selectedCustomerIds.includes(String(config?.customerId)))
+          !providerConnection.selectedAccountIds.includes(String(config?.customerId)))
       )
         return unavailable();
       if (
         claim.provider === 'TIKTOK' &&
         config?.authSource === 'TIKTOK_CONNECTION' &&
         (!providerConnection ||
-          !('selectedAdvertiserIds' in providerConnection) ||
-          !Array.isArray(providerConnection.selectedAdvertiserIds) ||
-          !providerConnection.selectedAdvertiserIds.includes(String(config.advertiserId)))
+          !providerConnection.selectedAccountIds.includes(String(config.advertiserId)))
       )
         return unavailable();
       if (claim.clickId && claim.sourceOrderId) {

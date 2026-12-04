@@ -1,4 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { AD_PROVIDERS } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
 
 export type UnifiedAdvertisingProvider = 'META' | 'TIKTOK' | 'GOOGLE_ADS';
@@ -52,66 +53,41 @@ function integer(value: bigint | number | null | undefined): number {
 
 export class UnifiedAdvertisingRepository {
   async connectionStates(storeId: string): Promise<UnifiedProviderConnectionState[]> {
-    const [meta, tiktok, google] = await Promise.all([
-      prisma.metaConnection.findUnique({
-        where: { storeId },
-        select: { id: true, status: true, selectedAdAccountIds: true, lastSyncedAt: true },
-      }),
-      prisma.tikTokConnection.findUnique({
-        where: { storeId },
-        select: { id: true, status: true, selectedAdvertiserIds: true, lastSyncedAt: true },
-      }),
-      prisma.googleAdsConnection.findUnique({
-        where: { storeId },
-        select: {
-          status: true,
-          selectedCustomerIds: true,
-          lastSyncedAt: true,
-          lastSyncStatus: true,
-        },
-      }),
-    ]);
+    const connections = await prisma.adConnection.findMany({
+      where: { storeId },
+      select: {
+        id: true,
+        provider: true,
+        status: true,
+        selectedAccountIds: true,
+        lastSyncedAt: true,
+        lastSyncStatus: true,
+      },
+    });
 
-    const [latestMetaRun, latestTikTokRun] = await Promise.all([
-      meta
-        ? prisma.syncRun.findFirst({
-            where: { provider: 'META', metaConnectionId: meta.id },
-            select: { status: true },
-            orderBy: { createdAt: 'desc' },
-          })
-        : null,
-      tiktok
-        ? prisma.syncRun.findFirst({
-            where: { provider: 'TIKTOK', tiktokConnectionId: tiktok.id },
-            select: { status: true },
-            orderBy: { createdAt: 'desc' },
-          })
-        : null,
-    ]);
-
-    return [
-      {
-        provider: 'META',
-        status: meta?.status ?? null,
-        selectedExternalIds: meta?.selectedAdAccountIds ?? [],
-        lastSyncedAt: meta?.lastSyncedAt ?? null,
-        lastSyncStatus: latestMetaRun?.status ?? null,
-      },
-      {
-        provider: 'TIKTOK',
-        status: tiktok?.status ?? null,
-        selectedExternalIds: tiktok?.selectedAdvertiserIds ?? [],
-        lastSyncedAt: tiktok?.lastSyncedAt ?? null,
-        lastSyncStatus: latestTikTokRun?.status ?? null,
-      },
-      {
-        provider: 'GOOGLE_ADS',
-        status: google?.status ?? null,
-        selectedExternalIds: google?.selectedCustomerIds ?? [],
-        lastSyncedAt: google?.lastSyncedAt ?? null,
-        lastSyncStatus: google?.lastSyncStatus ?? null,
-      },
-    ];
+    // A channel that records its own last sync status (Google Ads) reports it directly; the others
+    // report the outcome of their most recent sync run.
+    const states = await Promise.all(
+      AD_PROVIDERS.map(async (provider): Promise<UnifiedProviderConnectionState> => {
+        const connection = connections.find((candidate) => candidate.provider === provider);
+        const latestRun =
+          connection && !connection.lastSyncStatus
+            ? await prisma.syncRun.findFirst({
+                where: { adConnectionId: connection.id },
+                select: { status: true },
+                orderBy: { createdAt: 'desc' },
+              })
+            : null;
+        return {
+          provider,
+          status: connection?.status ?? null,
+          selectedExternalIds: connection?.selectedAccountIds ?? [],
+          lastSyncedAt: connection?.lastSyncedAt ?? null,
+          lastSyncStatus: connection?.lastSyncStatus ?? latestRun?.status ?? null,
+        };
+      }),
+    );
+    return states;
   }
 
   async selectedAccounts(

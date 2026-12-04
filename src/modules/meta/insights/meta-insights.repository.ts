@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { Prisma, type MetaInsightActionKind } from '../../../generated/prisma/client.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
@@ -107,7 +108,7 @@ const actionCollections: Array<{
 export class MetaInsightsRepository {
   findAccount(storeId: string, connectionId: string, metaAccountId: string) {
     return prisma.metaAdAccount.findFirst({
-      where: { storeId, metaConnectionId: connectionId, metaAccountId },
+      where: { storeId, adConnectionId: connectionId, metaAccountId },
       select: {
         id: true,
         metaAccountId: true,
@@ -371,11 +372,11 @@ export class MetaInsightsRepository {
     storeId: string,
     input: { from: Date; to: Date; adId?: string; page: number; limit: number },
   ) {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdAccountIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: { selectedAccountIds: true },
     });
-    const selectedIds = connection?.selectedAdAccountIds ?? [];
+    const selectedIds = connection?.selectedAccountIds ?? [];
     if (selectedIds.length === 0) return { items: [], total: 0 };
 
     const where = {

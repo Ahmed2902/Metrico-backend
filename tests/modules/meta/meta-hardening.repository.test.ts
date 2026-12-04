@@ -21,12 +21,11 @@ async function createStoreWithConnection(selectedAdAccountIds: string[]) {
   });
   createdStoreIds.push(store.id);
 
-  const connection = await prisma.metaConnection.create({
-    data: {
+  const connection = await prisma.adConnection.create({ data: { provider: 'META',
       storeId: store.id,
       accessTokenCiphertext: 'test-ciphertext',
       apiVersion: 'v26.0',
-      selectedAdAccountIds,
+      selectedAccountIds: selectedAdAccountIds,
     },
   });
   return { store, connection };
@@ -52,7 +51,7 @@ async function cleanupStore(storeId: string) {
     await prisma.metaAdAccount.deleteMany({ where: { id: { in: accountIds } } });
   }
 
-  await prisma.metaConnection.deleteMany({ where: { storeId } });
+  await prisma.adConnection.deleteMany({ where: { storeId } });
   await prisma.conversionDestination.deleteMany({ where: { storeId } });
   await prisma.store.deleteMany({ where: { id: storeId } });
 }
@@ -67,8 +66,8 @@ describeDatabase('Meta repository hardening', () => {
   it('replacing reporting credentials resets asset selections and disables only this store’s Meta destinations', async () => {
     const { store, connection } = await createStoreWithConnection(['act_old']);
     const other = await createStoreWithConnection(['act_other']);
-    await prisma.metaConnection.update({ where: { id: connection.id }, data: {
-      selectedCatalogIds: ['catalog-old'], metaBusinessId: 'business-old', lastSyncedAt: new Date(),
+    await prisma.adConnection.update({ where: { id: connection.id }, data: {
+      selectedCatalogIds: ['catalog-old'], externalBusinessId: 'business-old', lastSyncedAt: new Date(),
     } });
     await prisma.conversionDestination.createMany({ data: [
       { storeId: store.id, provider: 'META', externalId: 'old-pixel', accessTokenCiphertext: 'old-token' },
@@ -79,9 +78,9 @@ describeDatabase('Meta repository hardening', () => {
       storeId: store.id, metaUserId: 'new-user', accessTokenCiphertext: 'encrypted-new-token',
       tokenExpiresAt: null, scopes: ['ads_read'], apiVersion: 'v26.0', resetAssets: true,
     });
-    expect(await prisma.metaConnection.findUnique({ where: { storeId: store.id } })).toMatchObject({
-      selectedAdAccountIds: [], selectedCatalogIds: [], metaBusinessId: null, lastSyncedAt: null,
-      status: 'ACTIVE', metaUserId: 'new-user',
+    expect(await prisma.adConnection.findUnique({ where: { storeId_provider: { storeId: store.id, provider: 'META' } } })).toMatchObject({
+      selectedAccountIds: [], selectedCatalogIds: [], externalBusinessId: null, lastSyncedAt: null,
+      status: 'ACTIVE', externalUserId: 'new-user',
     });
     const rows = await prisma.conversionDestination.findMany({ orderBy: { externalId: 'asc' } });
     expect(rows.find(row => row.storeId === store.id && row.provider === 'META')).toMatchObject({ status: 'DISABLED', accessTokenCiphertext: null });
@@ -94,7 +93,7 @@ describeDatabase('Meta repository hardening', () => {
     const account = await prisma.metaAdAccount.create({
       data: {
         storeId: store.id,
-        metaConnectionId: connection.id,
+        adConnectionId: connection.id,
         metaAccountId: 'act_selected',
         name: 'Selected account',
         currency: 'USD',
@@ -157,7 +156,7 @@ describeDatabase('Meta repository hardening', () => {
       prisma.metaAdAccount.create({
         data: {
           storeId: store.id,
-          metaConnectionId: connection.id,
+          adConnectionId: connection.id,
           metaAccountId: 'act_selected',
           name: 'Selected account',
           currency: 'USD',
@@ -166,7 +165,7 @@ describeDatabase('Meta repository hardening', () => {
       prisma.metaAdAccount.create({
         data: {
           storeId: store.id,
-          metaConnectionId: connection.id,
+          adConnectionId: connection.id,
           metaAccountId: 'act_deselected',
           name: 'Deselected account',
           currency: 'USD',

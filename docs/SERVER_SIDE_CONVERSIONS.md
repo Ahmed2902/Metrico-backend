@@ -25,7 +25,7 @@ This subsystem is intentionally provider-neutral above the final HTTP adapters. 
 
 - Meta: Dataset/Pixel ID plus encrypted Events Manager access token.
 - TikTok: Pixel code plus encrypted Events Manager access token.
-- Google Ads: conversion action ID. OAuth credentials remain in the existing `GoogleAdsConnection`; destination config carries the operating/login customer IDs.
+- Google Ads: conversion action ID. OAuth credentials remain in the shared `AdConnection` row (provider `GOOGLE_ADS`); destination config carries the operating/login customer IDs.
 
 `ConversionDelivery` is an idempotent provider-specific delivery of one Shopify purchase.
 

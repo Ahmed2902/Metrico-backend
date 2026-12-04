@@ -1,4 +1,5 @@
 import { Prisma } from '../../generated/prisma/client.js';
+import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
 import type { TikTokMonitorQuery } from './tiktok-monitor.schema.js';
 
@@ -80,11 +81,11 @@ function metric(input: {
 
 export class TikTokMonitorReadRepository {
   getConnection(storeId: string) {
-    return prisma.tikTokConnection.findUnique({
-      where: { storeId },
+    return prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'TIKTOK'),
       select: {
         status: true,
-        selectedAdvertiserIds: true,
+        selectedAccountIds: true,
         lastSyncedAt: true,
       },
     });

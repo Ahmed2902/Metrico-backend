@@ -56,7 +56,7 @@ enum MetaInsightActionKind {
 model MetaAdAccount {
   id                  String   @id @default(uuid()) @db.Uuid
   storeId             String   @db.Uuid
-  metaConnectionId    String   @db.Uuid
+  adConnectionId      String   @db.Uuid
   metaAccountId       String
   name                String
   status              String?
@@ -73,7 +73,7 @@ model MetaAdAccount {
   updatedAt           DateTime @updatedAt
 
   store      Store          @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  connection MetaConnection @relation(fields: [metaConnectionId], references: [id], onDelete: Restrict)
+  connection AdConnection @relation(fields: [adConnectionId], references: [id], onDelete: Restrict)
   campaigns  MetaCampaign[]
   adSets     MetaAdSet[]
   ads        MetaAd[]
@@ -81,7 +81,7 @@ model MetaAdAccount {
   insights   MetaInsightDaily[]
 
   @@unique([storeId, metaAccountId])
-  @@index([metaConnectionId])
+  @@index([adConnectionId])
 }
 
 model MetaCampaign {
@@ -253,7 +253,7 @@ model MetaAd {
 model MetaProductCatalog {
   id               String   @id @default(uuid()) @db.Uuid
   storeId          String   @db.Uuid
-  metaConnectionId String   @db.Uuid
+  adConnectionId   String   @db.Uuid
   metaCatalogId    String
   name             String
   businessId       String?
@@ -267,11 +267,11 @@ model MetaProductCatalog {
   updatedAt         DateTime @updatedAt
 
   store      Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  connection MetaConnection    @relation(fields: [metaConnectionId], references: [id], onDelete: Restrict)
+  connection AdConnection      @relation(fields: [adConnectionId], references: [id], onDelete: Restrict)
   items      MetaCatalogItem[]
 
   @@unique([storeId, metaCatalogId])
-  @@index([metaConnectionId])
+  @@index([adConnectionId])
 }
 
 model MetaCatalogItem {

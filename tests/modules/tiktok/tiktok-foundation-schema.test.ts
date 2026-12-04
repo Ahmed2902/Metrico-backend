@@ -9,8 +9,8 @@ describeDatabase('TikTok foundation database schema', () => {
       SELECT column_name, is_nullable
       FROM information_schema.columns
       WHERE table_schema = 'public'
-        AND table_name = 'TikTokConnection'
-        AND column_name IN ('selectedAdvertiserIds', 'selectedCatalogIds', 'scopes')
+        AND table_name = 'AdConnection'
+        AND column_name IN ('selectedAccountIds', 'selectedCatalogIds', 'scopes')
       ORDER BY column_name
     `;
 

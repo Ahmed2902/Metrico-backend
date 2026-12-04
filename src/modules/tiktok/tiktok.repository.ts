@@ -1,6 +1,23 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
 import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
+
+/**
+ * TikTok's view of the shared `AdConnection` row. Storage is provider-neutral; the TikTok service
+ * keeps its own vocabulary (`openId`, `businessCenterId`, `selectedAdvertiserIds`).
+ */
+function toTikTokConnection<
+  R extends { externalUserId: string | null; externalBusinessId: string | null; selectedAccountIds: string[] },
+>(row: R) {
+  const { externalUserId, externalBusinessId, selectedAccountIds, ...rest } = row;
+  return {
+    ...rest,
+    openId: externalUserId,
+    businessCenterId: externalBusinessId,
+    selectedAdvertiserIds: selectedAccountIds,
+  };
+}
 
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
 
@@ -18,10 +35,11 @@ export class TikTokRepository {
     scopes: string[];
     apiVersion: string;
   }) {
-    return prisma.tikTokConnection.upsert({
-      where: { storeId: input.storeId },
+    return prisma.adConnection.upsert({
+      where: adConnectionKey(input.storeId, 'TIKTOK'),
       create: {
         storeId: input.storeId,
+        provider: 'TIKTOK',
         status: 'ACTIVE',
         accessTokenCiphertext: input.accessTokenCiphertext,
         scopes: input.scopes,
@@ -40,16 +58,16 @@ export class TikTokRepository {
     });
   }
 
-  findConnectionForStore(storeId: string) {
-    return prisma.tikTokConnection.findUnique({
-      where: { storeId },
+  async findConnectionForStore(storeId: string) {
+    const row = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'TIKTOK'),
       select: {
         id: true,
         storeId: true,
         status: true,
-        openId: true,
-        businessCenterId: true,
-        selectedAdvertiserIds: true,
+        externalUserId: true,
+        externalBusinessId: true,
+        selectedAccountIds: true,
         selectedCatalogIds: true,
         accessTokenCiphertext: true,
         accessTokenExpiresAt: true,
@@ -60,28 +78,29 @@ export class TikTokRepository {
         lastSyncedAt: true,
       },
     });
+    return row ? toTikTokConnection(row) : null;
   }
 
   markConnectionReauthRequired(id: string) {
-    return prisma.tikTokConnection.updateMany({ where: { id, status: 'ACTIVE' }, data: { status: 'REAUTH_REQUIRED' } });
+    return prisma.adConnection.updateMany({ where: { provider: 'TIKTOK', id, status: 'ACTIVE' }, data: { status: 'REAUTH_REQUIRED' } });
   }
 
   configureAssets(connectionId: string, businessCenterId: string | null, advertiserIds: string[]) {
-    return prisma.tikTokConnection.update({
+    return prisma.adConnection.update({
       where: { id: connectionId },
-      data: { businessCenterId, selectedAdvertiserIds: advertiserIds },
+      data: { externalBusinessId: businessCenterId, selectedAccountIds: advertiserIds },
     });
   }
 
   configureCatalogs(connectionId: string, catalogIds: string[]) {
-    return prisma.tikTokConnection.update({
+    return prisma.adConnection.update({
       where: { id: connectionId },
       data: { selectedCatalogIds: catalogIds },
     });
   }
 
   markConnectionSynced(connectionId: string) {
-    return prisma.tikTokConnection.update({
+    return prisma.adConnection.update({
       where: { id: connectionId },
       data: { lastSyncedAt: new Date() },
     });
@@ -102,7 +121,7 @@ export class TikTokRepository {
     raw: unknown;
   }) {
     const data = {
-      tiktokConnectionId: input.connectionId,
+      adConnectionId: input.connectionId,
       name: input.name,
       status: input.status,
       currency: input.currency,

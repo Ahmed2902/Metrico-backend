@@ -1,8 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const { tx, invalidate } = vi.hoisted(() => ({
   tx: {
-    metaConnection: { updateMany: vi.fn() },
-    tikTokConnection: { updateMany: vi.fn() },
+    adConnection: { updateMany: vi.fn() },
     conversionDestination: { updateMany: vi.fn() },
   },
   invalidate: vi.fn(),
@@ -23,24 +22,22 @@ it.each(['META', 'TIKTOK'] as const)(
     await expect(disconnectAdvertisingProvider('store-a', provider)).resolves.toEqual({
       disconnected: true,
     });
-    const own = provider === 'META' ? tx.metaConnection : tx.tikTokConnection;
-    const other = provider === 'META' ? tx.tikTokConnection : tx.metaConnection;
-    expect(own.updateMany).toHaveBeenCalledWith({
-      where: { storeId: 'store-a' },
+    // One generic statement, scoped to this store and this channel only.
+    expect(tx.adConnection.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.adConnection.updateMany).toHaveBeenCalledWith({
+      where: { provider, storeId: 'store-a' },
       data: expect.objectContaining({
         status: 'DISCONNECTED',
         accessTokenCiphertext: '',
+        refreshTokenCiphertext: null,
+        refreshTokenExpiresAt: null,
+        externalUserId: null,
+        externalBusinessId: null,
         scopes: [],
+        selectedAccountIds: [],
         selectedCatalogIds: [],
       }),
     });
-    if (provider === 'TIKTOK')
-      expect(own.updateMany.mock.calls[0]?.[0].data).toMatchObject({
-        refreshTokenCiphertext: null,
-        refreshTokenExpiresAt: null,
-        selectedAdvertiserIds: [],
-      });
-    expect(other.updateMany).not.toHaveBeenCalled();
     expect(tx.conversionDestination.updateMany).toHaveBeenCalledWith({
       where: { storeId: 'store-a', provider },
       data: { status: 'DISABLED', accessTokenCiphertext: null },

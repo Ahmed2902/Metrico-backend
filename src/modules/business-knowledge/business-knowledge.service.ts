@@ -15,6 +15,7 @@ import {
   pixelBehaviorOverviewReadService,
   type PixelBehaviorOverviewReadService,
 } from '../pixel/behavior/pixel-behavior-overview.read.service.js';
+import { channelSummary } from '../ad-connections/ad-connection.js';
 import { StoreRepository } from '../stores/store.repository.js';
 import { knowledgeCatalog } from './business-knowledge.catalog.js';
 
@@ -85,8 +86,8 @@ export class BusinessKnowledgeService {
       },
       integrations: {
         shopify: store.shopifyConnection,
-        meta: store.metaConnection,
-        tiktok: store.tiktokConnection,
+        meta: channelSummary(store, 'META'),
+        tiktok: channelSummary(store, 'TIKTOK'),
         pixel: store.pixelInstallation,
       },
       knowledge: this.catalog(),

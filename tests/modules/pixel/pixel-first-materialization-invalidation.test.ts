@@ -61,7 +61,7 @@ async function cleanupStore(storeId: string) {
   await prisma.metaCampaign.deleteMany({ where: { adAccount: { storeId } } });
   await prisma.metaCreative.deleteMany({ where: { adAccount: { storeId } } });
   await prisma.metaAdAccount.deleteMany({ where: { storeId } });
-  await prisma.metaConnection.deleteMany({ where: { storeId } });
+  await prisma.adConnection.deleteMany({ where: { storeId } });
   await prisma.product.deleteMany({ where: { storeId } });
   await prisma.store.delete({ where: { id: storeId } });
 }
@@ -75,8 +75,7 @@ afterEach(async () => {
 describeDatabase('Pixel source invalidation during first materialization', () => {
   it('rotates a raw-only repair generation when Meta hierarchy truth changes', async () => {
     const store = await createStore();
-    const connection = await prisma.metaConnection.create({
-      data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
         accessTokenCiphertext: 'test',
         apiVersion: 'v26.0',
@@ -85,7 +84,7 @@ describeDatabase('Pixel source invalidation during first materialization', () =>
     const account = await prisma.metaAdAccount.create({
       data: {
         storeId: store.id,
-        metaConnectionId: connection.id,
+        adConnectionId: connection.id,
         metaAccountId: 'act_100',
         name: 'Account',
         currency: 'USD',
@@ -130,8 +129,7 @@ describeDatabase('Pixel source invalidation during first materialization', () =>
 
   it('invalidates an ad-only materialized touch when its resolved ad set is reparented', async () => {
     const store = await createStore();
-    const connection = await prisma.metaConnection.create({
-      data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
         accessTokenCiphertext: 'test',
         apiVersion: 'v26.0',
@@ -140,7 +138,7 @@ describeDatabase('Pixel source invalidation during first materialization', () =>
     const account = await prisma.metaAdAccount.create({
       data: {
         storeId: store.id,
-        metaConnectionId: connection.id,
+        adConnectionId: connection.id,
         metaAccountId: 'act_200',
         name: 'Account',
         currency: 'USD',

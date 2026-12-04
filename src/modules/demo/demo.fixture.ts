@@ -60,13 +60,14 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       lastSyncedAt: now,
     },
   });
-  const tt = await client.tikTokConnection.create({
+  const tt = await client.adConnection.create({
     data: {
       id: id('tiktok'),
       storeId: s.id,
+      provider: 'TIKTOK',
       accessTokenCiphertext: 'DEMO_NO_CREDENTIALS',
       apiVersion: 'demo',
-      selectedAdvertiserIds: ['demo-tiktok-advertiser'],
+      selectedAccountIds: ['demo-tiktok-advertiser'],
       lastSyncedAt: now,
     },
   });
@@ -85,7 +86,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       },
       {
         provider: 'TIKTOK',
-        tiktokConnectionId: tt.id,
+        adConnectionId: tt.id,
         resourceType: 'AdInsightsDaily',
         apiVersion: 'demo',
         status: 'SUCCEEDED',
@@ -111,7 +112,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     data: {
       id: accountId,
       storeId: s.id,
-      tiktokConnectionId: tt.id,
+      adConnectionId: tt.id,
       advertiserId: 'demo-tiktok-advertiser',
       name: 'Demo · TikTok Growth',
       status: 'ACTIVE',

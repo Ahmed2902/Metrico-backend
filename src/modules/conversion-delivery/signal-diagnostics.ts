@@ -1,3 +1,4 @@
+import { connectionFor } from '../ad-connections/ad-connection.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { env } from '../../config/env.js';
@@ -55,9 +56,9 @@ export async function conversionSignalHealth(storeId: string) {
     prisma.store.findUnique({
       where: { id: storeId },
       select: {
-        metaConnection: { select: { status: true, tokenExpiresAt: true, scopes: true } },
-        tiktokConnection: { select: { status: true, accessTokenExpiresAt: true } },
-        googleAdsConnection: { select: { status: true, scopes: true } },
+        adConnections: {
+          select: { provider: true, status: true, accessTokenExpiresAt: true, scopes: true },
+        },
         metaCatalogs: {
           where: { connection: { status: 'ACTIVE' } },
           select: { id: true, name: true },
@@ -129,6 +130,9 @@ export async function conversionSignalHealth(storeId: string) {
       FROM states GROUP BY provider
     `),
   ]);
+  const metaConnection = connectionFor(connections, 'META');
+  const tiktokConnection = connectionFor(connections, 'TIKTOK');
+  const googleAdsConnection = connectionFor(connections, 'GOOGLE_ADS');
   const managedMeta = destinations.some(
     (d) =>
       d.provider === 'META' &&
@@ -173,26 +177,26 @@ export async function conversionSignalHealth(storeId: string) {
       connection:
         provider === 'META'
           ? {
-              status: connections?.metaConnection?.status ?? 'NOT_CONNECTED',
+              status: metaConnection?.status ?? 'NOT_CONNECTED',
               credentialSource: managedMeta ? 'META_CONNECTION' : 'EVENTS_MANAGER_DESTINATION',
               ...(managedMeta
                 ? {
                     permissionAvailable:
-                      connections?.metaConnection?.scopes.includes('ads_management') ?? false,
+                      metaConnection?.scopes.includes('ads_management') ?? false,
                   }
                 : {}),
               tokenExpired: Boolean(
                 managedMeta &&
-                connections?.metaConnection?.tokenExpiresAt &&
-                connections.metaConnection.tokenExpiresAt <= new Date(),
+                metaConnection?.accessTokenExpiresAt &&
+                metaConnection.accessTokenExpiresAt <= new Date(),
               ),
             }
           : provider === 'TIKTOK'
             ? {
-                status: connections?.tiktokConnection?.status ?? 'NOT_CONNECTED',
+                status: tiktokConnection?.status ?? 'NOT_CONNECTED',
                 tokenExpired: Boolean(
-                  connections?.tiktokConnection?.accessTokenExpiresAt &&
-                  connections.tiktokConnection.accessTokenExpiresAt <= new Date(),
+                  tiktokConnection?.accessTokenExpiresAt &&
+                  tiktokConnection.accessTokenExpiresAt <= new Date(),
                 ),
                 credentialSource: destinations.some(
                   (d) =>
@@ -205,9 +209,9 @@ export async function conversionSignalHealth(storeId: string) {
                 permissionAvailable: env.TIKTOK_EVENTS_API_ENABLED,
               }
             : {
-                status: connections?.googleAdsConnection?.status ?? 'NOT_CONNECTED',
+                status: googleAdsConnection?.status ?? 'NOT_CONNECTED',
                 permissionAvailable:
-                  connections?.googleAdsConnection?.scopes.includes(
+                  googleAdsConnection?.scopes.includes(
                     'https://www.googleapis.com/auth/datamanager',
                   ) ?? false,
               },

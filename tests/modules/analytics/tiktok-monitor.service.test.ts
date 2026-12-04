@@ -6,7 +6,7 @@ function repository(overrides: Partial<TikTokMonitorReadRepository> = {}) {
   return {
     getConnection: vi.fn().mockResolvedValue({
       status: 'ACTIVE',
-      selectedAdvertiserIds: ['adv_1'],
+      selectedAccountIds: ['adv_1'],
       lastSyncedAt: new Date('2026-09-07T10:00:00.000Z'),
     }),
     getCounts: vi.fn().mockResolvedValue({ campaigns: 12, groups: 30, ads: 80 }),
@@ -93,7 +93,7 @@ describe('TikTokMonitorService', () => {
     const read = repository({
       getConnection: vi.fn().mockResolvedValue({
         status: 'DISCONNECTED',
-        selectedAdvertiserIds: [],
+        selectedAccountIds: [],
         lastSyncedAt: null,
       }),
     });
