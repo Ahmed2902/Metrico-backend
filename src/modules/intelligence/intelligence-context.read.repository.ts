@@ -56,7 +56,7 @@ export class IntelligenceContextReadRepository {
         history."recordsWritten" AS history_records_written,
         history."finishedAt" AS history_finished_at,
         meta."status" AS meta_status,
-        meta."selectedAdAccountIds" AS selected_ad_account_ids,
+        meta."selectedAccountIds" AS selected_ad_account_ids,
         meta_freshness.latest_synced_at AS latest_meta_insight_synced_at,
         pixel."status" AS pixel_status,
         pixel."lastEventAt" AS pixel_last_event_at,
@@ -78,11 +78,11 @@ export class IntelligenceContextReadRepository {
         ORDER BY sync."createdAt" DESC
         LIMIT 1
       ) history ON TRUE
-      LEFT JOIN "MetaConnection" meta ON meta."storeId" = store."id"
+      LEFT JOIN "AdConnection" meta ON meta."storeId" = store."id" AND meta."provider" = 'META'
       LEFT JOIN LATERAL (
         SELECT sync."finishedAt" AS latest_synced_at
         FROM "SyncRun" sync
-        WHERE sync."metaConnectionId" = meta."id"
+        WHERE sync."adConnectionId" = meta."id"
           AND sync."provider" = 'META'
           AND sync."resourceType" = 'AdInsightsDaily'
           AND sync."status" = 'SUCCEEDED'

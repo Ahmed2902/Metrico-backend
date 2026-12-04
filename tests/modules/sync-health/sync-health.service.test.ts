@@ -12,11 +12,15 @@ function setup(
 ) {
   const repository = {
     storeConnections: vi.fn().mockResolvedValue({
-      shopifyConnection: null,
-      metaConnection: null,
-      tiktokConnection: null,
-      googleAdsConnection: null,
-      ...connections,
+      shopifyConnection: connections.shopifyConnection ?? null,
+      // Advertising channels share one table; the cases below name them by channel for readability.
+      adConnections: (
+        [
+          ['META', 'metaConnection'],
+          ['TIKTOK', 'tiktokConnection'],
+          ['GOOGLE_ADS', 'googleAdsConnection'],
+        ] as const
+      ).flatMap(([provider, key]) => (connections[key] ? [{ provider, ...connections[key] }] : [])),
     }),
   } as unknown as SyncHealthRepository;
   const budget = {

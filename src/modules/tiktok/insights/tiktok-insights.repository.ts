@@ -1,4 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { prisma } from '../../../lib/prisma.js';
 import { advertisingWriteRepository } from '../../advertising/advertising-write.repository.js';
 import { bulkUpsertTikTokInsights } from './tiktok-insights-postgres-bulk-upsert.js';
@@ -12,11 +13,11 @@ function metricLevel(level: 'ADVERTISER' | 'CAMPAIGN' | 'ADGROUP' | 'AD') {
 
 export class TikTokInsightsRepository {
   private async selectedAdvertiserIds(storeId: string): Promise<string[]> {
-    const connection = await prisma.tikTokConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdvertiserIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'TIKTOK'),
+      select: { selectedAccountIds: true },
     });
-    return connection?.selectedAdvertiserIds ?? [];
+    return connection?.selectedAccountIds ?? [];
   }
 
   private async upsertInsightTx(

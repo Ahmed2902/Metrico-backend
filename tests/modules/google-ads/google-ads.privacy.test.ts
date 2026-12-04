@@ -22,8 +22,9 @@ describeDatabase('Google Ads shop-redact privacy integration', () => {
             apiVersion: '2026-07',
           },
         },
-        googleAdsConnection: {
+        adConnections: {
           create: {
+            provider: 'GOOGLE_ADS',
             status: 'ACTIVE',
             accessTokenCiphertext: 'encrypted-access-token',
             refreshTokenCiphertext: 'encrypted-refresh-token',
@@ -35,14 +36,14 @@ describeDatabase('Google Ads shop-redact privacy integration', () => {
       select: {
         id: true,
         shopifyConnection: { select: { id: true } },
-        googleAdsConnection: { select: { id: true } },
+        adConnections: { select: { id: true } },
       },
     });
 
     const customer = await prisma.googleAdsCustomer.create({
       data: {
         storeId: store.id,
-        googleAdsConnectionId: store.googleAdsConnection!.id,
+        adConnectionId: store.adConnections[0]!.id,
         customerId: '1234567890',
         descriptiveName: 'Privacy Google Ads Customer',
         currencyCode: 'USD',
@@ -66,7 +67,7 @@ describeDatabase('Google Ads shop-redact privacy integration', () => {
 
     expect(await prisma.googleAdsCustomer.findUnique({ where: { id: customer.id } })).toBeNull();
     expect(
-      await prisma.googleAdsConnection.findUnique({ where: { id: store.googleAdsConnection!.id } }),
+      await prisma.adConnection.findUnique({ where: { id: store.adConnections[0]!.id } }),
     ).toBeNull();
     expect(await prisma.store.findUnique({ where: { id: store.id } })).toBeNull();
 

@@ -467,10 +467,10 @@ db('separate provider reauthorization from shopper consent', () => {
   it('allows an explicitly configured manual dataset after an old reporting login was disconnected', async () => {
     const f = await fixture();
     const repo = new ConversionDeliveryRepository();
-    vi.spyOn(prisma.metaConnection, 'findUnique').mockResolvedValue({
+    vi.spyOn(prisma.adConnection, 'findUnique').mockResolvedValue({
       status: 'DISCONNECTED',
       scopes: [],
-      selectedAdAccountIds: [],
+      selectedAccountIds: [],
     } as never);
     expect(await repo.hasAdvertisingConsent({ ...f.claim, reportConnectionFailure: true })).toBe(
       true,
@@ -499,10 +499,10 @@ db('separate provider reauthorization from shopper consent', () => {
         },
       },
     });
-    vi.spyOn(prisma.metaConnection, 'findUnique').mockResolvedValue({
+    vi.spyOn(prisma.adConnection, 'findUnique').mockResolvedValue({
       status: 'DISCONNECTED',
       scopes: ['ads_management'],
-      selectedAdAccountIds: ['act-test'],
+      selectedAccountIds: ['act-test'],
     } as never);
     expect(await repo.hasAdvertisingConsent(f.claim)).toBe(false);
     await expect(

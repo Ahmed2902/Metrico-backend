@@ -1,4 +1,5 @@
 import type { TikTokManualAdTarget } from './tiktok-mapping.schema.js';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 
@@ -8,9 +9,9 @@ const optionalJson = (value: unknown): Prisma.InputJsonValue | undefined =>
 
 export class TikTokMappingRepository {
   async loadDataset(storeId: string) {
-    const connection = await prisma.tikTokConnection.findUnique({
-      where: { storeId },
-      select: { selectedCatalogIds: true, selectedAdvertiserIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'TIKTOK'),
+      select: { selectedCatalogIds: true, selectedAccountIds: true },
     });
     if (!connection) return null;
 
@@ -52,7 +53,7 @@ export class TikTokMappingRepository {
           },
         },
         tiktokAdvertisers: {
-          where: { advertiserId: { in: connection.selectedAdvertiserIds } },
+          where: { advertiserId: { in: connection.selectedAccountIds } },
           select: {
             ads: {
               where: { deletedAt: null },

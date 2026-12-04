@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '../../../generated/prisma/client.js';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { MetaCollectionMappingRepository } from './meta-collection-mapping.repository.js';
@@ -30,7 +31,7 @@ const adMappingSelect = {
   },
 } satisfies Prisma.MetaAdSelect;
 
-type LookupDb = Pick<PrismaClient, 'metaConnection' | 'metaAd'>;
+type LookupDb = Pick<PrismaClient, 'adConnection' | 'metaAd'>;
 type CollectionLookup = Pick<MetaCollectionMappingRepository, 'getActiveForAds'>;
 
 /**
@@ -47,11 +48,11 @@ export class MetaAdMappingLookup {
   ) {}
 
   async find(storeId: string, metaAdId: string) {
-    const connection = await this.db.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdAccountIds: true },
+    const connection = await this.db.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: { selectedAccountIds: true },
     });
-    const selected = connection?.selectedAdAccountIds ?? [];
+    const selected = connection?.selectedAccountIds ?? [];
 
     const ad = await this.db.metaAd.findFirst({
       where: {

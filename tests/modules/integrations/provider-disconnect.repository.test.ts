@@ -23,22 +23,24 @@ async function fixture() {
     },
   });
   stores.push(store.id);
-  await prisma.metaConnection.create({
+  await prisma.adConnection.create({
     data: {
       storeId: store.id,
+      provider: 'META',
       accessTokenCiphertext: 'meta-credential',
-      selectedAdAccountIds: ['account-a'],
+      selectedAccountIds: ['account-a'],
       selectedCatalogIds: ['catalog-a'],
       scopes: ['ads_read'],
       apiVersion: 'v26.0',
     },
   });
-  await prisma.tikTokConnection.create({
+  await prisma.adConnection.create({
     data: {
       storeId: store.id,
+      provider: 'TIKTOK',
       accessTokenCiphertext: 'tiktok-credential',
       refreshTokenCiphertext: 'refresh-credential',
-      selectedAdvertiserIds: ['advertiser-a'],
+      selectedAccountIds: ['advertiser-a'],
       selectedCatalogIds: ['catalog-b'],
       scopes: ['65'],
       apiVersion: 'v1.3',
@@ -87,8 +89,7 @@ afterEach(async () => {
   for (const id of stores.splice(0)) {
     await prisma.conversionDelivery.deleteMany({ where: { storeId: id } });
     await prisma.conversionDestination.deleteMany({ where: { storeId: id } });
-    await prisma.metaConnection.deleteMany({ where: { storeId: id } });
-    await prisma.tikTokConnection.deleteMany({ where: { storeId: id } });
+    await prisma.adConnection.deleteMany({ where: { storeId: id } });
     await prisma.pixelInstallation.deleteMany({ where: { storeId: id } });
     await prisma.storeSubscription.deleteMany({ where: { storeId: id } });
     await prisma.store.delete({ where: { id } });
@@ -102,18 +103,16 @@ database('Disconnect persistence and dispatch guards', () => {
       const other = await fixture();
       await disconnectAdvertisingProvider(own.id, provider);
       await disconnectAdvertisingProvider(own.id, provider);
-      const connection =
-        provider === 'META'
-          ? await prisma.metaConnection.findUniqueOrThrow({ where: { storeId: own.id } })
-          : await prisma.tikTokConnection.findUniqueOrThrow({ where: { storeId: own.id } });
+      const connection = await prisma.adConnection.findUniqueOrThrow({
+        where: { storeId_provider: { storeId: own.id, provider } },
+      });
       // A late failure from a request started before disconnect cannot revive the login.
       if (provider === 'META')
         await new MetaRepository().markConnectionReauthRequired(connection.id);
       else await new TikTokRepository().markConnectionReauthRequired(connection.id);
-      const current =
-        provider === 'META'
-          ? await prisma.metaConnection.findUniqueOrThrow({ where: { storeId: own.id } })
-          : await prisma.tikTokConnection.findUniqueOrThrow({ where: { storeId: own.id } });
+      const current = await prisma.adConnection.findUniqueOrThrow({
+        where: { storeId_provider: { storeId: own.id, provider } },
+      });
       expect(current.status).toBe('DISCONNECTED');
       expect(connection.status).toBe('DISCONNECTED');
       expect(connection.accessTokenCiphertext).toBe('');

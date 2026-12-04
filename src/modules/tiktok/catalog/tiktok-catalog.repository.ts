@@ -20,7 +20,7 @@ export class TikTokCatalogRepository {
     raw: unknown;
   }) {
     const data = {
-      tiktokConnectionId: input.connectionId,
+      adConnectionId: input.connectionId,
       name: input.name,
       businessCenterId: input.businessCenterId,
       catalogType: input.catalogType,

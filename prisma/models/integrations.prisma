@@ -58,60 +58,11 @@ model ShopifyConnection {
   @@index([reconciliationClaimedAt])
 }
 
-model MetaConnection {
-  id                    String           @id @default(uuid()) @db.Uuid
-  storeId               String           @unique @db.Uuid
-  status                ConnectionStatus @default(ACTIVE)
-  metaUserId            String?
-  metaBusinessId        String?
-  selectedAdAccountIds  String[]         @default([])
-  selectedCatalogIds    String[]         @default([])
-  accessTokenCiphertext String
-  tokenExpiresAt        DateTime?
-  scopes                String[]         @default([])
-  apiVersion             String
-  lastSyncedAt           DateTime?
-  createdAt              DateTime         @default(now())
-  updatedAt              DateTime         @updatedAt
-
-  store             Store               @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  adAccounts        MetaAdAccount[]
-  catalogs          MetaProductCatalog[]
-  syncRuns          SyncRun[]
-  webhookDeliveries WebhookDelivery[]
-}
-
-model TikTokConnection {
-  id                     String           @id @default(uuid()) @db.Uuid
-  storeId                String           @unique @db.Uuid
-  status                 ConnectionStatus @default(ACTIVE)
-  openId                 String?
-  businessCenterId       String?
-  selectedAdvertiserIds  String[]         @default([])
-  selectedCatalogIds     String[]         @default([])
-  accessTokenCiphertext  String
-  accessTokenExpiresAt   DateTime?
-  refreshTokenCiphertext String?
-  refreshTokenExpiresAt  DateTime?
-  scopes                 String[]         @default([])
-  apiVersion             String
-  lastSyncedAt           DateTime?
-  createdAt              DateTime         @default(now())
-  updatedAt              DateTime         @updatedAt
-
-  store             Store                   @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  advertisers       TikTokAdvertiser[]
-  catalogs          TikTokCatalog[]
-  syncRuns          SyncRun[]
-  webhookDeliveries WebhookDelivery[]
-}
-
 model SyncRun {
   id                   String              @id @default(uuid()) @db.Uuid
   provider             IntegrationProvider
   shopifyConnectionId  String?             @db.Uuid
-  metaConnectionId     String?             @db.Uuid
-  tiktokConnectionId   String?             @db.Uuid
+  adConnectionId       String?             @db.Uuid
   resourceType         String
   mode                 String?
   apiVersion           String
@@ -130,16 +81,14 @@ model SyncRun {
   updatedAt            DateTime            @updatedAt
 
   shopifyConnection ShopifyConnection? @relation(fields: [shopifyConnectionId], references: [id], onDelete: SetNull)
-  metaConnection    MetaConnection?    @relation(fields: [metaConnectionId], references: [id], onDelete: SetNull)
-  tiktokConnection  TikTokConnection?  @relation(fields: [tiktokConnectionId], references: [id], onDelete: SetNull)
+  adConnection      AdConnection?      @relation(fields: [adConnectionId], references: [id], onDelete: SetNull)
   payloads          ExternalPayload[]
 
   @@index([provider, resourceType, createdAt])
   @@index([provider, resourceType, status, leaseExpiresAt, createdAt], map: "SyncRun_queue_claim_idx")
   @@index([providerOperationId])
   @@index([shopifyConnectionId, createdAt])
-  @@index([metaConnectionId, createdAt])
-  @@index([tiktokConnectionId, createdAt])
+  @@index([adConnectionId, createdAt])
 }
 
 model WebhookDelivery {
@@ -147,8 +96,7 @@ model WebhookDelivery {
   provider             IntegrationProvider
   externalDeliveryId   String
   shopifyConnectionId  String?             @db.Uuid
-  metaConnectionId     String?             @db.Uuid
-  tiktokConnectionId   String?             @db.Uuid
+  adConnectionId       String?             @db.Uuid
   topic                String
   apiVersion           String?
   triggeredAt          DateTime?
@@ -163,8 +111,7 @@ model WebhookDelivery {
   updatedAt            DateTime             @updatedAt
 
   shopifyConnection  ShopifyConnection?  @relation(fields: [shopifyConnectionId], references: [id], onDelete: SetNull)
-  metaConnection     MetaConnection?     @relation(fields: [metaConnectionId], references: [id], onDelete: SetNull)
-  tiktokConnection   TikTokConnection?   @relation(fields: [tiktokConnectionId], references: [id], onDelete: SetNull)
+  adConnection       AdConnection?       @relation(fields: [adConnectionId], references: [id], onDelete: SetNull)
   payloads           ExternalPayload[]
   shopifyDataRequest ShopifyDataRequest?
 
@@ -172,9 +119,8 @@ model WebhookDelivery {
   @@index([provider, topic, receivedAt])
   @@index([status, nextAttemptAt, receivedAt])
   @@index([status, processingStartedAt])
-  @@index([tiktokConnectionId, receivedAt])
+  @@index([adConnectionId, receivedAt])
   @@index([shopifyConnectionId])
-  @@index([metaConnectionId])
 }
 
 model ShopifyDataRequest {

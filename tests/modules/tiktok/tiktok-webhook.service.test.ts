@@ -15,8 +15,8 @@ describe('TikTokWebhookService', () => {
   it('creates one durable delivery for every matching connection', async () => {
     const repository = {
       findConnectionsByAdvertiserIds: vi.fn().mockResolvedValue([
-        { tiktokConnectionId: 'connection-a', storeId: 'store-a' },
-        { tiktokConnectionId: 'connection-b', storeId: 'store-b' },
+        { adConnectionId: 'connection-a', storeId: 'store-a' },
+        { adConnectionId: 'connection-b', storeId: 'store-b' },
       ]),
       createDelivery: vi.fn().mockImplementation(async ({ externalDeliveryId }) => ({
         duplicate: false,
@@ -60,8 +60,8 @@ describe('TikTokWebhookService', () => {
         id: 'delivery-1',
         attempts: 0,
         topic: 'REPORT_DATA_CHANGE',
-        tiktokConnectionId: 'connection-a',
-        tiktokConnection: { storeId: 'store-a' },
+        adConnectionId: 'connection-a',
+        adConnection: { storeId: 'store-a' },
       }),
       markProcessed: vi.fn().mockResolvedValue(undefined),
       markIgnored: vi.fn().mockResolvedValue(undefined),
@@ -92,15 +92,15 @@ describe('TikTokWebhookService', () => {
           id: 'delivery-1',
           attempts: 0,
           topic: 'AD_REVIEW',
-          tiktokConnectionId: 'connection-a',
-          tiktokConnection: { storeId: 'store-a' },
+          adConnectionId: 'connection-a',
+          adConnection: { storeId: 'store-a' },
         })
         .mockResolvedValueOnce({
           id: 'delivery-2',
           attempts: 0,
           topic: 'AD_GROUP_REVIEW',
-          tiktokConnectionId: 'connection-a',
-          tiktokConnection: { storeId: 'store-a' },
+          adConnectionId: 'connection-a',
+          adConnection: { storeId: 'store-a' },
         }),
       markProcessed: vi.fn().mockResolvedValue(undefined),
       markIgnored: vi.fn().mockResolvedValue(undefined),

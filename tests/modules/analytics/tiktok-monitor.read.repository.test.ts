@@ -18,11 +18,10 @@ async function fixture() {
     },
   });
   stores.push(store.id);
-  const connection = await prisma.tikTokConnection.create({
-    data: {
+  const connection = await prisma.adConnection.create({ data: { provider: 'TIKTOK',
       storeId: store.id,
       status: 'ACTIVE',
-      selectedAdvertiserIds: ['adv_selected'],
+      selectedAccountIds: ['adv_selected'],
       accessTokenCiphertext: 'ciphertext',
       scopes: ['advertiser.read'],
       apiVersion: 'v1.3',
@@ -34,7 +33,7 @@ async function fixture() {
     return prisma.tikTokAdvertiser.create({
       data: {
         storeId: store.id,
-        tiktokConnectionId: connection.id,
+        adConnectionId: connection.id,
         advertiserId,
         name,
         currency: 'USD',
@@ -160,7 +159,7 @@ async function cleanup(storeId: string) {
     await prisma.tikTokCampaign.deleteMany({ where: { advertiserDbId: { in: advertiserIds } } });
     await prisma.tikTokAdvertiser.deleteMany({ where: { id: { in: advertiserIds } } });
   }
-  await prisma.tikTokConnection.deleteMany({ where: { storeId } });
+  await prisma.adConnection.deleteMany({ where: { storeId } });
   await prisma.store.delete({ where: { id: storeId } });
 }
 
@@ -176,7 +175,7 @@ describeDatabase('TikTokMonitorReadRepository', () => {
     const to = new Date('2026-09-07T00:00:00.000Z');
 
     const connection = await repository.getConnection(store.id);
-    const selected = connection!.selectedAdvertiserIds;
+    const selected = connection!.selectedAccountIds;
     const [counts, summary, page] = await Promise.all([
       repository.getCounts(store.id, selected),
       repository.getSummary(store.id, selected, from, to),

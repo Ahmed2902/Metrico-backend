@@ -26,7 +26,7 @@ describe('factual signal health by credential source', () => {
   });
   it('does not report missing OAuth scope or OAuth expiry for a standalone Events Manager token', async () => {
     mocks.store.mockResolvedValue({
-      metaConnection: { status: 'ACTIVE', scopes: [], tokenExpiresAt: new Date(0) },
+      adConnections: [{ provider: 'META', status: 'ACTIVE', scopes: [], accessTokenExpiresAt: new Date(0) }],
     });
     const health = await conversionSignalHealth('store-a');
     const meta = health.providers.find((p) => p.provider === 'META')!;
@@ -46,7 +46,7 @@ describe('factual signal health by credential source', () => {
       },
     ]);
     mocks.store.mockResolvedValue({
-      metaConnection: { status: 'ACTIVE', scopes: ['ads_read'], tokenExpiresAt: new Date(0) },
+      adConnections: [{ provider: 'META', status: 'ACTIVE', scopes: ['ads_read'], accessTokenExpiresAt: new Date(0) }],
     });
     const meta = (await conversionSignalHealth('store-a')).providers.find(
       (p) => p.provider === 'META',

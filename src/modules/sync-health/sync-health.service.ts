@@ -1,3 +1,4 @@
+import { AD_PROVIDERS, connectionFor } from '../ad-connections/ad-connection.js';
 import { AppError } from '../../errors/app-error.js';
 import { INTEGRATION_DAILY_CAP_BYTES, syncHealth } from '../usage-budget/usage-budget.policy.js';
 import {
@@ -8,12 +9,7 @@ import { SyncHealthRepository } from './sync-health.repository.js';
 
 export type SyncAlert = 'NEVER_SYNCED' | 'STALE' | 'NOT_ACTIVE' | 'BUDGET_PAUSED';
 
-const PROVIDERS = [
-  ['SHOPIFY', 'shopifyConnection'],
-  ['META', 'metaConnection'],
-  ['TIKTOK', 'tiktokConnection'],
-  ['GOOGLE_ADS', 'googleAdsConnection'],
-] as const;
+const PROVIDERS = ['SHOPIFY', ...AD_PROVIDERS] as const;
 
 export class SyncHealthService {
   constructor(
@@ -29,8 +25,9 @@ export class SyncHealthService {
     const usage = await this.budget.todayByProvider(storeId);
     const now = this.now();
 
-    const integrations = PROVIDERS.flatMap(([provider, key]) => {
-      const connection = store[key];
+    const integrations = PROVIDERS.flatMap((provider) => {
+      const connection =
+        provider === 'SHOPIFY' ? store.shopifyConnection : connectionFor(store, provider);
       if (!connection) return [];
       const health = syncHealth(connection.lastSyncedAt, now);
       const bytes = usage.providers.find((p) => p.provider === provider)?.bytes ?? 0;

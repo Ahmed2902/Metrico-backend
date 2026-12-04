@@ -1,12 +1,13 @@
 import { prisma } from '../../../lib/prisma.js';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 
 export class MetaTrackingRepository {
   private async selectedAdAccountIds(storeId: string): Promise<string[]> {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdAccountIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: { selectedAccountIds: true },
     });
-    return connection?.selectedAdAccountIds ?? [];
+    return connection?.selectedAccountIds ?? [];
   }
 
   async findAds(storeId: string) {

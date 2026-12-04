@@ -64,8 +64,8 @@ export class TikTokWebhookService {
     const deliveries = await Promise.all(
       connections.map(async (connection) => {
         const result = await this.repository.createDelivery({
-          externalDeliveryId: `${baseDeliveryId}:${connection.tiktokConnectionId}`,
-          connectionId: connection.tiktokConnectionId,
+          externalDeliveryId: `${baseDeliveryId}:${connection.adConnectionId}`,
+          connectionId: connection.adConnectionId,
           topic,
           triggeredAt,
           apiVersion: env.TIKTOK_API_VERSION,
@@ -96,14 +96,14 @@ export class TikTokWebhookService {
       claimed += 1;
       const delivery = await this.repository.getDelivery(id);
       if (!delivery) continue;
-      if (!delivery.tiktokConnectionId || !delivery.tiktokConnection) {
+      if (!delivery.adConnectionId || !delivery.adConnection) {
         await this.repository.markIgnored(id, 'TikTok connection is unavailable');
         ignored += 1;
         continue;
       }
 
       try {
-        const storeId = delivery.tiktokConnection.storeId;
+        const storeId = delivery.adConnection.storeId;
         const topic = delivery.topic.toUpperCase();
         let kinds: string[] | null = null;
         if (topic === 'REPORT_DATA_CHANGE') {

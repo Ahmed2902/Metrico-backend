@@ -213,9 +213,7 @@ model Store {
   memberships                     StoreMembership[]
   shopifyUsers                    ShopifyUserIdentity[]
   shopifyConnection               ShopifyConnection?
-  metaConnection                  MetaConnection?
-  tiktokConnection                TikTokConnection?
-  googleAdsConnection             GoogleAdsConnection?
+  adConnections                   AdConnection[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]
   conversionDestinations          ConversionDestination[]

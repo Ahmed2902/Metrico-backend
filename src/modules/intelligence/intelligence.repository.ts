@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { connectionFor } from '../ad-connections/ad-connection.js';
 
 const SHARED_COLLECTION_MEMBER_LIMIT = 50;
 const PURCHASE_ACTION_TYPE = 'offsite_conversion.fb_pixel_purchase';
@@ -79,8 +80,8 @@ function numeric(value: Prisma.Decimal | string | number | bigint | null): numbe
 }
 
 export class IntelligenceRepository {
-  getStoreContext(storeId: string) {
-    return prisma.store.findUnique({
+  async getStoreContext(storeId: string) {
+    const store = await prisma.store.findUnique({
       where: { id: storeId },
       select: {
         id: true,
@@ -91,14 +92,22 @@ export class IntelligenceRepository {
         shopifyConnection: {
           select: { status: true, scopes: true, lastSyncedAt: true },
         },
-        metaConnection: {
-          select: {
-            status: true,
-            selectedAdAccountIds: true,
-          },
+        adConnections: {
+          where: { provider: 'META' },
+          select: { provider: true, status: true, selectedAccountIds: true },
         },
       },
     });
+    if (!store) return null;
+    // Intelligence reads Meta's view of the shared connection today.
+    const { adConnections, ...rest } = store;
+    const meta = connectionFor({ adConnections }, 'META');
+    return {
+      ...rest,
+      metaConnection: meta
+        ? { status: meta.status, selectedAdAccountIds: meta.selectedAccountIds }
+        : null,
+    };
   }
 
   getLatestOrderHistorySync(storeId: string) {

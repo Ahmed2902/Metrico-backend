@@ -1,4 +1,5 @@
 import { Prisma } from '../../../generated/prisma/client.js';
+import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { deriveScopeFromMappings } from './meta-mapping.resolver.js';
@@ -78,11 +79,11 @@ export interface ManualAdMappingInput {
 
 export class MetaMappingRepository {
   async loadDataset(storeId: string): Promise<MappingDataset | null> {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
       select: {
         id: true,
-        selectedAdAccountIds: true,
+        selectedAccountIds: true,
         selectedCatalogIds: true,
         store: {
           select: {
@@ -144,7 +145,7 @@ export class MetaMappingRepository {
       prisma.metaAd.findMany({
         where: {
           deletedAt: null,
-          adAccount: { storeId, metaAccountId: { in: connection.selectedAdAccountIds } },
+          adAccount: { storeId, metaAccountId: { in: connection.selectedAccountIds } },
         },
         select: {
           id: true,
@@ -388,8 +389,8 @@ export class MetaMappingRepository {
   async replaceManualCatalogMappings(storeId: string, metaProductItemId: string, variantIds: string[]) {
     return prisma.$transaction(async (tx) => {
       const [connection, item] = await Promise.all([
-        tx.metaConnection.findUnique({
-          where: { storeId },
+        tx.adConnection.findUnique({
+          where: adConnectionKey(storeId, 'META'),
           select: { selectedCatalogIds: true },
         }),
         tx.metaCatalogItem.findFirst({
@@ -571,11 +572,11 @@ export class MetaMappingRepository {
   }
 
   async listAdMappings(storeId: string, page: number, limit: number) {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdAccountIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: { selectedAccountIds: true },
     });
-    const selected = connection?.selectedAdAccountIds ?? [];
+    const selected = connection?.selectedAccountIds ?? [];
     const where = {
       deletedAt: null,
       adAccount: { storeId, metaAccountId: { in: selected } },
@@ -617,11 +618,11 @@ export class MetaMappingRepository {
   }
 
   async mappingSummary(storeId: string) {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdAccountIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: { selectedAccountIds: true },
     });
-    const selected = connection?.selectedAdAccountIds ?? [];
+    const selected = connection?.selectedAccountIds ?? [];
     const adWhere = {
       deletedAt: null,
       adAccount: { storeId, metaAccountId: { in: selected } },

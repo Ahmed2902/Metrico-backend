@@ -68,7 +68,7 @@ export async function permittedBrowserPairs(
       AND d."configJson"->>'browserEvents' = 'true' AND d."configJson"->>'funnelEvents' = 'true'
       AND d."configJson"->>'overlapPolicy' = 'STRIDE_EXCLUSIVE'
       AND COALESCE(d."configJson"->>'deliveryMode', 'LIVE') = 'LIVE'
-    LEFT JOIN "MetaConnection" mc ON mc."storeId" = e."storeId"
+    LEFT JOIN "AdConnection" mc ON mc."storeId" = e."storeId" AND mc."provider" = 'META'
     WHERE e."storeId" = ${storeId}::uuid AND e.id IN (${Prisma.join(eventIds.map((id) => Prisma.sql`${id}::uuid`))})
       AND d.id IN (${Prisma.join(destinationIds.map((id) => Prisma.sql`${id}::uuid`))})
       AND e."eventName" IN ('PAGE_VIEW', 'PRODUCT_VIEW', 'ADD_TO_CART')
@@ -79,8 +79,8 @@ export async function permittedBrowserPairs(
       AND (mc.id IS NULL OR mc.status = 'ACTIVE')
       AND (d."configJson"->>'authSource' IS DISTINCT FROM 'META_CONNECTION' OR
         (mc.id IS NOT NULL AND 'ads_management' = ANY(mc.scopes)
-          AND (mc."tokenExpiresAt" IS NULL OR mc."tokenExpiresAt" > NOW())
-          AND d."configJson"->>'adAccountId' = ANY(mc."selectedAdAccountIds")))
+          AND (mc."accessTokenExpiresAt" IS NULL OR mc."accessTokenExpiresAt" > NOW())
+          AND d."configJson"->>'adAccountId' = ANY(mc."selectedAccountIds")))
       AND NOT EXISTS (SELECT 1 FROM "StorefrontConsentWithdrawal" w WHERE w."storeId" = e."storeId"
         AND w."revokedBefore" >= LEAST(e."eventAt", e."receivedAt") AND (w."scopeKey" = 'session:' || e."sessionId" OR w."scopeKey" = 'visitor:' || e."anonymousVisitorId"))
       AND (SELECT latest."adSharingAllowed" FROM "StorefrontEvent" latest WHERE latest."storeId" = e."storeId"

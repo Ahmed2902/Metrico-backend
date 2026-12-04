@@ -28,7 +28,7 @@ export class TikTokMonitorEntityReadService {
     now = new Date(),
   ) {
     const connection = await this.repository.getConnection(storeId);
-    const selectedAdvertiserIds = connection?.selectedAdvertiserIds ?? [];
+    const selectedAdvertiserIds = connection?.selectedAccountIds ?? [];
     const configured = connection?.status === 'ACTIVE' && selectedAdvertiserIds.length > 0;
     const window = reportingWindow(input.days, now);
 

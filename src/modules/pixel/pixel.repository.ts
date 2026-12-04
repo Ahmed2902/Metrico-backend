@@ -15,8 +15,7 @@ export class PixelRepository {
         id: storeId,
         shopifyConnection: { is: { status: 'ACTIVE' } },
         OR: [
-          { metaConnection: { is: { status: 'ACTIVE' } } },
-          { tiktokConnection: { is: { status: 'ACTIVE' } } },
+          { adConnections: { some: { provider: { in: ['META', 'TIKTOK'] }, status: 'ACTIVE' } } },
         ],
       },
       select: { id: true },

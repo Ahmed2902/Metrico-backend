@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { connectionFor } from '../ad-connections/ad-connection.js';
 
 interface MetaEvidenceFilter {
   campaignIds?: string[];
@@ -17,8 +18,8 @@ function demandDateWhere(from: Date, to: Date) {
 }
 
 export class AnalyticsRepository {
-  getStoreContext(storeId: string) {
-    return prisma.store.findUnique({
+  async getStoreContext(storeId: string) {
+    const store = await prisma.store.findUnique({
       where: { id: storeId },
       select: {
         id: true,
@@ -43,14 +44,22 @@ export class AnalyticsRepository {
             },
           },
         },
-        metaConnection: {
-          select: {
-            status: true,
-            selectedAdAccountIds: true,
-          },
+        adConnections: {
+          where: { provider: 'META' },
+          select: { provider: true, status: true, selectedAccountIds: true },
         },
       },
     });
+    if (!store) return null;
+    // The analytics workspace is Meta-scoped today: hand it Meta's view of the shared connection.
+    const { adConnections, ...rest } = store;
+    const meta = connectionFor({ adConnections }, 'META');
+    return {
+      ...rest,
+      metaConnection: meta
+        ? { status: meta.status, selectedAdAccountIds: meta.selectedAccountIds }
+        : null,
+    };
   }
 
   getLatestSuccessfulOrderHistorySync(storeId: string) {
