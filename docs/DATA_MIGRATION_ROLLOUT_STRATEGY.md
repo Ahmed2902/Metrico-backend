@@ -17,12 +17,11 @@ automation; this document describes the order and the gates.
 
 | Key                      | Guards                                            |
 | ------------------------ | ------------------------------------------------- |
-| `canonical-finance-read` | Business Performance and refund-transaction reads |
 | `bosta-integration`      | Courier work (Phase 2)                            |
 | `inventory-read`         | Canonical inventory reads                         |
 | `frontend-read-path`     | UI cutover (Phase 5)                              |
 
-Changes are audited in `StoreFeatureFlagAudit`.
+Changes are audited in `StoreFeatureFlagAudit`. `canonical-finance-read` was removed on 2026-12-05; Business Performance and refund-transaction reads are always on.
 
 ## Order of application
 

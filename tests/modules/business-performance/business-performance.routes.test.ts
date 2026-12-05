@@ -5,15 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 
 const mocks = vi.hoisted(() => ({
-  isEnabled: vi.fn(),
   requireActive: vi.fn(),
   storeSettings: vi.fn(),
   orders: vi.fn(),
 }));
 
-vi.mock('../../../src/modules/feature-flags/feature-flags.service.js', () => ({
-  featureFlagService: { isEnabled: mocks.isEnabled },
-}));
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
   billingService: { requireActive: mocks.requireActive },
@@ -34,7 +30,6 @@ const token = (storeId: string, role: 'OWNER' | 'MEMBER' = 'OWNER') =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.isEnabled.mockResolvedValue(true);
   mocks.requireActive.mockResolvedValue({ accessActive: true });
   mocks.storeSettings.mockResolvedValue({ currencyCode: 'USD', ianaTimezone: 'Africa/Cairo' });
   mocks.orders.mockResolvedValue([]);
@@ -52,18 +47,6 @@ describe('Business Performance HTTP boundaries (AHM-115)', () => {
       .get(`/v1/stores/${randomUUID()}/business-performance`)
       .set('authorization', `Bearer ${await token(randomUUID())}`);
     expect(res.status).toBe(404);
-    expect(mocks.isEnabled).not.toHaveBeenCalled();
-    expect(mocks.orders).not.toHaveBeenCalled();
-  });
-
-  it('returns 404 and never reads orders while the store flag is off', async () => {
-    const store = randomUUID();
-    mocks.isEnabled.mockResolvedValue(false);
-    const res = await request(app)
-      .get(`/v1/stores/${store}/business-performance`)
-      .set('authorization', `Bearer ${await token(store)}`);
-    expect(res.status).toBe(404);
-    expect(mocks.isEnabled).toHaveBeenCalledWith(store, 'canonical-finance-read');
     expect(mocks.orders).not.toHaveBeenCalled();
   });
 

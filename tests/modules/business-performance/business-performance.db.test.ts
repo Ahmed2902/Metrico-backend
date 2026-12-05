@@ -45,7 +45,6 @@ afterEach(async () => {
 });
 
 describeDatabase('BusinessPerformanceService with a real database', () => {
-  const flags = (enabled: boolean) => ({ isEnabled: async () => enabled });
   const now = () => new Date('2026-12-02T10:00:00Z');
 
   it('returns canonical facts for the store only, in store-local days', async () => {
@@ -61,7 +60,6 @@ describeDatabase('BusinessPerformanceService with a real database', () => {
     });
     const service = new BusinessPerformanceService(
       new BusinessPerformanceRepository(),
-      flags(true),
       now,
     );
 
@@ -70,15 +68,5 @@ describeDatabase('BusinessPerformanceService with a real database', () => {
     expect(out.orders).toMatchObject({ total: 3, demandEligible: 2, excludedTest: 1 });
     expect(out.revenue.expected.amount).toBe(1500);
     expect(out.series.cohort.map((b) => b.date)).toEqual(['2026-12-02']);
-  });
-
-  it('is off by default and does not read orders', async () => {
-    const store = await createStore();
-    const service = new BusinessPerformanceService(
-      new BusinessPerformanceRepository(),
-      flags(false),
-      now,
-    );
-    await expect(service.read(store.id, { days: 30 })).rejects.toMatchObject({ statusCode: 404 });
   });
 });
