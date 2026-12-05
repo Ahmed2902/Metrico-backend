@@ -13,6 +13,12 @@ const connectLimit = rateLimit({
   windowMs: 60 * 60_000,
   key: (req) => `${req.context.storeId}:${req.context.userId}`,
 });
+const syncLimit = rateLimit({
+  name: 'bosta-sync',
+  max: 6,
+  windowMs: 60 * 60_000,
+  key: (req) => `${req.context.storeId}`,
+});
 
 // Public, mounted under /v1/integrations/bosta. Authenticated by the path token plus a shared-secret header.
 // No rate limit on purpose: the limiter fails closed (503) when Redis is down, which would drop shipment updates.
@@ -25,5 +31,6 @@ bostaStoreRouter.use(requireAuth, requireStoreMembership);
 bostaStoreRouter.get('/status', bostaConnectionController.status);
 bostaStoreRouter.post('/connect', ownerOrAdmin, connectLimit, bostaConnectionController.connect);
 bostaStoreRouter.post('/webhook/rotate', ownerOrAdmin, connectLimit, bostaConnectionController.rotateWebhook);
+bostaStoreRouter.post('/sync', ownerOrAdmin, syncLimit, bostaConnectionController.sync);
 // Disconnect stays available whatever the flag or role of the plan, like the other integrations.
 bostaStoreRouter.post('/disconnect', ownerOrAdmin, bostaConnectionController.disconnect);

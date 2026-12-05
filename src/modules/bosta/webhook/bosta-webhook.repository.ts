@@ -16,6 +16,7 @@ export type ShipmentUpdate = {
   merchantReference?: string;
   rawType?: string;
   rawState: string;
+  source?: 'WEBHOOK' | 'POLL';
   kind: ShipmentKind;
   /** `null`: keep the status the shipment already has (Bosta's archive marker). */
   status: ShipmentStatus | null;
@@ -28,7 +29,8 @@ export type ShipmentUpdate = {
 export class BostaWebhookRepository {
   findActiveConnectionByToken(token: string) {
     return prisma.courierConnection.findFirst({
-      where: { webhookToken: token, provider: 'BOSTA', status: 'ACTIVE' },
+      // A key that stopped working (REAUTH_REQUIRED) does not stop webhooks: they never use the key.
+      where: { webhookToken: token, provider: 'BOSTA', status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } },
       select: { id: true, storeId: true, webhookSecretCiphertext: true },
     });
   }
@@ -235,7 +237,7 @@ export class BostaWebhookRepository {
             rawType: update.rawType ?? '',
             rawState: update.rawState,
             status,
-            source: 'WEBHOOK',
+            source: update.source ?? 'WEBHOOK',
             evidence: update.evidence,
           },
         ],

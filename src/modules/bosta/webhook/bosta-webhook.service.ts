@@ -94,7 +94,7 @@ export class BostaWebhookService {
       const delivery = await this.repository.getDelivery(id);
       if (!delivery) continue;
       const connection = delivery.courierConnection;
-      if (!connection || connection.status !== 'ACTIVE') {
+      if (!connection || connection.status === 'DISCONNECTED' || connection.status === 'UNINSTALLED') {
         await this.repository.markIgnored(id, 'Bosta connection is not active');
         ignored += 1;
         continue;
