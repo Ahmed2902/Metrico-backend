@@ -14,17 +14,17 @@ vi.mock('../../../../src/lib/prisma.js', () => ({
     advertisingDailyMetric: mocks.daily,
   },
 }));
-vi.mock('../../../../src/modules/advertising/scope/unified-advertising-scope.service.js', () => ({
+vi.mock('../../../../src/modules/advertising/scope/advertising-scope.service.js', () => ({
   unifiedAdvertisingScopeService: { resolve: mocks.resolve },
 }));
-import { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
-import { UnifiedPaidEntityRepository } from '../../../../src/modules/advertising/paid-entity/unified-paid-entity.repository.js';
+import { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/meta-analytics.repository.js';
+import { UnifiedPaidEntityRepository } from '../../../../src/modules/advertising/paid-entity/paid-entity.repository.js';
 import { AdvertisingDailyReadService } from '../../../../src/modules/analytics/advertising-analytics/advertising-daily.read.service.js';
 import { analyticsListQuerySchema } from '../../../../src/modules/analytics-core/schema/analytics.schema.js';
 import {
   unifiedAdvertisingDailyQuerySchema,
   unifiedAdvertisingListQuerySchema,
-} from '../../../../src/modules/advertising/read/unified-advertising.schema.js';
+} from '../../../../src/modules/advertising/read/advertising.schema.js';
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const collectionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const adId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';

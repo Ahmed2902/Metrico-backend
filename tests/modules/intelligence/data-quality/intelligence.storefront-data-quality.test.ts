@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IntelligenceCommerceReadRepository } from '../../../../src/modules/intelligence/read/intelligence-commerce.read.repository.js';
 import type { IntelligenceContextReadRepository } from '../../../../src/modules/analytics-core/read/intelligence-context.read.repository.js';
-import type { IntelligenceRepository } from '../../../../src/modules/intelligence/core/intelligence.repository.js';
+import type { IntelligenceRepository } from '../../../../src/modules/intelligence/core/meta-intelligence.repository.js';
 import type { IntelligenceSharedExposureReadRepository } from '../../../../src/modules/intelligence/read/intelligence-shared-exposure.read.repository.js';
 import type { IntelligenceStorefrontReadRepository } from '../../../../src/modules/intelligence/read/intelligence-storefront.read.repository.js';
 import { IntelligenceService } from '../../../../src/modules/intelligence/core/intelligence.service.js';

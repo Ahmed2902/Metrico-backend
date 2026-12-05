@@ -9,7 +9,7 @@ const provider = [
   .join('\n');
 const types = readFileSync('src/modules/advertising-store/advertising.types.ts', 'utf8');
 const canonicalReads = readFileSync(
-  'src/modules/advertising-store/read/canonical-paid-media.read.service.ts',
+  'src/modules/advertising-store/read/paid-media.read.service.ts',
   'utf8',
 );
 const integrations = readFileSync('src/modules/integrations/integration.schema.ts', 'utf8');

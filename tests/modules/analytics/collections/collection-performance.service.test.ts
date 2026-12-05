@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CommerceAnalyticsService } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.service.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/meta-analytics.repository.js';
 import { resolveAnalyticsWindows } from '../../../../src/lib/store-dates.js';
 const store = { id: 'store-a', currencyCode: 'USD', ianaTimezone: 'Africa/Cairo' } as never;
 const windows = resolveAnalyticsWindows({ days: 1, from: '2026-10-12', to: '2026-10-12' }, 'Africa/Cairo');

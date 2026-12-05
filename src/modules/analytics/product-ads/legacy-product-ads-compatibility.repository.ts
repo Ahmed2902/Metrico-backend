@@ -14,6 +14,8 @@ function decimal(value: Prisma.Decimal | string | number | null): number {
 }
 
 /**
+ * @deprecated Remove with AHM-240 once the legacy Product Ads endpoints are retired.
+ *
  * Compatibility-only full-scope commerce total. This returns at most two aggregate rows and never
  * loads the detailed product universe. Product selection, mapping, paid-media accounting and page
  * enrichment remain owned by UnifiedProductAdsService.

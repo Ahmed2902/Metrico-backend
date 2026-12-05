@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdvertisingAnalyticsReadRepository } from '../../../../src/modules/analytics/advertising-analytics/advertising-analytics.read.repository.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/meta-analytics.repository.js';
 import { AnalyticsWorkspace } from '../../../../src/modules/analytics/core/analytics.workspace.js';
 import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.read.repository.js';
 

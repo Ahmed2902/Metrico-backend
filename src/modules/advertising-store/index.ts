@@ -3,8 +3,8 @@ export { advertisingMappingProjectionRepository } from './projection/advertising
 export type { AdvertisingMappingProjectionRepository } from './projection/advertising-mapping-projection.repository.js';
 export { advertisingProjectionRepository } from './projection/advertising-projection.repository.js';
 export type { AdvertisingProjectionRepository } from './projection/advertising-projection.repository.js';
-export { canonicalPaidMediaReadService } from './read/canonical-paid-media.read.service.js';
-export type { CanonicalPaidMediaReadService } from './read/canonical-paid-media.read.service.js';
+export { canonicalPaidMediaReadService } from './read/paid-media.read.service.js';
+export type { CanonicalPaidMediaReadService } from './read/paid-media.read.service.js';
 export { advertisingAccountScopeService } from './scope/advertising-account-scope.service.js';
 export type { AdvertisingAccountScopeService } from './scope/advertising-account-scope.service.js';
 export type { AdvertisingEvidenceProvider, PaidMediaLevel, PaidMediaProviderCapabilities, PaidMediaReadQuery } from './support/evidence-provider.types.js';

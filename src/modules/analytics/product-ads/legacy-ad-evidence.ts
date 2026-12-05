@@ -1,3 +1,7 @@
+/**
+ * @deprecated Compatibility for the legacy Product Ads response contract. Remove with AHM-240
+ * once the legacy endpoints are retired.
+ */
 export interface LegacyAdvertisingPeriodMetric {
   sourceRows: number;
   spend: number;

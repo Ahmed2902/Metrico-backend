@@ -1,5 +1,5 @@
 import type { HistoricalDateWindow } from '../../../lib/store-dates.js';
-import type { AnalyticsRepository } from '../read/analytics.repository.js';
+import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];

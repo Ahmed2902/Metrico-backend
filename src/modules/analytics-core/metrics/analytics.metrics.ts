@@ -1,4 +1,4 @@
-import type { AnalyticsRepository } from '../read/analytics.repository.js';
+import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
 import { lineAdjustment } from '../../shopify/index.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];

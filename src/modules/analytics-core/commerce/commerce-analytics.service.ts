@@ -14,7 +14,7 @@ import {
   type CommerceMetrics,
   type ProductMetrics,
 } from '../metrics/analytics.metrics.js';
-import type { AnalyticsRepository } from '../read/analytics.repository.js';
+import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
 import type {
   CommerceAnalyticsReadRepository,
   CommerceCustomerSegment,

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AdvertisingAnalyticsReadRepository } from '../../../../src/modules/analytics/advertising-analytics/advertising-analytics.read.repository.js';
 import type { AdvertisingEntityAnalyticsReadRepository } from '../../../../src/modules/analytics/advertising-analytics/advertising-entity-analytics.read.repository.js';
 import { AdvertisingAnalyticsService } from '../../../../src/modules/analytics/advertising-analytics/advertising-analytics.service.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/meta-analytics.repository.js';
 import type { CreativeAdvertisingReadRepository } from '../../../../src/modules/analytics/advertising-analytics/creative-advertising.read.repository.js';
-import type { CreativeVideoRetentionService } from '../../../../src/modules/analytics-core/creative-retention/creative-video-retention.service.js';
+import type { CreativeVideoRetentionService } from '../../../../src/modules/analytics-core/creative-retention/meta-creative-video-retention.service.js';
 
 const windows = {
   current: {

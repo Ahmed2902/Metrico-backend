@@ -8,7 +8,7 @@ import { metricChanges, percentChange } from '../../analytics-core/index.js';
 import { AnalyticsRepository } from '../../analytics-core/index.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/index.js';
 import { windowResponse } from '../../analytics-core/index.js';
-import { CanonicalAnalyticsRepository } from './canonical-analytics.repository.js';
+import { CanonicalAnalyticsRepository } from './analytics.repository.js';
 import { collectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
 import type { CollectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
 import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';

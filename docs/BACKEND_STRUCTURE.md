@@ -49,7 +49,7 @@ After step 4b: 92 deep cross-module imports, 12 imports to a higher layer, 11 mo
 | 5 | `tracking-core` (new platform module: acquisition rules, pixel privacy and types, purchase policy, checkout proof, cart receipt signing, pixel source invalidation) so `shopify` and `meta` no longer import `pixel` or `conversion-delivery`; `conversion-delivery` folders `delivery/`, `routing/`, `signals/`, `setup/`, `providers/`; `pixel/health/`. Merged (PR #249) |
 | 6 | `mcp`: folders `oauth/`, `middleware/`, `protocol/`, `tools/`. `google-ads`: folders `mapping/`, `sync/`, `evidence/`, `shared/`; both get an `index.ts`. Merged (PR #250) |
 | 7 and 8 | Split by responsibility: `meta-mapping.resolver` into `resolver/` (index, catalog, ad); pure helper blocks extracted from `pixel-attribution`, `pixel-behavior`, `pixel-journey`, `unified-product-ads`, `intelligence` services and the Product x Ads and Meta collection mapping repositories. Merged (PR #251) |
-| 9 | Naming proposal for `legacy-`/`unified-`/`canonical-` files | Merged (PR #252), waiting for Ahmed |
+| 9 | Rename `legacy-`/`unified-`/`canonical-` files | Done |
 | 10a | Break the remaining cycles: `advertising-store` (platform: canonical ad writers, projections, account scope, metric support, evidence types); provider controllers call manual sync through `ad-connections/provider-sync-port`; the provider registry moves to `analytics/provider-evidence`; `shopify-development-store` moves into `shopify`; `analytics.schema` moves to `analytics-core/schema`. Merged (PR #253) |
 | 10b | Every cross-module import goes through the module's `index.ts` (167 files rewritten, 29 modules have an index); layer assignments updated (`demo` is platform, `business-knowledge` is interfaces); all rules are errors and CI enforces them. | This PR |
 
@@ -67,7 +67,7 @@ Before: advertising -> analytics (8 imports), advertising -> intelligence (1), i
 After: one edge goes the wrong way, `advertising/provider/advertising.provider.ts` -> `analytics/core/analytics.workspace.ts`.
 The Meta evidence provider class sits inside the advertising provider registry and reads through the analytics workspace.
 The fix is to invert the registry (each provider module registers itself from the composition root), which belongs with the provider modules in steps 6 and 7.
-`IntelligenceContextReadRepository` lives in `analytics-core/read/` now; its name still says "Intelligence" and is cleaned up in step 9.
+`IntelligenceContextReadRepository` lives in `analytics-core/read/` now.
 
 ### Step 5: pixel / conversion-delivery / shopify
 
@@ -93,47 +93,26 @@ Every file below is one class or one list whose parts call each other or are moc
 | `intelligence/core/intelligence.repository.ts` | 638 | One repository. Rebuilt by the Findings registry (03.2). |
 | `intelligence/rules/intelligence.rules.ts` | 632 | The rule list. Rebuilt by the Findings registry (03.2). |
 | `shopify/read/shopify-read.repository.ts` | 630 | One read repository. |
-| `analytics/core/canonical-analytics.repository.ts` | 621 | One repository; step 9 decides its name and fate. |
+| `analytics/core/analytics.repository.ts` | 621 | One repository (formerly `canonical-analytics`). |
 | `intelligence/core/intelligence.service.ts` | 615 | Helpers already extracted; the rest is one orchestrating class. |
 | `analytics-core/commerce/commerce-analytics.service.ts` | 612 | One service. |
 | `shopify/shopify.service.ts` | 608 | One service. |
 | `mcp/tools/mcp-tools.ts` | 605 | The tool list. Renamed in 10.1. |
 | `pixel/attribution/pixel-attribution.repository.ts` | 604 | One repository. |
 
-## Step 9: `legacy-` / `unified-` / `canonical-` names (needs Ahmed's decision)
+## Step 9: `legacy-` / `unified-` / `canonical-` names (done)
 
-Finding: none of these files is dead. Every one is imported by running code. The "pairs" are layers, not duplicates: the `canonical-` file wraps or extends the plain one (it reads the canonical `Advertising*` tables where the plain one reads the Meta-native tables), and the `unified-` files are the provider-neutral version of the same read. So there is nothing to delete today. What is left is naming, plus one real question.
+Decision (Ahmed, 2026-12-05): keep the Meta-native read path as a rollback until the `canonical-finance-read` flag has run clean for everyone, so the plain twins get a `meta-` prefix and the `canonical-` files lose theirs. Removing the Meta-native readers is a separate step after that.
 
-**The question.** Is the Meta-native read path (the plain files in the second table) still wanted as a rollback, as `docs/PROVIDER_CAPABILITY_GAPS.md` says ("ingestion may retain native provider tables for rollback")? If yes, the plain files get a `meta-` prefix and the `canonical-` files lose theirs. If no, the native readers are removed once the `canonical-finance-read` flag is on for everyone.
+What changed (files only; class and function names are unchanged):
 
-**Files with no plain twin (rename only; I would drop the prefix):**
+- Plain twins of the canonical readers: `analytics-core/read/analytics.repository.ts`, `analytics-core/creative-retention/creative-video-retention.service.ts` and `intelligence/core/intelligence.repository.ts` are now `meta-*`. Their `canonical-` partners took the plain names (`analytics/core/analytics.repository.ts`, `creative-video-retention.service.ts`, `intelligence/read/intelligence.repository.ts`).
+- `canonical-paid-media.read.*` is now `paid-media.read.*`.
+- Every `unified-*` file dropped the prefix, for example `advertising/read/advertising.service.ts`, `intelligence/product-ads/product-ads.service.ts` and `intelligence/recommendations/decision.service.ts`. `unified-analytics.controller.ts` became `product-ads-analytics.controller.ts` because it serves the Product x Ads and decision endpoints.
+- Matching test files were renamed the same way.
+- The two `legacy-` files stay, marked `@deprecated`, with removal tracked in AHM-240.
 
-| Today | Proposed |
-| --- | --- |
-| `advertising/read/unified-advertising.service.ts` | `advertising/read/advertising.service.ts` |
-| `advertising/read/unified-advertising.repository.ts` | `advertising/read/advertising.repository.ts` |
-| `advertising/read/unified-advertising.schema.ts` | `advertising/read/advertising.schema.ts` |
-| `advertising/read/unified-advertising-intelligence.service.ts` | `advertising/read/advertising-intelligence.service.ts` |
-| `advertising/scope/unified-advertising-scope.service.ts` | `advertising/scope/advertising-scope.service.ts` |
-| `advertising/paid-entity/unified-paid-entity.{repository,service}.ts` | `paid-entity.{repository,service}.ts` |
-| `advertising/read/canonical-paid-media.read.service.ts` | `paid-media.read.service.ts` |
-| `analytics/core/unified-analytics.controller.ts` | `analytics/core/product-ads-analytics.controller.ts` (it serves the Product x Ads and decision endpoints) |
-| `intelligence/data-quality/unified-data-quality.service.ts` | `data-quality.service.ts` |
-| `intelligence/recommendations/unified-decision.service.ts` | `decision.service.ts` |
-| `intelligence/recommendations/unified-recommendation-occurrence-scope.ts` | `recommendation-occurrence-scope.ts` |
-| `intelligence/product-ads/unified-product-ads*.ts` (service, repository, helpers, queries, intelligence service) | `product-ads.*` |
-
-**Layered pairs (depends on the question above):**
-
-| Canonical file | Plain twin | Both live? |
-| --- | --- | --- |
-| `analytics/core/canonical-analytics.repository.ts` | `analytics-core/read/analytics.repository.ts` | yes, workspaces choose between them |
-| `analytics-core/creative-retention/canonical-creative-video-retention.service.ts` | `creative-video-retention.service.ts` | yes, the canonical one extends the plain one |
-| `intelligence/read/canonical-intelligence.repository.ts` | `intelligence/core/intelligence.repository.ts` | yes, runtime wires the canonical one over the plain one |
-
-**`legacy-` files (both live, both Product x Ads compatibility):** `analytics/product-ads/legacy-ad-evidence.ts` (used by the analytics workspace) and `legacy-product-ads-compatibility.repository.ts` (used by the Product Ads workspace). I would mark both `@deprecated` and open an issue to remove them once the legacy Product Ads endpoints are retired; the issue number goes in the comment.
-
-I am not renaming any of these until you answer, because a rename is a large mechanical diff and the layered pairs need the decision above.
+Later: delete the `meta-*` readers once `canonical-finance-read` is on for all stores and the rollback is no longer wanted.
 
 ### After step 10a
 
