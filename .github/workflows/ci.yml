@@ -88,6 +88,9 @@ jobs:
           END $$;
           SQL
 
+      - name: Report module dependencies (report-only until AHM-239 finishes)
+        run: npm run deps:check
+
       - name: Verify migration drift
         run: npm run prisma:migrate:check
 

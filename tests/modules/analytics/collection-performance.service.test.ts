@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CommerceAnalyticsService } from '../../../src/modules/analytics/commerce-analytics.service.js';
 import type { AnalyticsRepository } from '../../../src/modules/analytics/analytics.repository.js';
-import { resolveAnalyticsWindows } from '../../../src/modules/analytics/analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../../src/lib/store-dates.js';
 const store = { id: 'store-a', currencyCode: 'USD', ianaTimezone: 'Africa/Cairo' } as never;
 const windows = resolveAnalyticsWindows({ days: 1, from: '2026-10-12', to: '2026-10-12' }, 'Africa/Cairo');
 function line(id: string, date: string, amount: number, currency = 'USD') {

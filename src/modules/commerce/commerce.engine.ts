@@ -3,7 +3,7 @@ import {
   completedWindow,
   dateWindow,
   storeDate,
-} from '../intelligence/intelligence.dates.js';
+} from '../../lib/store-dates.js';
 
 export type MoneyMetrics = {
   gross: number;

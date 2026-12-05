@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 
 export type DashboardTopProduct = {
   product: { id: string; title: string };

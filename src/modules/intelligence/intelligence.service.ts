@@ -14,7 +14,7 @@ import { IntelligenceAttributionHealthReadRepository } from './intelligence-attr
 import { IntelligenceCommerceHealthReadRepository } from './intelligence-commerce-health.read.repository.js';
 import { IntelligenceCommerceReadRepository } from './intelligence-commerce.read.repository.js';
 import { IntelligenceContextReadRepository } from './intelligence-context.read.repository.js';
-import { completedWindow } from './intelligence.dates.js';
+import { completedWindow } from '../../lib/store-dates.js';
 import {
   buildCampaignEvidence,
   buildCreativeEvidence,

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
-import { addDateDays, startOfStoreDate, storeDate } from '../intelligence/intelligence.dates.js';
+import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
 import { seedDemoSessions, type DemoSessionPurchase } from './demo.sessions.js';
 

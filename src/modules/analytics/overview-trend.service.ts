@@ -1,4 +1,4 @@
-import { storeDate } from '../intelligence/intelligence.dates.js';
+import { storeDate } from '../../lib/store-dates.js';
 import type { AdvertisingAnalyticsRepository } from './advertising-analytics.repository.js';
 import { aggregateMeta, aggregateOrders, orderDate } from './analytics.metrics.js';
 import type { AnalyticsRepository } from './analytics.repository.js';

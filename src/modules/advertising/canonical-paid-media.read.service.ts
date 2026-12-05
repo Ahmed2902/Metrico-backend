@@ -1,7 +1,7 @@
 import type { AdvertisingGroupKind, AdvertisingProvider, Prisma } from '../../generated/prisma/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { prisma } from '../../lib/prisma.js';
-import { resolveAnalyticsWindows } from '../analytics/analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 
 export type CanonicalPaidMediaLevel = 'CAMPAIGN' | 'GROUP' | 'AD';
 

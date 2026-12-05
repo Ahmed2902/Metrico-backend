@@ -1,6 +1,6 @@
 import { lineAdjustment } from '../shopify/order/order-adjustments.js';
 import { AppError } from '../../errors/app-error.js';
-import { storeDate } from '../intelligence/intelligence.dates.js';
+import { storeDate } from '../../lib/store-dates.js';
 import {
   aggregateOrders,
   aggregateProducts,

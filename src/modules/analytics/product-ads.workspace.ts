@@ -1,6 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
 import { UnifiedAdvertisingRepository } from '../advertising/unified-advertising.repository.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { metricChanges, percentChange, type MetaMetrics, type ProductMetrics } from './analytics.metrics.js';
 import { AnalyticsRepository } from './analytics.repository.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from './analytics.schema.js';

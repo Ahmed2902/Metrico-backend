@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../../../errors/app-error.js';
-import { resolveAnalyticsWindows } from '../../analytics/analytics.dates.js';
+import { resolveAnalyticsWindows, dateWindow, storeDate } from '../../../lib/store-dates.js';
 import { metricChanges } from '../../analytics/analytics.metrics.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics/analytics.schema.js';
-import { dateWindow, storeDate } from '../../intelligence/intelligence.dates.js';
 import {
   PixelBehaviorRepository,
   type BehaviorDailyInput,

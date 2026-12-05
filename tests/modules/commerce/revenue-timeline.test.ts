@@ -4,7 +4,7 @@ import {
   type OrderFactsInput,
 } from '../../../src/modules/commerce/order-facts.js';
 import { buildRevenueTimelines } from '../../../src/modules/commerce/revenue-timeline.js';
-import { storeDate } from '../../../src/modules/intelligence/intelligence.dates.js';
+import { storeDate } from '../../../src/lib/store-dates.js';
 
 const tz = 'Africa/Cairo';
 const mk = (

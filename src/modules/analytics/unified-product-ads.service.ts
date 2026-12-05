@@ -17,7 +17,7 @@ import type {
 import { IntelligenceCommerceReadRepository } from '../intelligence/intelligence-commerce.read.repository.js';
 import { IntelligenceContextReadRepository } from '../intelligence/intelligence-context.read.repository.js';
 import { IntelligenceStorefrontReadRepository } from '../intelligence/intelligence-storefront.read.repository.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { percentChange } from './analytics.metrics.js';
 import { CommerceAnalyticsReadRepository } from './commerce-analytics.read.repository.js';
 import { pagination } from './analytics.shared.js';
