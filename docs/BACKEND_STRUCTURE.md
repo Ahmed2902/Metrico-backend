@@ -47,7 +47,8 @@ After step 4b: 92 deep cross-module imports, 12 imports to a higher layer, 11 mo
 | 4a | `advertising`: folders `read/`, `write/`, `projection/`, `paid-entity/`, `scope/`, `provider/`, `reconciliation/`, and `index.ts`. Merged (PR #247) |
 | 4b | Lower the shared read models so `advertising`, `intelligence` and `analytics` no longer form a cycle: new domain module `analytics-core` (metrics, shared helpers, analytics repository, commerce analytics, creative video retention, store context reader); Product x Ads unified service and repository move to `intelligence/product-ads/`. Merged (PR #248) |
 | 5 | `tracking-core` (new platform module: acquisition rules, pixel privacy and types, purchase policy, checkout proof, cart receipt signing, pixel source invalidation) so `shopify` and `meta` no longer import `pixel` or `conversion-delivery`; `conversion-delivery` folders `delivery/`, `routing/`, `signals/`, `setup/`, `providers/`; `pixel/health/`. Merged (PR #249) |
-| 6 | `mcp`: folders `oauth/`, `middleware/`, `protocol/`, `tools/`. `google-ads`: folders `mapping/`, `sync/`, `evidence/`, `shared/`; both get an `index.ts`. | This PR |
+| 6 | `mcp`: folders `oauth/`, `middleware/`, `protocol/`, `tools/`. `google-ads`: folders `mapping/`, `sync/`, `evidence/`, `shared/`; both get an `index.ts`. Merged (PR #250) |
+| 7 and 8 | Split by responsibility: `meta-mapping.resolver` into `resolver/` (index, catalog, ad); pure helper blocks extracted from `pixel-attribution`, `pixel-behavior`, `pixel-journey`, `unified-product-ads`, `intelligence` services and the Product x Ads and Meta collection mapping repositories. | This PR |
 
 Note on `index.ts` while the cycle exists: `src/modules/intelligence/index.ts` lists the public surface,
 but other modules still import the deep paths. Importing the barrel from inside the 10-module cycle makes
@@ -73,3 +74,25 @@ The cart receipt signing and verification moved out of `conversion-delivery/sign
 
 After step 5: 92 deep cross-module imports, 9 imports to a higher layer, two cycles left:
 `billing` <-> `shopify`, and one group of eight (advertising, analytics, conversion-delivery, google-ads, intelligence, meta, pixel, tiktok).
+
+## Files over about 600 lines
+
+Every file below is one class or one list whose parts call each other or are mocked by name in tests. Splitting them needs a seam first, so each waits for the work that rewrites it.
+
+| File | Lines | Why it stays whole for now |
+| --- | --- | --- |
+| `conversion-delivery/delivery/conversion-delivery.repository.ts` | 989 | One repository; methods call each other and tests spy on them. Split with the conversion-delivery rework. |
+| `google-ads/google-ads.service.ts` | 818 | One sync service; phases share state. Split with the Google Ads work. |
+| `analytics-core/read/analytics.repository.ts` | 703 | One read repository, used through its class by many callers. |
+| `billing/billing.service.ts` | 664 | One service; entitlement checks call each other. |
+| `demo/demo.fixture.ts` | 654 | Fixture data, no logic. Replaced by the frontend demo-data work. |
+| `meta/mapping/meta-mapping.repository.ts` | 651 | One repository; tests spy on its methods. |
+| `intelligence/core/intelligence.repository.ts` | 638 | One repository. Rebuilt by the Findings registry (03.2). |
+| `intelligence/rules/intelligence.rules.ts` | 632 | The rule list. Rebuilt by the Findings registry (03.2). |
+| `shopify/read/shopify-read.repository.ts` | 630 | One read repository. |
+| `analytics/core/canonical-analytics.repository.ts` | 621 | One repository; step 9 decides its name and fate. |
+| `intelligence/core/intelligence.service.ts` | 615 | Helpers already extracted; the rest is one orchestrating class. |
+| `analytics-core/commerce/commerce-analytics.service.ts` | 612 | One service. |
+| `shopify/shopify.service.ts` | 608 | One service. |
+| `mcp/tools/mcp-tools.ts` | 605 | The tool list. Renamed in 10.1. |
+| `pixel/attribution/pixel-attribution.repository.ts` | 604 | One repository. |

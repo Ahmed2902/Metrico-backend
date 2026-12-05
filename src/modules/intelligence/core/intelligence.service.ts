@@ -1,13 +1,7 @@
 import { CreativeVideoRetentionService } from '../../analytics-core/creative-retention/creative-video-retention.service.js';
 import { AppError } from '../../../errors/app-error.js';
 import { providerFirstPartyPurchaseGapRule } from '../rules/attribution-intelligence.rules.js';
-import {
-  discountDependencyDeteriorationRule,
-  inventoryRunwayRiskRule,
-  mappingCoverageDegradedRule,
-  refundRateDeteriorationRule,
-  returningCustomerDeteriorationRule,
-} from '../rules/commerce-intelligence.rules.js';
+import { discountDependencyDeteriorationRule, inventoryRunwayRiskRule, mappingCoverageDegradedRule, refundRateDeteriorationRule, returningCustomerDeteriorationRule } from '../rules/commerce-intelligence.rules.js';
 import { videoRetentionDeteriorationRule } from '../rules/creative-retention-intelligence.rules.js';
 import { IntelligenceAdSetReadRepository } from '../read/intelligence-adset.read.repository.js';
 import { IntelligenceAttributionHealthReadRepository } from '../read/intelligence-attribution-health.read.repository.js';
@@ -15,98 +9,18 @@ import { IntelligenceCommerceHealthReadRepository } from '../read/intelligence-c
 import { IntelligenceCommerceReadRepository } from '../read/intelligence-commerce.read.repository.js';
 import { IntelligenceContextReadRepository } from '../../analytics-core/read/intelligence-context.read.repository.js';
 import { completedWindow } from '../../../lib/store-dates.js';
-import {
-  buildCampaignEvidence,
-  buildCreativeEvidence,
-  buildProductEvidenceFromAggregates,
-} from '../metrics/intelligence.metrics.js';
+import { buildCampaignEvidence, buildCreativeEvidence, buildProductEvidenceFromAggregates } from '../metrics/intelligence.metrics.js';
 import { IntelligenceRepository } from './intelligence.repository.js';
 import { IntelligenceSharedExposureReadRepository } from '../read/intelligence-shared-exposure.read.repository.js';
 import { IntelligenceStorefrontReadRepository } from '../read/intelligence-storefront.read.repository.js';
-import {
-  campaignEfficiencyRule,
-  creativeFatigueRule,
-  inventorySpendConflictRule,
-  marginTrapRule,
-  paidCommerceMismatchRule,
-  sharedExposureInventoryRule,
-  underexposedProductRule,
-} from '../rules/intelligence.rules.js';
+import { campaignEfficiencyRule, creativeFatigueRule, inventorySpendConflictRule, marginTrapRule, paidCommerceMismatchRule, sharedExposureInventoryRule, underexposedProductRule } from '../rules/intelligence.rules.js';
 import { buildAdEvidence } from '../metrics/paid-entity-intelligence.metrics.js';
-import {
-  adEfficiencyDeteriorationRule,
-  adSetEfficiencyDeteriorationRule,
-} from '../rules/paid-entity-intelligence.rules.js';
+import { adEfficiencyDeteriorationRule, adSetEfficiencyDeteriorationRule } from '../rules/paid-entity-intelligence.rules.js';
 import { buildSharedExposureEvidenceFromAggregates } from '../metrics/shared-exposure.metrics.js';
 import { buildStorefrontBehaviorEvidence } from '../metrics/storefront-intelligence.metrics.js';
-import {
-  cartAbandonmentDeteriorationRule,
-  checkoutAbandonmentDeteriorationRule,
-  landingPageQualityDeteriorationRule,
-  productConversionDeteriorationRule,
-  storefrontConversionDeteriorationRule,
-  viewToCartDeteriorationRule,
-} from '../rules/storefront-intelligence.rules.js';
-import type {
-  CommerceHealthEvidence,
-  DataQualityEvidence,
-  RecommendationDraft,
-  RecommendationLimitation,
-} from '../intelligence.types.js';
-
-const DECISION_WINDOW_DAYS = 7;
-const PRODUCT_WINDOW_DAYS = 28;
-const STALE_SYNC_HOURS = 48;
-const MIN_MAPPING_COVERAGE = 0.6;
-const MIN_COST_COVERAGE = 0.8;
-
-function ageHours(value: Date | null | undefined, now: Date): number | null {
-  if (!value) return null;
-  return Math.max(0, (now.getTime() - value.getTime()) / 3_600_000);
-}
-
-function priority(recommendation: RecommendationDraft): number {
-  return recommendation.impactScore * recommendation.confidenceScore * recommendation.urgencyScore;
-}
-
-function evidenceQuality(confidenceScore: number, limitations: RecommendationLimitation[]) {
-  const severe = limitations.some((limitation) =>
-    [
-      'MAPPING_COVERAGE_VERY_LOW',
-      'META_ACCOUNTS_NOT_SELECTED',
-      'META_CONNECTION_BLOCKED',
-      'META_INSIGHTS_MISSING',
-      'META_SYNC_STALE',
-      'SHOPIFY_CONNECTION_BLOCKED',
-      'PIXEL_BEHAVIOR_MISSING',
-      'PIXEL_ROLLUP_ERROR',
-    ].includes(limitation.code),
-  );
-  if (!severe && confidenceScore >= 0.82) return 'HIGH' as const;
-  if (confidenceScore >= 0.58) return 'MEDIUM' as const;
-  return 'LOW' as const;
-}
-
-function bucketDate(value: string): Date {
-  return new Date(`${value}T00:00:00.000Z`);
-}
-
-function emptyCommerceHealth(): CommerceHealthEvidence {
-  const metrics = () => ({
-    orders: 0,
-    orderValue: 0,
-    refunds: 0,
-    discounts: 0,
-    refundRate: null,
-    discountRate: null,
-    newOrders: 0,
-    returningOrders: 0,
-    unknownCustomerOrders: 0,
-    knownCustomerCoverage: null,
-    returningOrderShare: null,
-  });
-  return { current: metrics(), comparison: metrics() };
-}
+import { cartAbandonmentDeteriorationRule, checkoutAbandonmentDeteriorationRule, landingPageQualityDeteriorationRule, productConversionDeteriorationRule, storefrontConversionDeteriorationRule, viewToCartDeteriorationRule } from '../rules/storefront-intelligence.rules.js';
+import type { DataQualityEvidence, RecommendationDraft, RecommendationLimitation } from '../intelligence.types.js';
+import { DECISION_WINDOW_DAYS, MIN_COST_COVERAGE, MIN_MAPPING_COVERAGE, PRODUCT_WINDOW_DAYS, STALE_SYNC_HOURS, ageHours, bucketDate, emptyCommerceHealth, evidenceQuality, priority } from './intelligence.helpers.js';
 
 export class IntelligenceService {
   constructor(
