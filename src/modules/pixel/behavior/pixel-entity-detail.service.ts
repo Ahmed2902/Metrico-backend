@@ -1,5 +1,4 @@
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import { metricChanges } from '../../analytics-core/index.js';
 import type { AnalyticsRangeQuery } from '../../analytics-core/index.js';
@@ -163,18 +162,12 @@ export class PixelEntityDetailService {
     if (!context) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const windows = resolveAnalyticsWindows(query, context.ianaTimezone, now);
     const uniqueIds = [...new Set(entityIds)];
-    const rows = await prisma.storefrontBehaviorDaily.findMany({
-      where: {
-        storeId,
-        dimension,
-        bucketDate: {
-          gte: bucketDate(windows.comparison.fromDate),
-          lte: bucketDate(windows.current.toDate),
-        },
-        ...(dimension === 'PRODUCT'
-          ? { productId: { in: uniqueIds } }
-          : { collectionId: { in: uniqueIds } }),
-      },
+    const rows = await this.repository.findEntityDailyRows({
+      storeId,
+      dimension,
+      entityIds: uniqueIds,
+      from: bucketDate(windows.comparison.fromDate),
+      to: bucketDate(windows.current.toDate),
     });
     const currentFrom = bucketDate(windows.current.fromDate).getTime();
     const maps = new Map<string, { current: Accumulator; comparison: Accumulator }>();
@@ -204,34 +197,13 @@ export class PixelEntityDetailService {
     const context = await this.repository.getStoreContext(storeId);
     if (!context) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const windows = resolveAnalyticsWindows(query, context.ianaTimezone, now);
-    const sessionWhere = {
+    const rows = await this.repository.findEntitySessionSources({
       storeId,
-      startedAt: { gte: windows.current.instantFrom, lte: windows.current.instantTo },
-    };
-
-    const rows = dimension === 'PRODUCT'
-      ? await prisma.storefrontSessionProduct.findMany({
-          where: { productId: entityId, session: sessionWhere },
-          select: {
-            session: {
-              select: {
-                id: true,
-                touches: { orderBy: { ordinal: 'asc' as const }, take: 1, select: { source: true } },
-              },
-            },
-          },
-        })
-      : await prisma.storefrontSessionCollection.findMany({
-          where: { collectionId: entityId, session: sessionWhere },
-          select: {
-            session: {
-              select: {
-                id: true,
-                touches: { orderBy: { ordinal: 'asc' as const }, take: 1, select: { source: true } },
-              },
-            },
-          },
-        });
+      dimension,
+      entityId,
+      from: windows.current.instantFrom,
+      to: windows.current.instantTo,
+    });
 
     const bySession = new Map<string, string>();
     for (const row of rows) bySession.set(row.session.id, row.session.touches[0]?.source ?? 'UNKNOWN');

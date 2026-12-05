@@ -71,8 +71,13 @@ describe('Google Ads bounded bulk persistence contract', () => {
     expect(source).not.toContain('advertisingWriteRepository.upsertAd(tx');
     expect(source).not.toContain('advertisingWriteRepository.upsertCreative(tx');
     expect(source).not.toContain('advertisingWriteRepository.upsertDailyMetric(tx');
-    expect(source).toContain('tx.advertisingAd.updateMany');
-    expect(source).toContain('tx.advertisingCreative.updateMany');
+    expect(source).toContain('softDeleteUnseenHierarchy(tx');
+    const repository = readFileSync(
+      join(process.cwd(), 'src/modules/google-ads/google-ads.repository.ts'),
+      'utf8',
+    );
+    expect(repository).toContain('tx.advertisingAd.updateMany');
+    expect(repository).toContain('tx.advertisingCreative.updateMany');
   });
 });
 

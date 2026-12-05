@@ -44,6 +44,55 @@ export interface BehaviorDirtySession {
 }
 
 export class PixelBehaviorRepository {
+  findEntityDailyRows(input: {
+    storeId: string;
+    dimension: 'PRODUCT' | 'COLLECTION';
+    entityIds: string[];
+    from: Date;
+    to: Date;
+  }) {
+    return prisma.storefrontBehaviorDaily.findMany({
+      where: {
+        storeId: input.storeId,
+        dimension: input.dimension,
+        bucketDate: { gte: input.from, lte: input.to },
+        ...(input.dimension === 'PRODUCT'
+          ? { productId: { in: input.entityIds } }
+          : { collectionId: { in: input.entityIds } }),
+      },
+    });
+  }
+
+  findEntitySessionSources(input: {
+    storeId: string;
+    dimension: 'PRODUCT' | 'COLLECTION';
+    entityId: string;
+    from: Date;
+    to: Date;
+  }) {
+    const sessionWhere = {
+      storeId: input.storeId,
+      startedAt: { gte: input.from, lte: input.to },
+    };
+    const select = {
+      session: {
+        select: {
+          id: true,
+          touches: { orderBy: { ordinal: 'asc' as const }, take: 1, select: { source: true } },
+        },
+      },
+    };
+    return input.dimension === 'PRODUCT'
+      ? prisma.storefrontSessionProduct.findMany({
+          where: { productId: input.entityId, session: sessionWhere },
+          select,
+        })
+      : prisma.storefrontSessionCollection.findMany({
+          where: { collectionId: input.entityId, session: sessionWhere },
+          select,
+        });
+  }
+
   getStoreContext(storeId: string) {
     return prisma.store.findUnique({
       where: { id: storeId },

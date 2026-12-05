@@ -153,4 +153,4 @@ Notes for future work:
 
 ### Data access only in repositories (ratchet)
 
-12 `*.service.ts` files still import the Prisma client directly (about 110 call sites). ESLint now bans `lib/prisma` imports in every service file except those 12, which are listed in `eslint.config.js`. The list only shrinks: moving a service's queries into a repository removes it from the list in the same PR.
+6 `*.service.ts` files still import the Prisma client directly (about 70 call sites). ESLint now bans `lib/prisma` imports in every service file except those 6, which are listed in `eslint.config.js`. The list only shrinks: moving a service's queries into a repository removes it from the list in the same PR.

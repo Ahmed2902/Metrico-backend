@@ -1,17 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import { billingService } from '../../billing/index.js';
 import { verifyShopifyDevelopmentStore } from '../../shopify/index.js';
 import { encryptSecret } from '../../integrations/index.js';
 import { ConversionDeliveryRepository } from '../delivery/conversion-delivery.repository.js';
 import { storefrontEventKey } from '../delivery/funnel.repository.js';
+import { purchaseTestRepository } from './purchase-test.repository.js';
 
 export async function requireDevelopmentStore(storeId: string) {
-  const store = await prisma.store.findUnique({
-    where: { id: storeId },
-    select: { shopifyShopId: true },
-  });
+  const store = await purchaseTestRepository.findStoreShopId(storeId);
   if (!store || !(await verifyShopifyDevelopmentStore(storeId, store.shopifyShopId)))
     throw new AppError(
       'Checkout tests are available only on verified Shopify development stores.',
@@ -22,24 +19,10 @@ export async function requireDevelopmentStore(storeId: string) {
 
 export async function listPurchaseTestOrders(storeId: string) {
   await requireDevelopmentStore(storeId);
-  const orders = await prisma.order.findMany({
-    where: {
-      storeId,
-      isTest: true,
-      cancelledAt: null,
-      shopifyCreatedAt: { gte: new Date(Date.now() - 7 * 86400_000) },
-    },
-    select: {
-      id: true,
-      name: true,
-      shopifyCreatedAt: true,
-      processedAt: true,
-      currentTotalAmount: true,
-      currencyCode: true,
-    },
-    orderBy: { shopifyCreatedAt: 'desc' },
-    take: 20,
-  });
+  const orders = await purchaseTestRepository.listRecentTestOrders(
+    storeId,
+    new Date(Date.now() - 7 * 86400_000),
+  );
   return orders.map(({ processedAt, ...order }) => ({
     ...order,
     purchaseEventAt: processedAt ?? order.shopifyCreatedAt,
@@ -68,10 +51,7 @@ export async function queuePurchaseTest(
       400,
       'TRACKING_TEST_CODE_REQUIRED',
     );
-  const order = await prisma.order.findFirst({
-    where: { id: orderId, storeId, isTest: true, cancelledAt: null },
-    select: { id: true },
-  });
+  const order = await purchaseTestRepository.findTestOrder(storeId, orderId);
   if (!order)
     throw new AppError(
       'Select a test-payment order from this store.',
@@ -125,49 +105,12 @@ export async function queuePurchaseTest(
     testCodeCiphertext: testEventCode ? encryptSecret(testEventCode) : null,
     testExpiresAt: new Date(Date.now() + 60 * 60_000),
   });
-  const delivery = await prisma.conversionDelivery.findUnique({
-    where: {
-      destinationId_sourceOrderId_eventName: {
-        destinationId,
-        sourceOrderId: orderId,
-        eventName: 'PURCHASE',
-      },
-    },
-    select: {
-      id: true,
-      eventKey: true,
-      status: true,
-      reasonCode: true,
-      eventAt: true,
-      deliveredAt: true,
-      matchCoverage: true,
-      shopifyOrderId: true,
-      value: true,
-      currencyCode: true,
-    },
-  });
+  const delivery = await purchaseTestRepository.findQueuedPurchaseTest(destinationId, orderId);
   return { ...delivery, provider, testOnly: true, googleValidationOnly: provider === 'GOOGLE_ADS' };
 }
 
 export async function purchaseTestResult(storeId: string, id: string) {
-  const row = await prisma.conversionDelivery.findFirst({
-    where: { id, storeId, isTestDelivery: true },
-    select: {
-      id: true,
-      eventKey: true,
-      provider: true,
-      status: true,
-      reasonCode: true,
-      lastError: true,
-      providerRequestId: true,
-      deliveredAt: true,
-      eventAt: true,
-      matchCoverage: true,
-      shopifyOrderId: true,
-      value: true,
-      currencyCode: true,
-    },
-  });
+  const row = await purchaseTestRepository.findTestDelivery(storeId, id);
   if (!row) throw new AppError('Checkout test not found.', 404, 'TRACKING_TEST_NOT_FOUND');
   return { ...row, testOnly: true, googleValidationOnly: row.provider === 'GOOGLE_ADS' };
 }
