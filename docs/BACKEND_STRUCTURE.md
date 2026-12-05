@@ -45,7 +45,8 @@ After step 4b: 92 deep cross-module imports, 12 imports to a higher layer, 11 mo
 | 2 | `intelligence`: folders `core/`, `rules/`, `metrics/`, `read/`, `recommendations/`, `data-quality/`, `inventory-planning/`, and `index.ts` | Merged (PR #245) |
 | 3 | `analytics`: folders `core/`, `dashboard/`, `advertising-analytics/`, `ad-exposure/`, `commerce/`, `product-ads/`, `collections/`, `creative-retention/`, `product-leaderboard/`, `reports/`, `tiktok-monitor/`, and `index.ts` | Merged (PR #246) |
 | 4a | `advertising`: folders `read/`, `write/`, `projection/`, `paid-entity/`, `scope/`, `provider/`, `reconciliation/`, and `index.ts`. Merged (PR #247) |
-| 4b | Lower the shared read models so `advertising`, `intelligence` and `analytics` no longer form a cycle: new domain module `analytics-core` (metrics, shared helpers, analytics repository, commerce analytics, creative video retention, store context reader); Product x Ads unified service and repository move to `intelligence/product-ads/`. | This PR |
+| 4b | Lower the shared read models so `advertising`, `intelligence` and `analytics` no longer form a cycle: new domain module `analytics-core` (metrics, shared helpers, analytics repository, commerce analytics, creative video retention, store context reader); Product x Ads unified service and repository move to `intelligence/product-ads/`. Merged (PR #248) |
+| 5 | `tracking-core` (new platform module: acquisition rules, pixel privacy and types, purchase policy, checkout proof, cart receipt signing, pixel source invalidation) so `shopify` and `meta` no longer import `pixel` or `conversion-delivery`; `conversion-delivery` folders `delivery/`, `routing/`, `signals/`, `setup/`, `providers/`; `pixel/health/`. | This PR |
 
 Note on `index.ts` while the cycle exists: `src/modules/intelligence/index.ts` lists the public surface,
 but other modules still import the deep paths. Importing the barrel from inside the 10-module cycle makes
@@ -62,3 +63,12 @@ After: one edge goes the wrong way, `advertising/provider/advertising.provider.t
 The Meta evidence provider class sits inside the advertising provider registry and reads through the analytics workspace.
 The fix is to invert the registry (each provider module registers itself from the composition root), which belongs with the provider modules in steps 6 and 7.
 `IntelligenceContextReadRepository` lives in `analytics-core/read/` now; its name still says "Intelligence" and is cleaned up in step 9.
+
+### Step 5: pixel / conversion-delivery / shopify
+
+The `pixel` <-> `conversion-delivery` cycle is gone. `conversion-delivery` no longer imports `pixel`; `pixel` imports `conversion-delivery` (browser signals, cart recovery) in one direction.
+`shopify` and `meta` no longer import `pixel` or `conversion-delivery`; they import `tracking-core`, which sits in the platform layer and imports only `lib` and generated Prisma types.
+The cart receipt signing and verification moved out of `conversion-delivery/signals/cart-recovery.ts` into `tracking-core/policy/cart-receipt.ts` (code unchanged); `cart-recovery.ts` keeps the recovery schema and the authorisation query.
+
+After step 5: 92 deep cross-module imports, 9 imports to a higher layer, two cycles left:
+`billing` <-> `shopify`, and one group of eight (advertising, analytics, conversion-delivery, google-ads, intelligence, meta, pixel, tiktok).

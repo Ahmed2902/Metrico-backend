@@ -1,6 +1,6 @@
-import { classifyAcquisition } from '../acquisition.js';
+import { classifyAcquisition } from '../../tracking-core/attribution/acquisition.js';
 import { AppError } from '../../../errors/app-error.js';
-import type { StorefrontJourneySource } from '../pixel.types.js';
+import type { StorefrontJourneySource } from '../../tracking-core/privacy/pixel.types.js';
 import {
   PixelJourneyRepository,
   type SessionCollectionInput,

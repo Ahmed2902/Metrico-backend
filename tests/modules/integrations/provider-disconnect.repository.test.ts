@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { disconnectAdvertisingProvider } from '../../../src/modules/integrations/provider-disconnect.service.js';
-import { ConversionDeliveryRepository } from '../../../src/modules/conversion-delivery/conversion-delivery.repository.js';
+import { ConversionDeliveryRepository } from '../../../src/modules/conversion-delivery/delivery/conversion-delivery.repository.js';
 import { MetaRepository } from '../../../src/modules/meta/meta.repository.js';
 import { TikTokRepository } from '../../../src/modules/tiktok/tiktok.repository.js';
 import { PixelRepository } from '../../../src/modules/pixel/pixel.repository.js';

@@ -227,8 +227,8 @@ describe('TikTok tracking setup', () => {
   });
 });
 
-import { extractStorefrontAttribution } from '../../../src/modules/pixel/pixel.privacy.js';
-import { summarizeRouting } from '../../../src/modules/conversion-delivery/source-routing.js';
+import { extractStorefrontAttribution } from '../../../src/modules/tracking-core/privacy/pixel.privacy.js';
+import { summarizeRouting } from '../../../src/modules/conversion-delivery/routing/source-routing.js';
 it('captures numeric TikTok identifiers without UTM and keeps creative separate from ad', () => {
   const attribution = extractStorefrontAttribution(
     'https://shop.example/?metrico_tiktok_campaign_id=22&metrico_tiktok_adgroup_id=33&metrico_tiktok_ad_id=44&metrico_tiktok_creative_id=55',

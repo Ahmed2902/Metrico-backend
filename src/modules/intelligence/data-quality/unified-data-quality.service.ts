@@ -17,7 +17,7 @@ import {
 import {
   pixelHealthService,
   type PixelHealthService,
-} from '../../pixel/pixel-health.service.js';
+} from '../../pixel/health/pixel-health.service.js';
 import {
   intelligenceContextReadRepository,
   type IntelligenceContextReadRepository,

@@ -121,7 +121,7 @@ Rules the fixture catalogue covers name their fixtures; see `docs/FIXTURE_CATALO
 | ADS-11 | Not built, planned | AHM-193, AHM-194 |  |
 | ADS-12 | Not built, planned | AHM-194 | Stale-data suppression exists for dependent findings (SYNC-12); shared Ads read API must not hide Shopify results. |
 | ADS-13 | Not built, planned | AHM-194 |  |
-| ADS-14 | Partly built | AHM-193, AHM-235 | Pixel privacy and consent handling exist in src/modules/pixel/pixel.privacy.ts. |
+| ADS-14 | Partly built | AHM-193, AHM-235 | Pixel privacy and consent handling exist in src/modules/tracking-core/privacy/pixel.privacy.ts. |
 | ADS-15 | Done | - | AHM-170 (backend PR #239): per-provider metric support flags and docs/PROVIDER_CAPABILITY_GAPS.md. |
 | ADS-16 | Not built, planned | AHM-191 |  |
 | GEO-01 | Not built, planned | AHM-192 | Contract in docs/ADS_FX_GEO_DATA_CONTRACT.md. |

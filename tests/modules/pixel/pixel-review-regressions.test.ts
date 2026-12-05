@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { MetaAdsRepository } from '../../../src/modules/meta/ads/meta-ads.repository.js';
 import { PixelJourneyRepository } from '../../../src/modules/pixel/journey/pixel-journey.repository.js';
-import * as invalidation from '../../../src/modules/pixel/pixel-source-invalidation.js';
+import * as invalidation from '../../../src/modules/tracking-core/invalidation/pixel-source-invalidation.js';
 import { PixelRollupStateRepair } from '../../../src/modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { ShopifyCatalogRepository } from '../../../src/modules/shopify/catalog/shopify-catalog.repository.js';
 import { ShopifyWebhookRepository } from '../../../src/modules/shopify/webhook/shopify-webhook.repository.js';

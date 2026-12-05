@@ -1,9 +1,9 @@
-import { retryAfterMs } from '../delivery-policy.js';
+import { retryAfterMs } from '../routing/delivery-policy.js';
 import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
-import { metaCustomData } from '../conversion-content.js';
+import { metaCustomData } from '../delivery/conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
-import { metaUserData, sha256 } from '../matching.js';
+import { metaUserData, sha256 } from '../signals/matching.js';
 import { env } from '../../../config/env.js';
 import { prisma } from '../../../lib/prisma.js';
 import { decryptSecret } from '../../integrations/integration.utils.js';

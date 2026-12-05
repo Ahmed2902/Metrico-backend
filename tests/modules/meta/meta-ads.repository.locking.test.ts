@@ -24,7 +24,7 @@ vi.mock('../../../src/lib/prisma.js', () => ({
   prisma: { $transaction: transaction },
 }));
 
-vi.mock('../../../src/modules/pixel/pixel-source-invalidation.js', () => ({
+vi.mock('../../../src/modules/tracking-core/invalidation/pixel-source-invalidation.js', () => ({
   enqueueMetaHierarchyPixelRepairs: enqueueRepairs,
 }));
 

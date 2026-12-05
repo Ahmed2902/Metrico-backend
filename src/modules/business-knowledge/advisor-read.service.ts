@@ -34,7 +34,7 @@ import {
   type PixelBehaviorOverviewReadService,
 } from '../pixel/behavior/pixel-behavior-overview.read.service.js';
 import { pixelBehaviorService, type PixelBehaviorService } from '../pixel/behavior/pixel-behavior.service.js';
-import { pixelHealthService, type PixelHealthService } from '../pixel/pixel-health.service.js';
+import { pixelHealthService, type PixelHealthService } from '../pixel/health/pixel-health.service.js';
 import { businessKnowledgeService, type BusinessKnowledgeService } from './business-knowledge.service.js';
 import {
   paidMediaEvidenceRegistry,

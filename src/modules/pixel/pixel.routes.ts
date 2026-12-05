@@ -10,9 +10,9 @@ import { pixelAttributionController } from './attribution/pixel-attribution.cont
 import { pixelBehaviorController } from './behavior/pixel-behavior.controller.js';
 import { pixelEntityDetailController } from './behavior/pixel-entity-detail.controller.js';
 import { pixelJourneyController } from './journey/pixel-journey.controller.js';
-import { pixelHealthController } from './pixel-health.controller.js';
+import { pixelHealthController } from './health/pixel-health.controller.js';
 import { pixelController, parseCollectorBody } from './pixel.controller.js';
-import { authorizeCartRecovery, cartRecoverySchema } from '../conversion-delivery/cart-recovery.js';
+import { authorizeCartRecovery, cartRecoverySchema } from '../conversion-delivery/signals/cart-recovery.js';
 
 export const pixelPublicRouter = Router();
 pixelPublicRouter.post('/events', pixelController.ingest);
