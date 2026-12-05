@@ -22,15 +22,9 @@ import {
   type UnifiedAdvertisingIntelligenceService,
 } from '../advertising/unified-advertising-intelligence.service.js';
 import { billingService, type BillingService } from '../billing/billing.service.js';
-import { intelligenceService, type IntelligenceService } from '../intelligence/intelligence.service.js';
-import {
-  inventoryPlanningService,
-  type InventoryPlanningService,
-} from '../intelligence/inventory-planning.service.js';
-import {
-  unifiedDecisionService,
-  type UnifiedDecisionService,
-} from '../intelligence/unified-decision.service.js';
+import { intelligenceService, type IntelligenceService } from '../intelligence/core/intelligence.service.js';
+import { inventoryPlanningService, type InventoryPlanningService } from '../intelligence/inventory-planning/inventory-planning.service.js';
+import { unifiedDecisionService, type UnifiedDecisionService } from '../intelligence/recommendations/unified-decision.service.js';
 import {
   pixelAttributionService,
   type PixelAttributionService,

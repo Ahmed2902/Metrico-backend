@@ -3,14 +3,8 @@ import { logger } from '../../lib/logger.js';
 import { dashboardWorkspace, type DashboardWorkspace } from '../analytics/dashboard.workspace.js';
 import { productAdsWorkspace, type ProductAdsWorkspace } from '../analytics/product-ads.workspace.js';
 import { billingService, type BillingService } from '../billing/billing.service.js';
-import {
-  intelligenceSnapshotReadService,
-  type IntelligenceSnapshotReadService,
-} from '../intelligence/intelligence-snapshot.read.service.js';
-import {
-  recommendationLifecycleService,
-  type RecommendationLifecycleService,
-} from '../intelligence/recommendation-lifecycle.service.js';
+import { intelligenceSnapshotReadService, type IntelligenceSnapshotReadService } from '../intelligence/read/intelligence-snapshot.read.service.js';
+import { recommendationLifecycleService, type RecommendationLifecycleService } from '../intelligence/recommendations/recommendation-lifecycle.service.js';
 import {
   pixelBehaviorOverviewReadService,
   type PixelBehaviorOverviewReadService,

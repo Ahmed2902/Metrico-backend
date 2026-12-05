@@ -4,7 +4,7 @@ import { analyticsWorkspaceCachedReads } from '../../../src/lib/store-decision-c
 import { UnifiedAnalyticsController } from '../../../src/modules/analytics/unified-analytics.controller.js';
 import { UnifiedProductAdsIntelligenceService } from '../../../src/modules/analytics/unified-product-ads-intelligence.service.js';
 import { UnifiedProductAdsService } from '../../../src/modules/analytics/unified-product-ads.service.js';
-import { UnifiedDecisionService } from '../../../src/modules/intelligence/unified-decision.service.js';
+import { UnifiedDecisionService } from '../../../src/modules/intelligence/recommendations/unified-decision.service.js';
 import { McpToolExecutor } from '../../../src/modules/mcp/mcp-tools.js';
 
 const storeId = '11111111-1111-4111-8111-111111111111';

@@ -14,9 +14,9 @@ import type {
   UnifiedAdvertisingListQuery,
   UnifiedAdvertisingRangeQuery,
 } from '../advertising/unified-advertising.schema.js';
-import { IntelligenceCommerceReadRepository } from '../intelligence/intelligence-commerce.read.repository.js';
-import { IntelligenceContextReadRepository } from '../intelligence/intelligence-context.read.repository.js';
-import { IntelligenceStorefrontReadRepository } from '../intelligence/intelligence-storefront.read.repository.js';
+import { IntelligenceCommerceReadRepository } from '../intelligence/read/intelligence-commerce.read.repository.js';
+import { IntelligenceContextReadRepository } from '../intelligence/read/intelligence-context.read.repository.js';
+import { IntelligenceStorefrontReadRepository } from '../intelligence/read/intelligence-storefront.read.repository.js';
 import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { percentChange } from './analytics.metrics.js';
 import { CommerceAnalyticsReadRepository } from './commerce-analytics.read.repository.js';

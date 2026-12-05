@@ -5,7 +5,7 @@ import type {
   UnifiedPaidEntityRepository,
   UnifiedPaidEntityIdentity,
 } from '../../../src/modules/advertising/unified-paid-entity.repository.js';
-import type { IntelligenceContextReadRepository } from '../../../src/modules/intelligence/intelligence-context.read.repository.js';
+import type { IntelligenceContextReadRepository } from '../../../src/modules/intelligence/read/intelligence-context.read.repository.js';
 import type { CreativeVideoRetentionService } from '../../../src/modules/analytics/creative-video-retention.service.js';
 
 const meta: UnifiedPaidEntityIdentity = {

@@ -13,7 +13,7 @@ import {
 } from '../../../src/modules/advertising/provider-metric-support.js';
 import { UnifiedAdvertisingService } from '../../../src/modules/advertising/unified-advertising.service.js';
 import { aggregateMeta } from '../../../src/modules/analytics/analytics.metrics.js';
-import { creativeFatigueRule } from '../../../src/modules/intelligence/intelligence.rules.js';
+import { creativeFatigueRule } from '../../../src/modules/intelligence/rules/intelligence.rules.js';
 
 describe('provider metric support (docs/PROVIDER_CAPABILITY_GAPS.md)', () => {
   it('maps every documented gap to a capability flag', () => {

@@ -5,8 +5,8 @@ import { AdvertisingIntelligenceReadRepository } from '../../../src/modules/adve
 import {
   buildCampaignEvidence,
   buildCreativeEvidence,
-} from '../../../src/modules/intelligence/intelligence.metrics.js';
-import { IntelligenceRepository } from '../../../src/modules/intelligence/intelligence.repository.js';
+} from '../../../src/modules/intelligence/metrics/intelligence.metrics.js';
+import { IntelligenceRepository } from '../../../src/modules/intelligence/core/intelligence.repository.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const stores: string[] = [];

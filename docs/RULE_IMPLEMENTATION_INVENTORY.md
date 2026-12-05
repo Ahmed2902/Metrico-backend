@@ -164,8 +164,8 @@ Source of rules: Stable Rule IDs index in Linear (167 active IDs). Searched `src
 | SYNC-04 | Pause only the integration at cap; other integrations may use eligible budget. | Referenced in code only | 0 | 1 | `src/modules/usage-budget/usage-budget.policy.ts` |
 | SYNC-05 | Reserve budget for webhook-triggered reconciliation; no bypass of store-wide cap. | Referenced in code only | 0 | 2 | `src/modules/usage-budget/usage-budget.policy.ts`; `src/modules/usage-budget/usage-budget.service.ts` |
 | SYNC-06 | At store cap stop provider API reads but continue durable incoming webhook receive/verify/queue; defer provider fetch reconciliation. | Referenced in code only | 0 | 1 | `src/modules/usage-budget/usage-budget.policy.ts` |
-| SYNC-07 | Internal daily budget resets at midnight in store timezone. | Referenced in code and tests | 0 | 4 | `src/modules/intelligence/intelligence.dates.ts`; `src/modules/usage-budget/usage-budget.policy.ts`; `tests/modules/intelligence/timezone-schedule.fxt-tz-001.test.ts` |
-| SYNC-08 | Every scheduled daily provider sync or reconciliation (Shopify, Bosta, Meta, TikTok, Google Ads and FX reference-rate refresh) runs at 03:00 | Referenced in code and tests | 0 | 3 | `src/modules/intelligence/intelligence.dates.ts`; `tests/modules/intelligence/timezone-schedule.fxt-tz-001.test.ts` |
+| SYNC-07 | Internal daily budget resets at midnight in store timezone. | Referenced in code and tests | 0 | 4 | `src/modules/intelligence/intelligence.dates.ts`; `src/modules/usage-budget/usage-budget.policy.ts`; `tests/modules/intelligence/core/timezone-schedule.fxt-tz-001.test.ts` |
+| SYNC-08 | Every scheduled daily provider sync or reconciliation (Shopify, Bosta, Meta, TikTok, Google Ads and FX reference-rate refresh) runs at 03:00 | Referenced in code and tests | 0 | 3 | `src/modules/intelligence/intelligence.dates.ts`; `tests/modules/intelligence/core/timezone-schedule.fxt-tz-001.test.ts` |
 | SYNC-09 | Incremental sync resumes from last successful watermark with overlap; missed cycles recover from that watermark. | Not found | 0 | 0 | not found at inspected SHA |
 | SYNC-10 | Respect provider retry hints and exponential backoff; exhausted attempts resume next scheduled cycle. | Not found | 0 | 0 | not found at inspected SHA |
 | SYNC-11 | Webhooks are durable, deduplicated, queued and retried. | Not found | 0 | 0 | not found at inspected SHA |
@@ -191,7 +191,7 @@ Source of rules: Stable Rule IDs index in Linear (167 active IDs). Searched `src
 | PRV-02 | Redaction tombstones prevent later sync/backfill from recreating erased data. | Not found | 0 | 0 | not found at inspected SHA |
 | PRV-03 | One tenant's erasure never affects another tenant. | Not found | 0 | 0 | not found at inspected SHA |
 | PRV-04 | Disconnect/uninstall stops new access/sync and preserves permitted data; mandatory erasure still executes. | Not found | 0 | 0 | not found at inspected SHA |
-| TZ-01 | Store IANA timezone controls analytics day/week/month boundaries and daily budget reset. | Referenced in code and tests | 0 | 4 | `src/modules/intelligence/intelligence.dates.ts`; `tests/modules/intelligence/timezone-schedule.fxt-tz-001.test.ts` |
+| TZ-01 | Store IANA timezone controls analytics day/week/month boundaries and daily budget reset. | Referenced in code and tests | 0 | 4 | `src/modules/intelligence/intelligence.dates.ts`; `tests/modules/intelligence/core/timezone-schedule.fxt-tz-001.test.ts` |
 | TZ-02 | All scheduled daily syncs run at 03:00 store-local time, one shared schedule for every provider. No provider has a fixed Africa/Cairo schedu | Referenced in tests only | 0 | 2 | `tests/fixtures/purchase-optimization.ts` |
 | TZ-03 | Persist timestamps UTC; render/aggregate in store-local time. | Referenced in docs only | 0 | 1 | not found at inspected SHA |
 | TZ-04 | Sunday–Saturday week is evaluated in store timezone, including DST/month/year edges. | Referenced in docs only | 0 | 2 | not found at inspected SHA |
