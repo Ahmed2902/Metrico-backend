@@ -50,36 +50,66 @@ a store's courier rows inside the same transaction as the other tenant data.
 
 ## Bosta field mapping (Docs-only)
 
+Source: Bosta's "Get Shipment Status via Webhook" page (read 2026-12-05). The webhook is the only Bosta
+payload whose fields are documented in prose; the API reference pages are rendered in the browser and
+were not readable from here, so read-endpoint field names are **Not confirmed**.
+
 | Generic column | Bosta field | Status |
 | --- | --- | --- |
-| `providerShipmentId` | `_id` | Docs-only |
-| `trackingNumber` | `trackingNumber` | Docs-only |
-| `merchantReference` | `businessReference` | Docs-only |
-| `rawType` | `type` (SEND, EXCHANGE, CRP, RTO, Cash Collection, Fulfillment Send) | Docs-only |
+| `providerShipmentId` | `_id` (string) | Docs-only |
+| `trackingNumber` | `trackingNumber` (the example shows a number; store as text) | Docs-only |
+| `merchantReference` | `businessReference` (string, sent at creation) | Docs-only |
+| `rawType` | `type`: `SEND`, `EXCHANGE`, `CUSTOMER_RETURN_PICKUP`, `RTO`, `SIGN_AND_RETURN`, `FXF_SEND` | Docs-only |
 | `rawState` | `state` (number) | Docs-only |
-| `statusOccurredAt`, event `occurredAt` | `timeStamp` (milliseconds) | Docs-only |
-| `codAmount` | `cod` | Docs-only; meaning depends on shipment type |
-| fee columns, `feeDetails` | pricing fields of the shipment read | Unclear; not in the webhook example |
-| `destinationCity`, `destinationZone` | city and zone of the drop-off | Unclear |
-| `providerCreatedAt`, `providerUpdatedAt` | shipment read timestamps | Unclear |
-| delivery confirmation | `isConfirmedDelivery` | Docs-only; kept in `raw` |
-| exception, attempts, promise date | `exception`, `attempts`, `deliveryPromiseDate` | Docs-only; kept in `raw` or event `evidence` |
+| `statusOccurredAt`, event `occurredAt` | `timeStamp` (number, milliseconds) | Docs-only |
+| `codAmount` | `cod` (number, "only in Delivered state") | Docs-only |
+| delivery proof | `isConfirmedDelivery` (boolean, "sent as a proof of delivery") | Docs-only; kept in `raw` |
+| promise date | `deliveryPromiseDate` (`DD-MM-YYYY`) | Docs-only; kept in `raw` |
+| exception | `exceptionCode` (number) and `exceptionReason` (string), "only in Exception state" | Docs-only; in event `evidence` |
+| attempts | `numberOfAttempts` (number) | Docs-only; kept in `raw` |
+| fee columns, `feeDetails` | pricing of the shipment read | Not confirmed; not in the webhook |
+| `destinationCity`, `destinationZone` | drop-off city and zone | Not confirmed; not in the webhook |
+| `providerCreatedAt`, `providerUpdatedAt` | shipment read timestamps | Not confirmed |
+
+The webhook is sent after every state change and "not on order creation". It carries no event id, so the
+event key is `(shipment, timeStamp, type, state)`.
 
 ## Status mapping
 
-A state code means nothing without the shipment type, so the mapping key is the pair (`rawType`, `rawState`).
-The public documentation supports only these pairs for now:
+A state code needs the shipment type: Bosta's own table lists code 41 twice and code 45 and 46 for
+different types. The mapping key is the pair (`rawType`, `rawState`). Bosta lists these states:
 
-| Type | State | Meaning in Bosta's docs | `status` |
+| Code | Bosta state name | Applies to | Metrico `status` |
 | --- | --- | --- | --- |
-| SEND, Fulfillment Send, Cash Collection | 41 | out for delivery | `OUT_FOR_DELIVERY` |
-| SEND, Fulfillment Send, Cash Collection | 45 | delivered | `DELIVERED` |
-| EXCHANGE, CRP, RTO | 41 | return or exchange side processing | `RETURN_IN_PROGRESS` |
-| EXCHANGE, CRP, RTO | 46 | returned | `RETURNED` |
+| 10 | Pickup requested | all except Cash Collection | `CREATED` |
+| 11 | Waiting for route | Cash Collection | `CREATED` |
+| 20 | Route assigned | all types | `CREATED` |
+| 22 | Picking up from consignee | CRP, Exchange | `IN_TRANSIT` |
+| 40 | Picking up | Cash Collection | `IN_TRANSIT` |
+| 21 | Picked up from business | Send, Exchange | `IN_TRANSIT` |
+| 23 | Picked up from consignee | CRP, Exchange | `RETURN_IN_PROGRESS` |
+| 41 | Picked up, heading to customer | Send, Fulfillment Send | `OUT_FOR_DELIVERY` |
+| 41 | Picked up, heading to you | Exchange, CRP, RTO | `RETURN_IN_PROGRESS` |
+| 24 | Received at warehouse | all except Cash Collection | `IN_TRANSIT` |
+| 25 | Fulfilled | Fulfillment | `UNKNOWN` until AHM-209 |
+| 30 | In transit between hubs | all except Cash Collection | `IN_TRANSIT` |
+| 45 | Delivered | Send, Fulfillment Send, Cash Collection | `DELIVERED` |
+| 46 | Returned to business | Exchange, CRP, RTO | `RETURNED` |
+| 47 | Exception | all types | `EXCEPTION` (delivery attempt failed when the NDR code says so; AHM-209 decides) |
+| 49 | Canceled | all types | `CANCELLED` |
+| 48 | Terminated | all types | `CANCELLED` |
+| 100 | Lost | all types | `EXCEPTION` |
+| 101 | Damaged | all except Cash Collection | `EXCEPTION` |
+| 60 | Returned to stock | Fulfillment | `UNKNOWN` until AHM-209 |
+| 102 | Investigation | all | `EXCEPTION` |
+| 103 | Awaiting your action | Exchange, CRP, RTO | `RETURN_IN_PROGRESS` |
+| 104 | Archived | all except Cash Collection | `UNKNOWN` (keep the last status) |
+| 105 | On hold | all except Cash Collection | `EXCEPTION` |
 
-Every other pair maps to `UNKNOWN` until AHM-204 confirms it and AHM-209 (08.7) adds it with a test. The
-list of `ShipmentStatus` values is the part most likely to grow with AHM-209; adding an enum value is a
-cheap migration.
+These rows are the proposal for AHM-209 (08.7), which owns the final mapping and its tests. Until it
+lands, ingestion stores `rawType` and `rawState` and sets `status` to `UNKNOWN` for every pair it does not
+map. A pair that is not in this table is always `UNKNOWN`. Return-side exception codes (20 to 30) mean
+Bosta could not hand the parcel back to the merchant; they do not reverse a delivery.
 
 ## Not in this change
 
