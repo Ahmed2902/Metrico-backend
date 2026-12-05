@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { AdvertisingReadRepository } from '../../../src/modules/advertising/advertising-read.repository.js';
-import { AdvertisingAnalyticsReadRepository } from '../../../src/modules/analytics/advertising-analytics.read.repository.js';
-import { AdvertisingEntityAnalyticsReadRepository } from '../../../src/modules/analytics/advertising-entity-analytics.read.repository.js';
-import { ProductAdsReadRepository } from '../../../src/modules/analytics/product-ads.read.repository.js';
+import { AdvertisingAnalyticsReadRepository } from '../../../src/modules/analytics/advertising-analytics/advertising-analytics.read.repository.js';
+import { AdvertisingEntityAnalyticsReadRepository } from '../../../src/modules/analytics/advertising-analytics/advertising-entity-analytics.read.repository.js';
+import { ProductAdsReadRepository } from '../../../src/modules/analytics/product-ads/product-ads.read.repository.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const stores: string[] = [];

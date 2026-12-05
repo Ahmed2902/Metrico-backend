@@ -18,10 +18,10 @@ import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { unifiedAdvertisingIntelligenceService } from '../../../src/modules/advertising/unified-advertising-intelligence.service.js';
 import { unifiedPaidEntityService } from '../../../src/modules/advertising/unified-paid-entity.service.js';
-import { unifiedProductAdsIntelligenceService } from '../../../src/modules/analytics/unified-product-ads-intelligence.service.js';
+import { unifiedProductAdsIntelligenceService } from '../../../src/modules/analytics/product-ads/unified-product-ads-intelligence.service.js';
 import { unifiedDecisionService } from '../../../src/modules/intelligence/recommendations/unified-decision.service.js';
-import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor.service.js';
-import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard.read.repository.js';
+import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor/tiktok-monitor.service.js';
+import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard/dashboard.read.repository.js';
 import { PixelJourneyService } from '../../../src/modules/pixel/journey/pixel-journey.service.js';
 
 const storeId = demoId('test-store');

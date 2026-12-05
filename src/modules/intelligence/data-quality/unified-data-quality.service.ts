@@ -13,7 +13,7 @@ import {
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
-} from '../../analytics/unified-product-ads-intelligence.service.js';
+} from '../../analytics/product-ads/unified-product-ads-intelligence.service.js';
 import {
   pixelHealthService,
   type PixelHealthService,

@@ -1,22 +1,22 @@
-import { adExposureWorkspace, type AdExposureWorkspace } from '../analytics/ad-exposure.workspace.js';
-import { analyticsWorkspace, type AnalyticsWorkspace } from '../analytics/analytics.workspace.js';
+import { adExposureWorkspace, type AdExposureWorkspace } from '../analytics/ad-exposure/ad-exposure.workspace.js';
+import { analyticsWorkspace, type AnalyticsWorkspace } from '../analytics/core/analytics.workspace.js';
 import {
   collectionDetailReadService,
   type CollectionDetailReadService,
-} from '../analytics/collection-detail.read.service.js';
+} from '../analytics/collections/collection-detail.read.service.js';
 import {
   performanceAnalyticsWorkspace,
   type PerformanceAnalyticsWorkspace,
-} from '../analytics/performance-analytics.workspace.js';
+} from '../analytics/dashboard/performance-analytics.workspace.js';
 import {
   productLeaderboardService,
   type ProductLeaderboardService,
-} from '../analytics/product-leaderboard.service.js';
-import { reportWorkspace, type ReportWorkspace } from '../analytics/report.workspace.js';
+} from '../analytics/product-leaderboard/product-leaderboard.service.js';
+import { reportWorkspace, type ReportWorkspace } from '../analytics/reports/report.workspace.js';
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
-} from '../analytics/unified-product-ads-intelligence.service.js';
+} from '../analytics/product-ads/unified-product-ads-intelligence.service.js';
 import {
   unifiedAdvertisingIntelligenceService,
   type UnifiedAdvertisingIntelligenceService,

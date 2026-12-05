@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
-import { dashboardWorkspace, type DashboardWorkspace } from '../analytics/dashboard.workspace.js';
-import { productAdsWorkspace, type ProductAdsWorkspace } from '../analytics/product-ads.workspace.js';
+import { dashboardWorkspace, type DashboardWorkspace } from '../analytics/dashboard/dashboard.workspace.js';
+import { productAdsWorkspace, type ProductAdsWorkspace } from '../analytics/product-ads/product-ads.workspace.js';
 import { billingService, type BillingService } from '../billing/billing.service.js';
 import { intelligenceSnapshotReadService, type IntelligenceSnapshotReadService } from '../intelligence/read/intelligence-snapshot.read.service.js';
 import { recommendationLifecycleService, type RecommendationLifecycleService } from '../intelligence/recommendations/recommendation-lifecycle.service.js';

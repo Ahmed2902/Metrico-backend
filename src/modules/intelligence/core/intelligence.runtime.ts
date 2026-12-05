@@ -1,4 +1,4 @@
-import { CanonicalCreativeVideoRetentionService } from '../../analytics/canonical-creative-video-retention.service.js';
+import { CanonicalCreativeVideoRetentionService } from '../../analytics/creative-retention/canonical-creative-video-retention.service.js';
 import { CanonicalIntelligenceRepository } from '../read/canonical-intelligence.repository.js';
 import { IntelligenceAdSetReadRepository } from '../read/intelligence-adset.read.repository.js';
 import { IntelligenceAttributionHealthReadRepository } from '../read/intelligence-attribution-health.read.repository.js';

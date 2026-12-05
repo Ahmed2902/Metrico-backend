@@ -1,4 +1,4 @@
-import { CreativeVideoRetentionService } from '../../analytics/creative-video-retention.service.js';
+import { CreativeVideoRetentionService } from '../../analytics/creative-retention/creative-video-retention.service.js';
 import { AppError } from '../../../errors/app-error.js';
 import { providerFirstPartyPurchaseGapRule } from '../rules/attribution-intelligence.rules.js';
 import {
