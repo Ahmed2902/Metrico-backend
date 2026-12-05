@@ -1,0 +1,13 @@
+export type { AdvertisingPlatform } from './advertising.types.js';
+export { advertisingMappingProjectionRepository } from './projection/advertising-mapping-projection.repository.js';
+export type { AdvertisingMappingProjectionRepository } from './projection/advertising-mapping-projection.repository.js';
+export { advertisingProjectionRepository } from './projection/advertising-projection.repository.js';
+export type { AdvertisingProjectionRepository } from './projection/advertising-projection.repository.js';
+export { canonicalPaidMediaReadService } from './read/canonical-paid-media.read.service.js';
+export type { CanonicalPaidMediaReadService } from './read/canonical-paid-media.read.service.js';
+export { advertisingAccountScopeService } from './scope/advertising-account-scope.service.js';
+export type { AdvertisingAccountScopeService } from './scope/advertising-account-scope.service.js';
+export type { AdvertisingEvidenceProvider, PaidMediaLevel, PaidMediaProviderCapabilities, PaidMediaReadQuery } from './support/evidence-provider.types.js';
+export { PROVIDER_METRIC_SUPPORT, supportsMetric, unsupportedMetrics } from './support/provider-metric-support.js';
+export type { MetricSupport, PaidMediaMetric } from './support/provider-metric-support.js';
+export { advertisingWriteRepository } from './write/advertising-write.repository.js';

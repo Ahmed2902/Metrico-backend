@@ -37,7 +37,7 @@ Google/TikTok/Meta parity is introduced.
 
 ## Capability flags (AHM-170)
 
-Every gap above is a machine-readable flag in `src/modules/advertising/provider/provider-metric-support.ts`,
+Every gap above is a machine-readable flag in `src/modules/advertising-store/support/provider-metric-support.ts`,
 exposed as `capabilities().metrics` on each provider. An unsupported metric is Unknown ("Not
 available from <provider>"), never 0. Advisor rules skip providers that lack a metric they need.
 

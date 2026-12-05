@@ -3,7 +3,7 @@ import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { Prisma, type MetaInsightActionKind } from '../../../generated/prisma/client.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
-import { advertisingWriteRepository } from '../../advertising/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../../advertising-store/write/advertising-write.repository.js';
 import type { MetaInsightActionRow, MetaInsightRow } from './meta-insights.schema.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
 

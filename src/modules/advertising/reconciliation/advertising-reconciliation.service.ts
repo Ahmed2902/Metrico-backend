@@ -5,6 +5,7 @@ import type {
 } from '../../../generated/prisma/client.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
+import { registerProviderSyncRequester } from '../../ad-connections/provider-sync-port.js';
 import { billingService, type BillingService } from '../../billing/billing.service.js';
 import { googleAdsMappingService } from '../../google-ads/mapping/google-ads-mapping.service.js';
 import type { GoogleAdsMappingService } from '../../google-ads/mapping/google-ads-mapping.service.js';
@@ -392,3 +393,5 @@ export const advertisingReconciliationService = new AdvertisingReconciliationSer
   googleAdsMappingService,
   invalidateStoreDecisionCaches,
 );
+
+registerProviderSyncRequester(advertisingReconciliationService);

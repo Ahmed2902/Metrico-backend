@@ -5,7 +5,7 @@ import {
   analyticsRangeQuerySchema,
   analyticsReadControlSchema,
   type AnalyticsRangeQuery,
-} from '../analytics.schema.js';
+} from '../../analytics-core/schema/analytics.schema.js';
 import { reportWorkspace, type ReportWorkspace } from './report.workspace.js';
 
 const REPORT_CACHE_TTL_SECONDS = 30;

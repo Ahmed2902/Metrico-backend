@@ -1,7 +1,7 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { adConnectionKey } from '../../ad-connections/ad-connection.js';
 import { prisma } from '../../../lib/prisma.js';
-import { advertisingWriteRepository } from '../../advertising/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../../advertising-store/write/advertising-write.repository.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
 
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;

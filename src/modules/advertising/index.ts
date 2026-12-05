@@ -1,17 +1,8 @@
-export type { AdvertisingPlatform } from './advertising.types.js';
 export type { UnifiedPaidEntityKind } from './paid-entity/unified-paid-entity.repository.js';
 export { unifiedPaidEntityService } from './paid-entity/unified-paid-entity.service.js';
 export type { UnifiedPaidEntityService } from './paid-entity/unified-paid-entity.service.js';
-export { advertisingMappingProjectionRepository } from './projection/advertising-mapping-projection.repository.js';
-export type { AdvertisingMappingProjectionRepository } from './projection/advertising-mapping-projection.repository.js';
-export { advertisingProjectionRepository } from './projection/advertising-projection.repository.js';
-export type { AdvertisingProjectionRepository } from './projection/advertising-projection.repository.js';
-export { AdvertisingProviderRegistry, MetaAdvertisingEvidenceProvider, TikTokAdvertisingEvidenceProvider, advertisingProviderRegistry } from './provider/advertising.provider.js';
-export type { AdvertisingEvidenceProvider, PaidMediaLevel, PaidMediaProviderCapabilities, PaidMediaReadQuery } from './provider/advertising.provider.js';
-export { PROVIDER_METRIC_SUPPORT, supportsMetric } from './provider/provider-metric-support.js';
 export { AdvertisingIntelligenceReadRepository } from './read/advertising-intelligence-read.repository.js';
 export { AdvertisingReadRepository } from './read/advertising-read.repository.js';
-export { canonicalPaidMediaReadService } from './read/canonical-paid-media.read.service.js';
 export { unifiedAdvertisingIntelligenceService } from './read/unified-advertising-intelligence.service.js';
 export type { UnifiedAdvertisingIntelligenceService } from './read/unified-advertising-intelligence.service.js';
 export { UnifiedAdvertisingRepository } from './read/unified-advertising.repository.js';
@@ -22,7 +13,5 @@ export type { UnifiedDataQualityItem } from './read/unified-advertising.service.
 export { advertisingReconciliationRouter } from './reconciliation/advertising-reconciliation.routes.js';
 export { advertisingReconciliationService } from './reconciliation/advertising-reconciliation.service.js';
 export type { AdvertisingReconciliationService } from './reconciliation/advertising-reconciliation.service.js';
-export { advertisingAccountScopeService } from './scope/advertising-account-scope.service.js';
 export { unifiedAdvertisingScopeService } from './scope/unified-advertising-scope.service.js';
 export type { UnifiedAdvertisingScopeService } from './scope/unified-advertising-scope.service.js';
-export { advertisingWriteRepository } from './write/advertising-write.repository.js';

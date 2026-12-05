@@ -6,7 +6,7 @@ import { AdvertisingAnalyticsService } from '../advertising-analytics/advertisin
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import { metricChanges, percentChange } from '../../analytics-core/metrics/analytics.metrics.js';
 import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
-import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../analytics.schema.js';
+import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
 import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import { CanonicalAnalyticsRepository } from './canonical-analytics.repository.js';
 import { collectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';

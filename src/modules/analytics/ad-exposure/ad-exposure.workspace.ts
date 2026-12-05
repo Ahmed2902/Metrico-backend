@@ -8,7 +8,7 @@ import {
   metricChanges,
 } from '../../analytics-core/metrics/analytics.metrics.js';
 import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
-import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../analytics.schema.js';
+import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
 import { pagination, splitCommerce, splitMeta, windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import { CanonicalAnalyticsRepository } from '../core/canonical-analytics.repository.js';
 import {

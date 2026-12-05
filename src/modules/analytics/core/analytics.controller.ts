@@ -8,7 +8,7 @@ import {
   analyticsReadControlSchema,
   type AnalyticsListQuery,
   type AnalyticsRangeQuery,
-} from '../analytics.schema.js';
+} from '../../analytics-core/schema/analytics.schema.js';
 import { analyticsWorkspace, type AnalyticsWorkspace } from './analytics.workspace.js';
 import { productAdsWorkspace, type ProductAdsWorkspace } from '../product-ads/product-ads.workspace.js';
 

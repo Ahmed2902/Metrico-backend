@@ -1,6 +1,6 @@
 import { logger } from '../../../lib/logger.js';
 import { intelligenceSnapshotReadService, type IntelligenceSnapshotReadService } from '../../intelligence/read/intelligence-snapshot.read.service.js';
-import type { AnalyticsRangeQuery } from '../analytics.schema.js';
+import type { AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
 import { analyticsWorkspace, type AnalyticsWorkspace } from '../core/analytics.workspace.js';
 
 type OptionalSection<T> =

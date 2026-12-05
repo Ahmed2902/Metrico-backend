@@ -8,7 +8,7 @@ const { development, store, order, find, enqueue, destination, delivery } = vi.h
   destination: vi.fn(),
   delivery: vi.fn(),
 }));
-vi.mock('../../../../src/modules/billing/shopify-development-store.js', () => ({
+vi.mock('../../../../src/modules/shopify/shared/shopify-development-store.js', () => ({
   verifyShopifyDevelopmentStore: development,
 }));
 vi.mock('../../../../src/modules/billing/billing.service.js', () => ({

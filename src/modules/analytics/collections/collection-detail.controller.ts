@@ -3,7 +3,7 @@ import { toJsonSafe } from '../../meta/meta.utils.js';
 import {
   analyticsEntityParamsSchema,
   analyticsListQuerySchema,
-} from '../analytics.schema.js';
+} from '../../analytics-core/schema/analytics.schema.js';
 import { collectionDetailReadService } from './collection-detail.read.service.js';
 
 function collectionId(req: Request) {

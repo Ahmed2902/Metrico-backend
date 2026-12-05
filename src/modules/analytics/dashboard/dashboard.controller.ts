@@ -5,7 +5,7 @@ import {
   analyticsRangeQuerySchema,
   analyticsReadControlSchema,
   type AnalyticsRangeQuery,
-} from '../analytics.schema.js';
+} from '../../analytics-core/schema/analytics.schema.js';
 import { dashboardWorkspace, type DashboardWorkspace } from './dashboard.workspace.js';
 
 export function dashboardCacheKey(storeId: string, query: AnalyticsRangeQuery): string {

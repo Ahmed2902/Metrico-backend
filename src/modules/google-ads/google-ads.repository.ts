@@ -1,7 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { adConnectionKey } from '../ad-connections/ad-connection.js';
 import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising-store/write/advertising-write.repository.js';
 import {
   clearSelection,
   selectedAccountIdsOf,

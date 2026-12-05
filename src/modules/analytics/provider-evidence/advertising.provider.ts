@@ -1,62 +1,29 @@
-import { analyticsWorkspace, type AnalyticsWorkspace } from '../../analytics/core/analytics.workspace.js';
+import { analyticsWorkspace, type AnalyticsWorkspace } from '../core/analytics.workspace.js';
 import { GoogleAdsAdvertisingEvidenceProvider } from '../../google-ads/evidence/google-ads.evidence-provider.js';
 import { MetaRepository } from '../../meta/meta.repository.js';
 import { TikTokRepository } from '../../tiktok/tiktok.repository.js';
 import {
   advertisingAccountScopeService,
   type AdvertisingAccountScopeService,
-} from '../scope/advertising-account-scope.service.js';
+} from '../../advertising-store/scope/advertising-account-scope.service.js';
 import {
   canonicalPaidMediaReadService,
   type CanonicalPaidMediaReadService,
-} from '../read/canonical-paid-media.read.service.js';
-import type { AdvertisingDeliveryGroupKind, AdvertisingPlatform } from '../advertising.types.js';
-import {
-  PROVIDER_METRIC_SUPPORT,
-  supportsMetric,
-  type MetricSupport,
-  type PaidMediaMetric,
-} from './provider-metric-support.js';
-
-export type PaidMediaLevel = 'CAMPAIGN' | 'GROUP' | 'AD' | 'CREATIVE';
-
-export interface PaidMediaReadQuery {
-  /** Canonical AdvertisingAccount.id. When supplied it must belong to this store/provider selection. */
-  accountId?: string;
-  days?: number;
-  page?: number;
-  limit?: number;
-}
-
-export interface PaidMediaProviderCapabilities {
-  provider: AdvertisingPlatform;
-  levels: PaidMediaLevel[];
-  groupKinds: AdvertisingDeliveryGroupKind[];
-  groupLabel: 'Ad Set' | 'Ad Group' | 'Ad Group / Asset Group';
-  supportsCreativeAnalytics: boolean;
-  supportsVideoRetention: boolean;
-  /** Per-metric support. An unsupported metric is Unknown for this provider, never 0. */
-  metrics: Record<PaidMediaMetric, MetricSupport>;
-  attributionModel: 'PROVIDER_REPORTED';
-  currencyPolicy: 'SEPARATE_BY_PROVIDER_CURRENCY';
-  limitations: string[];
-}
-
-/**
- * Minimal provider-neutral paid-media application boundary.
- *
- * Consumer vocabulary is Account -> Campaign -> Group -> Ad -> Creative/Asset. Provider-specific
- * labels and structural kinds are capabilities/presentation metadata and never leak into the level
- * selector. Ingestion may retain native provider tables for rollback, but runtime reads should use
- * canonical Advertising* persistence whenever that provider has completed canonical cutover.
- */
-export interface AdvertisingEvidenceProvider {
-  readonly provider: AdvertisingPlatform;
-  capabilities(): PaidMediaProviderCapabilities;
-  overview(storeId: string, query?: PaidMediaReadQuery): Promise<unknown>;
-  list(storeId: string, level: PaidMediaLevel, query?: PaidMediaReadQuery): Promise<unknown>;
-  detail(storeId: string, level: PaidMediaLevel, entityId: string, query?: PaidMediaReadQuery): Promise<unknown>;
-}
+} from '../../advertising-store/read/canonical-paid-media.read.service.js';
+import type { AdvertisingPlatform } from '../../advertising-store/advertising.types.js';
+import type {
+  AdvertisingEvidenceProvider,
+  PaidMediaLevel,
+  PaidMediaProviderCapabilities,
+  PaidMediaReadQuery,
+} from '../../advertising-store/support/evidence-provider.types.js';
+export type {
+  AdvertisingEvidenceProvider,
+  PaidMediaLevel,
+  PaidMediaProviderCapabilities,
+  PaidMediaReadQuery,
+} from '../../advertising-store/support/evidence-provider.types.js';
+import { PROVIDER_METRIC_SUPPORT, supportsMetric } from '../../advertising-store/support/provider-metric-support.js';
 
 function bounded(query: PaidMediaReadQuery = {}) {
   return {

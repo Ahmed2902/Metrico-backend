@@ -1,4 +1,4 @@
-import type { AnalyticsRangeQuery } from '../../analytics/analytics.schema.js';
+import type { AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
 import {
   derivePixelBehaviorInsights,
   pixelBehaviorInsightChangePoints,
