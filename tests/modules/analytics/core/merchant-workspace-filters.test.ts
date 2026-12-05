@@ -17,7 +17,7 @@ vi.mock('../../../../src/lib/prisma.js', () => ({
 vi.mock('../../../../src/modules/advertising/scope/unified-advertising-scope.service.js', () => ({
   unifiedAdvertisingScopeService: { resolve: mocks.resolve },
 }));
-import { AnalyticsRepository } from '../../../../src/modules/analytics/core/analytics.repository.js';
+import { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
 import { UnifiedPaidEntityRepository } from '../../../../src/modules/advertising/paid-entity/unified-paid-entity.repository.js';
 import { AdvertisingDailyReadService } from '../../../../src/modules/analytics/advertising-analytics/advertising-daily.read.service.js';
 import { analyticsListQuerySchema } from '../../../../src/modules/analytics/analytics.schema.js';

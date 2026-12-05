@@ -23,7 +23,7 @@ import { toJsonSafe } from '../../meta/meta.utils.js';
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
-} from '../product-ads/unified-product-ads-intelligence.service.js';
+} from '../../intelligence/product-ads/unified-product-ads-intelligence.service.js';
 
 function cacheKey(
   storeId: string,

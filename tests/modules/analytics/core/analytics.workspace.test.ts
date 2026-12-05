@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdvertisingAnalyticsReadRepository } from '../../../../src/modules/analytics/advertising-analytics/advertising-analytics.read.repository.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics/core/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
 
 const getEntityAggregateRows = vi.hoisted(() => vi.fn());
 vi.mock('../../../../src/modules/analytics/advertising-analytics/advertising-entity-analytics.read.repository.js', () => ({

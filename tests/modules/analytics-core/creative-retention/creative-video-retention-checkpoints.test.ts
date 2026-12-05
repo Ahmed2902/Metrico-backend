@@ -7,7 +7,7 @@ vi.mock('../../../../src/lib/prisma.js', () => ({
   },
 }));
 
-import { summarizeCreativeVideoRetentionRows } from '../../../../src/modules/analytics/creative-retention/creative-video-retention.service.js';
+import { summarizeCreativeVideoRetentionRows } from '../../../../src/modules/analytics-core/creative-retention/creative-video-retention.service.js';
 
 function metric(value: number) {
   return [{ action_type: 'video_view', value: String(value) }];

@@ -1,7 +1,7 @@
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { metricChanges } from '../../analytics/core/analytics.metrics.js';
+import { metricChanges } from '../../analytics-core/metrics/analytics.metrics.js';
 import type { AnalyticsRangeQuery } from '../../analytics/analytics.schema.js';
 import { PixelBehaviorRepository } from './pixel-behavior.repository.js';
 

@@ -1,6 +1,6 @@
 import { Prisma } from '../../../../src/generated/prisma/client.js';
 import { describe, expect, it } from 'vitest';
-import { aggregateMeta } from '../../../../src/modules/analytics/core/analytics.metrics.js';
+import { aggregateMeta } from '../../../../src/modules/analytics-core/metrics/analytics.metrics.js';
 import { buildProductAdsPeriod } from '../../../../src/modules/analytics/product-ads/product-ads.metrics.js';
 
 function metricRow(input: {

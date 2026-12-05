@@ -2,8 +2,8 @@ import type { Request, Response } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyticsWorkspaceCachedReads } from '../../../../src/lib/store-decision-cache.js';
 import { UnifiedAnalyticsController } from '../../../../src/modules/analytics/core/unified-analytics.controller.js';
-import { UnifiedProductAdsIntelligenceService } from '../../../../src/modules/analytics/product-ads/unified-product-ads-intelligence.service.js';
-import { UnifiedProductAdsService } from '../../../../src/modules/analytics/product-ads/unified-product-ads.service.js';
+import { UnifiedProductAdsIntelligenceService } from '../../../../src/modules/intelligence/product-ads/unified-product-ads-intelligence.service.js';
+import { UnifiedProductAdsService } from '../../../../src/modules/intelligence/product-ads/unified-product-ads.service.js';
 import { UnifiedDecisionService } from '../../../../src/modules/intelligence/recommendations/unified-decision.service.js';
 import { McpToolExecutor } from '../../../../src/modules/mcp/mcp-tools.js';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { UnifiedProductAdsIntelligenceService } from '../../../../src/modules/analytics/product-ads/unified-product-ads-intelligence.service.js';
+import { UnifiedProductAdsIntelligenceService } from '../../../../src/modules/intelligence/product-ads/unified-product-ads-intelligence.service.js';
 
 const unknownCurrencyAccount = {
   id: '11111111-1111-4111-8111-111111111111',

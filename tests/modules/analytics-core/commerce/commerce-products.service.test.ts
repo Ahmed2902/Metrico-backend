@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resolveAnalyticsWindows } from '../../../../src/lib/store-dates.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics/core/analytics.repository.js';
-import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics/commerce/commerce-analytics.read.repository.js';
-import { CommerceAnalyticsService } from '../../../../src/modules/analytics/commerce/commerce-analytics.service.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
+import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.read.repository.js';
+import { CommerceAnalyticsService } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.service.js';
 
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const productId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

@@ -8,7 +8,7 @@
 const layers = [
   { name: 'platform', modules: ['auth', 'billing', 'stores', 'feature-flags', 'usage-budget', 'sync-health', 'integrations', 'ad-connections', 'meta-beta-access'] },
   { name: 'providers', modules: ['shopify', 'meta', 'tiktok', 'google-ads'] },
-  { name: 'domain', modules: ['commerce', 'advertising', 'intelligence', 'pixel', 'conversion-delivery', 'reconciliation', 'fx', 'geo', 'business-knowledge', 'demo'] },
+  { name: 'domain', modules: ['commerce', 'analytics-core', 'advertising', 'intelligence', 'pixel', 'conversion-delivery', 'reconciliation', 'fx', 'geo', 'business-knowledge', 'demo'] },
   { name: 'interfaces', modules: ['mcp', 'analytics', 'business-performance'] },
 ];
 

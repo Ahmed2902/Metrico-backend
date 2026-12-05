@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../../src/lib/prisma.js';
-import { UnifiedProductAdsRepository } from '../../../../src/modules/analytics/product-ads/unified-product-ads.repository.js';
-import { UnifiedProductAdsService } from '../../../../src/modules/analytics/product-ads/unified-product-ads.service.js';
+import { UnifiedProductAdsRepository } from '../../../../src/modules/intelligence/product-ads/unified-product-ads.repository.js';
+import { UnifiedProductAdsService } from '../../../../src/modules/intelligence/product-ads/unified-product-ads.service.js';
 import type { IntelligenceStorefrontEvidenceRow } from '../../../../src/modules/intelligence/read/intelligence-storefront.read.repository.js';
 import { buildStorefrontBehaviorEvidence } from '../../../../src/modules/intelligence/metrics/storefront-intelligence.metrics.js';
 

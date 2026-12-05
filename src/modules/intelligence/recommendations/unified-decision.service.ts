@@ -13,11 +13,11 @@ import {
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
-} from '../../analytics/product-ads/unified-product-ads-intelligence.service.js';
+} from '../product-ads/unified-product-ads-intelligence.service.js';
 import {
   intelligenceContextReadRepository,
   type IntelligenceContextReadRepository,
-} from '../read/intelligence-context.read.repository.js';
+} from '../../analytics-core/read/intelligence-context.read.repository.js';
 import {
   recommendationLifecycleService,
   type RecommendationLifecycleService,

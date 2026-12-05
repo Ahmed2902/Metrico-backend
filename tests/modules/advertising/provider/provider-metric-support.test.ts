@@ -12,7 +12,7 @@ import {
   unsupportedMetrics,
 } from '../../../../src/modules/advertising/provider/provider-metric-support.js';
 import { UnifiedAdvertisingService } from '../../../../src/modules/advertising/read/unified-advertising.service.js';
-import { aggregateMeta } from '../../../../src/modules/analytics/core/analytics.metrics.js';
+import { aggregateMeta } from '../../../../src/modules/analytics-core/metrics/analytics.metrics.js';
 import { creativeFatigueRule } from '../../../../src/modules/intelligence/rules/intelligence.rules.js';
 
 describe('provider metric support (docs/PROVIDER_CAPABILITY_GAPS.md)', () => {

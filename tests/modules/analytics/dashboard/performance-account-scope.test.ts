@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics/core/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
 import { PerformanceAnalyticsWorkspace } from '../../../../src/modules/analytics/dashboard/performance-analytics.workspace.js';
 
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

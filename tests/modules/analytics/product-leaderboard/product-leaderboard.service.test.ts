@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics/core/analytics.repository.js';
-import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics/commerce/commerce-analytics.read.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
+import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.read.repository.js';
 import type { ProductLeaderboardReadRepository } from '../../../../src/modules/analytics/product-leaderboard/product-leaderboard.read.repository.js';
 import { ProductLeaderboardService } from '../../../../src/modules/analytics/product-leaderboard/product-leaderboard.service.js';
 

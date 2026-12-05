@@ -1,4 +1,4 @@
-import type { AnalyticsRepository } from '../core/analytics.repository.js';
+import type { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 import {
   aggregateMeta,
   aggregateProducts,
@@ -9,7 +9,7 @@ import {
   percentChange,
   type MetaMetrics,
   type ProductMetrics,
-} from '../core/analytics.metrics.js';
+} from '../../analytics-core/metrics/analytics.metrics.js';
 import type { ProductAdsRepository } from './product-ads.repository.js';
 
 type CommerceRow = Awaited<ReturnType<AnalyticsRepository['getCommerceRows']>>[number];

@@ -35,6 +35,8 @@ raw SQL stays in repositories or `*.queries.ts` next to them.
 | Imports that go to a higher layer | 13 |
 | Modules in one dependency cycle | 10 (advertising, analytics, billing, conversion-delivery, google-ads, intelligence, meta, pixel, shopify, tiktok) |
 
+After step 4b: 92 deep cross-module imports, 12 imports to a higher layer, 11 modules in the cycle (`analytics-core` joins it through its imports of `shopify` and `ad-connections`; it leaves the cycle when those are broken in steps 5 to 7). The three-way advertising / analytics / intelligence cycle is down to one edge.
+
 ## Restructure progress
 
 | Step | Module | Status |
@@ -42,7 +44,8 @@ raw SQL stays in repositories or `*.queries.ts` next to them.
 | 1 | `src/lib/store-dates.ts` shared helpers, dependency check (report only) | Merged (PR #244) |
 | 2 | `intelligence`: folders `core/`, `rules/`, `metrics/`, `read/`, `recommendations/`, `data-quality/`, `inventory-planning/`, and `index.ts` | Merged (PR #245) |
 | 3 | `analytics`: folders `core/`, `dashboard/`, `advertising-analytics/`, `ad-exposure/`, `commerce/`, `product-ads/`, `collections/`, `creative-retention/`, `product-leaderboard/`, `reports/`, `tiktok-monitor/`, and `index.ts` | Merged (PR #246) |
-| 4a | `advertising`: folders `read/`, `write/`, `projection/`, `paid-entity/`, `scope/`, `provider/`, `reconciliation/`, and `index.ts`. Breaking the advertising/analytics/intelligence cycle is step 4b. | This PR |
+| 4a | `advertising`: folders `read/`, `write/`, `projection/`, `paid-entity/`, `scope/`, `provider/`, `reconciliation/`, and `index.ts`. Merged (PR #247) |
+| 4b | Lower the shared read models so `advertising`, `intelligence` and `analytics` no longer form a cycle: new domain module `analytics-core` (metrics, shared helpers, analytics repository, commerce analytics, creative video retention, store context reader); Product x Ads unified service and repository move to `intelligence/product-ads/`. | This PR |
 
 Note on `index.ts` while the cycle exists: `src/modules/intelligence/index.ts` lists the public surface,
 but other modules still import the deep paths. Importing the barrel from inside the 10-module cycle makes
@@ -51,3 +54,11 @@ in 41 test files). Consumers switch to the barrel in the step that breaks the cy
 count above does not drop until then.
 
 `tiktok-monitor/` stays inside `analytics` for now. Its routes are mounted by the analytics router, so moving it to `tiktok/` or `advertising/` is part of the step that breaks the cycle.
+
+### 4b: what is left of the advertising / analytics / intelligence cycle
+
+Before: advertising -> analytics (8 imports), advertising -> intelligence (1), intelligence -> analytics (4), plus the allowed upward edges.
+After: one edge goes the wrong way, `advertising/provider/advertising.provider.ts` -> `analytics/core/analytics.workspace.ts`.
+The Meta evidence provider class sits inside the advertising provider registry and reads through the analytics workspace.
+The fix is to invert the registry (each provider module registers itself from the composition root), which belongs with the provider modules in steps 6 and 7.
+`IntelligenceContextReadRepository` lives in `analytics-core/read/` now; its name still says "Intelligence" and is cleaned up in step 9.

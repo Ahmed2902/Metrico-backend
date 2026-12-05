@@ -2,9 +2,9 @@ import { AppError } from '../../../errors/app-error.js';
 import { memoizeRequestRead } from '../../../lib/request-read-cache.js';
 import type { AdvertisingAnalyticsRepository } from '../advertising-analytics/advertising-analytics.repository.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { AnalyticsRepository } from '../core/analytics.repository.js';
+import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 import type { AnalyticsRangeQuery } from '../analytics.schema.js';
-import { windowResponse } from '../core/analytics.shared.js';
+import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import { CanonicalAnalyticsRepository } from '../core/canonical-analytics.repository.js';
 import { OverviewTrendService } from './overview-trend.service.js';
 

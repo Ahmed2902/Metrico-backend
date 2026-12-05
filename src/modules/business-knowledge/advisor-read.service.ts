@@ -16,7 +16,7 @@ import { reportWorkspace, type ReportWorkspace } from '../analytics/reports/repo
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
-} from '../analytics/product-ads/unified-product-ads-intelligence.service.js';
+} from '../intelligence/product-ads/unified-product-ads-intelligence.service.js';
 import {
   unifiedAdvertisingIntelligenceService,
   type UnifiedAdvertisingIntelligenceService,

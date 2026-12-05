@@ -5,7 +5,7 @@ import {
   aggregateProducts,
   aggregateVariantUnits,
   metricChanges,
-} from '../../../../src/modules/analytics/core/analytics.metrics.js';
+} from '../../../../src/modules/analytics-core/metrics/analytics.metrics.js';
 
 describe('analytics metrics', () => {
   it('counts non-restocked refunds as inventory depletion', () => {

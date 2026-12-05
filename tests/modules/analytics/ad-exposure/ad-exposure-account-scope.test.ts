@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AdvertisingAnalyticsRepository } from '../../../../src/modules/analytics/advertising-analytics/advertising-analytics.repository.js';
 import type { AdExposureRepository } from '../../../../src/modules/analytics/ad-exposure/ad-exposure.repository.js';
 import { AdExposureWorkspace } from '../../../../src/modules/analytics/ad-exposure/ad-exposure.workspace.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics/core/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
 
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const now = new Date('2026-09-22T08:00:00.000Z');

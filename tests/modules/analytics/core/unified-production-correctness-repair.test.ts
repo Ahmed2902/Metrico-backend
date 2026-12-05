@@ -6,7 +6,7 @@ import { BUSINESS_KNOWLEDGE_CATALOG } from '../../../../src/modules/business-kno
 describe('unified production correctness repair', () => {
   it('keeps unified Product x Ads attribution fail-closed for incomplete provider facts', () => {
     const source = readFileSync(
-      join(process.cwd(), 'src/modules/analytics/product-ads/unified-product-ads.repository.ts'),
+      join(process.cwd(), 'src/modules/intelligence/product-ads/unified-product-ads.repository.ts'),
       'utf8',
     );
     expect(source).toContain('_count: { _all: true, conversions: true, conversionValue: true }');

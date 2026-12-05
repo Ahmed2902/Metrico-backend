@@ -7,9 +7,9 @@ import {
   type RequestPerformanceContext,
 } from '../../../../src/observability/request-performance.js';
 import { UnifiedAdvertisingRepository } from '../../../../src/modules/advertising/read/unified-advertising.repository.js';
-import { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics/commerce/commerce-analytics.read.repository.js';
-import { UnifiedProductAdsRepository } from '../../../../src/modules/analytics/product-ads/unified-product-ads.repository.js';
-import { UnifiedProductAdsService } from '../../../../src/modules/analytics/product-ads/unified-product-ads.service.js';
+import { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.read.repository.js';
+import { UnifiedProductAdsRepository } from '../../../../src/modules/intelligence/product-ads/unified-product-ads.repository.js';
+import { UnifiedProductAdsService } from '../../../../src/modules/intelligence/product-ads/unified-product-ads.service.js';
 import { IntelligenceCommerceReadRepository } from '../../../../src/modules/intelligence/read/intelligence-commerce.read.repository.js';
 import { IntelligenceStorefrontReadRepository } from '../../../../src/modules/intelligence/read/intelligence-storefront.read.repository.js';
 
