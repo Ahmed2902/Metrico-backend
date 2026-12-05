@@ -74,6 +74,15 @@ export class ShipmentLinkRepository {
     return { rows: rows.slice(0, limit), nextCursor: rows.length > limit ? rows[limit]!.id : null };
   }
 
+  /** Every shipment linked to the order, newest first, with the fields the outcome needs. */
+  shipmentsForOrder(storeId: string, orderId: string) {
+    return prisma.courierShipment.findMany({
+      where: { storeId, linkedOrderId: orderId },
+      orderBy: [{ statusOccurredAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+      select: { ...shipmentSelect, rawType: true, rawState: true, codAmount: true },
+    });
+  }
+
   history(storeId: string, shipmentId: string) {
     return prisma.courierShipmentOrderLink.findMany({
       where: { storeId, shipmentId },

@@ -16,6 +16,7 @@ describe('Bosta routes are mounted', () => {
     ['get', `/v1/stores/${storeId}/delivery/overview`],
     ['get', `/v1/stores/${storeId}/delivery/mode`],
     ['get', `/v1/stores/${storeId}/shipments/unmatched`],
+    ['get', `/v1/stores/${storeId}/shipments/orders/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
     ['post', `/v1/stores/${storeId}/shipments/e3a4529d-c72f-42c0-af41-e758cdda0ffd/link`],
     ['post', `/v1/stores/${storeId}/shipments/e3a4529d-c72f-42c0-af41-e758cdda0ffd/unlink`],
     ['post', `/v1/stores/${storeId}/integrations/bosta/disconnect`],

@@ -1,6 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { registerShipmentObserver } from '../integrations/index.js';
+import { deriveOrderOutcome } from './order-outcome.js';
 import { decideMatch, normalizeReference, type MatchDecision } from './shipment-matching.js';
 import { shipmentLinkRepository, type ShipmentLinkRepository } from './shipment-link.repository.js';
 
@@ -110,6 +111,13 @@ export class ShipmentLinkService {
       })),
     );
     return { items, nextCursor: page.nextCursor };
+  }
+
+  /** The order's delivery outcome and its shipments (SHP-06/07). */
+  async orderShipments(storeId: string, orderId: string) {
+    if (!(await this.repository.findOrder(storeId, orderId))) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    const shipments = await this.repository.shipmentsForOrder(storeId, orderId);
+    return { orderId, ...deriveOrderOutcome(shipments), shipments };
   }
 
   async history(storeId: string, shipmentId: string) {
