@@ -1,6 +1,5 @@
 import { isDemoData } from '../../lib/data-mode.js';
-import { Prisma } from '../../generated/prisma/client.js';
-import { prisma } from '../../lib/prisma.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { SyncReadCache } from '../../lib/sync-read-cache.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
@@ -10,29 +9,7 @@ import {
   type CommerceVariant,
   type CommerceSnapshot,
 } from './commerce.engine.js';
-
-const variantSelect = {
-  id: true,
-  productId: true,
-  title: true,
-  availableForSale: true,
-  inventoryPolicy: true,
-  product: { select: { title: true, status: true, deletedAt: true } },
-  inventoryItem: {
-    select: {
-      id: true,
-      tracked: true,
-      deletedAt: true,
-      currentLevels: {
-        select: {
-          available: true,
-          lastReconciledAt: true,
-          location: { select: { isActive: true, deletedAt: true, fulfillsOnlineOrders: true } },
-        },
-      },
-    },
-  },
-} satisfies Prisma.ProductVariantSelect;
+import { commerceRepository, type CommerceRepository } from './commerce.repository.js';
 
 const ORDER_LIMIT = 50_000;
 const VARIANT_LIMIT = 20_000;
@@ -50,27 +27,16 @@ export class CommerceService {
   private readonly rangeReads = new SyncReadCache('commerce:ranges:v1');
   private pending = new Map<string, Promise<CommerceSnapshot>>();
 
+  constructor(private readonly repository: CommerceRepository = commerceRepository) {}
+
   async context(storeId: string) {
-    const store = await prisma.store.findUnique({
-      where: { id: storeId },
-      select: {
-        id: true,
-        name: true,
-        currencyCode: true,
-        ianaTimezone: true,
-        myshopifyDomain: true,
-        shopifyCreatedAt: true,
-        shopifyConnection: { select: { id: true, status: true, scopes: true, lastSyncedAt: true } },
-      },
-    });
+    const store = await this.repository.findStoreContext(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     return store;
   }
 
   async read(storeId: string, days = 7, _fresh = false) {
-    const stored = await prisma.commerceEvaluation.findUnique({
-      where: { storeId_days: { storeId, days } },
-    });
+    const stored = await this.repository.findEvaluation(storeId, days);
     if (stored?.snapshot) return stored.snapshot as unknown as CommerceSnapshot;
     const key = `${isDemoData() ? 'demo' : 'live'}:${storeId}:${days}`;
     const existing = this.pending.get(key);
@@ -79,20 +45,14 @@ export class CommerceService {
       throw new AppError('Analysis is busy. Please retry shortly.', 503, 'COMMERCE_BUSY');
     const work = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const state = await prisma.commerceEvaluation.upsert({
-          where: { storeId_days: { storeId, days } },
-          create: { storeId, days },
-          update: {},
-        });
+        const state = await this.repository.ensureEvaluation(storeId, days);
         const snapshot = await this.evaluate(storeId, days);
-        const saved = await prisma.commerceEvaluation.updateMany({
-          where: { storeId, days, generation: state.generation },
-          data: {
-            snapshot: asJson(snapshot),
-            claimedAt: null,
-            nextRefreshAt: new Date('9999-01-01T00:00:00Z'),
-          },
-        });
+        const saved = await this.repository.saveSnapshot(
+          storeId,
+          days,
+          state.generation,
+          asJson(snapshot),
+        );
         if (saved.count) return snapshot;
       }
       throw new AppError(
@@ -121,26 +81,11 @@ export class CommerceService {
     const hasAllOrders = store.shopifyConnection?.scopes.includes('read_all_orders') ?? false;
     const historyFrom = hasAllOrders ? addDateDays(today, -90) : addDateDays(today, -60);
     const history = store.shopifyConnection
-      ? await prisma.syncRun.findFirst({
-          where: {
-            shopifyConnectionId: store.shopifyConnection.id,
-            resourceType: 'OrdersRefunds',
-            mode: 'INITIAL',
-            status: 'SUCCEEDED',
-          },
-          orderBy: { createdAt: 'desc' },
-        })
+      ? await this.repository.findLatestOrdersSync(store.shopifyConnection.id, true)
       : null;
     const fallbackHistory =
       !history && store.shopifyConnection
-        ? await prisma.syncRun.findFirst({
-            where: {
-              shopifyConnectionId: store.shopifyConnection.id,
-              resourceType: 'OrdersRefunds',
-              status: 'SUCCEEDED',
-            },
-            orderBy: { createdAt: 'desc' },
-          })
+        ? await this.repository.findLatestOrdersSync(store.shopifyConnection.id, false)
         : null;
     let complete =
       store.shopifyConnection?.status === 'ACTIVE' && Boolean(history ?? fallbackHistory);
@@ -167,53 +112,12 @@ export class CommerceService {
     let cursor: string | undefined;
     let invalidLines = 0;
     while (orders.length <= ORDER_LIMIT) {
-      const batch = await prisma.order.findMany({
-        where: {
-          storeId,
-          isTest: false,
-          cancelledAt: null,
-          currencyCode: store.currencyCode,
-          OR: [
-            { processedAt: { gte: from } },
-            { processedAt: null, shopifyCreatedAt: { gte: from } },
-            {
-              refunds: {
-                some: { OR: [{ processedAt: { gte: from } }, { shopifyCreatedAt: { gte: from } }] },
-              },
-            },
-          ],
-        },
+      const batch = await this.repository.findOrderBatch({
+        storeId,
+        currencyCode: store.currencyCode,
+        from,
+        cursor,
         take: BATCH,
-        orderBy: { id: 'asc' },
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-        select: {
-          id: true,
-          processedAt: true,
-          shopifyCreatedAt: true,
-          displayFinancialStatus: true,
-          lineItems: {
-            select: {
-              productId: true,
-              variantId: true,
-              title: true,
-              quantity: true,
-              currentQuantity: true,
-              originalTotal: true,
-              originalUnitPrice: true,
-              totalDiscount: true,
-              discountAllocations: true,
-              refundLines: {
-                select: {
-                  quantity: true,
-                  subtotal: true,
-                  refund: {
-                    select: { processedAt: true, shopifyCreatedAt: true, currencyCode: true },
-                  },
-                },
-              },
-            },
-          },
-        },
       });
       for (const order of batch)
         orders.push({
@@ -284,14 +188,7 @@ export class CommerceService {
     cursor = undefined;
     while (variants.length <= VARIANT_LIMIT) {
       const nextCursor: string | undefined = cursor;
-      const rows: Prisma.ProductVariantGetPayload<{ select: typeof variantSelect }>[] =
-        await prisma.productVariant.findMany({
-          where: { storeId, deletedAt: null },
-          take: BATCH,
-          orderBy: { id: 'asc' },
-          ...(nextCursor ? { cursor: { id: nextCursor }, skip: 1 } : {}),
-          select: variantSelect,
-        });
+      const rows = await this.repository.findVariantBatch(storeId, nextCursor, BATCH);
       // Coverage uses actual ingestion timestamps. Source updatedAt may predate installation.
       const inventoryIds = rows.flatMap((r) =>
         r.inventoryItem && !r.inventoryItem.deletedAt ? [r.inventoryItem.id] : [],
@@ -299,25 +196,12 @@ export class CommerceService {
       // Aggregate at the database: one compact result per item, never tens of thousands of
       // raw history rows over the Supabase connection. Match store-local calendar boundaries.
       const observations = inventoryIds.length
-        ? await prisma.$queryRaw<
-            {
-              inventoryItemId: string;
-              since: Date;
-              historyDays: bigint;
-              inStockDays: bigint;
-            }[]
-          >(Prisma.sql`
-            SELECT s."inventoryItemId", MIN(s."createdAt") AS since,
-              COUNT(DISTINCT (s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${store.ianaTimezone})::date) AS "historyDays",
-              COUNT(DISTINCT (s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${store.ianaTimezone})::date)
-                FILTER (WHERE s.available > 0) AS "inStockDays"
-            FROM "InventorySnapshot" s JOIN "Location" l ON l.id = s."locationId"
-            WHERE s."inventoryItemId" IN (${Prisma.join(inventoryIds.map((id) => Prisma.sql`${id}::uuid`))})
-              AND s."createdAt" >= ${startOfStoreDate(addDateDays(today, -29), store.ianaTimezone)}
-              AND s."createdAt" < ${startOfStoreDate(today, store.ianaTimezone)}
-              AND l."isActive" = true AND l."deletedAt" IS NULL AND l."fulfillsOnlineOrders" = true
-            GROUP BY s."inventoryItemId"
-          `)
+        ? await this.repository.findInventoryObservations({
+            inventoryItemIds: inventoryIds,
+            timezone: store.ianaTimezone,
+            from: startOfStoreDate(addDateDays(today, -29), store.ianaTimezone),
+            to: startOfStoreDate(today, store.ianaTimezone),
+          })
         : [];
       const historyMap = new Map(observations.map((row) => [row.inventoryItemId, row]));
       for (const row of rows) {
@@ -400,10 +284,7 @@ export class CommerceService {
   }
 
   private async withFindingStates(storeId: string, snapshot: CommerceSnapshot) {
-    const states = await prisma.recommendationLifecycle.findMany({
-      where: { storeId, occurrenceKey: { startsWith: 'commerce:v1:' } },
-      select: { occurrenceKey: true, state: true },
-    });
+    const states = await this.repository.findFindingStates(storeId);
     const stateMap = new Map(states.map((s) => [s.occurrenceKey, s.state]));
     return {
       ...snapshot,
@@ -427,90 +308,34 @@ export class CommerceService {
     ];
     if (!evaluations.some((s) => s.findings.some((f) => f.key === key)))
       throw new AppError('Finding not found in the current evaluation', 404, 'FINDING_NOT_FOUND');
-    return prisma.recommendationLifecycle.upsert({
-      where: { storeId_occurrenceKey: { storeId, occurrenceKey: `commerce:v1:${key}` } },
-      create: { storeId, occurrenceKey: `commerce:v1:${key}`, state },
-      update: {
-        state,
-        ...(state === 'REVIEWED'
-          ? { reviewedAt: new Date() }
-          : state === 'DISMISSED'
-            ? { dismissedAt: new Date() }
-            : state === 'RESOLVED'
-              ? { resolvedAt: new Date() }
-              : { reopenedAt: new Date() }),
-      },
-    });
+    return this.repository.upsertFindingState(storeId, key, state);
   }
 
   async briefs(storeId: string) {
     return {
-      items: await prisma.commerceBrief.findMany({
-        where: { storeId },
-        orderBy: { week: 'desc' },
-        take: 12,
-      }),
+      items: await this.repository.listBriefs(storeId),
     };
   }
 
   async processDue() {
     const now = new Date();
-    const stores = await prisma.store.findMany({
-      where: {
-        shopifyConnection: { status: 'ACTIVE' },
-        OR: [
-          { commerceEvaluations: { none: {} } },
-          {
-            commerceEvaluations: {
-              some: {
-                nextRefreshAt: { lte: now },
-                OR: [
-                  { claimedAt: null },
-                  { claimedAt: { lt: new Date(now.getTime() - 10 * 60_000) } },
-                ],
-              },
-            },
-          },
-        ],
-      },
-      select: { id: true, ianaTimezone: true },
-      take: 2,
-      orderBy: { id: 'asc' },
-    });
+    const stores = await this.repository.findDueStores(now);
     for (const store of stores) {
       for (const days of [7, 28]) {
-        await prisma.commerceEvaluation.upsert({
-          where: { storeId_days: { storeId: store.id, days } },
-          create: { storeId: store.id, days },
-          update: {},
-        });
-        const claim = await prisma.commerceEvaluation.updateMany({
-          where: {
-            storeId: store.id,
-            days,
-            nextRefreshAt: { lte: now },
-            OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(now.getTime() - 10 * 60_000) } }],
-          },
-          data: { claimedAt: now },
-        });
+        await this.repository.ensureEvaluation(store.id, days);
+        const claim = await this.repository.claimEvaluation(store.id, days, now);
         if (!claim.count) continue;
         try {
           await this.read(store.id, days, true);
         } catch (error) {
-          await prisma.commerceEvaluation.updateMany({
-            where: { storeId: store.id, days, claimedAt: now },
-            data: { claimedAt: null, nextRefreshAt: new Date(Date.now() + 5 * 60_000) },
-          });
+          await this.repository.releaseClaim(store.id, days, now);
           throw error;
         }
       }
       const today = storeDate(now, store.ianaTimezone);
       const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
       const week = addDateDays(today, -(weekday === 0 ? 6 : weekday - 1) - 7);
-      const existing = await prisma.commerceBrief.findUnique({
-        where: { storeId_week: { storeId: store.id, week } },
-        select: { id: true },
-      });
+      const existing = await this.repository.briefExists(store.id, week);
       if (!existing) {
         const asOf = startOfStoreDate(addDateDays(week, 7), store.ianaTimezone);
         const snapshot = await this.evaluate(store.id, 7, asOf);
@@ -519,11 +344,7 @@ export class CommerceService {
           'Historical sales reflect the latest synchronized order state. Current inventory is not backdated; later order edits cannot be reconstructed as of an earlier instant.',
         );
         if (snapshot.readiness.complete)
-          await prisma.commerceBrief.upsert({
-            where: { storeId_week: { storeId: store.id, week } },
-            create: { storeId: store.id, week, snapshot: asJson(snapshot) },
-            update: {},
-          });
+          await this.repository.saveBrief(store.id, week, asJson(snapshot));
       }
     }
     return { stores: stores.length };

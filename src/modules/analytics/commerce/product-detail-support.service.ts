@@ -1,10 +1,13 @@
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import { productImageUrl } from '../../../lib/product-image.js';
 import { storeDate, resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import type { AnalyticsRangeQuery } from '../../analytics-core/index.js';
 import { windowResponse } from '../../analytics-core/index.js';
 import { pagination } from '../../analytics-core/index.js';
+import {
+  productDetailSupportRepository,
+  type ProductDetailSupportRepository,
+} from './product-detail-support.repository.js';
 
 function nextDate(value: string): string {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -13,22 +16,12 @@ function nextDate(value: string): string {
 }
 
 export class ProductDetailSupportService {
+  constructor(
+    private readonly repository: ProductDetailSupportRepository = productDetailSupportRepository,
+  ) {}
+
   async catalog(storeId: string, query: { page: number; limit: number; search?: string }) {
-    const where = {
-      storeId,
-      deletedAt: null,
-      ...(query.search ? { title: { contains: query.search, mode: 'insensitive' as const } } : {}),
-    };
-    const [rows, total] = await Promise.all([
-      prisma.product.findMany({
-        where,
-        select: { id: true, title: true, rawJson: true },
-        orderBy: [{ title: 'asc' }, { id: 'asc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      }),
-      prisma.product.count({ where }),
-    ]);
+    const { rows, total } = await this.repository.catalogPage(storeId, query);
     return {
       items: rows.map((row) => ({
         id: row.id,
@@ -41,10 +34,7 @@ export class ProductDetailSupportService {
 
   async images(storeId: string, productIds: string[]) {
     if (productIds.length === 0) return { items: [] };
-    const rows = await prisma.product.findMany({
-      where: { storeId, id: { in: productIds }, deletedAt: null },
-      select: { id: true, rawJson: true },
-    });
+    const rows = await this.repository.findImages(storeId, productIds);
     return {
       items: rows.map((row) => ({ productId: row.id, imageUrl: productImageUrl(row.rawJson) })),
     };
@@ -56,53 +46,19 @@ export class ProductDetailSupportService {
     query: AnalyticsRangeQuery,
     now = new Date(),
   ) {
-    const [store, product] = await Promise.all([
-      prisma.store.findUnique({ where: { id: storeId }, select: { ianaTimezone: true } }),
-      prisma.product.findFirst({
-        where: { id: productId, storeId, deletedAt: null },
-        select: { id: true, title: true },
-      }),
-    ]);
+    const [store, product] = await this.repository.findStoreTimezoneAndProduct(storeId, productId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     if (!product) throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
 
     const windows = resolveAnalyticsWindows(query, store.ianaTimezone, now);
-    const relationWhere = {
-      inventoryItem: {
-        storeId,
-        deletedAt: null,
-        variant: { productId, deletedAt: null },
-      },
-      location: { storeId, deletedAt: null },
-    } as const;
-    const select = {
-      inventoryItemId: true,
-      locationId: true,
-      available: true,
-      incoming: true,
-      committed: true,
-      onHand: true,
-      observedAt: true,
-    } as const;
-
     const [baselineRows, rows] = await Promise.all([
-      prisma.inventorySnapshot.findMany({
-        where: {
-          observedAt: { lt: windows.current.instantFrom },
-          ...relationWhere,
-        },
-        select,
-        orderBy: [{ inventoryItemId: 'asc' }, { locationId: 'asc' }, { observedAt: 'desc' }],
-        distinct: ['inventoryItemId', 'locationId'],
-      }),
-      prisma.inventorySnapshot.findMany({
-        where: {
-          observedAt: { gte: windows.current.instantFrom, lte: windows.current.instantTo },
-          ...relationWhere,
-        },
-        select,
-        orderBy: { observedAt: 'asc' },
-      }),
+      this.repository.findInventoryBaseline(storeId, productId, windows.current.instantFrom),
+      this.repository.findInventoryUpdates(
+        storeId,
+        productId,
+        windows.current.instantFrom,
+        windows.current.instantTo,
+      ),
     ]);
 
     type Snapshot = (typeof rows)[number];
