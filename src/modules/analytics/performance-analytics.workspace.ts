@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { memoizeRequestRead } from '../../lib/request-read-cache.js';
 import type { AdvertisingAnalyticsRepository } from './advertising-analytics.repository.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { AnalyticsRepository } from './analytics.repository.js';
 import type { AnalyticsRangeQuery } from './analytics.schema.js';
 import { windowResponse } from './analytics.shared.js';

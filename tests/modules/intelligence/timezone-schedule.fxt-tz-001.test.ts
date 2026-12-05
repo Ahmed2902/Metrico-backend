@@ -8,7 +8,7 @@ import {
   resolveStoreLocalInstant,
   startOfReportingWeek,
   storeDate,
-} from '../../../src/modules/intelligence/intelligence.dates.js';
+} from '../../../src/lib/store-dates.js';
 
 // FXT-TZ-001 — TZ-01..TZ-05, SYNC-07/SYNC-08.
 const iso = (d: Date) => d.toISOString();

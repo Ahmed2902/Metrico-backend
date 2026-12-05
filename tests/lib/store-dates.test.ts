@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveAnalyticsWindows } from '../../../src/modules/analytics/analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../src/lib/store-dates.js';
 
 describe('resolveAnalyticsWindows', () => {
   it('uses completed store-local days and an equal previous comparison window', () => {

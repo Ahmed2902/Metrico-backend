@@ -1,8 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { prisma } from '../../lib/prisma.js';
 import { productImageUrl } from '../../lib/product-image.js';
-import { storeDate } from '../intelligence/intelligence.dates.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { storeDate, resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import type { AnalyticsRangeQuery } from './analytics.schema.js';
 import { windowResponse } from './analytics.shared.js';
 import { pagination } from './analytics.shared.js';

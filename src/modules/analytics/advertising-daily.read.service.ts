@@ -3,7 +3,7 @@ import { prisma } from '../../lib/prisma.js';
 import { unifiedAdvertisingScopeService } from '../advertising/unified-advertising-scope.service.js';
 import type { UnifiedAdvertisingDailyQuery } from '../advertising/unified-advertising.schema.js';
 import type { UnifiedAdvertisingProvider } from '../advertising/unified-advertising.repository.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { windowResponse } from './analytics.shared.js';
 
 function bucketDate(value: string): Date {

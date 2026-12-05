@@ -1,4 +1,4 @@
-import { addDateDays, startOfStoreDate, storeDate } from '../intelligence/intelligence.dates.js';
+import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 
 /*
  * Provider API-read budget policy (AHM-41..46, SYNC-01..07, SYNC-12..14).

@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../errors/app-error.js';
 import { SyncReadCache } from '../../lib/sync-read-cache.js';
-import { addDateDays, startOfStoreDate, storeDate } from '../intelligence/intelligence.dates.js';
+import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 import {
   analyzeCommerce,
   type CommerceOrder,

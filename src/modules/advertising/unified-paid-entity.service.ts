@@ -2,7 +2,7 @@ import { AppError } from '../../errors/app-error.js';
 import { CanonicalCreativeVideoRetentionService } from '../analytics/canonical-creative-video-retention.service.js';
 import type { CreativeVideoRetentionService } from '../analytics/creative-video-retention.service.js';
 import { pagination } from '../analytics/analytics.shared.js';
-import { resolveAnalyticsWindows } from '../analytics/analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { percentChange } from '../analytics/analytics.metrics.js';
 import { IntelligenceContextReadRepository } from '../intelligence/intelligence-context.read.repository.js';
 import {

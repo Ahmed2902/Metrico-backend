@@ -1,4 +1,4 @@
-import type { HistoricalDateWindow } from '../intelligence/intelligence.dates.js';
+import type { HistoricalDateWindow } from '../../lib/store-dates.js';
 import type { AnalyticsRepository } from './analytics.repository.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];

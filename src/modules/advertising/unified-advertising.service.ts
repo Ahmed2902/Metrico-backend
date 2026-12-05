@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { CommerceAnalyticsReadRepository } from '../analytics/commerce-analytics.read.repository.js';
 import { CommerceAnalyticsService } from '../analytics/commerce-analytics.service.js';
-import { resolveAnalyticsWindows } from '../analytics/analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { percentChange } from '../analytics/analytics.metrics.js';
 import { AnalyticsRepository } from '../analytics/analytics.repository.js';
 import {

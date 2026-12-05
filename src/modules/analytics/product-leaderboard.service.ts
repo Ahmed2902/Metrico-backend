@@ -1,5 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import {
   emptyProductMetrics,
   metricChanges,

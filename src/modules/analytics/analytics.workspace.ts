@@ -3,7 +3,7 @@ import { memoizeRequestRead } from '../../lib/request-read-cache.js';
 import { AdvertisingAnalyticsReadRepository } from './advertising-analytics.read.repository.js';
 import type { AdvertisingAnalyticsRepository } from './advertising-analytics.repository.js';
 import { AdvertisingAnalyticsService } from './advertising-analytics.service.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { metricChanges, percentChange } from './analytics.metrics.js';
 import { AnalyticsRepository } from './analytics.repository.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from './analytics.schema.js';

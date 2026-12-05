@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../../../errors/app-error.js';
-import { resolveAnalyticsWindows } from '../../analytics/analytics.dates.js';
+import { resolveAnalyticsWindows, addDateDays, dateWindow, storeDate } from '../../../lib/store-dates.js';
 import { metricChanges } from '../../analytics/analytics.metrics.js';
 import type { AnalyticsListQuery } from '../../analytics/analytics.schema.js';
-import { addDateDays, dateWindow, storeDate } from '../../intelligence/intelligence.dates.js';
 import {
   PixelAttributionRepository,
   type AttributionDailyInput,

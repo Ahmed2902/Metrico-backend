@@ -1,6 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
 import type { AdvertisingAnalyticsRepository } from './advertising-analytics.repository.js';
-import { resolveAnalyticsWindows } from './analytics.dates.js';
+import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import {
   aggregateMeta,
   commerceRowDate,
