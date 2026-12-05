@@ -5,7 +5,7 @@ import { UnifiedAnalyticsController } from '../../../../src/modules/analytics/co
 import { UnifiedProductAdsIntelligenceService } from '../../../../src/modules/intelligence/product-ads/unified-product-ads-intelligence.service.js';
 import { UnifiedProductAdsService } from '../../../../src/modules/intelligence/product-ads/unified-product-ads.service.js';
 import { UnifiedDecisionService } from '../../../../src/modules/intelligence/recommendations/unified-decision.service.js';
-import { McpToolExecutor } from '../../../../src/modules/mcp/mcp-tools.js';
+import { McpToolExecutor } from '../../../../src/modules/mcp/tools/mcp-tools.js';
 
 const storeId = '11111111-1111-4111-8111-111111111111';
 const productId = '22222222-2222-4222-8222-222222222222';

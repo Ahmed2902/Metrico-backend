@@ -13,7 +13,7 @@ const catalog = readFileSync(
   'src/modules/business-knowledge/business-knowledge.catalog.ts',
   'utf8',
 );
-const mcp = readFileSync('src/modules/mcp/mcp-tools.ts', 'utf8');
+const mcp = readFileSync('src/modules/mcp/tools/mcp-tools.ts', 'utf8');
 
 describe('provider-neutral paid-media vocabulary', () => {
   it('uses GROUP at shared public application/catalog/MCP boundaries while preserving provider group kinds', () => {

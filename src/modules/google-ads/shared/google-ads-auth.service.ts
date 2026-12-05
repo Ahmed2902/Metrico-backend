@@ -8,7 +8,7 @@ import {
   buildGoogleAdsAuthorizationUrl,
   GOOGLE_ADS_OAUTH_SCOPE,
   verifyGoogleAdsOAuthState,
-} from '../google-ads.utils.js';
+} from './google-ads.utils.js';
 import type { GoogleAdsApiService } from './google-ads-api.service.js';
 
 export class GoogleAdsAuthService {
