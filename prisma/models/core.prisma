@@ -214,6 +214,10 @@ model Store {
   shopifyUsers                    ShopifyUserIdentity[]
   shopifyConnection               ShopifyConnection?
   adConnections                   AdConnection[]
+  courierConnections              CourierConnection[]
+  courierShipments                CourierShipment[]
+  courierShipmentEvents           CourierShipmentEvent[]
+  courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]
   conversionDestinations          ConversionDestination[]

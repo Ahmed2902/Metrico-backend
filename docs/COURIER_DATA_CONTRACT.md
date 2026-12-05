@@ -1,0 +1,119 @@
+# Courier and shipment data contract (AHM-205, 08.3)
+
+Every Bosta fact below comes from Bosta's public documentation (AHM-121). Nothing has been run against a
+real or staging account yet, so each Bosta field is marked **Docs-only** until AHM-204 (08.2) confirms it.
+The generic tables do not depend on that: they hold no Bosta column.
+
+## Tables
+
+| Table | One row is | Written how |
+| --- | --- | --- |
+| `CourierConnection` | a store's connection to one courier, unique on `(storeId, provider)` | upsert |
+| `CourierShipment` | one shipment, unique on `(storeId, provider, providerShipmentId)` | upsert; holds the current status and the current order link |
+| `CourierShipmentEvent` | one status change of a shipment | insert only |
+| `CourierShipmentOrderLink` | one link, unlink or correction between a shipment and an order | insert only |
+
+`CourierProvider` has one value today (`BOSTA`). Adding Mylerz, Aramex or J&T is an enum value plus a
+provider module; no table changes.
+
+Everything is store-scoped in the database, not only in code: shipments, events and links point at their
+connection, shipment and order through `(id, storeId)` foreign keys, so a row can never reference another
+store's connection, shipment or order. The credential column is encrypted (`credentialCiphertext`) and is
+never returned by an API. A courier connection has no refresh token or expiry; add a column only if a
+courier needs one.
+
+## Rules the tables carry
+
+| Rule | How |
+| --- | --- |
+| SHP-01 provider-neutral | No Bosta column anywhere (a test reads the column names). Bosta specifics go in `raw`, `feeDetails` or `CourierConnection.settings`. |
+| SHP-04, SHP-05 audited linking | Links are append-only rows with `action` (LINKED, UNLINKED), `method` (AUTO_EXACT, MANUAL), `actorUserId`, `reason`, `evidence`. A database check says LINKED names an order and UNLINKED does not, and that a MANUAL change names a person and an automatic one does not. `CourierShipment.linkedOrderId` is the current link and is updated in the same transaction as the history row. |
+| SHP-06 one order, many shipments | The order is a link, not part of the shipment identity. Several shipments can link to one order. |
+| SHP-08 recreated shipment | `successorShipmentId` points the old shipment at the new one. The old row is kept. A shipment cannot succeed itself. |
+| SHP-09 no double counting | The shipment unique key, and a unique key on events: `(shipmentId, occurredAt, rawType, rawState)`. A replayed webhook or a re-imported page inserts nothing new. |
+| SHP-10 unknown stays unknown | `status` is `UNKNOWN` unless a documented (type, state) pair maps it. `rawType`, `rawState` and `rawStatusLabel` always keep the courier's own values. |
+| SHP-15 minimal history | Events are status changes, not every poll. |
+
+### Append-only
+
+A trigger rejects `UPDATE` on `CourierShipmentEvent` and `CourierShipmentOrderLink`, and rejects `DELETE`
+unless the transaction has run `SELECT set_config('metrico.privacy_purge', 'on', true)`. Only the privacy
+purge (customer and shop redaction, tenant removal) does that. The application has no update or delete
+path for these tables; a correction is a new row.
+
+### Personal data
+
+Bosta payloads carry the receiver's name, phone number and address. None of it is stored: `raw` and
+`evidence` are written after those fields are removed, and the generic columns hold only the destination
+city and zone. The ingestion code (08.5) owns the stripping and has to test it. The privacy purge deletes
+a store's courier rows inside the same transaction as the other tenant data.
+
+## Bosta field mapping (Docs-only)
+
+Source: Bosta's "Get Shipment Status via Webhook" page (read 2026-12-05). The webhook is the only Bosta
+payload whose fields are documented in prose; the API reference pages are rendered in the browser and
+were not readable from here, so read-endpoint field names are **Not confirmed**.
+
+| Generic column | Bosta field | Status |
+| --- | --- | --- |
+| `providerShipmentId` | `_id` (string) | Docs-only |
+| `trackingNumber` | `trackingNumber` (the example shows a number; store as text) | Docs-only |
+| `merchantReference` | `businessReference` (string, sent at creation) | Docs-only |
+| `rawType` | `type`: `SEND`, `EXCHANGE`, `CUSTOMER_RETURN_PICKUP`, `RTO`, `SIGN_AND_RETURN`, `FXF_SEND` | Docs-only |
+| `rawState` | `state` (number) | Docs-only |
+| `statusOccurredAt`, event `occurredAt` | `timeStamp` (number, milliseconds) | Docs-only |
+| `codAmount` | `cod` (number, "only in Delivered state") | Docs-only |
+| delivery proof | `isConfirmedDelivery` (boolean, "sent as a proof of delivery") | Docs-only; kept in `raw` |
+| promise date | `deliveryPromiseDate` (`DD-MM-YYYY`) | Docs-only; kept in `raw` |
+| exception | `exceptionCode` (number) and `exceptionReason` (string), "only in Exception state" | Docs-only; in event `evidence` |
+| attempts | `numberOfAttempts` (number) | Docs-only; kept in `raw` |
+| fee columns, `feeDetails` | pricing of the shipment read | Not confirmed; not in the webhook |
+| `destinationCity`, `destinationZone` | drop-off city and zone | Not confirmed; not in the webhook |
+| `providerCreatedAt`, `providerUpdatedAt` | shipment read timestamps | Not confirmed |
+
+The webhook is sent after every state change and "not on order creation". It carries no event id, so the
+event key is `(shipment, timeStamp, type, state)`.
+
+## Status mapping
+
+A state code needs the shipment type: Bosta's own table lists code 41 twice and code 45 and 46 for
+different types. The mapping key is the pair (`rawType`, `rawState`). Bosta lists these states:
+
+| Code | Bosta state name | Applies to | Metrico `status` |
+| --- | --- | --- | --- |
+| 10 | Pickup requested | all except Cash Collection | `CREATED` |
+| 11 | Waiting for route | Cash Collection | `CREATED` |
+| 20 | Route assigned | all types | `CREATED` |
+| 22 | Picking up from consignee | CRP, Exchange | `IN_TRANSIT` |
+| 40 | Picking up | Cash Collection | `IN_TRANSIT` |
+| 21 | Picked up from business | Send, Exchange | `IN_TRANSIT` |
+| 23 | Picked up from consignee | CRP, Exchange | `RETURN_IN_PROGRESS` |
+| 41 | Picked up, heading to customer | Send, Fulfillment Send | `OUT_FOR_DELIVERY` |
+| 41 | Picked up, heading to you | Exchange, CRP, RTO | `RETURN_IN_PROGRESS` |
+| 24 | Received at warehouse | all except Cash Collection | `IN_TRANSIT` |
+| 25 | Fulfilled | Fulfillment | `UNKNOWN` until AHM-209 |
+| 30 | In transit between hubs | all except Cash Collection | `IN_TRANSIT` |
+| 45 | Delivered | Send, Fulfillment Send, Cash Collection | `DELIVERED` |
+| 46 | Returned to business | Exchange, CRP, RTO | `RETURNED` |
+| 47 | Exception | all types | `EXCEPTION` (delivery attempt failed when the NDR code says so; AHM-209 decides) |
+| 49 | Canceled | all types | `CANCELLED` |
+| 48 | Terminated | all types | `CANCELLED` |
+| 100 | Lost | all types | `EXCEPTION` |
+| 101 | Damaged | all except Cash Collection | `EXCEPTION` |
+| 60 | Returned to stock | Fulfillment | `UNKNOWN` until AHM-209 |
+| 102 | Investigation | all | `EXCEPTION` |
+| 103 | Awaiting your action | Exchange, CRP, RTO | `RETURN_IN_PROGRESS` |
+| 104 | Archived | all except Cash Collection | `UNKNOWN` (keep the last status) |
+| 105 | On hold | all except Cash Collection | `EXCEPTION` |
+
+These rows are the proposal for AHM-209 (08.7), which owns the final mapping and its tests. Until it
+lands, ingestion stores `rawType` and `rawState` and sets `status` to `UNKNOWN` for every pair it does not
+map. A pair that is not in this table is always `UNKNOWN`. Return-side exception codes (20 to 30) mean
+Bosta could not hand the parcel back to the merchant; they do not reverse a delivery.
+
+## Not in this change
+
+- The Bosta client, connection screen and webhook receiver (AHM-206, 08.4).
+- History import and incremental sync (AHM-207, 08.5). `SyncRun` and `WebhookDelivery` get their courier
+  link there; they reference `AdConnection` today.
+- Matching rules (AHM-208, 08.6) and lifecycle mapping (AHM-209, 08.7). The tables only store the results.
