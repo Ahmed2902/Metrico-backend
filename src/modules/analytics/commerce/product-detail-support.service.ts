@@ -3,8 +3,8 @@ import { prisma } from '../../../lib/prisma.js';
 import { productImageUrl } from '../../../lib/product-image.js';
 import { storeDate, resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import type { AnalyticsRangeQuery } from '../analytics.schema.js';
-import { windowResponse } from '../core/analytics.shared.js';
-import { pagination } from '../core/analytics.shared.js';
+import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
+import { pagination } from '../../analytics-core/metrics/analytics.shared.js';
 
 function nextDate(value: string): string {
   const date = new Date(`${value}T00:00:00.000Z`);

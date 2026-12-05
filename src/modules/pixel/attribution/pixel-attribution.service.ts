@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../../../errors/app-error.js';
 import { resolveAnalyticsWindows, addDateDays, dateWindow, storeDate } from '../../../lib/store-dates.js';
-import { metricChanges } from '../../analytics/core/analytics.metrics.js';
+import { metricChanges } from '../../analytics-core/metrics/analytics.metrics.js';
 import type { AnalyticsListQuery } from '../../analytics/analytics.schema.js';
 import {
   PixelAttributionRepository,

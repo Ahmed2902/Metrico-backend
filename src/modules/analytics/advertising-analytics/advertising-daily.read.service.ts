@@ -4,7 +4,7 @@ import { unifiedAdvertisingScopeService } from '../../advertising/scope/unified-
 import type { UnifiedAdvertisingDailyQuery } from '../../advertising/read/unified-advertising.schema.js';
 import type { UnifiedAdvertisingProvider } from '../../advertising/read/unified-advertising.repository.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { windowResponse } from '../core/analytics.shared.js';
+import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 
 function bucketDate(value: string): Date {
   return new Date(`${value}T00:00:00.000Z`);

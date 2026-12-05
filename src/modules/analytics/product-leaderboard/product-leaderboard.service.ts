@@ -5,14 +5,14 @@ import {
   metricChanges,
   totalProductMetrics,
   type ProductMetrics,
-} from '../core/analytics.metrics.js';
-import { AnalyticsRepository } from '../core/analytics.repository.js';
+} from '../../analytics-core/metrics/analytics.metrics.js';
+import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 import type { AnalyticsRangeQuery } from '../analytics.schema.js';
-import { windowResponse } from '../core/analytics.shared.js';
+import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import {
   CommerceAnalyticsReadRepository,
   type CommerceProductEconomicsAggregateRow,
-} from '../commerce/commerce-analytics.read.repository.js';
+} from '../../analytics-core/commerce/commerce-analytics.read.repository.js';
 import { ProductLeaderboardReadRepository } from './product-leaderboard.read.repository.js';
 
 const MIN_COST_COVERAGE = 0.8;

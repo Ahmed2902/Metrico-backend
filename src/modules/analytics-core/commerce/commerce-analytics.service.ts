@@ -13,8 +13,8 @@ import {
   totalProductMetrics,
   type CommerceMetrics,
   type ProductMetrics,
-} from '../core/analytics.metrics.js';
-import type { AnalyticsRepository } from '../core/analytics.repository.js';
+} from '../metrics/analytics.metrics.js';
+import type { AnalyticsRepository } from '../read/analytics.repository.js';
 import type {
   CommerceAnalyticsReadRepository,
   CommerceCustomerSegment,
@@ -22,8 +22,8 @@ import type {
   CommerceOrderPeriod,
   CommerceProductEconomicsAggregateRow,
 } from './commerce-analytics.read.repository.js';
-import { pagination, splitCommerce, splitOrders, windowResponse } from '../core/analytics.shared.js';
-import type { AnalyticsWindows } from '../core/analytics.shared.js';
+import { pagination, splitCommerce, splitOrders, windowResponse } from '../metrics/analytics.shared.js';
+import type { AnalyticsWindows } from '../metrics/analytics.shared.js';
 
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];

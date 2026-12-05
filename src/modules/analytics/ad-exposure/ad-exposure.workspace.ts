@@ -6,10 +6,10 @@ import {
   commerceRowDate,
   emptyMetaMetrics,
   metricChanges,
-} from '../core/analytics.metrics.js';
-import { AnalyticsRepository } from '../core/analytics.repository.js';
+} from '../../analytics-core/metrics/analytics.metrics.js';
+import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../analytics.schema.js';
-import { pagination, splitCommerce, splitMeta, windowResponse } from '../core/analytics.shared.js';
+import { pagination, splitCommerce, splitMeta, windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import { CanonicalAnalyticsRepository } from '../core/canonical-analytics.repository.js';
 import {
   AD_EXPOSURE_DETAIL_MEMBER_LIMIT,

@@ -15,7 +15,7 @@ import {
   buildCreativeVideoRetention,
   CreativeVideoRetentionService,
   summarizeCreativeVideoRetentionRows,
-} from '../../../../src/modules/analytics/creative-retention/creative-video-retention.service.js';
+} from '../../../../src/modules/analytics-core/creative-retention/creative-video-retention.service.js';
 
 function action(value: number | string) {
   return [{ action_type: 'video_view', value: String(value) }];

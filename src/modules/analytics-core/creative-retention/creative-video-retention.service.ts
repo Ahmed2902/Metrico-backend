@@ -1,5 +1,5 @@
 import { prisma } from '../../../lib/prisma.js';
-import { inRange, type AnalyticsWindows } from '../core/analytics.shared.js';
+import { inRange, type AnalyticsWindows } from '../metrics/analytics.shared.js';
 
 export type CreativeVideoRetentionStatus =
   | 'READY'

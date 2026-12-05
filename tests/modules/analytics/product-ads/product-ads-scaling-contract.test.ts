@@ -6,7 +6,7 @@ const legacyWorkspace = readFileSync(
   'utf8',
 );
 const unifiedRepository = readFileSync(
-  'src/modules/analytics/product-ads/unified-product-ads.repository.ts',
+  'src/modules/intelligence/product-ads/unified-product-ads.repository.ts',
   'utf8',
 );
 

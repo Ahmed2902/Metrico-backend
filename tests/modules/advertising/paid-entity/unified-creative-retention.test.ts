@@ -5,8 +5,8 @@ import type {
   UnifiedPaidEntityRepository,
   UnifiedPaidEntityIdentity,
 } from '../../../../src/modules/advertising/paid-entity/unified-paid-entity.repository.js';
-import type { IntelligenceContextReadRepository } from '../../../../src/modules/intelligence/read/intelligence-context.read.repository.js';
-import type { CreativeVideoRetentionService } from '../../../../src/modules/analytics/creative-retention/creative-video-retention.service.js';
+import type { IntelligenceContextReadRepository } from '../../../../src/modules/analytics-core/read/intelligence-context.read.repository.js';
+import type { CreativeVideoRetentionService } from '../../../../src/modules/analytics-core/creative-retention/creative-video-retention.service.js';
 
 const meta: UnifiedPaidEntityIdentity = {
   id: 'creative-meta',

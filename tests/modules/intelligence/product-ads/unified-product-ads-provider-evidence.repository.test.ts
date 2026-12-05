@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../../src/lib/prisma.js';
-import { UnifiedProductAdsRepository } from '../../../../src/modules/analytics/product-ads/unified-product-ads.repository.js';
+import { UnifiedProductAdsRepository } from '../../../../src/modules/intelligence/product-ads/unified-product-ads.repository.js';
 
 const metaAccountId = '33333333-3333-4333-8333-333333333333';
 const tiktokAccountId = '44444444-4444-4444-8444-444444444444';

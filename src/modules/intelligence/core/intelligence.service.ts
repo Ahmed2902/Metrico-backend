@@ -1,4 +1,4 @@
-import { CreativeVideoRetentionService } from '../../analytics/creative-retention/creative-video-retention.service.js';
+import { CreativeVideoRetentionService } from '../../analytics-core/creative-retention/creative-video-retention.service.js';
 import { AppError } from '../../../errors/app-error.js';
 import { providerFirstPartyPurchaseGapRule } from '../rules/attribution-intelligence.rules.js';
 import {
@@ -13,7 +13,7 @@ import { IntelligenceAdSetReadRepository } from '../read/intelligence-adset.read
 import { IntelligenceAttributionHealthReadRepository } from '../read/intelligence-attribution-health.read.repository.js';
 import { IntelligenceCommerceHealthReadRepository } from '../read/intelligence-commerce-health.read.repository.js';
 import { IntelligenceCommerceReadRepository } from '../read/intelligence-commerce.read.repository.js';
-import { IntelligenceContextReadRepository } from '../read/intelligence-context.read.repository.js';
+import { IntelligenceContextReadRepository } from '../../analytics-core/read/intelligence-context.read.repository.js';
 import { completedWindow } from '../../../lib/store-dates.js';
 import {
   buildCampaignEvidence,

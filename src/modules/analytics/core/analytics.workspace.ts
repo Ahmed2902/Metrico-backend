@@ -4,15 +4,15 @@ import { AdvertisingAnalyticsReadRepository } from '../advertising-analytics/adv
 import type { AdvertisingAnalyticsRepository } from '../advertising-analytics/advertising-analytics.repository.js';
 import { AdvertisingAnalyticsService } from '../advertising-analytics/advertising-analytics.service.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { metricChanges, percentChange } from './analytics.metrics.js';
-import { AnalyticsRepository } from './analytics.repository.js';
+import { metricChanges, percentChange } from '../../analytics-core/metrics/analytics.metrics.js';
+import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../analytics.schema.js';
-import { windowResponse } from './analytics.shared.js';
+import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import { CanonicalAnalyticsRepository } from './canonical-analytics.repository.js';
 import { collectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
 import type { CollectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
-import { CommerceAnalyticsReadRepository } from '../commerce/commerce-analytics.read.repository.js';
-import { CommerceAnalyticsService } from '../commerce/commerce-analytics.service.js';
+import { CommerceAnalyticsReadRepository } from '../../analytics-core/commerce/commerce-analytics.read.repository.js';
+import { CommerceAnalyticsService } from '../../analytics-core/commerce/commerce-analytics.service.js';
 import {
   legacyContributionAfterAds,
   legacyMer,

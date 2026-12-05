@@ -1,13 +1,13 @@
 import { AppError } from '../../../errors/app-error.js';
 import { UnifiedAdvertisingRepository } from '../../advertising/read/unified-advertising.repository.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { metricChanges, percentChange, type MetaMetrics, type ProductMetrics } from '../core/analytics.metrics.js';
-import { AnalyticsRepository } from '../core/analytics.repository.js';
+import { metricChanges, percentChange, type MetaMetrics, type ProductMetrics } from '../../analytics-core/metrics/analytics.metrics.js';
+import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../analytics.schema.js';
 import { LegacyProductAdsCompatibilityRepository } from './legacy-product-ads-compatibility.repository.js';
-import { UnifiedProductAdsRepository } from './unified-product-ads.repository.js';
-import { unifiedProductAdsService } from './unified-product-ads.service.js';
-import type { UnifiedProductAdsService } from './unified-product-ads.service.js';
+import { UnifiedProductAdsRepository } from '../../intelligence/product-ads/unified-product-ads.repository.js';
+import { unifiedProductAdsService } from '../../intelligence/product-ads/unified-product-ads.service.js';
+import type { UnifiedProductAdsService } from '../../intelligence/product-ads/unified-product-ads.service.js';
 
 const MIN_AUTOMATIC_MAPPING_CONFIDENCE = 0.7;
 

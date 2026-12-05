@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AdvertisingAnalyticsService } from '../../../../src/modules/analytics/advertising-analytics/advertising-analytics.service.js';
-import type { AnalyticsWindows } from '../../../../src/modules/analytics/core/analytics.shared.js';
+import type { AnalyticsWindows } from '../../../../src/modules/analytics-core/metrics/analytics.shared.js';
 
 const windows: AnalyticsWindows = {
   current: {

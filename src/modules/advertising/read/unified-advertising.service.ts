@@ -1,9 +1,9 @@
 import { AppError } from '../../../errors/app-error.js';
-import { CommerceAnalyticsReadRepository } from '../../analytics/commerce/commerce-analytics.read.repository.js';
-import { CommerceAnalyticsService } from '../../analytics/commerce/commerce-analytics.service.js';
+import { CommerceAnalyticsReadRepository } from '../../analytics-core/commerce/commerce-analytics.read.repository.js';
+import { CommerceAnalyticsService } from '../../analytics-core/commerce/commerce-analytics.service.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { percentChange } from '../../analytics/core/analytics.metrics.js';
-import { AnalyticsRepository } from '../../analytics/core/analytics.repository.js';
+import { percentChange } from '../../analytics-core/metrics/analytics.metrics.js';
+import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 import {
   unifiedAdvertisingScopeService,
   type UnifiedAdvertisingScopeService,

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdvertisingAnalyticsReadRepository } from '../../../../src/modules/analytics/advertising-analytics/advertising-analytics.read.repository.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics/core/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
 import { AnalyticsWorkspace } from '../../../../src/modules/analytics/core/analytics.workspace.js';
-import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics/commerce/commerce-analytics.read.repository.js';
+import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.read.repository.js';
 
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const now = new Date('2026-09-22T08:00:00.000Z');

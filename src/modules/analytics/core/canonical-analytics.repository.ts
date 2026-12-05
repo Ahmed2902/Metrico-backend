@@ -1,7 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { AdvertisingAnalyticsRepository } from '../advertising-analytics/advertising-analytics.repository.js';
-import type { AnalyticsRepository } from './analytics.repository.js';
+import type { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
 
 const PURCHASE_ACTION_TYPE = 'offsite_conversion.fb_pixel_purchase';
 
