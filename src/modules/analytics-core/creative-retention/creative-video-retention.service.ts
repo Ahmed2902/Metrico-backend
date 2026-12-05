@@ -1,4 +1,7 @@
-import { prisma } from '../../../lib/prisma.js';
+import {
+  creativeVideoRetentionRepository,
+  type CreativeVideoRetentionRepository,
+} from './creative-video-retention.repository.js';
 import { inRange, type AnalyticsWindows } from '../metrics/analytics.shared.js';
 
 export type CreativeVideoRetentionStatus =
@@ -407,6 +410,10 @@ export function buildCreativeVideoRetention(input: {
 }
 
 export class CreativeVideoRetentionService {
+  constructor(
+    protected readonly repository: CreativeVideoRetentionRepository = creativeVideoRetentionRepository,
+  ) {}
+
   async forCreatives(input: {
     storeId: string;
     selectedAccountIds: string[];
@@ -417,37 +424,18 @@ export class CreativeVideoRetentionService {
     const creativeIds = input.creatives.map((item) => item.id);
     if (creativeIds.length === 0) return output;
 
-    const metadataPromise = prisma.metaCreative.findMany({
-      where: {
-        id: { in: creativeIds },
-        deletedAt: null,
-        adAccount: {
-          storeId: input.storeId,
-          ...(input.selectedAccountIds.length > 0
-            ? { metaAccountId: { in: input.selectedAccountIds } }
-            : {}),
-        },
-      },
-      select: { id: true, assetFeedSpec: true },
-    });
+    const metadataPromise = this.repository.findMetaCreativeMetadata(
+      input.storeId,
+      input.selectedAccountIds,
+      creativeIds,
+    );
 
     const rowsPromise: Promise<RetentionRow[]> = input.selectedAccountIds.length > 0
-      ? prisma.metaInsightDaily.findMany({
-          where: {
-            level: 'AD',
-            date: { gte: input.windows.comparison.metaFrom, lte: input.windows.current.metaTo },
-            adAccount: {
-              storeId: input.storeId,
-              metaAccountId: { in: input.selectedAccountIds },
-            },
-            creativeIdSnapshot: { in: creativeIds },
-          },
-          select: {
-            date: true,
-            videoMetrics: true,
-            creativeIdSnapshot: true,
-          },
-          orderBy: [{ date: 'asc' }, { creativeIdSnapshot: 'asc' }],
+      ? this.repository.findMetaInsightRows({
+          storeId: input.storeId,
+          selectedAccountIds: input.selectedAccountIds,
+          windows: input.windows,
+          creativeIds,
         })
       : Promise.resolve([]);
 

@@ -1,4 +1,3 @@
-import { prisma } from '../../../lib/prisma.js';
 import { inRange, type AnalyticsWindows } from '../metrics/analytics.shared.js';
 import {
   buildCreativeVideoRetention,
@@ -94,38 +93,17 @@ export class CanonicalCreativeVideoRetentionService extends CreativeVideoRetenti
     if (creativeIds.length === 0) return output;
 
     const [metadata, metricRows] = await Promise.all([
-      prisma.advertisingCreative.findMany({
-        where: {
-          id: { in: creativeIds },
-          deletedAt: null,
-          account: {
-            storeId: input.storeId,
-            provider: 'META',
-            ...(input.selectedAccountIds.length > 0
-              ? { providerEntityId: { in: input.selectedAccountIds } }
-              : {}),
-          },
-        },
-        select: { id: true, videoId: true, providerData: true },
-      }),
+      this.repository.findCanonicalCreativeMetadata(
+        input.storeId,
+        input.selectedAccountIds,
+        creativeIds,
+      ),
       input.selectedAccountIds.length > 0
-        ? prisma.advertisingDailyMetric.findMany({
-            where: {
-              level: 'AD',
-              date: { gte: input.windows.comparison.metaFrom, lte: input.windows.current.metaTo },
-              account: {
-                storeId: input.storeId,
-                provider: 'META',
-                providerEntityId: { in: input.selectedAccountIds },
-              },
-              creativeIdSnapshot: { in: creativeIds },
-            },
-            select: {
-              date: true,
-              creativeIdSnapshot: true,
-              providerMetrics: true,
-            },
-            orderBy: [{ date: 'asc' }, { creativeIdSnapshot: 'asc' }],
+        ? this.repository.findCanonicalMetricRows({
+            storeId: input.storeId,
+            selectedAccountIds: input.selectedAccountIds,
+            windows: input.windows,
+            creativeIds,
           })
         : Promise.resolve([]),
     ]);
