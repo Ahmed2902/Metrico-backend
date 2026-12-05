@@ -20,14 +20,13 @@ const order = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function setup(orders: ReturnType<typeof order>[], enabled = true) {
+function setup(orders: ReturnType<typeof order>[]) {
   const repository = {
     storeSettings: vi.fn().mockResolvedValue({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }),
     orders: vi.fn().mockResolvedValue(orders),
   } as unknown as BusinessPerformanceRepository;
   const service = new BusinessPerformanceService(
     repository,
-    { isEnabled: vi.fn().mockResolvedValue(enabled) },
     () => new Date('2026-12-02T10:00:00Z'),
   );
   return { service, repository };
@@ -36,12 +35,6 @@ function setup(orders: ReturnType<typeof order>[], enabled = true) {
 const range = { from: '2026-12-01', to: '2026-12-07', days: 7 };
 
 describe('BusinessPerformanceService', () => {
-  it('is not available until the store flag is on, and never reads orders when off', async () => {
-    const { service, repository } = setup([], false);
-    await expect(service.read('s1', range)).rejects.toMatchObject({ statusCode: 404 });
-    expect(repository.orders).not.toHaveBeenCalled();
-  });
-
   it('counts demand and Assumed revenue at order creation, in store-local days', async () => {
     const { service } = setup([
       order(),

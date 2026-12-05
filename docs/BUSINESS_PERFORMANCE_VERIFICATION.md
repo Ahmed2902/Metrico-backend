@@ -23,6 +23,6 @@ Checked against the consolidated Phase 1 branch. "Unit" means a test that runs i
 ## Still not proven by a test
 
 - The route test mocks the billing service, so it proves the route applies the subscription check, not the plan rules themselves (the plan rules have their own billing tests).
-- Rollout behind `canonical-finance-read` is a per-store switch (`src/modules/feature-flags`). With the flag off the endpoint returns 404 and reads no orders (proved by the route and DB tests). Turning it on for a real store is an owner action, to be done after the migrations are applied.
+- The `canonical-finance-read` flag was removed on 2026-12-05 (owner decision: always on). The endpoint no longer has a per-store switch; access is still authentication, store membership and an active subscription.
 
 AHM-115 can close: the DB test passes locally and in CI.

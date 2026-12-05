@@ -2,7 +2,7 @@
 
 `GET /v1/stores/:storeId/business-performance?from=YYYY-MM-DD&to=YYYY-MM-DD` (or `?days=N`, default 30, ending today).
 
-Access: authentication, store membership and an active subscription are always required. The store flag `canonical-finance-read` must also be on; otherwise the endpoint answers 404 `NOT_ENABLED`. A flag never grants access.
+Access: authentication, store membership and an active subscription are always required. The endpoint is always on for every store (the `canonical-finance-read` flag was removed on 2026-12-05). A flag never grants access.
 
 Methodology (Shopify-only, no courier connected):
 - Dates and weeks use the store IANA timezone. `range.timezone` echoes it.

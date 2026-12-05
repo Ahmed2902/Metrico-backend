@@ -1,6 +1,5 @@
 /** Store-scoped rollout flags (AHM-69). Only registered keys exist; anything else is off. */
 export const ROLLOUT_KEYS = [
-  'canonical-finance-read',
   'bosta-integration',
   'inventory-read',
   'frontend-read-path',

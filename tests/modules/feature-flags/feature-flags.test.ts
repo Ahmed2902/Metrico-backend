@@ -8,8 +8,8 @@ import {
 
 describe('rollout flags', () => {
   it('defaults to disabled with no row, unknown key or unavailable state', () => {
-    expect(isRolloutEnabled([], 'canonical-finance-read')).toBe(false);
-    expect(isRolloutEnabled(null, 'canonical-finance-read')).toBe(false);
+    expect(isRolloutEnabled([], 'inventory-read')).toBe(false);
+    expect(isRolloutEnabled(null, 'inventory-read')).toBe(false);
     expect(isRolloutEnabled([{ key: 'made-up', enabled: true }], 'made-up')).toBe(false);
   });
 

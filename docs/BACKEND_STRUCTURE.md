@@ -102,7 +102,7 @@ Every file below is one class or one list whose parts call each other or are moc
 
 ## Step 9: `legacy-` / `unified-` / `canonical-` names (done)
 
-Decision (Ahmed, 2026-12-05): keep the Meta-native read path as a rollback until the `canonical-finance-read` flag has run clean for everyone, so the plain twins get a `meta-` prefix and the `canonical-` files lose theirs. Removing the Meta-native readers is a separate step after that.
+Decision (Ahmed, 2026-12-05): the plain twins get a `meta-` prefix and the `canonical-` files lose theirs. The `canonical-finance-read` flag was then removed (always on); it only gated the Business Performance endpoint, not the choice between `meta-*` and canonical readers.
 
 What changed (files only; class and function names are unchanged):
 
@@ -112,7 +112,7 @@ What changed (files only; class and function names are unchanged):
 - Matching test files were renamed the same way.
 - The two `legacy-` files stay, marked `@deprecated`, with removal tracked in AHM-240.
 
-Later: delete the `meta-*` readers once `canonical-finance-read` is on for all stores and the rollback is no longer wanted.
+Later: the `meta-*` readers are still the live readers behind `analytics-core` and `intelligence` (the flag never selected between them), so they are not dead code; replacing them is separate work.
 
 ### After step 10a
 

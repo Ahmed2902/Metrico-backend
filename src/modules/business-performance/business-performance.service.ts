@@ -1,7 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
 import { deriveOrderFacts, type OrderFacts, type RevenueState } from '../commerce/index.js';
 import { buildRevenueTimelines, type TimelineBucket } from '../commerce/index.js';
-import { featureFlagService } from '../feature-flags/index.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 
@@ -48,15 +47,11 @@ function sumBuckets(buckets: TimelineBucket[]): TimelineBucket {
 export class BusinessPerformanceService {
   constructor(
     private readonly repository: BusinessPerformanceRepository,
-    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
   /** Shopify-only summary and revenue timelines from canonical order facts. */
   async read(storeId: string, range: BusinessPerformanceRange) {
-    if (!(await this.flags.isEnabled(storeId, 'canonical-finance-read'))) {
-      throw new AppError('Business performance is not enabled for this store', 404, 'NOT_ENABLED');
-    }
     const store = await this.repository.storeSettings(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
 
