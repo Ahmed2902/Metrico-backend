@@ -96,3 +96,38 @@ Every file below is one class or one list whose parts call each other or are moc
 | `shopify/shopify.service.ts` | 608 | One service. |
 | `mcp/tools/mcp-tools.ts` | 605 | The tool list. Renamed in 10.1. |
 | `pixel/attribution/pixel-attribution.repository.ts` | 604 | One repository. |
+
+## Step 9: `legacy-` / `unified-` / `canonical-` names (needs Ahmed's decision)
+
+Finding: none of these files is dead. Every one is imported by running code. The "pairs" are layers, not duplicates: the `canonical-` file wraps or extends the plain one (it reads the canonical `Advertising*` tables where the plain one reads the Meta-native tables), and the `unified-` files are the provider-neutral version of the same read. So there is nothing to delete today. What is left is naming, plus one real question.
+
+**The question.** Is the Meta-native read path (the plain files in the second table) still wanted as a rollback, as `docs/PROVIDER_CAPABILITY_GAPS.md` says ("ingestion may retain native provider tables for rollback")? If yes, the plain files get a `meta-` prefix and the `canonical-` files lose theirs. If no, the native readers are removed once the `canonical-finance-read` flag is on for everyone.
+
+**Files with no plain twin (rename only; I would drop the prefix):**
+
+| Today | Proposed |
+| --- | --- |
+| `advertising/read/unified-advertising.service.ts` | `advertising/read/advertising.service.ts` |
+| `advertising/read/unified-advertising.repository.ts` | `advertising/read/advertising.repository.ts` |
+| `advertising/read/unified-advertising.schema.ts` | `advertising/read/advertising.schema.ts` |
+| `advertising/read/unified-advertising-intelligence.service.ts` | `advertising/read/advertising-intelligence.service.ts` |
+| `advertising/scope/unified-advertising-scope.service.ts` | `advertising/scope/advertising-scope.service.ts` |
+| `advertising/paid-entity/unified-paid-entity.{repository,service}.ts` | `paid-entity.{repository,service}.ts` |
+| `advertising/read/canonical-paid-media.read.service.ts` | `paid-media.read.service.ts` |
+| `analytics/core/unified-analytics.controller.ts` | `analytics/core/product-ads-analytics.controller.ts` (it serves the Product x Ads and decision endpoints) |
+| `intelligence/data-quality/unified-data-quality.service.ts` | `data-quality.service.ts` |
+| `intelligence/recommendations/unified-decision.service.ts` | `decision.service.ts` |
+| `intelligence/recommendations/unified-recommendation-occurrence-scope.ts` | `recommendation-occurrence-scope.ts` |
+| `intelligence/product-ads/unified-product-ads*.ts` (service, repository, helpers, queries, intelligence service) | `product-ads.*` |
+
+**Layered pairs (depends on the question above):**
+
+| Canonical file | Plain twin | Both live? |
+| --- | --- | --- |
+| `analytics/core/canonical-analytics.repository.ts` | `analytics-core/read/analytics.repository.ts` | yes, workspaces choose between them |
+| `analytics-core/creative-retention/canonical-creative-video-retention.service.ts` | `creative-video-retention.service.ts` | yes, the canonical one extends the plain one |
+| `intelligence/read/canonical-intelligence.repository.ts` | `intelligence/core/intelligence.repository.ts` | yes, runtime wires the canonical one over the plain one |
+
+**`legacy-` files (both live, both Product x Ads compatibility):** `analytics/product-ads/legacy-ad-evidence.ts` (used by the analytics workspace) and `legacy-product-ads-compatibility.repository.ts` (used by the Product Ads workspace). I would mark both `@deprecated` and open an issue to remove them once the legacy Product Ads endpoints are retired; the issue number goes in the comment.
+
+I am not renaming any of these until you answer, because a rename is a large mechanical diff and the layered pairs need the decision above.
