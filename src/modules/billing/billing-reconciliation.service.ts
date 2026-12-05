@@ -1,10 +1,13 @@
 import { env } from '../../config/env.js';
 import { logger } from '../../lib/logger.js';
-import { prisma } from '../../lib/prisma.js';
+import { billingReconciliationRepository, type BillingReconciliationRepository } from './billing-reconciliation.repository.js';
 import { billingService, type BillingService } from './billing.service.js';
 
 export class BillingReconciliationService {
-  constructor(private readonly billing: BillingService = billingService) {}
+  constructor(
+    private readonly billing: BillingService = billingService,
+    private readonly repository: BillingReconciliationRepository = billingReconciliationRepository,
+  ) {}
 
   async processDue(limit = 10, now = new Date(), afterStoreId?: string) {
     if (!env.SHOPIFY_APP_PRICING_ENABLED) return { selected: 0, succeeded: 0, failed: 0 };
@@ -12,17 +15,7 @@ export class BillingReconciliationService {
     const staleBefore = new Date(
       now.getTime() - env.SHOPIFY_BILLING_VERIFY_TTL_SECONDS * 1000,
     );
-    const subscriptions = await prisma.storeSubscription.findMany({
-      where: {
-        provider: 'SHOPIFY',
-        status: 'ACTIVE',
-        ...(afterStoreId ? { storeId: { gt: afterStoreId } } : {}),
-        OR: [{ lastVerifiedAt: null }, { lastVerifiedAt: { lte: staleBefore } }],
-      },
-      orderBy: afterStoreId === undefined ? [{ lastVerifiedAt: 'asc' }, { updatedAt: 'asc' }] : [{ storeId: 'asc' }],
-      take: limit,
-      select: { storeId: true },
-    });
+    const subscriptions = await this.repository.findDueSubscriptions({ limit, staleBefore, afterStoreId });
 
     let succeeded = 0;
     let failed = 0;

@@ -6,43 +6,19 @@ import { setImmediate } from 'node:timers/promises';
 import { AppError } from '../../errors/app-error.js';
 import { demoSchema } from '../../generated/demo-schema.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
-import { livePrisma } from '../../lib/prisma.js';
 import { productImageUrl } from '../../lib/product-image.js';
 import { seedDemo, type DemoCatalog } from './demo.fixture.js';
 import { demoAdapter } from './pglite-adapter.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
+import { demoCatalogRepository, type DemoCatalogRepository } from './demo.repository.js';
 
-export async function readDemoCatalog(storeId: string): Promise<DemoCatalog> {
-  const store = await livePrisma.store.findUnique({
-    where: { id: storeId },
-    select: {
-      id: true,
-      name: true,
-      shopifyShopId: true,
-      myshopifyDomain: true,
-      currencyCode: true,
-      ianaTimezone: true,
-    },
-  });
+export async function readDemoCatalog(
+  storeId: string,
+  repository: DemoCatalogRepository = demoCatalogRepository,
+): Promise<DemoCatalog> {
+  const store = await repository.findStore(storeId);
   if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-  const products = await livePrisma.product.findMany({
-    where: { storeId, deletedAt: null, variants: { some: { storeId, deletedAt: null } } },
-    select: {
-      id: true,
-      shopifyProductId: true,
-      title: true,
-      handle: true,
-      rawJson: true,
-      variants: {
-        where: { storeId, deletedAt: null },
-        select: { id: true, shopifyVariantId: true, title: true, price: true, sku: true },
-        orderBy: { id: 'asc' },
-        take: 1,
-      },
-    },
-    orderBy: { id: 'asc' },
-    take: DEMO_PRODUCT_LIMIT,
-  });
+  const products = await repository.findProducts(storeId);
   return {
     store,
     products: products.map(({ rawJson, ...product }) => ({

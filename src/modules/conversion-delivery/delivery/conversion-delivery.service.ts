@@ -4,7 +4,6 @@ import { storefrontEventKey } from './funnel.repository.js';
 import { purchaseEligibility, readPurchaseFacts, PURCHASE_POLICY } from '../../tracking-core/index.js';
 import { deliveryDeadline, retryDelayMs, MAX_BROWSER_CLOCK_LEAD_MS } from '../routing/delivery-policy.js';
 import { freezeLegacyPurchaseFacts, prepareConversionContents } from './conversion-content.js';
-import { prisma } from '../../../lib/prisma.js';
 import { env } from '../../../config/env.js';
 import { enrichConversionSignal } from '../signals/signal-enrichment.service.js';
 import { signalCoverage, type MatchEvidence } from '../signals/matching.js';
@@ -376,10 +375,7 @@ export class ConversionDeliveryService {
           );
         }
         if (claim.contentFacts)
-          await prisma.conversionDelivery.updateMany({
-            where: { id: claim.id, storeId: claim.storeId },
-            data: { contentCoverage: claim.contentFacts },
-          });
+          await this.repository.recordContentCoverage(claim.id, claim.storeId, claim.contentFacts);
         const result = await this.deliver(claim);
         await this.repository.recordProviderOutcome?.(claim.provider, false).catch(() => undefined);
         if (claim.isTestDelivery && claim.provider === 'GOOGLE_ADS') {

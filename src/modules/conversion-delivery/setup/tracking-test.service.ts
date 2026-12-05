@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import { billingService } from '../../billing/index.js';
 import { ConversionDeliveryRepository } from '../delivery/conversion-delivery.repository.js';
 import type { ConversionDestinationConfig, DeliveryClaim } from '../conversion-delivery.types.js';
@@ -40,10 +39,7 @@ export class TrackingTestService {
         'TRACKING_TEST_CODE_REQUIRED',
       );
     }
-    const store = await prisma.store.findUnique({
-      where: { id: storeId },
-      select: { myshopifyDomain: true, currencyCode: true },
-    });
+    const store = await this.repository.findStoreForTest(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const now = new Date();
     const testId = `metrico-test:${randomUUID()}`;

@@ -13,6 +13,19 @@ function metricLevel(level: 'ADVERTISER' | 'CAMPAIGN' | 'ADGROUP' | 'AD') {
 }
 
 export class TikTokInsightsRepository {
+  findLocalAds(advertiserDbId: string, externalAdIds: string[]) {
+    return prisma.tikTokAd.findMany({
+      where: { advertiserDbId, tiktokAdId: { in: externalAdIds }, deletedAt: null },
+      select: {
+        id: true,
+        tiktokAdId: true,
+        advertiserDbId: true,
+        campaignId: true,
+        adGroupId: true,
+      },
+    });
+  }
+
   private async selectedAdvertiserIds(storeId: string): Promise<string[]> {
     const connection = await prisma.adConnection.findUnique({
       where: adConnectionKey(storeId, 'TIKTOK'),
