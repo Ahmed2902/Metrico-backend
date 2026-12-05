@@ -1,0 +1,44 @@
+import request from 'supertest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { app } from '../../../src/app.js';
+import { AppError } from '../../../src/errors/app-error.js';
+import { bostaWebhookService } from '../../../src/modules/bosta/index.js';
+
+const storeId = 'e3a4529d-c72f-42c0-af41-e758cdda0ffd';
+
+describe('Bosta routes are mounted', () => {
+  it.each([
+    ['get', `/v1/stores/${storeId}/integrations/bosta/status`],
+    ['post', `/v1/stores/${storeId}/integrations/bosta/connect`],
+    ['post', `/v1/stores/${storeId}/integrations/bosta/webhook/rotate`],
+    ['post', `/v1/stores/${storeId}/integrations/bosta/disconnect`],
+  ] as const)('%s %s needs a session instead of returning NOT_FOUND', async (method, path) => {
+    const response = await request(app)[method](path);
+    expect(response.status).toBe(401);
+  });
+
+  it('the webhook endpoint is public and hands the path token, header secret and body to the service', async () => {
+    const receive = vi
+      .spyOn(bostaWebhookService, 'receive')
+      .mockResolvedValue({ accepted: true, duplicate: false, deliveryId: 'd1' });
+    const response = await request(app)
+      .post('/v1/integrations/bosta/webhooks/tok-123')
+      .set('x-metrico-webhook-key', 'the-secret')
+      .send({ _id: 'a', state: 45, timeStamp: 1 });
+    expect(response.status).toBe(200);
+    expect(receive).toHaveBeenCalledWith({
+      token: 'tok-123',
+      secret: 'the-secret',
+      body: { _id: 'a', state: 45, timeStamp: 1 },
+    });
+  });
+
+  it('maps a rejected webhook to its status code', async () => {
+    vi.spyOn(bostaWebhookService, 'receive').mockRejectedValue(
+      new AppError('Invalid webhook credentials', 401, 'WEBHOOK_UNAUTHORIZED'),
+    );
+    const response = await request(app).post('/v1/integrations/bosta/webhooks/tok').send({});
+    expect(response.status).toBe(401);
+  });
+});

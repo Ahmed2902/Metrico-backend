@@ -1,0 +1,29 @@
+import { Router } from 'express';
+
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { rateLimit } from '../../middleware/rate-limit.middleware.js';
+import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { bostaConnectionController } from './connection/bosta-connection.controller.js';
+import { bostaWebhookController } from './webhook/bosta-webhook.controller.js';
+
+const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const connectLimit = rateLimit({
+  name: 'bosta-connect',
+  max: 10,
+  windowMs: 60 * 60_000,
+  key: (req) => `${req.context.storeId}:${req.context.userId}`,
+});
+
+// Public, mounted under /v1/integrations/bosta. Authenticated by the path token plus a shared-secret header.
+// No rate limit on purpose: the limiter fails closed (503) when Redis is down, which would drop shipment updates.
+export const bostaRouter = Router();
+bostaRouter.post('/webhooks/:token', bostaWebhookController.receive);
+
+// Mounted under /v1/stores/:storeId/integrations/bosta.
+export const bostaStoreRouter = Router({ mergeParams: true });
+bostaStoreRouter.use(requireAuth, requireStoreMembership);
+bostaStoreRouter.get('/status', bostaConnectionController.status);
+bostaStoreRouter.post('/connect', ownerOrAdmin, connectLimit, bostaConnectionController.connect);
+bostaStoreRouter.post('/webhook/rotate', ownerOrAdmin, connectLimit, bostaConnectionController.rotateWebhook);
+// Disconnect stays available whatever the flag or role of the plan, like the other integrations.
+bostaStoreRouter.post('/disconnect', ownerOrAdmin, bostaConnectionController.disconnect);

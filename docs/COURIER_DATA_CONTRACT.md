@@ -117,3 +117,8 @@ Bosta could not hand the parcel back to the merchant; they do not reverse a deli
 - History import and incremental sync (AHM-207, 08.5). `SyncRun` and `WebhookDelivery` get their courier
   link there; they reference `AdConnection` today.
 - Matching rules (AHM-208, 08.6) and lifecycle mapping (AHM-209, 08.7). The tables only store the results.
+
+
+## Ingestion
+
+The Bosta webhook receiver, connection endpoints and the status mapping in code (`src/modules/bosta/bosta.status.ts`) are described in [BOSTA_CONNECTION.md](BOSTA_CONNECTION.md). The mapping there is the proposal in this contract; AHM-209 owns the final lifecycle.

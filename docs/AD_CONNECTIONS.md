@@ -73,7 +73,8 @@ Couriers (Bosta first) authenticate with API credentials rather than OAuth and s
 spend, so they get their own `CourierConnection` with the same shape of solution: one table keyed by
 `(storeId, provider)`, shared credential and status columns, a `settings` JSON column, and
 provider-specific child tables. The tables exist (`CourierConnection`, `CourierShipment`,
-`CourierShipmentEvent`, `CourierShipmentOrderLink`); see `docs/COURIER_DATA_CONTRACT.md`.
+`CourierShipmentEvent`, `CourierShipmentOrderLink`); see `docs/COURIER_DATA_CONTRACT.md`. The Bosta connection and webhook receiver are in
+`docs/BOSTA_CONNECTION.md`.
 
 ## Migration
 

@@ -3,6 +3,7 @@ enum IntegrationProvider {
   META
   TIKTOK
   GOOGLE_ADS
+  BOSTA
 }
 
 enum ConnectionStatus {
@@ -98,6 +99,7 @@ model WebhookDelivery {
   externalDeliveryId   String
   shopifyConnectionId  String?             @db.Uuid
   adConnectionId       String?             @db.Uuid
+  courierConnectionId  String?             @db.Uuid
   topic                String
   apiVersion           String?
   triggeredAt          DateTime?
@@ -113,6 +115,7 @@ model WebhookDelivery {
 
   shopifyConnection  ShopifyConnection?  @relation(fields: [shopifyConnectionId], references: [id], onDelete: SetNull)
   adConnection       AdConnection?       @relation(fields: [adConnectionId], references: [id], onDelete: SetNull)
+  courierConnection  CourierConnection?  @relation(fields: [courierConnectionId], references: [id], onDelete: SetNull)
   payloads           ExternalPayload[]
   shopifyDataRequest ShopifyDataRequest?
 
@@ -121,6 +124,7 @@ model WebhookDelivery {
   @@index([status, nextAttemptAt, receivedAt])
   @@index([status, processingStartedAt])
   @@index([adConnectionId, receivedAt])
+  @@index([courierConnectionId, receivedAt])
   @@index([shopifyConnectionId])
 }
 

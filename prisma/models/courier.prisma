@@ -66,6 +66,11 @@ model CourierConnection {
   credentialCiphertext String
   /// The courier's own identifier for the merchant account, when it has one.
   externalAccountId    String?
+  /// Path token of the inbound webhook URL we give the merchant. Unique, random, replaced on disconnect.
+  webhookToken         String?          @unique
+  /// Encrypted value the courier must send in the webhook authorisation header. This is a shared secret
+  /// the merchant pastes into the courier dashboard, not a signature.
+  webhookSecretCiphertext String?
   settings             Json             @default("{}")
   lastSyncedAt         DateTime?
   lastSyncStatus       SyncStatus?
@@ -74,7 +79,8 @@ model CourierConnection {
   updatedAt            DateTime         @updatedAt
 
   store     Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  shipments CourierShipment[]
+  shipments         CourierShipment[]
+  webhookDeliveries WebhookDelivery[]
 
   @@unique([storeId, provider])
   @@unique([id, storeId])
