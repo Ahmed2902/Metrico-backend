@@ -1,10 +1,10 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { deriveScopeFromMappings } from './meta-mapping.resolver.js';
 import type { AdResolution } from './meta-mapping.types.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 import type { ManualProductTargetInput, ResolvedCollectionTarget} from './meta-collection-mapping.queries.js';
 import { collectionSignature, jsonOrNull, lockMetaAd, mappingSelect, productSignature } from './meta-collection-mapping.queries.js';
 

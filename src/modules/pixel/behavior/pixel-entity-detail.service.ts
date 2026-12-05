@@ -1,8 +1,8 @@
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { metricChanges } from '../../analytics-core/metrics/analytics.metrics.js';
-import type { AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
+import { metricChanges } from '../../analytics-core/index.js';
+import type { AnalyticsRangeQuery } from '../../analytics-core/index.js';
 import { PixelBehaviorRepository } from './pixel-behavior.repository.js';
 
 type Dimension = 'PRODUCT' | 'COLLECTION';

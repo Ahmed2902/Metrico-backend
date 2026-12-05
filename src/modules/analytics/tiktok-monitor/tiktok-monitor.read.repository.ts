@@ -1,8 +1,8 @@
 import { Prisma } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { TikTokMonitorQuery } from './tiktok-monitor.schema.js';
-import { selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { selectedAccountsSelect } from '../../ad-connections/index.js';
 
 export type TikTokMonitorLevel = TikTokMonitorQuery['level'];
 

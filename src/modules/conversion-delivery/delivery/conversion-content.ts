@@ -1,6 +1,6 @@
 import { prisma } from '../../../lib/prisma.js';
 import { Prisma } from '../../../generated/prisma/client.js';
-import { PURCHASE_POLICY, readPurchaseFacts } from '../../tracking-core/policy/purchase-policy.js';
+import { PURCHASE_POLICY, readPurchaseFacts } from '../../tracking-core/index.js';
 import type { ConversionDestinationConfig, DeliveryClaim } from '../conversion-delivery.types.js';
 
 type ObservedItem = { variantExternalId: string; quantity?: number; itemPrice?: number };

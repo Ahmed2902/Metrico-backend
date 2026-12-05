@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
-import { deriveOrderFacts, type OrderFacts, type RevenueState } from '../commerce/order-facts.js';
-import { buildRevenueTimelines, type TimelineBucket } from '../commerce/revenue-timeline.js';
-import { featureFlagService } from '../feature-flags/feature-flags.service.js';
+import { deriveOrderFacts, type OrderFacts, type RevenueState } from '../commerce/index.js';
+import { buildRevenueTimelines, type TimelineBucket } from '../commerce/index.js';
+import { featureFlagService } from '../feature-flags/index.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 

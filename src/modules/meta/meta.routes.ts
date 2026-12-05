@@ -4,7 +4,7 @@ import { requireRole, requireStoreMembership } from '../../middleware/store.midd
 import {
   requireAdProviderEntitlement,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
+} from '../billing/index.js';
 import { metaMappingController } from './mapping/meta-mapping.controller.js';
 import { metaController } from './meta.controller.js';
 import { metaTrackingController } from './tracking/meta-tracking.controller.js';

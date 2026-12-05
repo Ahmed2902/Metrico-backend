@@ -1,7 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { connectionFor } from '../../ad-connections/ad-connection.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { connectionFor } from '../../ad-connections/index.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 const SHARED_COLLECTION_MEMBER_LIMIT = 50;
 const PURCHASE_ACTION_TYPE = 'offsite_conversion.fb_pixel_purchase';

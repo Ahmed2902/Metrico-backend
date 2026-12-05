@@ -1,5 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
-import { usageBudgetService } from '../../usage-budget/usage-budget.service.js';
+import { usageBudgetService } from '../../usage-budget/index.js';
 import { measureRequestPerformanceSpan } from '../../../observability/request-performance.js';
 import type { ShopifyRepository } from '../shopify.repository.js';
 import { SHOP_QUERY } from '../shopify.queries.js';

@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { CachedReadCoordinator, RedisJsonCache } from '../../../lib/redis-json-cache.js';
-import { toJsonSafe } from '../../meta/meta.utils.js';
+import { toJsonSafe } from '../../meta/index.js';
 import { tiktokMonitorQuerySchema } from './tiktok-monitor.schema.js';
 import { tiktokMonitorService, type TikTokMonitorService } from './tiktok-monitor.service.js';
 

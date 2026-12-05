@@ -5,7 +5,7 @@ import {
   billingService,
   type BillingService,
   type V1AdProvider,
-} from '../../billing/billing.service.js';
+} from '../../billing/index.js';
 import type { UnifiedAdvertisingProviderFilter } from '../read/unified-advertising.schema.js';
 import {
   UnifiedAdvertisingRepository,

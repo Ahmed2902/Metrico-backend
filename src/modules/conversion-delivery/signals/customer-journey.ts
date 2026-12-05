@@ -1,6 +1,6 @@
 import { prisma } from '../../../lib/prisma.js';
 import { AppError } from '../../../errors/app-error.js';
-import { classifyAcquisition } from '../../tracking-core/attribution/acquisition.js';
+import { classifyAcquisition } from '../../tracking-core/index.js';
 
 // Only exact, canonical customer/order links expand a customer journey. An anonymous browser
 // session on a shared device is never enough to merge two Shopify customers.

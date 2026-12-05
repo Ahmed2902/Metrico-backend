@@ -5,7 +5,7 @@ import {
   metricChanges,
   type MetaMetricRow,
   type MetaMetrics,
-} from '../../analytics-core/metrics/analytics.metrics.js';
+} from '../../analytics-core/index.js';
 import {
   AdvertisingAnalyticsReadRepository,
   type AdvertisingOverviewAggregateRow,
@@ -21,12 +21,12 @@ import {
   type AdvertisingEntityKind,
   type AdvertisingEntityPeriod,
 } from './advertising-entity-analytics.read.repository.js';
-import type { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
-import { inRange, pagination, splitMeta, windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
-import type { AnalyticsWindows } from '../../analytics-core/metrics/analytics.shared.js';
-import { CanonicalCreativeVideoRetentionService } from '../../analytics-core/creative-retention/canonical-creative-video-retention.service.js';
+import type { AnalyticsRepository } from '../../analytics-core/index.js';
+import { inRange, pagination, splitMeta, windowResponse } from '../../analytics-core/index.js';
+import type { AnalyticsWindows } from '../../analytics-core/index.js';
+import { CanonicalCreativeVideoRetentionService } from '../../analytics-core/index.js';
 import { CreativeAdvertisingReadRepository } from './creative-advertising.read.repository.js';
-import type { CreativeVideoRetentionService } from '../../analytics-core/creative-retention/creative-video-retention.service.js';
+import type { CreativeVideoRetentionService } from '../../analytics-core/index.js';
 
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 type CreativeMetaRow = Awaited<ReturnType<CreativeAdvertisingReadRepository['getRows']>>[number];

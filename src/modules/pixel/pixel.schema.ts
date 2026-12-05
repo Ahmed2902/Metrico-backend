@@ -1,11 +1,11 @@
-import { sanitizeAttributionValue } from '../tracking-core/privacy/pixel.privacy.js';
+import { sanitizeAttributionValue } from '../tracking-core/index.js';
 import { z } from 'zod';
 import {
   PIXEL_EVENT_VERSION,
   PIXEL_MAX_BATCH_SIZE,
   STOREFRONT_CONSENT_STATES,
   STOREFRONT_EVENT_NAMES,
-} from '../tracking-core/privacy/pixel.types.js';
+} from '../tracking-core/index.js';
 
 const opaqueIdSchema = z
   .string()

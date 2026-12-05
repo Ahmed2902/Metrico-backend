@@ -1,18 +1,18 @@
 import type { AdvertisingProvider } from '../../../generated/prisma/client.js';
-import { GoogleAdsRepository } from '../../google-ads/google-ads.repository.js';
-import { GoogleAdsApiService } from '../../google-ads/shared/google-ads-api.service.js';
-import { GoogleAdsAuthService } from '../../google-ads/shared/google-ads-auth.service.js';
+import { GoogleAdsRepository } from '../../google-ads/index.js';
+import { GoogleAdsApiService } from '../../google-ads/index.js';
+import { GoogleAdsAuthService } from '../../google-ads/index.js';
 import { GOOGLE_DATA_MANAGER_SCOPE } from '../conversion-delivery.types.js';
 import { AppError } from '../../../errors/app-error.js';
-import { billingService, type BillingService } from '../../billing/billing.service.js';
-import { MetaRepository } from '../../meta/meta.repository.js';
-import { MetaApiService } from '../../meta/shared/meta-api.service.js';
-import { MetaAuthService } from '../../meta/shared/meta-auth.service.js';
+import { billingService, type BillingService } from '../../billing/index.js';
+import { MetaRepository } from '../../meta/index.js';
+import { MetaApiService } from '../../meta/index.js';
+import { MetaAuthService } from '../../meta/index.js';
 import { ConversionDeliveryRepository } from '../delivery/conversion-delivery.repository.js';
 import { env } from '../../../config/env.js';
-import { TikTokRepository } from '../../tiktok/tiktok.repository.js';
-import { TikTokApiService } from '../../tiktok/shared/tiktok-api.service.js';
-import { TikTokAuthService } from '../../tiktok/shared/tiktok-auth.service.js';
+import { TikTokRepository } from '../../tiktok/index.js';
+import { TikTokApiService } from '../../tiktok/index.js';
+import { TikTokAuthService } from '../../tiktok/index.js';
 import { listTikTokPixels } from './tiktok-pixels.js';
 
 export type ManagedConversionOption = {

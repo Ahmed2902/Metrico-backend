@@ -24,6 +24,7 @@ vi.mock('../../../src/middleware/auth.middleware.js', () => ({
   requireAuth: (_q: unknown, _s: unknown, next: () => void) => next(),
 }));
 vi.mock('../../../src/middleware/store.middleware.js', () => ({
+  requireRole: () => (_q: unknown, _s: unknown, next: () => void) => next(),
   requireStoreMembership: (q: { context: unknown }, _s: unknown, next: () => void) => {
     q.context = { storeId: 'store' };
     next();

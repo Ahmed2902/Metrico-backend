@@ -3,7 +3,7 @@ import { AppError } from '../../errors/app-error.js';
 import { InFlightCoalescer } from '../../lib/in-flight-coalescer.js';
 import { logger } from '../../lib/logger.js';
 import { prisma } from '../../lib/prisma.js';
-import { AD_PROVIDERS, connectionFor, isConnectedStatus } from '../ad-connections/ad-connection.js';
+import { AD_PROVIDERS, connectionFor, isConnectedStatus } from '../ad-connections/index.js';
 import {
   STRIDE_PLAN_CATALOG,
   V1_TRIAL_DAYS,

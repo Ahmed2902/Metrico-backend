@@ -1,10 +1,10 @@
-import { AD_PROVIDERS, connectionFor } from '../ad-connections/ad-connection.js';
+import { AD_PROVIDERS, connectionFor } from '../ad-connections/index.js';
 import { AppError } from '../../errors/app-error.js';
-import { INTEGRATION_DAILY_CAP_BYTES, syncHealth } from '../usage-budget/usage-budget.policy.js';
+import { INTEGRATION_DAILY_CAP_BYTES, syncHealth } from '../usage-budget/index.js';
 import {
   usageBudgetService,
   type UsageBudgetService,
-} from '../usage-budget/usage-budget.service.js';
+} from '../usage-budget/index.js';
 import { SyncHealthRepository } from './sync-health.repository.js';
 
 export type SyncAlert = 'NEVER_SYNCED' | 'STALE' | 'NOT_ACTIVE' | 'BUDGET_PAUSED';

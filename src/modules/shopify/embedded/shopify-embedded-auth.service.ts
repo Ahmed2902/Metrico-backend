@@ -1,8 +1,8 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
-import { billingService, type BillingService } from '../../billing/billing.service.js';
-import { encryptSecret } from '../../integrations/integration.utils.js';
+import { billingService, type BillingService } from '../../billing/index.js';
+import { encryptSecret } from '../../integrations/index.js';
 import { ShopifyRepository } from '../shopify.repository.js';
 import { ShopifyApiService } from '../shared/shopify-api.service.js';
 import { normalizeShopDomain } from '../shopify.utils.js';

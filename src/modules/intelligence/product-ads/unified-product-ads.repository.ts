@@ -1,6 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import type { UnifiedAdvertisingAccountRow } from '../../advertising/read/unified-advertising.repository.js';
+import type { UnifiedAdvertisingAccountRow } from '../../advertising/index.js';
 import type { RawAccountingRow, RawCandidateRow, RawResolutionRow, UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow} from './unified-product-ads.queries.js';
 import { decimal, integer, mappingClassificationCtes, uuidList } from './unified-product-ads.queries.js';
 export type { UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow } from './unified-product-ads.queries.js';

@@ -6,13 +6,13 @@ export {
   MetaAdvertisingEvidenceProvider as MetaPaidMediaEvidenceProvider,
   TikTokAdvertisingEvidenceProvider as TikTokPaidMediaEvidenceProvider,
   advertisingProviderRegistry as paidMediaEvidenceRegistry,
-} from '../analytics/provider-evidence/advertising.provider.js';
+} from '../analytics/index.js';
 
 export type {
   AdvertisingEvidenceProvider as PaidMediaEvidenceProvider,
   PaidMediaLevel,
   PaidMediaProviderCapabilities,
   PaidMediaReadQuery,
-} from '../analytics/provider-evidence/advertising.provider.js';
+} from '../analytics/index.js';
 
-export type { AdvertisingPlatform as PaidMediaProvider } from '../advertising-store/advertising.types.js';
+export type { AdvertisingPlatform as PaidMediaProvider } from '../advertising-store/index.js';

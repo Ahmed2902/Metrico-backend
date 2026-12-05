@@ -1,9 +1,9 @@
 import type { Request, Response } from 'express';
-import { toJsonSafe } from '../../meta/meta.utils.js';
+import { toJsonSafe } from '../../meta/index.js';
 import {
   analyticsEntityParamsSchema,
   analyticsListQuerySchema,
-} from '../../analytics-core/schema/analytics.schema.js';
+} from '../../analytics-core/index.js';
 import { collectionDetailReadService } from './collection-detail.read.service.js';
 
 function collectionId(req: Request) {

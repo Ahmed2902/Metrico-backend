@@ -1,4 +1,4 @@
-import type { CreativeVideoRetention } from '../../analytics-core/creative-retention/creative-video-retention.service.js';
+import type { CreativeVideoRetention } from '../../analytics-core/index.js';
 import type { CreativeEvidence, RecommendationDraft } from '../intelligence.types.js';
 
 const RULE_VERSION = '1';

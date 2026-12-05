@@ -1,12 +1,12 @@
 import { Prisma, type AdvertisingProvider } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import {
   anySelectedAccountsSelect,
   anySelectedCatalogsSelect,
   hasSelectedAccount,
   selectedAccountIdsOf,
   selectedCatalogIdsOf,
-} from '../../ad-connections/ad-selection.js';
+} from '../../ad-connections/index.js';
 import { prisma } from '../../../lib/prisma.js';
 
 export type ProviderConnectionSnapshot = {

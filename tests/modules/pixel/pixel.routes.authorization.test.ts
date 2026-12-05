@@ -15,6 +15,8 @@ vi.mock('../../../src/middleware/auth.middleware.js', () => ({
 
 vi.mock('../../../src/modules/billing/billing.middleware.js', () => ({
   requireActiveSubscription: (_req: Request, _res: Response, next: NextFunction) => next(),
+  requireAdProviderEntitlement:
+    () => (_req: Request, _res: Response, next: NextFunction) => next(),
   requireBillingEntitlement:
     () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }));

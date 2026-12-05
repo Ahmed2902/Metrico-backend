@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
-import { billingService } from '../../billing/billing.service.js';
+import { billingService } from '../../billing/index.js';
 import { ConversionDeliveryRepository } from '../delivery/conversion-delivery.repository.js';
 import type { ConversionDestinationConfig, DeliveryClaim } from '../conversion-delivery.types.js';
 import { sha256 } from '../signals/matching.js';

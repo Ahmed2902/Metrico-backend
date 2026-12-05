@@ -1,6 +1,6 @@
 import { Prisma, type AdvertisingProvider } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { classifyAcquisition, type AcquisitionEvidence } from '../../tracking-core/attribution/acquisition.js';
+import { classifyAcquisition, type AcquisitionEvidence } from '../../tracking-core/index.js';
 
 export const ROUTING_WINDOW_DAYS = 30;
 export const ROUTING_POLICY = 'OBSERVED_PAID_TOUCHES_V1';

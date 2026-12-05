@@ -1,5 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
-import { integrationService, type IntegrationService } from '../integrations/integration.service.js';
+import { integrationService, type IntegrationService } from '../integrations/index.js';
 import { TikTokAdsRepository } from './ads/tiktok-ads.repository.js';
 import { TikTokAdsService } from './ads/tiktok-ads.service.js';
 import { TikTokCatalogRepository } from './catalog/tiktok-catalog.repository.js';

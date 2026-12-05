@@ -3,7 +3,7 @@ import { invalidateStoreDecisionCaches } from '../../lib/store-decision-cache.js
 import {
   integrationService,
   type IntegrationService,
-} from '../integrations/integration.service.js';
+} from '../integrations/index.js';
 import { MetaAdsRepository } from './ads/meta-ads.repository.js';
 import { MetaAdsService } from './ads/meta-ads.service.js';
 import { MetaCatalogRepository } from './catalog/meta-catalog.repository.js';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { decryptSecret, encryptSecret } from '../../integrations/integration.utils.js';
+import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 
 const PREFIX = 'metrico:meta-manual:v1:';
 const credentialsSchema = z.object({

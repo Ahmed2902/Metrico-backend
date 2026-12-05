@@ -24,7 +24,7 @@ raw SQL stays in repositories or `*.queries.ts` next to them.
 ## Checks
 
 - `npm run deps:check` runs the layer and deep-import rules (dependency-cruiser) and a module-level cycle check.
-  It reports only; CI shows the result. The last AHM-239 PR turns the rules into errors.
+  Every rule is an error and CI runs it in the `verify` job, so a new cycle, a deep cross-module import or an import from a higher layer fails the build.
 - `npm run deps:report` prints each violation with the file that causes it.
 
 ## Baseline (backend main after PR #243, with `src/lib/store-dates.ts`)
@@ -50,7 +50,8 @@ After step 4b: 92 deep cross-module imports, 12 imports to a higher layer, 11 mo
 | 6 | `mcp`: folders `oauth/`, `middleware/`, `protocol/`, `tools/`. `google-ads`: folders `mapping/`, `sync/`, `evidence/`, `shared/`; both get an `index.ts`. Merged (PR #250) |
 | 7 and 8 | Split by responsibility: `meta-mapping.resolver` into `resolver/` (index, catalog, ad); pure helper blocks extracted from `pixel-attribution`, `pixel-behavior`, `pixel-journey`, `unified-product-ads`, `intelligence` services and the Product x Ads and Meta collection mapping repositories. Merged (PR #251) |
 | 9 | Naming proposal for `legacy-`/`unified-`/`canonical-` files | Merged (PR #252), waiting for Ahmed |
-| 10a | Break the remaining cycles: `advertising-store` (platform: canonical ad writers, projections, account scope, metric support, evidence types); provider controllers call manual sync through `ad-connections/provider-sync-port`; the provider registry moves to `analytics/provider-evidence`; `shopify-development-store` moves into `shopify`; `analytics.schema` moves to `analytics-core/schema`. | This PR |
+| 10a | Break the remaining cycles: `advertising-store` (platform: canonical ad writers, projections, account scope, metric support, evidence types); provider controllers call manual sync through `ad-connections/provider-sync-port`; the provider registry moves to `analytics/provider-evidence`; `shopify-development-store` moves into `shopify`; `analytics.schema` moves to `analytics-core/schema`. Merged (PR #253) |
+| 10b | Every cross-module import goes through the module's `index.ts` (167 files rewritten, 29 modules have an index); layer assignments updated (`demo` is platform, `business-knowledge` is interfaces); all rules are errors and CI enforces them. | This PR |
 
 Note on `index.ts` while the cycle exists: `src/modules/intelligence/index.ts` lists the public surface,
 but other modules still import the deep paths. Importing the barrel from inside the 10-module cycle makes
@@ -140,3 +141,12 @@ The module-level cycle check reports **no cycles** (29 module nodes). 93 deep cr
 Two things to know:
 - `advertising-reconciliation.service.ts` registers itself with `ad-connections/provider-sync-port` when it loads. The API router imports it, so the Meta, TikTok and Google Ads `/sync` endpoints work as before; a router that mounts a provider without the reconciliation router would throw "Provider sync requester is not registered".
 - `TikTokWebhookService` no longer imports the reconciliation service. Its only call, `markTikTokUrgent`, was already a no-op, and the service keeps that behaviour with a local no-op.
+
+### After step 10b: enforced
+
+`npm run deps:check` reports no violations and no cycles, and CI fails on any.
+Rules in force: a module imports another module only through `modules/<name>/index.ts`; a lower layer never imports a higher one; no module cycles. Type-only imports are erased at build time, so the check does not count them.
+Notes for future work:
+- A module's `index.ts` is its public surface. Add a name there when another module needs it. Imports inside a module stay relative.
+- Barrels load a module's whole file set. Tests that mock one file of a module (for example `vi.mock('.../billing.middleware.js')`) must provide every export the other modules use at load, or mock the barrel (`.../billing/index.js`) instead. Four tests were changed for this.
+- The rules cover `src/modules` only. `src/routes.ts`, `src/workers.ts` and the middleware folder still import deep paths; they are the composition root.

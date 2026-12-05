@@ -1,7 +1,7 @@
 import { AppError } from '../../../errors/app-error.js';
 import { resolveAnalyticsWindows, addDateDays, dateWindow, storeDate } from '../../../lib/store-dates.js';
-import { metricChanges } from '../../analytics-core/metrics/analytics.metrics.js';
-import type { AnalyticsListQuery } from '../../analytics-core/schema/analytics.schema.js';
+import { metricChanges } from '../../analytics-core/index.js';
+import type { AnalyticsListQuery } from '../../analytics-core/index.js';
 import { PixelAttributionRepository } from './pixel-attribution.repository.js';
 import type { AttributionAccumulator, FlattenedTouch, JourneySession, PathAccumulator, TargetAccumulator, TargetType, TouchIdentity} from './pixel-attribution.helpers.js';
 import { DIRTY_SESSION_BATCH, LOOKBACK_DAYS, MAPPING_SUGGESTION_MIN_SESSIONS, MAPPING_SUGGESTION_MIN_VIEW_RATE, MAX_DIRTY_STORES, MAX_PIXEL_ONLY_MAPPING_CONFIDENCE, SESSION_PAGE_SIZE, attributionSnapshot, bucketDate, collectionTargetKey, exactMetaIdentity, flattenJourney, hash, newAttributionRow, newPathRow, newTargetRow, numberValue, pathMetricValues, pathSnapshot, productPurchased, productTargetKey, quality, safeRate, sourceKey, sourcePath, uniqueIdentities, validPurchaseDelay } from './pixel-attribution.helpers.js';

@@ -1,5 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
-import type { StorefrontJourneySource } from '../../tracking-core/privacy/pixel.types.js';
+import type { StorefrontJourneySource } from '../../tracking-core/index.js';
 import { PixelJourneyRepository, type SessionCollectionInput, type SessionProductInput, type SessionTouchInput } from './pixel-journey.repository.js';
 import type { JourneySession} from './pixel-journey.helpers.js';
 import { DEFAULT_REPAIR_BATCH, DEFAULT_RETENTION_BATCH, MAX_REPAIR_BATCH, MAX_VISITOR_SESSIONS, buildRawCollections, buildRawProducts, buildRawTouches, maxDate, minDate, orderRetryDelayMs, unique } from './pixel-journey.helpers.js';

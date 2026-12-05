@@ -1,7 +1,7 @@
-import { checkoutProofHash } from '../../tracking-core/policy/checkout-proof.js';
-import { canonicalPurchaseFacts } from '../../tracking-core/policy/purchase-policy.js';
-import { verifyCartReceipt } from '../../tracking-core/policy/cart-receipt.js';
-import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../tracking-core/privacy/pixel.privacy.js';
+import { checkoutProofHash } from '../../tracking-core/index.js';
+import { canonicalPurchaseFacts } from '../../tracking-core/index.js';
+import { verifyCartReceipt } from '../../tracking-core/index.js';
+import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../tracking-core/index.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 import type {

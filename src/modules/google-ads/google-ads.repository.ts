@@ -1,13 +1,13 @@
 import type { Prisma } from '../../generated/prisma/client.js';
-import { adConnectionKey } from '../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../ad-connections/index.js';
 import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising-store/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising-store/index.js';
 import {
   clearSelection,
   selectedAccountIdsOf,
   selectedAccountsSelect,
   setSelectedAccounts,
-} from '../ad-connections/ad-selection.js';
+} from '../ad-connections/index.js';
 
 /** Google Ads' view of the shared `AdConnection` row: the selected accounts are customer ids. */
 function toGoogleAdsConnection<R extends { googleCustomers: Array<{ customerId: string }> }>(row: R) {

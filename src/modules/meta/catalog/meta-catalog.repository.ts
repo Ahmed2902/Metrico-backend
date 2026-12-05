@@ -1,5 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { setSelectedCatalogs } from '../../ad-connections/ad-selection.js';
+import { setSelectedCatalogs } from '../../ad-connections/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { MetaCatalogAsset } from '../meta.types.js';

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
-import { escapeHtml, sendEmail } from '../auth/auth.email.js';
+import { escapeHtml, sendEmail } from '../auth/index.js';
 
 export interface MetaBetaRequestNotice {
   requestId: string;

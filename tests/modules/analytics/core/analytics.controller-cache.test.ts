@@ -7,6 +7,7 @@ const analyticsCache = vi.hoisted(() => ({
 
 vi.mock('../../../../src/lib/store-decision-cache.js', () => ({
   analyticsWorkspaceCachedReads: analyticsCache,
+  invalidateStoreDecisionCaches: vi.fn(),
 }));
 
 import { AnalyticsController } from '../../../../src/modules/analytics/core/analytics.controller.js';

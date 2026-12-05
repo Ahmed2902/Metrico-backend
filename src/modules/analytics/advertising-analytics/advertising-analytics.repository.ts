@@ -1,4 +1,4 @@
-import type { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
+import type { AnalyticsRepository } from '../../analytics-core/index.js';
 
 export type AdvertisingMetaFilter = Parameters<AnalyticsRepository['getMetaRows']>[4];
 

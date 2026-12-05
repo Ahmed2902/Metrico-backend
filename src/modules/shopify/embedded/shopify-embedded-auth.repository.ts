@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { recordExternalPayload } from '../../integrations/external-payload.js';
+import { recordExternalPayload } from '../../integrations/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import type { ShopifyShopProfile } from '../shopify.schema.js';
 import type { ShopifyAssociatedUser } from './shopify-embedded.schema.js';

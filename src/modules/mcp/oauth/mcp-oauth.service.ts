@@ -3,7 +3,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
-import { decryptSecret, encryptSecret } from '../../integrations/integration.utils.js';
+import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import { mcpOAuthRepository, type McpOAuthRepository } from './mcp-oauth.repository.js';
 import {
   accessTokenExpiresIn,

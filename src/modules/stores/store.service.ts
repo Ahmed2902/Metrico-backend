@@ -1,4 +1,4 @@
-import { withChannelSummaries } from '../ad-connections/ad-connection.js';
+import { withChannelSummaries } from '../ad-connections/index.js';
 import { AppError } from '../../errors/app-error.js';
 import { StoreRepository } from './store.repository.js';
 import { withMembershipRole } from './store.utils.js';

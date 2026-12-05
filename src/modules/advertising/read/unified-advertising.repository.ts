@@ -1,7 +1,7 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { AD_PROVIDERS } from '../../ad-connections/ad-connection.js';
+import { AD_PROVIDERS } from '../../ad-connections/index.js';
 import { prisma } from '../../../lib/prisma.js';
-import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../../ad-connections/ad-selection.js';
+import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../../ad-connections/index.js';
 
 export type UnifiedAdvertisingProvider = 'META' | 'TIKTOK' | 'GOOGLE_ADS';
 export type UnifiedAdvertisingPeriod = 'CURRENT' | 'COMPARISON';

@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { AppError } from '../../errors/app-error.js';
-import { withProviderReturnShop } from '../integrations/provider-return.js';
-import { requestProviderSync } from '../ad-connections/provider-sync-port.js';
+import { withProviderReturnShop } from '../integrations/index.js';
+import { requestProviderSync } from '../ad-connections/index.js';
 import { googleAdsMappingService } from './mapping/google-ads-mapping.service.js';
 import { GoogleAdsRepository } from './google-ads.repository.js';
 import {

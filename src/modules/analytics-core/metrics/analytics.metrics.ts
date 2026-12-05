@@ -1,5 +1,5 @@
 import type { AnalyticsRepository } from '../read/analytics.repository.js';
-import { lineAdjustment } from '../../shopify/order/order-adjustments.js';
+import { lineAdjustment } from '../../shopify/index.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];

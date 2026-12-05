@@ -1,4 +1,4 @@
-import { lineAdjustment } from '../../shopify/order/order-adjustments.js';
+import { lineAdjustment } from '../../shopify/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { storeDate } from '../../../lib/store-dates.js';
 import {

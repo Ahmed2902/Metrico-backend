@@ -1,15 +1,15 @@
 import { AppError } from '../../../errors/app-error.js';
-import { CommerceAnalyticsReadRepository } from '../../analytics-core/commerce/commerce-analytics.read.repository.js';
-import { CommerceAnalyticsService } from '../../analytics-core/commerce/commerce-analytics.service.js';
+import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
+import { CommerceAnalyticsService } from '../../analytics-core/index.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { percentChange } from '../../analytics-core/metrics/analytics.metrics.js';
-import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
+import { percentChange } from '../../analytics-core/index.js';
+import { AnalyticsRepository } from '../../analytics-core/index.js';
 import {
   unifiedAdvertisingScopeService,
   type UnifiedAdvertisingScopeService,
 } from '../scope/unified-advertising-scope.service.js';
 import type { UnifiedAdvertisingRangeQuery } from './unified-advertising.schema.js';
-import { unsupportedMetrics } from '../../advertising-store/support/provider-metric-support.js';
+import { unsupportedMetrics } from '../../advertising-store/index.js';
 import {
   UnifiedAdvertisingRepository,
   type UnifiedAdvertisingAccountRow,

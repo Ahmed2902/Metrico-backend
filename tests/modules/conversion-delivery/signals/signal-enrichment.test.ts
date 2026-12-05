@@ -12,14 +12,12 @@ vi.mock('../../../../src/config/env.js', () => ({ env: mocks.settings }));
 vi.mock('../../../../src/lib/prisma.js', () => ({ prisma: {
   storefrontEvent: { findFirst: mocks.event }, store: { findUnique: mocks.store },
 } }));
-vi.mock('../../../../src/modules/shopify/shopify.repository.js', () => ({ ShopifyRepository: class {} }));
-vi.mock('../../../../src/modules/shopify/shared/shopify-api.service.js', () => ({
+vi.mock('../../../../src/modules/shopify/index.js', () => ({
+  ShopifyRepository: class {},
   ShopifyApiService: class { requestAdminGraphql = mocks.graphql; },
-}));
-vi.mock('../../../../src/modules/shopify/shared/shopify-auth.service.js', () => ({
   ShopifyAuthService: class { resolveAccessToken = mocks.token; },
 }));
-vi.mock('../../../../src/modules/integrations/integration.utils.js', () => ({
+vi.mock('../../../../src/modules/integrations/index.js', () => ({
   decryptSecret: (value: string) => value, encryptSecret: (value: string) => value,
 }));
 const generation = new Date('2026-10-03T00:00:00Z');

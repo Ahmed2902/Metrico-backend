@@ -1,14 +1,14 @@
 import { retryAfterMs } from '../routing/delivery-policy.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 import { metaCustomData } from '../delivery/conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
 import { metaUserData, sha256 } from '../signals/matching.js';
 import { env } from '../../../config/env.js';
 import { prisma } from '../../../lib/prisma.js';
-import { decryptSecret } from '../../integrations/integration.utils.js';
-import { decryptMetaCredentials } from '../../meta/shared/meta-credentials.js';
-import { computeMetaAppSecretProof } from '../../meta/meta.utils.js';
+import { decryptSecret } from '../../integrations/index.js';
+import { decryptMetaCredentials } from '../../meta/index.js';
+import { computeMetaAppSecretProof } from '../../meta/index.js';
 import type {
   BeforeConversionSend,
   ConversionDestinationConfig,

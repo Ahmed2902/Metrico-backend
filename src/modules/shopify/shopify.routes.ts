@@ -1,9 +1,9 @@
-import { demoDataMiddleware } from '../demo/demo.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import { requireAuth, requireShopifyAppAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
 import { shopifyCollectionController } from './collection/shopify-collection.controller.js';
 import { shopifyPrivacyController } from './privacy/shopify-privacy.controller.js';
 import { shopifyReadController } from './read/shopify-read.controller.js';

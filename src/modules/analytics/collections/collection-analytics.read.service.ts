@@ -1,8 +1,8 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { metricChanges } from '../../analytics-core/metrics/analytics.metrics.js';
-import { pagination, windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
-import type { AnalyticsWindows } from '../../analytics-core/metrics/analytics.shared.js';
+import { metricChanges } from '../../analytics-core/index.js';
+import { pagination, windowResponse } from '../../analytics-core/index.js';
+import type { AnalyticsWindows } from '../../analytics-core/index.js';
 
 type CollectionPeriod = 'CURRENT' | 'COMPARISON';
 

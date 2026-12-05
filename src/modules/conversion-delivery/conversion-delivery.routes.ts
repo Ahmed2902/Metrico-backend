@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { deliveryHealth } from './routing/dispatch-control.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
 import { conversionDeliveryController } from './delivery/conversion-delivery.controller.js';
 import { managedConversionSetupController } from './setup/managed-conversion-setup.controller.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';

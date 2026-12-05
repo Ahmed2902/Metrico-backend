@@ -1,18 +1,18 @@
-import { demoDataMiddleware } from '../demo/demo.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
 import {
   requireActiveSubscription,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
+} from '../billing/index.js';
 import { pixelAttributionController } from './attribution/pixel-attribution.controller.js';
 import { pixelBehaviorController } from './behavior/pixel-behavior.controller.js';
 import { pixelEntityDetailController } from './behavior/pixel-entity-detail.controller.js';
 import { pixelJourneyController } from './journey/pixel-journey.controller.js';
 import { pixelHealthController } from './health/pixel-health.controller.js';
 import { pixelController, parseCollectorBody } from './pixel.controller.js';
-import { authorizeCartRecovery, cartRecoverySchema } from '../conversion-delivery/signals/cart-recovery.js';
+import { authorizeCartRecovery, cartRecoverySchema } from '../conversion-delivery/index.js';
 
 export const pixelPublicRouter = Router();
 pixelPublicRouter.post('/events', pixelController.ingest);

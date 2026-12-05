@@ -2,7 +2,7 @@ import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
 import { syncHealthService } from './sync-health.service.js';
 
 export const syncHealthRouter = Router({ mergeParams: true });

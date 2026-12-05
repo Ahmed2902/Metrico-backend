@@ -5,25 +5,25 @@ import {
   unifiedAdvertisingListQuerySchema,
   unifiedAdvertisingRangeQuerySchema,
   type UnifiedAdvertisingRangeQuery,
-} from '../../advertising/read/unified-advertising.schema.js';
+} from '../../advertising/index.js';
 import {
   unifiedAdvertisingIntelligenceService,
   type UnifiedAdvertisingIntelligenceService,
-} from '../../advertising/read/unified-advertising-intelligence.service.js';
+} from '../../advertising/index.js';
 import {
   unifiedPaidEntityService,
   type UnifiedPaidEntityService,
-} from '../../advertising/paid-entity/unified-paid-entity.service.js';
-import type { UnifiedPaidEntityKind } from '../../advertising/paid-entity/unified-paid-entity.repository.js';
-import { unifiedDataQualityService, type UnifiedDataQualityService } from '../../intelligence/data-quality/unified-data-quality.service.js';
-import { recommendationLimit } from '../../intelligence/recommendations/recommendation-entitlement.js';
-import { unifiedDecisionService, type UnifiedDecisionService } from '../../intelligence/recommendations/unified-decision.service.js';
-import { scopeUnifiedRecommendationOccurrenceKey } from '../../intelligence/recommendations/unified-recommendation-occurrence-scope.js';
-import { toJsonSafe } from '../../meta/meta.utils.js';
+} from '../../advertising/index.js';
+import type { UnifiedPaidEntityKind } from '../../advertising/index.js';
+import { unifiedDataQualityService, type UnifiedDataQualityService } from '../../intelligence/index.js';
+import { recommendationLimit } from '../../intelligence/index.js';
+import { unifiedDecisionService, type UnifiedDecisionService } from '../../intelligence/index.js';
+import { scopeUnifiedRecommendationOccurrenceKey } from '../../intelligence/index.js';
+import { toJsonSafe } from '../../meta/index.js';
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
-} from '../../intelligence/product-ads/unified-product-ads-intelligence.service.js';
+} from '../../intelligence/index.js';
 
 function cacheKey(
   storeId: string,

@@ -1,9 +1,9 @@
 import { retryAfterMs } from '../routing/delivery-policy.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
 import { AppError } from '../../../errors/app-error.js';
-import { GoogleAdsRepository } from '../../google-ads/google-ads.repository.js';
-import { GoogleAdsAuthService } from '../../google-ads/shared/google-ads-auth.service.js';
-import { GoogleAdsApiService } from '../../google-ads/shared/google-ads-api.service.js';
+import { GoogleAdsRepository } from '../../google-ads/index.js';
+import { GoogleAdsAuthService } from '../../google-ads/index.js';
+import { GoogleAdsApiService } from '../../google-ads/index.js';
 import type {
   BeforeConversionSend,
   ConversionDestinationConfig,

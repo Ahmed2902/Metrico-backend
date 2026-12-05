@@ -1,7 +1,7 @@
 import { AppError } from '../../../errors/app-error.js';
 import { resolveAnalyticsWindows, dateWindow, storeDate } from '../../../lib/store-dates.js';
-import { metricChanges } from '../../analytics-core/metrics/analytics.metrics.js';
-import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
+import { metricChanges } from '../../analytics-core/index.js';
+import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/index.js';
 import { PixelBehaviorRepository } from './pixel-behavior.repository.js';
 import type { BehaviorDimension, DailyAccumulator} from './pixel-behavior.helpers.js';
 import { DIRTY_SESSION_BATCH, MAX_DIRTY_STORES, SESSION_PAGE_SIZE, addCommonSession, addResolution, bucketDate, conversionDelay, durableLandingPage, landingHash, mergeSessionProducts, newAccumulator, purchasedProduct, quality, snapshot } from './pixel-behavior.helpers.js';

@@ -1,7 +1,7 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
-import { encryptSecret } from '../../integrations/integration.utils.js';
+import { encryptSecret } from '../../integrations/index.js';
 import { decryptMetaCredentials } from './meta-credentials.js';
 import type { MetaRepository } from '../meta.repository.js';
 import type { MetaApiContext } from '../meta.types.js';

@@ -1,6 +1,6 @@
 // Module-level cycle check for src/modules (AHM-239). Collapses the import graph to one node per
 // module and reports strongly connected components. `--enforce` makes cycles a failure; without it
-// the script only reports (the structure work is still in progress).
+// the script only reports. `npm run deps:check` passes `--enforce`.
 import { execFileSync } from 'node:child_process';
 
 const enforce = process.argv.includes('--enforce');

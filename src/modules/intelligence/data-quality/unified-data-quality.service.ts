@@ -1,15 +1,15 @@
 import {
   unifiedAdvertisingIntelligenceService,
   type UnifiedAdvertisingIntelligenceService,
-} from '../../advertising/read/unified-advertising-intelligence.service.js';
+} from '../../advertising/index.js';
 import type {
   UnifiedAdvertisingListQuery,
   UnifiedAdvertisingRangeQuery,
-} from '../../advertising/read/unified-advertising.schema.js';
+} from '../../advertising/index.js';
 import {
   unifiedPaidEntityService,
   type UnifiedPaidEntityService,
-} from '../../advertising/paid-entity/unified-paid-entity.service.js';
+} from '../../advertising/index.js';
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
@@ -17,12 +17,12 @@ import {
 import {
   pixelHealthService,
   type PixelHealthService,
-} from '../../pixel/health/pixel-health.service.js';
+} from '../../pixel/index.js';
 import {
   intelligenceContextReadRepository,
   type IntelligenceContextReadRepository,
-} from '../../analytics-core/read/intelligence-context.read.repository.js';
-import type { UnifiedDataQualityItem } from '../../advertising/read/unified-advertising.service.js';
+} from '../../analytics-core/index.js';
+import type { UnifiedDataQualityItem } from '../../advertising/index.js';
 
 const MAX_SAMPLE_AUDIT = 100;
 const PIXEL_STALE_HOURS = 48;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../../errors/app-error.js';
-import { commerceService } from '../../commerce/commerce.service.js';
-import { commerceAdvisorReadService } from '../../commerce/commerce-advisor.service.js';
+import { commerceService } from '../../commerce/index.js';
+import { commerceAdvisorReadService } from '../../commerce/index.js';
 
 export type McpToolDefinition = {
   name: string;
