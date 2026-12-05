@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { AppError } from '../../errors/app-error.js';
 import { withProviderReturnShop } from '../integrations/provider-return.js';
 import { advertisingReconciliationService } from '../advertising/reconciliation/advertising-reconciliation.service.js';
-import { googleAdsMappingService } from './google-ads-mapping.service.js';
+import { googleAdsMappingService } from './mapping/google-ads-mapping.service.js';
 import { GoogleAdsRepository } from './google-ads.repository.js';
 import {
   googleAdsCallbackSchema,
@@ -14,7 +14,7 @@ import {
   buildGoogleAdsErrorRedirect,
   buildGoogleAdsSuccessRedirect,
   verifyGoogleAdsOAuthState,
-} from './google-ads.utils.js';
+} from './shared/google-ads.utils.js';
 import { GoogleAdsApiService } from './shared/google-ads-api.service.js';
 import { GoogleAdsAuthService } from './shared/google-ads-auth.service.js';
 

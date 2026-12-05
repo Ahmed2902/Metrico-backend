@@ -2,7 +2,7 @@ import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import { usageBudgetService } from '../../usage-budget/usage-budget.service.js';
 import type { GoogleAdsObject } from '../google-ads.types.js';
-import { normalizeCustomerId } from '../google-ads.utils.js';
+import { normalizeCustomerId } from './google-ads.utils.js';
 
 const MAX_SEARCH_PAGES = 100;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);

@@ -1,5 +1,5 @@
 import { analyticsWorkspace, type AnalyticsWorkspace } from '../../analytics/core/analytics.workspace.js';
-import { GoogleAdsAdvertisingEvidenceProvider } from '../../google-ads/google-ads.evidence-provider.js';
+import { GoogleAdsAdvertisingEvidenceProvider } from '../../google-ads/evidence/google-ads.evidence-provider.js';
 import { MetaRepository } from '../../meta/meta.repository.js';
 import { TikTokRepository } from '../../tiktok/tiktok.repository.js';
 import {

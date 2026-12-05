@@ -14,7 +14,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { integrationRouter } from './modules/integrations/integration.routes.js';
 import { metaBetaAccessStoreRouter } from './modules/meta-beta-access/meta-beta-access.routes.js';
-import { mcpOAuthRouter } from './modules/mcp/mcp-oauth.routes.js';
+import { mcpOAuthRouter } from './modules/mcp/oauth/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';

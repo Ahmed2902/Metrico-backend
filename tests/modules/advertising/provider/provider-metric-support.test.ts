@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GoogleAdsAdvertisingEvidenceProvider } from '../../../../src/modules/google-ads/google-ads.evidence-provider.js';
+import { GoogleAdsAdvertisingEvidenceProvider } from '../../../../src/modules/google-ads/evidence/google-ads.evidence-provider.js';
 import {
   MetaAdvertisingEvidenceProvider,
   TikTokAdvertisingEvidenceProvider,

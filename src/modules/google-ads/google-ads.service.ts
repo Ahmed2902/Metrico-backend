@@ -6,7 +6,7 @@ import {
   type GoogleAdsBulkAdInput,
   type GoogleAdsBulkCreativeInput,
   type GoogleAdsBulkMetricInput,
-} from './google-ads-postgres-bulk-upsert.js';
+} from './sync/google-ads-postgres-bulk-upsert.js';
 import { integrationService, type IntegrationService } from '../integrations/integration.service.js';
 import type { GoogleAdsRepository } from './google-ads.repository.js';
 import type {
@@ -22,7 +22,7 @@ import {
   normalizeCustomerId,
   numberValue,
   stringValue,
-} from './google-ads.utils.js';
+} from './shared/google-ads.utils.js';
 import type { GoogleAdsApiService } from './shared/google-ads-api.service.js';
 import type { GoogleAdsAuthService } from './shared/google-ads-auth.service.js';
 
