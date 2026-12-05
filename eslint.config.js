@@ -26,14 +26,8 @@ export default tseslint.config(
       'src/modules/analytics/commerce/product-detail-support.service.ts',
       'src/modules/billing/billing.service.ts',
       'src/modules/commerce/commerce.service.ts',
-      'src/modules/conversion-delivery/setup/purchase-test.service.ts',
-      'src/modules/conversion-delivery/signals/signal-enrichment.service.ts',
-      'src/modules/geo/geo.service.ts',
-      'src/modules/google-ads/google-ads.service.ts',
       'src/modules/google-ads/mapping/google-ads-mapping.service.ts',
       'src/modules/intelligence/recommendations/recommendation-lifecycle.service.ts',
-      'src/modules/pixel/behavior/pixel-entity-detail.service.ts',
-      'src/modules/shopify/collection/shopify-collection.service.ts',
     ],
     rules: {
       'no-restricted-imports': [

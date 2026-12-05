@@ -1,7 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { env } from '../../../config/env.js';
-import { prisma } from '../../../lib/prisma.js';
 import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import { ShopifyRepository } from '../../shopify/index.js';
 import { ShopifyApiService } from '../../shopify/index.js';
@@ -9,6 +8,7 @@ import { ShopifyAuthService } from '../../shopify/index.js';
 import type { BeforeConversionSend, ConversionDestinationConfig, DeliveryClaim } from '../conversion-delivery.types.js';
 import { customerIdentity, normalizeCustomerMatching, type BrowserMatchInput, type MatchEvidence } from './matching.js';
 import { ConversionProviderError } from '../providers/conversion-provider.error.js';
+import { signalEnrichmentRepository } from './signal-enrichment.repository.js';
 
 const repository = new ShopifyRepository();
 const api = new ShopifyApiService(repository);
@@ -28,10 +28,9 @@ export function shopifyOrderMatchingQuery(fields: readonly string[]) {
 // Protected fields and their hashes are retained only in this worker batch's memory.
 export async function enrichConversionSignal(delivery: DeliveryClaim, beforeProtectedUse?: BeforeConversionSend): Promise<MatchEvidence> {
   let browser: BrowserMatchInput = {};
-  const source = delivery.sourceEventId ? await prisma.storefrontEvent.findFirst({
-    where: { id: delivery.sourceEventId, storeId: delivery.storeId, adSharingAllowed: true },
-    select: { browserMatchCiphertext: true, browserMatchExpiresAt: true, shopifyCheckoutToken: true, eventAt: true },
-  }) : null;
+  const source = delivery.sourceEventId
+    ? await signalEnrichmentRepository.findSourceEvent(delivery.sourceEventId, delivery.storeId)
+    : null;
   if (source?.browserMatchCiphertext && source.browserMatchExpiresAt && source.browserMatchExpiresAt > new Date()) {
     try { browser = JSON.parse(decryptSecret(source.browserMatchCiphertext)) as BrowserMatchInput; }
     catch { throw new ConversionProviderError('Stored browser matching evidence is unavailable', false, 'MATCH_EVIDENCE_INVALID'); }
@@ -41,7 +40,7 @@ export async function enrichConversionSignal(delivery: DeliveryClaim, beforeProt
   if (!source?.shopifyCheckoutToken) {
     delivery.matchingReasonCode = 'CHECKOUT_PROOF_UNAVAILABLE'; return browser;
   }
-  const store = await prisma.store.findUnique({ where: { id: delivery.storeId }, select: { myshopifyDomain: true, signalIdentityKey: { select: { secretCiphertext: true } }, shopifyConnection: true } });
+  const store = await signalEnrichmentRepository.findStoreForMatching(delivery.storeId);
   const connection = store?.shopifyConnection;
   if (!store || !connection || connection.status !== 'ACTIVE' || !delivery.sourceGenerationAt || connection.installedAt.getTime() !== delivery.sourceGenerationAt.getTime() || !connection.scopes.includes('read_orders')) return browser;
   if (connection.apiVersion < '2026-07') {
@@ -74,12 +73,7 @@ export async function enrichConversionSignal(delivery: DeliveryClaim, beforeProt
     let ciphertext = store.signalIdentityKey?.secretCiphertext ?? null;
     if (!ciphertext) {
       const generated = encryptSecret(randomBytes(32).toString('base64url'));
-      ciphertext = await prisma.$transaction(async tx => {
-        // Withdrawal and installation changes serialize against this same row.
-        await tx.$queryRaw`SELECT "storeId" FROM "ShopifyConnection" WHERE "storeId" = ${delivery.storeId}::uuid FOR UPDATE`;
-        await tx.$executeRaw`INSERT INTO "StoreSignalIdentityKey" ("storeId", "secretCiphertext") SELECT ${delivery.storeId}::uuid, ${generated} WHERE EXISTS (SELECT 1 FROM "ShopifyConnection" c WHERE c."storeId" = ${delivery.storeId}::uuid AND c."status" = 'ACTIVE' AND c."installedAt" = ${delivery.sourceGenerationAt}) ON CONFLICT ("storeId") DO NOTHING`;
-        return (await tx.storeSignalIdentityKey.findUnique({ where: { storeId: delivery.storeId }, select: { secretCiphertext: true } }))?.secretCiphertext ?? null;
-      });
+      ciphertext = await signalEnrichmentRepository.createIdentityKeyIfActive(delivery.storeId, generated, delivery.sourceGenerationAt);
     }
     if (ciphertext) externalId = customerIdentity(decryptSecret(ciphertext), delivery.storeId, data.order.customer.id);
   }

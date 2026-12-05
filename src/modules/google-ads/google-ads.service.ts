@@ -1,5 +1,4 @@
 import { AppError } from '../../errors/app-error.js';
-import { prisma } from '../../lib/prisma.js';
 import { advertisingWriteRepository } from '../advertising-store/index.js';
 import {
   bulkUpsertGoogleAds,
@@ -430,7 +429,7 @@ export class GoogleAdsService {
     const adIds = new Set<string>();
     const creativeIds = new Set<string>();
     let written = 0;
-    await prisma.$transaction(
+    await this.repository.inTransaction(
       async (tx) => {
         for (const row of campaignRows) {
           const item = nested(row, 'campaign');
@@ -634,21 +633,11 @@ export class GoogleAdsService {
         await bulkUpsertGoogleAds(tx, { creatives });
         written += creatives.length;
 
-        await tx.advertisingCampaign.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...campaignIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
-        });
-        await tx.advertisingGroup.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...groupIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
-        });
-        await tx.advertisingAd.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...adIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
-        });
-        await tx.advertisingCreative.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...creativeIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
+        await this.repository.softDeleteUnseenHierarchy(tx, customer.id, {
+          campaignIds: [...campaignIds],
+          groupIds: [...groupIds],
+          adIds: [...adIds],
+          creativeIds: [...creativeIds],
         });
       },
       { timeout: 30_000 },
@@ -794,7 +783,7 @@ export class GoogleAdsService {
             rawJson: row,
           });
         }
-        await prisma.$transaction(
+        await this.repository.inTransaction(
           async (tx) => {
             await bulkUpsertGoogleAds(tx, { metrics: metricsToWrite });
           },

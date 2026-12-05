@@ -17,7 +17,28 @@ function toGoogleAdsConnection<R extends { googleCustomers: Array<{ customerId: 
 
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
 
+export type GoogleAdsTransaction = Prisma.TransactionClient;
+
 export class GoogleAdsRepository {
+  /** Run a unit of work in one database transaction (used by the hierarchy and metric syncs). */
+  inTransaction<T>(work: (tx: GoogleAdsTransaction) => Promise<T>, options?: { timeout?: number }) {
+    return prisma.$transaction(work, options);
+  }
+
+  /** Soft-delete hierarchy rows for this account that the latest sync no longer reported. */
+  async softDeleteUnseenHierarchy(
+    tx: GoogleAdsTransaction,
+    accountId: string,
+    seen: { campaignIds: string[]; groupIds: string[]; adIds: string[]; creativeIds: string[] },
+  ) {
+    const deletedAt = new Date();
+    const where = (ids: string[]) => ({ accountId, id: { notIn: ids }, deletedAt: null });
+    await tx.advertisingCampaign.updateMany({ where: where(seen.campaignIds), data: { deletedAt } });
+    await tx.advertisingGroup.updateMany({ where: where(seen.groupIds), data: { deletedAt } });
+    await tx.advertisingAd.updateMany({ where: where(seen.adIds), data: { deletedAt } });
+    await tx.advertisingCreative.updateMany({ where: where(seen.creativeIds), data: { deletedAt } });
+  }
+
   findMembership(userId: string, storeId: string) {
     return prisma.storeMembership.findUnique({ where: { userId_storeId: { userId, storeId } }, select: { role: true } });
   }
