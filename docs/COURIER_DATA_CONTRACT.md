@@ -122,3 +122,14 @@ Bosta could not hand the parcel back to the merchant; they do not reverse a deli
 ## Ingestion
 
 The Bosta webhook receiver, connection endpoints and the status mapping in code (`src/modules/bosta/bosta.status.ts`) are described in [BOSTA_CONNECTION.md](BOSTA_CONNECTION.md). The mapping there is the proposal in this contract; AHM-209 owns the final lifecycle.
+
+## Matching and manual linking (AHM-208)
+
+Code: `src/modules/shipments`. Rules (SHP-02..SHP-06):
+
+- The only identifier is the courier's merchant reference (Bosta `businessReference`). It matches an order when it equals the order name (`#1042`), the name without `#`, or the numeric Shopify order id, after trimming whitespace and one leading `#`. Nothing else is ever used: no name, phone, amount or area.
+- Automatic link only when exactly one order **and** exactly one live shipment (not replaced by a successor) carry the reference. Several orders, or several shipments, with the same reference stay unmatched for a person (SHP-04). A split order therefore needs manual links, one per shipment.
+- Which reference Bosta merchants actually send is **Unconfirmed** until a real account is used (AHM-204).
+- A shipment a person has linked or unlinked is never touched by automation again.
+- Automatic matching runs when a shipment changes (webhook or sync), and daily for waiting shipments (an order may sync after its shipment).
+- API under `/v1/stores/:storeId/shipments`: `GET /unmatched` (with why each waits), `GET /:id/links` (history), `POST /:id/link {orderId, reason}`, `POST /:id/unlink {reason}`. The two writes are OWNER/ADMIN; every write appends an audit row with actor and reason; the latest row is the current link, and unlinking is reversible by linking again.
