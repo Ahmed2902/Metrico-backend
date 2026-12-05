@@ -6,16 +6,21 @@ const connectionSelect = {
   status: true,
   webhookToken: true,
   lastSyncedAt: true,
+  settings: true,
   createdAt: true,
   updatedAt: true,
 } as const;
 
 export class BostaConnectionRepository {
-  find(storeId: string) {
-    return prisma.courierConnection.findUnique({
+  async find(storeId: string) {
+    const row = await prisma.courierConnection.findUnique({
       where: { storeId_provider: { storeId, provider: 'BOSTA' } },
       select: connectionSelect,
     });
+    if (!row) return null;
+    const { settings, ...rest } = row;
+    const verifiedAt = (settings as { verifiedAt?: string } | null)?.verifiedAt;
+    return { ...rest, verifiedAt: verifiedAt ? new Date(verifiedAt) : null };
   }
 
   /** Connect or reconnect in one write, so a failure never leaves a mix of old and new credentials. */
@@ -32,6 +37,8 @@ export class BostaConnectionRepository {
       webhookSecretCiphertext: input.webhookSecretCiphertext,
       lastSyncStatus: null,
       lastSyncError: null,
+      // The caller only gets here after Bosta accepted the key.
+      settings: { verifiedAt: new Date().toISOString() },
     };
     return prisma.courierConnection.upsert({
       where: { storeId_provider: { storeId: input.storeId, provider: 'BOSTA' } },
@@ -60,6 +67,7 @@ export class BostaConnectionRepository {
       data: {
         status: 'DISCONNECTED',
         credentialCiphertext: '',
+        settings: {},
         webhookToken: null,
         webhookSecretCiphertext: null,
       },

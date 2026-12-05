@@ -4,6 +4,8 @@ import { bostaWebhookUrl } from '../../../config/public-urls.js';
 import { AppError } from '../../../errors/app-error.js';
 import { featureFlagService } from '../../feature-flags/index.js';
 import { encryptSecret } from '../../integrations/index.js';
+import { apiKeyAuth } from '../bosta.auth.js';
+import { BostaApiError, bostaClient, type BostaClient } from '../bosta.client.js';
 import {
   bostaConnectionRepository,
   type BostaConnectionRepository,
@@ -33,7 +35,39 @@ export class BostaConnectionService {
   constructor(
     private readonly repository: BostaConnectionRepository = bostaConnectionRepository,
     private readonly flags: Flags = featureFlagService,
+    private readonly client: Pick<BostaClient, 'validateKey'> = bostaClient,
   ) {}
+
+  /** Asks Bosta (one Read Only GET) whether it accepts the key. Never repeats the key or Bosta's reply. */
+  private async validate(apiKey: string) {
+    try {
+      await this.client.validateKey(apiKeyAuth(apiKey));
+    } catch (error) {
+      const kind = error instanceof BostaApiError ? error.kind : 'UNEXPECTED';
+      if (kind === 'INVALID_KEY') {
+        throw new AppError(
+          'Bosta did not accept this API key. Check that you copied the whole key, and that it has not been disabled or deleted.',
+          422,
+          'BOSTA_KEY_INVALID',
+        );
+      }
+      if (kind === 'FORBIDDEN') {
+        throw new AppError(
+          'This API key is not allowed to read your Bosta data. Create a new key with the Read Only permission.',
+          422,
+          'BOSTA_KEY_FORBIDDEN',
+        );
+      }
+      if (kind === 'RATE_LIMITED' || kind === 'UNAVAILABLE') {
+        throw new AppError('Bosta could not be reached just now. Please try again in a few minutes.', 503, 'BOSTA_UNAVAILABLE');
+      }
+      throw new AppError(
+        'Bosta answered in a way Metrico did not expect, so the key could not be checked. Please try again, and contact support if it keeps happening.',
+        502,
+        'BOSTA_UNEXPECTED',
+      );
+    }
+  }
 
   private async requireEnabled(storeId: string) {
     if (!(await this.flags.isEnabled(storeId, 'bosta-integration'))) {
@@ -51,8 +85,9 @@ export class BostaConnectionService {
     return {
       connected: connection.status === 'ACTIVE',
       status: connection.status,
-      // Docs-only until a real account confirms it (AHM-204): Metrico has not called Bosta with this key.
-      verification: 'UNVERIFIED' as const,
+      // `VERIFIED` means Bosta accepted the key on a Read Only GET when it was connected (mocked until AHM-204).
+      verification: connection.verifiedAt ? ('VERIFIED' as const) : ('UNVERIFIED' as const),
+      verifiedAt: connection.verifiedAt ?? null,
       connectedAt: connection.createdAt,
       lastSyncedAt: connection.lastSyncedAt,
       webhook: connection.webhookToken ? webhookSetup(connection.webhookToken) : null,
@@ -61,6 +96,7 @@ export class BostaConnectionService {
 
   async connect(storeId: string, apiKey: string) {
     await this.requireEnabled(storeId);
+    await this.validate(apiKey);
     const webhook = newWebhookCredentials();
     const connection = await this.repository.upsert({
       storeId,
@@ -71,7 +107,7 @@ export class BostaConnectionService {
     return {
       connected: true as const,
       status: connection.status,
-      verification: 'UNVERIFIED' as const,
+      verification: 'VERIFIED' as const,
       webhook: webhookSetup(webhook.token, webhook.secret),
     };
   }

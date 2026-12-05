@@ -151,6 +151,12 @@ const envSchema = z.object({
   TIKTOK_STATE_SECRET: z.string().default(''),
   TIKTOK_WEBHOOK_URL: z.string().url().optional(),
   TIKTOK_WEBHOOK_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(300),
+  // Bosta API (API-key authentication). HTTPS only: the key travels in the Authorization header.
+  BOSTA_API_BASE_URL: z
+    .string()
+    .url()
+    .refine((value) => value.startsWith('https://'), 'BOSTA_API_BASE_URL must use https')
+    .default('https://app.bosta.co/api/v2'),
   // Read as plain strings so a typo fails closed to manual_beta instead of stopping the server.
   META_ACCESS_MODE: z.string().optional(),
   META_SELF_SERVE_APPROVAL_CONFIRMED: z.string().optional(),

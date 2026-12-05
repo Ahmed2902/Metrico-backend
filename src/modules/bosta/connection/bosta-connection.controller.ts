@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 
+import { bostaSyncService } from '../sync/bosta-sync.service.js';
 import { bostaConnectSchema } from '../bosta.schema.js';
 import {
   bostaConnectionService,
@@ -23,6 +24,10 @@ export class BostaConnectionController {
   rotateWebhook = async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(await this.service.rotateWebhook(req.context.storeId!));
+  };
+
+  sync = async (req: Request, res: Response) => {
+    res.status(200).json(await bostaSyncService.syncStore(req.context.storeId!));
   };
 
   disconnect = async (req: Request, res: Response) => {

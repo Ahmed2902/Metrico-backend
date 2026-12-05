@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { apiKeyAuth } from '../../../src/modules/bosta/bosta.auth.js';
+import { BostaApiError, BostaClient } from '../../../src/modules/bosta/bosta.client.js';
+
+// Mocked responses only. No real Bosta account has been used (AHM-204); response bodies are guesses of the
+// shape the official SDKs show, not Bosta's published schema.
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const make = (fetchImpl: ReturnType<typeof vi.fn>) => new BostaClient('https://app.bosta.test/api/v2', fetchImpl as never);
+const auth = apiKeyAuth('KEY-12345678');
+
+describe('BostaClient', () => {
+  it('refuses a plain-http base URL, because the key travels in a header', () => {
+    expect(() => new BostaClient('http://app.bosta.co/api/v2')).toThrow(/https/);
+  });
+
+  it('validates a key with one GET and the Authorization header exactly as documented (no Bearer)', async () => {
+    const fetchMock = vi.fn(async () => json(200, { data: [] }));
+    await make(fetchMock).validateKey(auth);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://app.bosta.test/api/v2/pickups');
+    expect(init.method).toBe('GET');
+    expect((init.headers as Record<string, string>).Authorization).toBe('KEY-12345678');
+    expect(init.redirect).toBe('error');
+  });
+
+  it.each([
+    [401, 'INVALID_KEY'],
+    [403, 'FORBIDDEN'],
+    [404, 'NOT_FOUND'],
+    [429, 'RATE_LIMITED'],
+    [503, 'UNAVAILABLE'],
+    [400, 'UNEXPECTED'],
+  ])('maps HTTP %i to %s without leaking the key or the body', async (status, kind) => {
+    const client = make(vi.fn(async () => json(status, { message: 'secret detail KEY-12345678' })));
+    const error = await client.validateKey(auth).catch((e: unknown) => e as BostaApiError);
+    expect(error).toBeInstanceOf(BostaApiError);
+    expect((error as BostaApiError).kind).toBe(kind);
+    expect((error as BostaApiError).message).not.toContain('KEY-12345678');
+    expect((error as BostaApiError).message).not.toContain('secret detail');
+  });
+
+  it('treats a network failure as unavailable', async () => {
+    const client = make(vi.fn(async () => { throw new Error('connect ECONNREFUSED with KEY-12345678'); }));
+    const error = await client.validateKey(auth).catch((e: unknown) => e as BostaApiError);
+    expect(error).toMatchObject({ kind: 'UNAVAILABLE' });
+    expect((error as Error).message).not.toContain('KEY-12345678');
+  });
+
+  it('reads a delivery tolerantly: wrapped or bare, numeric or object state and type', async () => {
+    const wrapped = make(vi.fn(async () => json(200, { success: true, data: { _id: 'abc', trackingNumber: 123, state: { code: 45, value: 'Delivered' }, type: 'SEND', cod: '450', businessReference: ' #1001 ', updatedAt: '2026-12-01T10:00:00Z' } })));
+    expect(await wrapped.getDelivery(auth, 'abc')).toEqual({
+      id: 'abc', trackingNumber: '123', state: 45, type: 'SEND', cod: 450, businessReference: '#1001', updatedAt: new Date('2026-12-01T10:00:00Z'),
+    });
+    const bare = make(vi.fn(async () => json(200, { _id: 'x', state: '24', type: { code: 30 } })));
+    expect(await bare.getDelivery(auth, 'x')).toMatchObject({ state: 24, type: 'EXCHANGE' });
+  });
+
+  it('url-encodes the id so it cannot change the path', async () => {
+    const fetchMock = vi.fn(async () => json(200, {}));
+    await make(fetchMock).getDelivery(auth, '../pickups?x=1');
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('https://app.bosta.test/api/v2/deliveries/business/..%2Fpickups%3Fx%3D1');
+  });
+});
