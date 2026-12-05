@@ -1,0 +1,253 @@
+import type {
+  Prisma,
+  ShipmentKind,
+  ShipmentStatus,
+} from '../../../generated/prisma/client.js';
+import { prisma } from '../../../lib/prisma.js';
+
+const MAX_ATTEMPTS = 5;
+const STALE_PROCESSING_MS = 5 * 60_000;
+
+export type ShipmentUpdate = {
+  storeId: string;
+  connectionId: string;
+  providerShipmentId: string;
+  trackingNumber?: string;
+  merchantReference?: string;
+  rawType?: string;
+  rawState: string;
+  kind: ShipmentKind;
+  /** `null`: keep the status the shipment already has (Bosta's archive marker). */
+  status: ShipmentStatus | null;
+  occurredAt: Date;
+  codAmount?: number;
+  evidence: Prisma.InputJsonObject;
+  raw: Prisma.InputJsonObject;
+};
+
+export class BostaWebhookRepository {
+  findActiveConnectionByToken(token: string) {
+    return prisma.courierConnection.findFirst({
+      where: { webhookToken: token, provider: 'BOSTA', status: 'ACTIVE' },
+      select: { id: true, storeId: true, webhookSecretCiphertext: true },
+    });
+  }
+
+  async createDelivery(input: {
+    connectionId: string;
+    externalDeliveryId: string;
+    topic: string;
+    triggeredAt: Date;
+    payload: Prisma.InputJsonObject;
+  }) {
+    const key = {
+      provider_externalDeliveryId: {
+        provider: 'BOSTA' as const,
+        externalDeliveryId: input.externalDeliveryId,
+      },
+    };
+    const existing = await prisma.webhookDelivery.findUnique({ where: key });
+    if (existing) return { delivery: existing, duplicate: true };
+    try {
+      const delivery = await prisma.webhookDelivery.create({
+        data: {
+          provider: 'BOSTA',
+          externalDeliveryId: input.externalDeliveryId,
+          courierConnectionId: input.connectionId,
+          topic: input.topic,
+          triggeredAt: input.triggeredAt,
+          status: 'QUEUED',
+          nextAttemptAt: new Date(),
+          payload: input.payload,
+        },
+      });
+      return { delivery, duplicate: false };
+    } catch (error) {
+      const raced = await prisma.webhookDelivery.findUnique({ where: key });
+      if (raced) return { delivery: raced, duplicate: true };
+      throw error;
+    }
+  }
+
+  private dueWhere(now: Date, staleBefore: Date): Prisma.WebhookDeliveryWhereInput {
+    return {
+      provider: 'BOSTA',
+      attempts: { lt: MAX_ATTEMPTS },
+      OR: [
+        { status: 'QUEUED', nextAttemptAt: { lte: now } },
+        { status: 'FAILED', nextAttemptAt: { lte: now } },
+        { status: 'PROCESSING', processingStartedAt: { lte: staleBefore } },
+      ],
+    };
+  }
+
+  async listDueDeliveryIds(limit: number, now: Date): Promise<string[]> {
+    const rows = await prisma.webhookDelivery.findMany({
+      where: this.dueWhere(now, new Date(now.getTime() - STALE_PROCESSING_MS)),
+      orderBy: [{ triggeredAt: 'asc' }, { receivedAt: 'asc' }],
+      select: { id: true },
+      take: limit,
+    });
+    return rows.map((row) => row.id);
+  }
+
+  async tryClaim(id: string, now: Date): Promise<boolean> {
+    const result = await prisma.webhookDelivery.updateMany({
+      where: { id, ...this.dueWhere(now, new Date(now.getTime() - STALE_PROCESSING_MS)) },
+      data: {
+        status: 'PROCESSING',
+        processingStartedAt: now,
+        nextAttemptAt: null,
+        lastError: null,
+        attempts: { increment: 1 },
+      },
+    });
+    return result.count === 1;
+  }
+
+  getDelivery(id: string) {
+    return prisma.webhookDelivery.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        payload: true,
+        attempts: true,
+        courierConnection: { select: { id: true, storeId: true, status: true } },
+      },
+    });
+  }
+
+  markProcessed(id: string) {
+    return prisma.webhookDelivery.update({
+      where: { id },
+      data: {
+        status: 'PROCESSED',
+        processedAt: new Date(),
+        processingStartedAt: null,
+        nextAttemptAt: null,
+        lastError: null,
+      },
+    });
+  }
+
+  markIgnored(id: string, reason: string) {
+    return prisma.webhookDelivery.update({
+      where: { id },
+      data: {
+        status: 'IGNORED',
+        processedAt: new Date(),
+        processingStartedAt: null,
+        nextAttemptAt: null,
+        lastError: reason.slice(0, 4000),
+      },
+    });
+  }
+
+  markFailed(id: string, attempts: number, message: string) {
+    const terminal = attempts >= MAX_ATTEMPTS;
+    const delaySeconds = Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));
+    return prisma.webhookDelivery.update({
+      where: { id },
+      data: {
+        status: 'FAILED',
+        processingStartedAt: null,
+        nextAttemptAt: terminal ? null : new Date(Date.now() + delaySeconds * 1000),
+        lastError: message.slice(0, 4000),
+      },
+    });
+  }
+
+  /**
+   * One transaction per state change: the shipment row and its history event move together, so a
+   * crash never leaves a status without its event. Only the latest `occurredAt` may change the
+   * current status (SHP-11); an older notification still lands in history. The history key makes a
+   * replay add nothing (SHP-09).
+   */
+  applyUpdate(update: ShipmentUpdate) {
+    return prisma.$transaction(async (tx) => {
+      const where = {
+        storeId_provider_providerShipmentId: {
+          storeId: update.storeId,
+          provider: 'BOSTA' as const,
+          providerShipmentId: update.providerShipmentId,
+        },
+      };
+      const existing = await tx.courierShipment.findUnique({ where });
+      const now = new Date();
+      const isLatest = !existing?.statusOccurredAt || update.occurredAt >= existing.statusOccurredAt;
+      const known = update.kind !== 'UNKNOWN';
+
+      let shipmentId: string;
+      let status: ShipmentStatus;
+      if (!existing) {
+        status = update.status ?? 'UNKNOWN';
+        const created = await tx.courierShipment.create({
+          data: {
+            storeId: update.storeId,
+            courierConnectionId: update.connectionId,
+            provider: 'BOSTA',
+            providerShipmentId: update.providerShipmentId,
+            trackingNumber: update.trackingNumber,
+            merchantReference: update.merchantReference,
+            kind: update.kind,
+            rawType: update.rawType,
+            status,
+            rawState: update.rawState,
+            statusOccurredAt: update.occurredAt,
+            codAmount: update.codAmount,
+            raw: update.raw,
+            lastSeenAt: now,
+          },
+          select: { id: true },
+        });
+        shipmentId = created.id;
+      } else {
+        shipmentId = existing.id;
+        status = isLatest && update.status ? update.status : existing.status;
+        await tx.courierShipment.update({
+          where: { id: existing.id },
+          data: {
+            lastSeenAt: now,
+            // Identifying fields fill gaps and never blank out a value already known.
+            trackingNumber: existing.trackingNumber ?? update.trackingNumber,
+            merchantReference: existing.merchantReference ?? update.merchantReference,
+            ...(known && existing.kind === 'UNKNOWN' ? { kind: update.kind } : {}),
+            ...(update.rawType && !existing.rawType ? { rawType: update.rawType } : {}),
+            ...(isLatest
+              ? {
+                  status,
+                  rawState: update.rawState,
+                  statusOccurredAt: update.occurredAt,
+                  ...(update.codAmount !== undefined ? { codAmount: update.codAmount } : {}),
+                  raw: update.raw,
+                }
+              : {}),
+          },
+        });
+      }
+
+      await tx.courierShipmentEvent.createMany({
+        data: [
+          {
+            storeId: update.storeId,
+            shipmentId,
+            occurredAt: update.occurredAt,
+            rawType: update.rawType ?? '',
+            rawState: update.rawState,
+            status,
+            source: 'WEBHOOK',
+            evidence: update.evidence,
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await tx.courierConnection.update({
+        where: { id: update.connectionId },
+        data: { lastSyncedAt: now, lastSyncStatus: 'SUCCEEDED', lastSyncError: null },
+      });
+      return { shipmentId, status };
+    });
+  }
+}
+
+export const bostaWebhookRepository = new BostaWebhookRepository();

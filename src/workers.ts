@@ -17,6 +17,7 @@ import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.
 import { fxService } from './modules/fx/fx.service.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
+import { bostaWebhookService } from './modules/bosta/index.js';
 import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
 
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
@@ -73,6 +74,8 @@ const workers = new WorkSignals(
       await prisma.$executeRaw`SELECT metrico_schedule_work('fxRefresh', ${next}::timestamptz)`;
     },
     retention: async () => {
+      // Bosta deliveries are applied when they arrive; this sweep retries any that failed (no worker signal exists for them).
+      await bostaWebhookService.processDue(100);
       await cleanupExternalPayloads(prisma);
       await pixelService.cleanupExpiredEvents();
       await pixelJourneyService.repairDirtySessions(500);

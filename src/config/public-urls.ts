@@ -63,3 +63,8 @@ export function tiktokCallbackUrl(): string {
 export function tiktokWebhookUrl(): string {
   return backendCallback('/v1/integrations/tiktok/webhooks', env.TIKTOK_WEBHOOK_URL);
 }
+
+/** The per-connection URL the merchant pastes into the Bosta dashboard. The token is a random path segment. */
+export function bostaWebhookUrl(token: string): string {
+  return new URL(`/v1/integrations/bosta/webhooks/${encodeURIComponent(token)}`, `${backendOrigin()}/`).toString();
+}
