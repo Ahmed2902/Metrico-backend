@@ -1,5 +1,5 @@
-import { enqueueFunnelEvents } from './modules/conversion-delivery/funnel.repository.js';
-import { reportDeliveryAlerts } from './modules/conversion-delivery/dispatch-control.js';
+import { enqueueFunnelEvents } from './modules/conversion-delivery/delivery/funnel.repository.js';
+import { reportDeliveryAlerts } from './modules/conversion-delivery/routing/dispatch-control.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
 import { cleanupExternalPayloads } from './modules/integrations/external-payload.js';
@@ -7,7 +7,7 @@ import { WorkSignals } from './lib/work-signals.js';
 import { advertisingReconciliationService } from './modules/advertising/reconciliation/advertising-reconciliation.service.js';
 import { authEmailDeliveryService } from './modules/auth/auth.email-delivery.js';
 import { billingReconciliationService } from './modules/billing/billing-reconciliation.service.js';
-import { conversionDeliveryService } from './modules/conversion-delivery/conversion-delivery.service.js';
+import { conversionDeliveryService } from './modules/conversion-delivery/delivery/conversion-delivery.service.js';
 import { pixelAttributionService } from './modules/pixel/attribution/pixel-attribution.service.js';
 import { pixelBehaviorService } from './modules/pixel/behavior/pixel-behavior.service.js';
 import { pixelJourneyService } from './modules/pixel/journey/pixel-journey.service.js';

@@ -5,7 +5,7 @@ import { prisma } from '../../../lib/prisma.js';
 import {
   enqueueMetaHierarchyPixelRepairs,
   type MetaHierarchyRepairEvidence,
-} from '../../pixel/pixel-source-invalidation.js';
+} from '../../tracking-core/invalidation/pixel-source-invalidation.js';
 import { parseMetaMinorAmount } from '../meta.utils.js';
 import type {
   MetaAdPayload,

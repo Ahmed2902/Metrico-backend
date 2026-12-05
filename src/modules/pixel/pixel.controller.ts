@@ -4,7 +4,7 @@ import { ZodError } from 'zod';
 import {
   authorizeBrowserSignals,
   browserSignalsSchema,
-} from '../conversion-delivery/browser-signals.js';
+} from '../conversion-delivery/signals/browser-signals.js';
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { pixelDebugBatchSchema, pixelIngestBatchSchema } from './pixel.schema.js';

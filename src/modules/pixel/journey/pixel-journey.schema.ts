@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STOREFRONT_JOURNEY_SOURCES } from '../pixel.types.js';
+import { STOREFRONT_JOURNEY_SOURCES } from '../../tracking-core/privacy/pixel.types.js';
 
 const isoDateTime = z.string().datetime().transform((value) => new Date(value));
 const opaqueVisitorId = z

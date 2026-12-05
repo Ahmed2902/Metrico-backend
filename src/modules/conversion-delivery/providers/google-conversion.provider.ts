@@ -1,4 +1,4 @@
-import { retryAfterMs } from '../delivery-policy.js';
+import { retryAfterMs } from '../routing/delivery-policy.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
 import { AppError } from '../../../errors/app-error.js';
 import { GoogleAdsRepository } from '../../google-ads/google-ads.repository.js';
