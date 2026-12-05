@@ -7,17 +7,17 @@ import {
   requireActiveSubscription,
   requireBillingEntitlement,
 } from '../billing/billing.middleware.js';
-import { adExposureController } from './ad-exposure.controller.js';
-import { advertisingDailyController } from './advertising-daily.controller.js';
-import { analyticsController } from './analytics.controller.js';
-import { collectionDetailController } from './collection-detail.controller.js';
-import { dashboardController } from './dashboard.controller.js';
-import { performanceAnalyticsController } from './performance-analytics.controller.js';
-import { productDetailSupportController } from './product-detail-support.controller.js';
-import { productLeaderboardController } from './product-leaderboard.controller.js';
-import { reportController } from './report.controller.js';
-import { tiktokMonitorController } from './tiktok-monitor.controller.js';
-import { unifiedAnalyticsController } from './unified-analytics.controller.js';
+import { adExposureController } from './ad-exposure/ad-exposure.controller.js';
+import { advertisingDailyController } from './advertising-analytics/advertising-daily.controller.js';
+import { analyticsController } from './core/analytics.controller.js';
+import { collectionDetailController } from './collections/collection-detail.controller.js';
+import { dashboardController } from './dashboard/dashboard.controller.js';
+import { performanceAnalyticsController } from './dashboard/performance-analytics.controller.js';
+import { productDetailSupportController } from './commerce/product-detail-support.controller.js';
+import { productLeaderboardController } from './product-leaderboard/product-leaderboard.controller.js';
+import { reportController } from './reports/report.controller.js';
+import { tiktokMonitorController } from './tiktok-monitor/tiktok-monitor.controller.js';
+import { unifiedAnalyticsController } from './core/unified-analytics.controller.js';
 
 export const analyticsRouter = Router({ mergeParams: true });
 analyticsRouter.use(

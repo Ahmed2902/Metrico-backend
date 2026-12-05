@@ -32,13 +32,13 @@ vi.mock('../../../src/middleware/store.middleware.js', () => ({
 vi.mock('../../../src/modules/demo/demo.middleware.js', () => ({
   demoDataMiddleware: (_q: unknown, _s: unknown, next: () => void) => next(),
 }));
-vi.mock('../../../src/modules/analytics/unified-analytics.controller.js', () => ({
+vi.mock('../../../src/modules/analytics/core/unified-analytics.controller.js', () => ({
   unifiedAnalyticsController: new Proxy(
     {},
     { get: () => (_q: unknown, s: express.Response) => s.json({ campaign: 'Pro campaign' }) },
   ),
 }));
-vi.mock('../../../src/modules/analytics/dashboard.controller.js', () => ({
+vi.mock('../../../src/modules/analytics/dashboard/dashboard.controller.js', () => ({
   dashboardController: { read: (_q: unknown, s: express.Response) => s.json(cachedProPayload) },
 }));
 import { analyticsRouter } from '../../../src/modules/analytics/analytics.routes.js';
