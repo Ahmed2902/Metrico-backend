@@ -150,3 +150,34 @@ Out-of-order events: the current status follows the courier's own event time, ol
 Statuses the issue lists but the data cannot tell apart yet: **picked up** (folded into `IN_TRANSIT`),
 **refused** (Bosta's exception is one state, `47`; the refusal reason is in the NDR exception code whose list is Unconfirmed,
 so it stays `EXCEPTION`), **lost/damaged** (`EXCEPTION`). They are not split until a real account shows the codes (AHM-204).
+
+## Courier-confirmed revenue (AHM-210)
+
+With Bosta connected, `GET /v1/stores/:storeId/business-performance` reads each order's shipments and gives the revenue
+rules a verified outcome (`deriveCourierRevenueEvidence`, `src/modules/shipments/courier-revenue.ts`). The same
+`deriveOrderFacts` path as before decides the state, so Shopify-only stores and Shopify returns use unchanged code.
+
+| Courier says | Revenue state | Dated by |
+| --- | --- | --- |
+| Every outbound shipment delivered | Delivered (labelled **Courier-confirmed**) | latest delivery date |
+| Delivered, then the customer return pickup came back | Excluded (reversed) | return pickup date; the delivery stays in the event series on its own date |
+| A delivered shipment later marked returned | Excluded (reversed) | return date; delivery date from the event history |
+| Came back, never delivered (refused, return to sender) | Excluded | return date |
+| Every shipment cancelled | Excluded | cancel date |
+| Moving, partly delivered, exception, unreadable, nothing linked | stays Pending | none |
+
+- **Exception is not final.** Bosta exceptions can be rescheduled, so they reverse nothing until a final status arrives.
+- **Partly delivered is not reversed.** The courier does not say which items came back; item-level reversal needs the
+  Shopify return (04.5) and is not guessed here.
+- **No double counting.** A courier reversal removes the order's amount once. A Shopify refund on the same order is kept as
+  evidence (`reconciliation.orders[]`: both the refund fact and the courier outcome, with the amount and reversal date)
+  and is never subtracted again. A delivered order Shopify shows as fully refunded is counted in
+  `reconciliation.deliveredButFullyRefunded` for review, not hidden.
+- **Switch date.** `courier.switchDate` is the store-local date the live Bosta connection was created. Orders created before it
+  stay Assumed until the courier reports an outcome for them (REV-02, SHP-18). Reconnecting after a disconnect starts a new
+  connection and a new switch date.
+- **Dates.** A confirmed delivery with no courier date counts in revenue but not on the event timeline;
+  `courier.confirmedWithoutDate` says how many. The cohort series always uses the Shopify order date (REV-04).
+- **After disconnecting**, stored shipments still back past outcomes; new orders are Assumed again.
+- Evidence labels: the status-to-outcome rules are Implemented and tested; whether Bosta's real `45`, `46`, `48` events carry
+  these dates in production is Needs real-account verification (AHM-204).
