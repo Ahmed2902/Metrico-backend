@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
-import { ShopifyDisconnectService } from '../../../src/modules/shopify/shopify-disconnect.service.js';
+import { ShopifyDisconnectService } from '../../../src/modules/shopify/connection/shopify-disconnect.service.js';
 
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const connectionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

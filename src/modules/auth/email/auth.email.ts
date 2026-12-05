@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { env } from '../../config/env.js';
-import { AppError } from '../../errors/app-error.js';
+import { env } from '../../../config/env.js';
+import { AppError } from '../../../errors/app-error.js';
 
 export interface AuthEmailSender {
   sendVerificationEmail(email: string, token: string): Promise<void>;

@@ -1,6 +1,6 @@
-import { AppError } from '../../errors/app-error.js';
-import { integrationService, type IntegrationService } from '../integrations/index.js';
-import { ShopifyRepository } from './shopify.repository.js';
+import { AppError } from '../../../errors/app-error.js';
+import { integrationService, type IntegrationService } from '../../integrations/index.js';
+import { ShopifyRepository } from '../shopify.repository.js';
 
 const CATALOG_INVENTORY_RESOURCE = 'CatalogInventory';
 

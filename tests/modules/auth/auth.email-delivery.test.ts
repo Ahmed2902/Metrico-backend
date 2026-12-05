@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AuthEmailSender } from '../../../src/modules/auth/auth.email.js';
-import { AuthEmailDeliveryService } from '../../../src/modules/auth/auth.email-delivery.js';
+import type { AuthEmailSender } from '../../../src/modules/auth/email/auth.email.js';
+import { AuthEmailDeliveryService } from '../../../src/modules/auth/email/auth.email-delivery.js';
 import type { AuthRepository } from '../../../src/modules/auth/auth.repository.js';
 
 function buildService() {

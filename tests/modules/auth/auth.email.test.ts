@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ResendAuthEmailSender } from '../../../src/modules/auth/auth.email.js';
+import { ResendAuthEmailSender } from '../../../src/modules/auth/email/auth.email.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();

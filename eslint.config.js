@@ -30,7 +30,7 @@ export default tseslint.config(
       'src/modules/analytics/collections/collection-analytics.read.service.ts',
       'src/modules/analytics/collections/collection-detail.read.service.ts',
       'src/modules/analytics/commerce/product-detail-support.service.ts',
-      'src/modules/auth/dev-session.service.ts',
+      'src/modules/auth/dev/dev-session.service.ts',
       'src/modules/billing/billing-reconciliation.service.ts',
       'src/modules/billing/billing.service.ts',
       'src/modules/commerce/commerce.service.ts',
@@ -47,7 +47,7 @@ export default tseslint.config(
       'src/modules/intelligence/recommendations/recommendation-lifecycle.service.ts',
       'src/modules/pixel/behavior/pixel-entity-detail.service.ts',
       'src/modules/shopify/collection/shopify-collection.service.ts',
-      'src/modules/shopify/shopify-disconnect.service.ts',
+      'src/modules/shopify/connection/shopify-disconnect.service.ts',
       'src/modules/tiktok/insights/tiktok-insights.service.ts',
     ],
     rules: {

@@ -6,7 +6,7 @@ import {
   googleCallback,
   googleOAuthInternals,
   googleRedirect,
-} from '../../../src/modules/auth/google.oauth.js';
+} from '../../../src/modules/auth/oauth/google.oauth.js';
 
 function responseMock() {
   const cookie = vi.fn();

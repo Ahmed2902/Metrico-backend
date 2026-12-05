@@ -1,8 +1,8 @@
-import { env } from '../../config/env.js';
-import { AppError } from '../../errors/app-error.js';
-import { prisma } from '../../lib/prisma.js';
-import type { StoreRoleClaim } from '../../types/auth.js';
-import { issueAccessToken } from './auth.utils.js';
+import { env } from '../../../config/env.js';
+import { AppError } from '../../../errors/app-error.js';
+import { prisma } from '../../../lib/prisma.js';
+import type { StoreRoleClaim } from '../../../types/auth.js';
+import { issueAccessToken } from '../auth.utils.js';
 
 type DevelopmentCandidate = {
   id: string;
