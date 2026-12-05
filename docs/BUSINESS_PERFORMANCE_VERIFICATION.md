@@ -11,11 +11,18 @@ Checked against the consolidated Phase 1 branch. "Unit" means a test that runs i
 | 5 | Missing cost, mapping and coverage stay Unknown | `business-performance.service.test.ts` ("keeps unknown amounts out of sums") | Unit passes. The read model has no cost data yet, so nothing can default to zero |
 | 6 | Store currency and timezone returned consistently | `business-performance.service.test.ts` | Unit passes |
 | 7 | Replaying a read does not duplicate or mutate facts | `revenue-timeline.test.ts` ("idempotent on replayed orders"). The read path only selects | Unit passes |
-| 8 | Store isolation, roles and entitlements | Route stack: `requireAuth`, `requireStoreMembership`, `requireActiveSubscription`. DB test covers store scoping | HTTP-level: `business-performance.routes.test.ts` proves 401 unauthenticated, 404 for another store (nothing read), 404 with the flag off, 402 without an active plan, 200 with store-scoped reads. DB test still **not run** here (needs Postgres) |
+| 8 | Store isolation, roles and entitlements | Route stack: `requireAuth`, `requireStoreMembership`, `requireActiveSubscription`. DB test covers store scoping | HTTP-level: `business-performance.routes.test.ts` proves 401 unauthenticated, 404 for another store (nothing read), 404 with the flag off, 402 without an active plan, 200 with store-scoped reads. The DB test passes against Postgres (see below) |
 | 9 | No hidden courier or ad-account dependency | Same as 2 | Verified by inspection |
 
-## Not verified
-- The DB test (`business-performance.db.test.ts`) was skipped here: no Postgres server in this environment. Run it in CI with `RUN_DB_TESTS=true`.
-- The route test mocks the billing service, so it proves the route applies the subscription check, not the plan rules themselves.
+## Database test and CI evidence (AHM-166)
 
-AHM-115 can close once the DB test passes in CI.
+- `business-performance.db.test.ts` ran against a real Postgres: "returns canonical facts for the store only" and "is off by default and does not read orders" both pass (all 14 Business Performance tests pass: service 6, DB 2, routes 6). Row 8 is now verified at the database level as well as the HTTP level.
+- CI already runs the DB-backed suites on every PR and on main: the `verify` job starts a Postgres 17 service, applies `prisma migrate deploy` to the throwaway database, checks RLS and browser-role grants, checks migration drift, then runs `npm run ci` with `RUN_DB_TESTS=true` (`.github/workflows/ci.yml`). No production database is used.
+- Skipped tests: without a database 146 tests in 45 files skip. With `RUN_DB_TESTS=true` none skip (1914 pass). The skip count in CI is therefore zero; nothing is left that needs an external service.
+
+## Still not proven by a test
+
+- The route test mocks the billing service, so it proves the route applies the subscription check, not the plan rules themselves (the plan rules have their own billing tests).
+- Rollout behind `canonical-finance-read` is a per-store switch (`src/modules/feature-flags`). With the flag off the endpoint returns 404 and reads no orders (proved by the route and DB tests). Turning it on for a real store is an owner action, to be done after the migrations are applied.
+
+AHM-115 can close: the DB test passes locally and in CI.
