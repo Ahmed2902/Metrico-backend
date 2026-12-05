@@ -2,7 +2,7 @@ import type {
   IntelligenceCommerceEvidenceRow,
   IntelligenceInventoryEvidenceRow,
 } from '../read/intelligence-commerce.read.repository.js';
-import type { IntelligenceRepository } from '../core/intelligence.repository.js';
+import type { IntelligenceRepository } from '../core/meta-intelligence.repository.js';
 import type { IntelligenceSharedExposureReadRepository } from '../read/intelligence-shared-exposure.read.repository.js';
 import type { SharedExposureEvidence, SharedExposureProductEvidence } from '../intelligence.types.js';
 

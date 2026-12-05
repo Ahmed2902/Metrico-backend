@@ -9,8 +9,8 @@ import {
 import {
   unifiedDecisionService,
   type UnifiedDecisionService,
-} from './unified-decision.service.js';
-import { parseScopedUnifiedRecommendationOccurrenceKey } from './unified-recommendation-occurrence-scope.js';
+} from './decision.service.js';
+import { parseScopedUnifiedRecommendationOccurrenceKey } from './recommendation-occurrence-scope.js';
 
 const OCCURRENCE_WINDOW_PATTERN =
   /:(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}\.\d{3}Z:(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;

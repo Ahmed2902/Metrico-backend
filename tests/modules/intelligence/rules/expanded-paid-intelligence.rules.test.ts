@@ -5,7 +5,7 @@ import {
   adSetEfficiencyDeteriorationRule,
 } from '../../../../src/modules/intelligence/rules/paid-entity-intelligence.rules.js';
 import type { CreativeEvidence } from '../../../../src/modules/intelligence/intelligence.types.js';
-import type { CreativeVideoRetention } from '../../../../src/modules/analytics-core/creative-retention/creative-video-retention.service.js';
+import type { CreativeVideoRetention } from '../../../../src/modules/analytics-core/creative-retention/meta-creative-video-retention.service.js';
 
 const window = {
   currentStart: new Date('2026-09-01T00:00:00.000Z'),

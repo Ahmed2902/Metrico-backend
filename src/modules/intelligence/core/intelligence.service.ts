@@ -10,7 +10,7 @@ import { IntelligenceCommerceReadRepository } from '../read/intelligence-commerc
 import { IntelligenceContextReadRepository } from '../../analytics-core/index.js';
 import { completedWindow } from '../../../lib/store-dates.js';
 import { buildCampaignEvidence, buildCreativeEvidence, buildProductEvidenceFromAggregates } from '../metrics/intelligence.metrics.js';
-import { IntelligenceRepository } from './intelligence.repository.js';
+import { IntelligenceRepository } from './meta-intelligence.repository.js';
 import { IntelligenceSharedExposureReadRepository } from '../read/intelligence-shared-exposure.read.repository.js';
 import { IntelligenceStorefrontReadRepository } from '../read/intelligence-storefront.read.repository.js';
 import { campaignEfficiencyRule, creativeFatigueRule, inventorySpendConflictRule, marginTrapRule, paidCommerceMismatchRule, sharedExposureInventoryRule, underexposedProductRule } from '../rules/intelligence.rules.js';

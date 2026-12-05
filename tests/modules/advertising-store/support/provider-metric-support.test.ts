@@ -11,7 +11,7 @@ import {
   supportsMetric,
   unsupportedMetrics,
 } from '../../../../src/modules/advertising-store/support/provider-metric-support.js';
-import { UnifiedAdvertisingService } from '../../../../src/modules/advertising/read/unified-advertising.service.js';
+import { UnifiedAdvertisingService } from '../../../../src/modules/advertising/read/advertising.service.js';
 import { aggregateMeta } from '../../../../src/modules/analytics-core/metrics/analytics.metrics.js';
 import { creativeFatigueRule } from '../../../../src/modules/intelligence/rules/intelligence.rules.js';
 

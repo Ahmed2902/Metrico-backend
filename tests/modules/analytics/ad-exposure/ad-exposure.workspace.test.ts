@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/meta-analytics.repository.js';
 import type { AdExposureRepository } from '../../../../src/modules/analytics/ad-exposure/ad-exposure.repository.js';
 import { AdExposureWorkspace } from '../../../../src/modules/analytics/ad-exposure/ad-exposure.workspace.js';
 

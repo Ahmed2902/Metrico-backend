@@ -10,7 +10,7 @@ import {
 import { AnalyticsRepository } from '../../analytics-core/index.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/index.js';
 import { pagination, splitCommerce, splitMeta, windowResponse } from '../../analytics-core/index.js';
-import { CanonicalAnalyticsRepository } from '../core/canonical-analytics.repository.js';
+import { CanonicalAnalyticsRepository } from '../core/analytics.repository.js';
 import {
   AD_EXPOSURE_DETAIL_MEMBER_LIMIT,
   AD_EXPOSURE_LIST_MEMBER_LIMIT,

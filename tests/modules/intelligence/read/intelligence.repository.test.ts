@@ -6,7 +6,7 @@ import {
   buildCreativeEvidence,
   buildProductEvidence,
 } from '../../../../src/modules/intelligence/metrics/intelligence.metrics.js';
-import { IntelligenceRepository } from '../../../../src/modules/intelligence/core/intelligence.repository.js';
+import { IntelligenceRepository } from '../../../../src/modules/intelligence/core/meta-intelligence.repository.js';
 import { buildSharedExposureEvidence } from '../../../../src/modules/intelligence/metrics/shared-exposure.metrics.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resolveAnalyticsWindows } from '../../../../src/lib/store-dates.js';
-import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
+import type { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/meta-analytics.repository.js';
 import type { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.read.repository.js';
 import { CommerceAnalyticsService } from '../../../../src/modules/analytics-core/commerce/commerce-analytics.service.js';
 

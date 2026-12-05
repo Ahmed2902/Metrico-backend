@@ -17,7 +17,7 @@ import { productDetailSupportController } from './commerce/product-detail-suppor
 import { productLeaderboardController } from './product-leaderboard/product-leaderboard.controller.js';
 import { reportController } from './reports/report.controller.js';
 import { tiktokMonitorController } from './tiktok-monitor/tiktok-monitor.controller.js';
-import { unifiedAnalyticsController } from './core/unified-analytics.controller.js';
+import { unifiedAnalyticsController } from './core/product-ads-analytics.controller.js';
 
 export const analyticsRouter = Router({ mergeParams: true });
 analyticsRouter.use(

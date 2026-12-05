@@ -1,4 +1,4 @@
-import type { IntelligenceRepository } from '../core/intelligence.repository.js';
+import type { IntelligenceRepository } from '../core/meta-intelligence.repository.js';
 import type { HistoricalMetrics } from '../intelligence.types.js';
 
 type MetaRow = Awaited<ReturnType<IntelligenceRepository['getMetaEvidenceRows']>>[number];

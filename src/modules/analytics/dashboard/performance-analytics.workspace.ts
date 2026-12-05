@@ -5,7 +5,7 @@ import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import { AnalyticsRepository } from '../../analytics-core/index.js';
 import type { AnalyticsRangeQuery } from '../../analytics-core/index.js';
 import { windowResponse } from '../../analytics-core/index.js';
-import { CanonicalAnalyticsRepository } from '../core/canonical-analytics.repository.js';
+import { CanonicalAnalyticsRepository } from '../core/analytics.repository.js';
 import { OverviewTrendService } from './overview-trend.service.js';
 
 export class PerformanceAnalyticsWorkspace {
