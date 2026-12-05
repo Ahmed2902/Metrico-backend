@@ -1,11 +1,11 @@
 import {
   unifiedAdvertisingScopeService,
   type UnifiedAdvertisingScopeService,
-} from '../../advertising/unified-advertising-scope.service.js';
+} from '../../advertising/scope/unified-advertising-scope.service.js';
 import type {
   UnifiedAdvertisingListQuery,
   UnifiedAdvertisingRangeQuery,
-} from '../../advertising/unified-advertising.schema.js';
+} from '../../advertising/read/unified-advertising.schema.js';
 import {
   unifiedProductAdsService,
   type UnifiedProductAdsService,

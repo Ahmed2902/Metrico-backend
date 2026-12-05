@@ -2,7 +2,7 @@ import { AppError } from '../../../errors/app-error.js';
 import {
   advertisingProjectionRepository,
   type AdvertisingProjectionRepository,
-} from '../../advertising/advertising-projection.repository.js';
+} from '../../advertising/projection/advertising-projection.repository.js';
 import type { MetaApiContext } from '../meta.types.js';
 import { parseMetaRecord, toJsonSafe } from '../meta.utils.js';
 import type { MetaApiService } from '../shared/meta-api.service.js';

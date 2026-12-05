@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../errors/app-error.js';
-import { unifiedAdvertisingScopeService } from '../advertising/unified-advertising-scope.service.js';
+import { unifiedAdvertisingScopeService } from '../advertising/scope/unified-advertising-scope.service.js';
 import { billingService, type V1AdProvider } from '../billing/billing.service.js';
 
 const PAID_MEDIA_SEARCH_TYPES = new Set(['CAMPAIGN', 'GROUP', 'AD', 'CREATIVE']);

@@ -1,6 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
 import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising/write/advertising-write.repository.js';
 import {
   bulkUpsertGoogleAds,
   type GoogleAdsBulkAdInput,

@@ -2,18 +2,18 @@ import { AppError } from '../../../errors/app-error.js';
 import {
   unifiedAdvertisingScopeService,
   type UnifiedAdvertisingScopeService,
-} from '../../advertising/unified-advertising-scope.service.js';
+} from '../../advertising/scope/unified-advertising-scope.service.js';
 import {
   UnifiedAdvertisingRepository,
   type UnifiedAdvertisingAccountRow,
   type UnifiedAdvertisingMetricRow,
   type UnifiedAdvertisingPeriod,
   type UnifiedAdvertisingProvider,
-} from '../../advertising/unified-advertising.repository.js';
+} from '../../advertising/read/unified-advertising.repository.js';
 import type {
   UnifiedAdvertisingListQuery,
   UnifiedAdvertisingRangeQuery,
-} from '../../advertising/unified-advertising.schema.js';
+} from '../../advertising/read/unified-advertising.schema.js';
 import { IntelligenceCommerceReadRepository } from '../../intelligence/read/intelligence-commerce.read.repository.js';
 import { IntelligenceContextReadRepository } from '../../intelligence/read/intelligence-context.read.repository.js';
 import { IntelligenceStorefrontReadRepository } from '../../intelligence/read/intelligence-storefront.read.repository.js';

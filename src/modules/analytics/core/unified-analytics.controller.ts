@@ -5,16 +5,16 @@ import {
   unifiedAdvertisingListQuerySchema,
   unifiedAdvertisingRangeQuerySchema,
   type UnifiedAdvertisingRangeQuery,
-} from '../../advertising/unified-advertising.schema.js';
+} from '../../advertising/read/unified-advertising.schema.js';
 import {
   unifiedAdvertisingIntelligenceService,
   type UnifiedAdvertisingIntelligenceService,
-} from '../../advertising/unified-advertising-intelligence.service.js';
+} from '../../advertising/read/unified-advertising-intelligence.service.js';
 import {
   unifiedPaidEntityService,
   type UnifiedPaidEntityService,
-} from '../../advertising/unified-paid-entity.service.js';
-import type { UnifiedPaidEntityKind } from '../../advertising/unified-paid-entity.repository.js';
+} from '../../advertising/paid-entity/unified-paid-entity.service.js';
+import type { UnifiedPaidEntityKind } from '../../advertising/paid-entity/unified-paid-entity.repository.js';
 import { unifiedDataQualityService, type UnifiedDataQualityService } from '../../intelligence/data-quality/unified-data-quality.service.js';
 import { recommendationLimit } from '../../intelligence/recommendations/recommendation-entitlement.js';
 import { unifiedDecisionService, type UnifiedDecisionService } from '../../intelligence/recommendations/unified-decision.service.js';

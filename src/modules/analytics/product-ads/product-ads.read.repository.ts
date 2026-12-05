@@ -1,6 +1,6 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { AdvertisingReadRepository } from '../../advertising/advertising-read.repository.js';
+import { AdvertisingReadRepository } from '../../advertising/read/advertising-read.repository.js';
 
 export type ProductAdsPeriod = 'CURRENT' | 'COMPARISON';
 

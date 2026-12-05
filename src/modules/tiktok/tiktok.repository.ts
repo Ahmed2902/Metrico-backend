@@ -9,7 +9,7 @@ import {
   setSelectedCatalogs,
 } from '../ad-connections/ad-selection.js';
 import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising/write/advertising-write.repository.js';
 
 /**
  * TikTok's view of the shared `AdConnection` row. Storage is provider-neutral; the TikTok service

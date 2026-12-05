@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
-import { unifiedAdvertisingScopeService } from '../../../src/modules/advertising/unified-advertising-scope.service.js';
+import { unifiedAdvertisingScopeService } from '../../../src/modules/advertising/scope/unified-advertising-scope.service.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import { requireMcpToolEntitlement } from '../../../src/modules/mcp/mcp-entitlement.middleware.js';
 import { MCP_TOOLS, McpToolExecutor } from '../../../src/modules/mcp/mcp-tools.js';
