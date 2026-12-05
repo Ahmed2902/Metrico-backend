@@ -1,14 +1,13 @@
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
+import {
+  advertisingDailyReadRepository,
+  type AdvertisingDailyReadRepository,
+} from './advertising-daily.read.repository.js';
 import { unifiedAdvertisingScopeService } from '../../advertising/index.js';
 import type { UnifiedAdvertisingDailyQuery } from '../../advertising/index.js';
 import type { UnifiedAdvertisingProvider } from '../../advertising/index.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import { windowResponse } from '../../analytics-core/index.js';
-
-function bucketDate(value: string): Date {
-  return new Date(`${value}T00:00:00.000Z`);
-}
 
 function numeric(value: unknown): number {
   const parsed = Number(value);
@@ -26,11 +25,12 @@ type DailyPoint = {
 };
 
 export class AdvertisingDailyReadService {
+  constructor(
+    private readonly repository: AdvertisingDailyReadRepository = advertisingDailyReadRepository,
+  ) {}
+
   async read(storeId: string, query: UnifiedAdvertisingDailyQuery, now = new Date()) {
-    const store = await prisma.store.findUnique({
-      where: { id: storeId },
-      select: { ianaTimezone: true },
-    });
+    const store = await this.repository.findStoreTimezone(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
 
     const windows = resolveAnalyticsWindows(query, store.ianaTimezone, now);
@@ -46,41 +46,12 @@ export class AdvertisingDailyReadService {
     for (const provider of providers) {
       const accounts = scope.accounts.filter((account) => account.provider === provider);
       if (accounts.length === 0) continue;
-      const rows = await prisma.advertisingDailyMetric.groupBy({
-        by: ['date', 'currency'],
-        where: {
-          accountId: { in: accounts.map((account) => account.id) },
-          level: query.adId
-            ? 'AD'
-            : query.groupId
-              ? 'GROUP'
-              : query.campaignId
-                ? 'CAMPAIGN'
-                : provider === 'GOOGLE_ADS'
-                  ? 'ACCOUNT'
-                  : 'AD',
-          ...(query.adId ? { adId: query.adId } : {}),
-          ...(query.groupId ? { groupId: query.groupId } : {}),
-          ...(query.campaignId ? { campaignId: query.campaignId } : {}),
-          date: {
-            gte: bucketDate(windows.current.fromDate),
-            lte: bucketDate(windows.current.toDate),
-          },
-          ...(query.currency ? { currency: query.currency } : {}),
-        },
-        _sum: {
-          spend: true,
-          conversionValue: true,
-          conversions: true,
-          impressions: true,
-          clicks: true,
-        },
-        _count: {
-          _all: true,
-          conversionValue: true,
-          conversions: true,
-        },
-        orderBy: [{ date: 'asc' }, { currency: 'asc' }],
+      const rows = await this.repository.groupDailyMetrics({
+        provider,
+        accountIds: accounts.map((account) => account.id),
+        query,
+        fromDate: windows.current.fromDate,
+        toDate: windows.current.toDate,
       });
 
       for (const row of rows) {

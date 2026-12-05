@@ -23,12 +23,7 @@ export default tseslint.config(
     files: ['src/modules/**/*.service.ts'],
     ignores: [
       'src/modules/advertising-store/read/canonical-paid-media.read.service.ts',
-      'src/modules/analytics-core/creative-retention/canonical-creative-video-retention.service.ts',
-      'src/modules/analytics-core/creative-retention/creative-video-retention.service.ts',
-      'src/modules/analytics/advertising-analytics/advertising-daily.read.service.ts',
-      'src/modules/analytics/collections/collection-detail.read.service.ts',
       'src/modules/analytics/commerce/product-detail-support.service.ts',
-      'src/modules/auth/dev/dev-session.service.ts',
       'src/modules/billing/billing.service.ts',
       'src/modules/commerce/commerce.service.ts',
       'src/modules/conversion-delivery/setup/purchase-test.service.ts',
@@ -36,11 +31,9 @@ export default tseslint.config(
       'src/modules/geo/geo.service.ts',
       'src/modules/google-ads/google-ads.service.ts',
       'src/modules/google-ads/mapping/google-ads-mapping.service.ts',
-      'src/modules/intelligence/inventory-planning/inventory-planning.service.ts',
       'src/modules/intelligence/recommendations/recommendation-lifecycle.service.ts',
       'src/modules/pixel/behavior/pixel-entity-detail.service.ts',
       'src/modules/shopify/collection/shopify-collection.service.ts',
-      'src/modules/shopify/connection/shopify-disconnect.service.ts',
     ],
     rules: {
       'no-restricted-imports': [

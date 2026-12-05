@@ -1,8 +1,8 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import type { StoreRoleClaim } from '../../../types/auth.js';
 import { issueAccessToken } from '../auth.utils.js';
+import { devSessionRepository } from './dev-session.repository.js';
 
 type DevelopmentCandidate = {
   id: string;
@@ -13,28 +13,13 @@ type DevelopmentCandidate = {
   }>;
 };
 
-const candidateSelect = {
-  id: true,
-  memberships: {
-    select: {
-      userId: true,
-      role: true,
-      user: { select: { id: true, email: true, name: true } },
-    },
-    orderBy: { createdAt: 'asc' as const },
-  },
-} as const;
-
 function enabled(): boolean {
   return env.NODE_ENV === 'development' && env.DEV_AUTO_SESSION_ENABLED;
 }
 
 async function resolveCandidate(): Promise<DevelopmentCandidate> {
   if (env.DEV_AUTO_SESSION_STORE_ID) {
-    const store = await prisma.store.findUnique({
-      where: { id: env.DEV_AUTO_SESSION_STORE_ID },
-      select: candidateSelect,
-    });
+    const store = await devSessionRepository.findStoreById(env.DEV_AUTO_SESSION_STORE_ID);
     if (!store) {
       throw new AppError(
         'DEV_AUTO_SESSION_STORE_ID does not match a local Store.',
@@ -52,11 +37,7 @@ async function resolveCandidate(): Promise<DevelopmentCandidate> {
     return store as DevelopmentCandidate;
   }
 
-  const store = await prisma.store.findFirst({
-    where: { memberships: { some: {} } },
-    select: candidateSelect,
-    orderBy: { updatedAt: 'desc' },
-  });
+  const store = await devSessionRepository.findMostRecentStoreWithMembership();
 
   if (!store) {
     throw new AppError(
