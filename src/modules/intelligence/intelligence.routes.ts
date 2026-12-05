@@ -6,8 +6,8 @@ import {
   requireActiveSubscription,
   requireBillingEntitlement,
 } from '../billing/billing.middleware.js';
-import { intelligenceController } from './intelligence.controller.js';
-import { inventoryPlanningController } from './inventory-planning.controller.js';
+import { intelligenceController } from './core/intelligence.controller.js';
+import { inventoryPlanningController } from './inventory-planning/inventory-planning.controller.js';
 
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
 

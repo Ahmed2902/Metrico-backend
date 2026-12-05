@@ -2,8 +2,8 @@ import type { Request, Response } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyticsWorkspaceCachedReads } from '../../../src/lib/store-decision-cache.js';
 import { UnifiedAnalyticsController } from '../../../src/modules/analytics/unified-analytics.controller.js';
-import { recommendationLimit } from '../../../src/modules/intelligence/recommendation-entitlement.js';
-import { parseScopedUnifiedRecommendationOccurrenceKey } from '../../../src/modules/intelligence/unified-recommendation-occurrence-scope.js';
+import { recommendationLimit } from '../../../src/modules/intelligence/recommendations/recommendation-entitlement.js';
+import { parseScopedUnifiedRecommendationOccurrenceKey } from '../../../src/modules/intelligence/recommendations/unified-recommendation-occurrence-scope.js';
 
 const storeId = '11111111-1111-4111-8111-111111111111';
 const accountId = '44444444-4444-4444-8444-444444444444';

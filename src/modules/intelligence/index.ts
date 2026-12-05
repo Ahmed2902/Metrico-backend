@@ -1,0 +1,18 @@
+export { intelligenceService } from './core/intelligence.service.js';
+export type { IntelligenceService } from './core/intelligence.service.js';
+export { unifiedDataQualityService } from './data-quality/unified-data-quality.service.js';
+export type { UnifiedDataQualityService } from './data-quality/unified-data-quality.service.js';
+export { intelligenceRouter } from './intelligence.routes.js';
+export { inventoryPlanningService } from './inventory-planning/inventory-planning.service.js';
+export type { InventoryPlanningService } from './inventory-planning/inventory-planning.service.js';
+export { IntelligenceCommerceReadRepository } from './read/intelligence-commerce.read.repository.js';
+export { IntelligenceContextReadRepository } from './read/intelligence-context.read.repository.js';
+export { intelligenceSnapshotReadService } from './read/intelligence-snapshot.read.service.js';
+export type { IntelligenceSnapshotReadService } from './read/intelligence-snapshot.read.service.js';
+export { IntelligenceStorefrontReadRepository } from './read/intelligence-storefront.read.repository.js';
+export { recommendationLimit } from './recommendations/recommendation-entitlement.js';
+export { recommendationLifecycleService } from './recommendations/recommendation-lifecycle.service.js';
+export type { RecommendationLifecycleService } from './recommendations/recommendation-lifecycle.service.js';
+export { unifiedDecisionService } from './recommendations/unified-decision.service.js';
+export type { UnifiedDecisionService } from './recommendations/unified-decision.service.js';
+export { scopeUnifiedRecommendationOccurrenceKey } from './recommendations/unified-recommendation-occurrence-scope.js';

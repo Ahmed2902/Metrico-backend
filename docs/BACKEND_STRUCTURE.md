@@ -34,3 +34,16 @@ raw SQL stays in repositories or `*.queries.ts` next to them.
 | Deep cross-module imports | 89 |
 | Imports that go to a higher layer | 13 |
 | Modules in one dependency cycle | 10 (advertising, analytics, billing, conversion-delivery, google-ads, intelligence, meta, pixel, shopify, tiktok) |
+
+## Restructure progress
+
+| Step | Module | Status |
+| --- | --- | --- |
+| 1 | `src/lib/store-dates.ts` shared helpers, dependency check (report only) | Merged (PR #244) |
+| 2 | `intelligence`: folders `core/`, `rules/`, `metrics/`, `read/`, `recommendations/`, `data-quality/`, `inventory-planning/`, and `index.ts` | This PR |
+
+Note on `index.ts` while the cycle exists: `src/modules/intelligence/index.ts` lists the public surface,
+but other modules still import the deep paths. Importing the barrel from inside the 10-module cycle makes
+ESM initialise a module before its dependency (`IntelligenceCommerceReadRepository is not a constructor`
+in 41 test files). Consumers switch to the barrel in the step that breaks the cycle, so the deep-import
+count above does not drop until then.

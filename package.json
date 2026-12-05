@@ -26,7 +26,7 @@
     "typecheck": "npm run prisma:generate && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:intelligence-scenarios": "vitest run tests/modules/intelligence/intelligence.scenario-matrix.test.ts tests/modules/intelligence/intelligence.service.scenarios.test.ts",
+    "test:intelligence-scenarios": "vitest run tests/modules/intelligence/rules/intelligence.scenario-matrix.test.ts tests/modules/intelligence/core/intelligence.service.scenarios.test.ts",
     "perf:analytics": "node scripts/benchmark-analytics.mjs",
     "perf:pool-budget": "node scripts/check-db-pool-budget.mjs",
     "perf:pool-budget:check": "node scripts/check-db-pool-budget.mjs --self-test",

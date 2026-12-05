@@ -10,10 +10,7 @@ import {
   advisorReadService,
   type AdvisorReadService,
 } from '../business-knowledge/advisor-read.service.js';
-import {
-  recommendationLifecycleService,
-  type RecommendationLifecycleService,
-} from '../intelligence/recommendation-lifecycle.service.js';
+import { recommendationLifecycleService, type RecommendationLifecycleService } from '../intelligence/recommendations/recommendation-lifecycle.service.js';
 
 const days = z.number().int().min(1).max(365).optional();
 const page = z.number().int().min(1).optional();

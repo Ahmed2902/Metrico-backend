@@ -4,7 +4,7 @@ import type { CreativeVideoRetentionService } from '../analytics/creative-video-
 import { pagination } from '../analytics/analytics.shared.js';
 import { resolveAnalyticsWindows } from '../../lib/store-dates.js';
 import { percentChange } from '../analytics/analytics.metrics.js';
-import { IntelligenceContextReadRepository } from '../intelligence/intelligence-context.read.repository.js';
+import { IntelligenceContextReadRepository } from '../intelligence/read/intelligence-context.read.repository.js';
 import {
   unifiedAdvertisingScopeService,
   type UnifiedAdvertisingScopeService,

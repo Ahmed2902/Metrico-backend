@@ -1,7 +1,7 @@
 # Timezone authority and daily schedule contract
 
 Rules: TZ-01..TZ-05, SYNC-07, SYNC-08. Fixture: FXT-TZ-001
-(`tests/modules/intelligence/timezone-schedule.fxt-tz-001.test.ts`). Issue: AHM-87.
+(`tests/modules/intelligence/core/timezone-schedule.fxt-tz-001.test.ts`). Issue: AHM-87.
 
 1. **Authority (TZ-01).** The store's IANA timezone decides local day, week and month
    boundaries and the daily usage-budget reset (SYNC-07). The budget reset boundary is the

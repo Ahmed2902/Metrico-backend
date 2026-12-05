@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { UnifiedProductAdsRepository } from '../../../src/modules/analytics/unified-product-ads.repository.js';
 import { UnifiedProductAdsService } from '../../../src/modules/analytics/unified-product-ads.service.js';
-import type { IntelligenceStorefrontEvidenceRow } from '../../../src/modules/intelligence/intelligence-storefront.read.repository.js';
-import { buildStorefrontBehaviorEvidence } from '../../../src/modules/intelligence/storefront-intelligence.metrics.js';
+import type { IntelligenceStorefrontEvidenceRow } from '../../../src/modules/intelligence/read/intelligence-storefront.read.repository.js';
+import { buildStorefrontBehaviorEvidence } from '../../../src/modules/intelligence/metrics/storefront-intelligence.metrics.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const storeIds: string[] = [];

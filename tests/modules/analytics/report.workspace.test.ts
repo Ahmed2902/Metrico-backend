@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IntelligenceSnapshotReadService } from '../../../src/modules/intelligence/intelligence-snapshot.read.service.js';
+import type { IntelligenceSnapshotReadService } from '../../../src/modules/intelligence/read/intelligence-snapshot.read.service.js';
 import type { AnalyticsWorkspace } from '../../../src/modules/analytics/analytics.workspace.js';
 import { ReportWorkspace } from '../../../src/modules/analytics/report.workspace.js';
 

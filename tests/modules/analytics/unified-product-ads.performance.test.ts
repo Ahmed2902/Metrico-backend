@@ -10,8 +10,8 @@ import { UnifiedAdvertisingRepository } from '../../../src/modules/advertising/u
 import { CommerceAnalyticsReadRepository } from '../../../src/modules/analytics/commerce-analytics.read.repository.js';
 import { UnifiedProductAdsRepository } from '../../../src/modules/analytics/unified-product-ads.repository.js';
 import { UnifiedProductAdsService } from '../../../src/modules/analytics/unified-product-ads.service.js';
-import { IntelligenceCommerceReadRepository } from '../../../src/modules/intelligence/intelligence-commerce.read.repository.js';
-import { IntelligenceStorefrontReadRepository } from '../../../src/modules/intelligence/intelligence-storefront.read.repository.js';
+import { IntelligenceCommerceReadRepository } from '../../../src/modules/intelligence/read/intelligence-commerce.read.repository.js';
+import { IntelligenceStorefrontReadRepository } from '../../../src/modules/intelligence/read/intelligence-storefront.read.repository.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const stores: string[] = [];

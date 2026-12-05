@@ -15,16 +15,10 @@ import {
   type UnifiedPaidEntityService,
 } from '../advertising/unified-paid-entity.service.js';
 import type { UnifiedPaidEntityKind } from '../advertising/unified-paid-entity.repository.js';
-import {
-  unifiedDataQualityService,
-  type UnifiedDataQualityService,
-} from '../intelligence/unified-data-quality.service.js';
-import { recommendationLimit } from '../intelligence/recommendation-entitlement.js';
-import {
-  unifiedDecisionService,
-  type UnifiedDecisionService,
-} from '../intelligence/unified-decision.service.js';
-import { scopeUnifiedRecommendationOccurrenceKey } from '../intelligence/unified-recommendation-occurrence-scope.js';
+import { unifiedDataQualityService, type UnifiedDataQualityService } from '../intelligence/data-quality/unified-data-quality.service.js';
+import { recommendationLimit } from '../intelligence/recommendations/recommendation-entitlement.js';
+import { unifiedDecisionService, type UnifiedDecisionService } from '../intelligence/recommendations/unified-decision.service.js';
+import { scopeUnifiedRecommendationOccurrenceKey } from '../intelligence/recommendations/unified-recommendation-occurrence-scope.js';
 import { toJsonSafe } from '../meta/meta.utils.js';
 import {
   unifiedProductAdsIntelligenceService,

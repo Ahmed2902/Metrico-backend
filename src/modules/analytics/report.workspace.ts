@@ -1,8 +1,5 @@
 import { logger } from '../../lib/logger.js';
-import {
-  intelligenceSnapshotReadService,
-  type IntelligenceSnapshotReadService,
-} from '../intelligence/intelligence-snapshot.read.service.js';
+import { intelligenceSnapshotReadService, type IntelligenceSnapshotReadService } from '../intelligence/read/intelligence-snapshot.read.service.js';
 import type { AnalyticsRangeQuery } from './analytics.schema.js';
 import { analyticsWorkspace, type AnalyticsWorkspace } from './analytics.workspace.js';
 
