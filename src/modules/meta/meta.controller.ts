@@ -1,9 +1,9 @@
-import { disconnectAdvertisingProvider } from '../integrations/provider-disconnect.service.js';
+import { disconnectAdvertisingProvider } from '../integrations/index.js';
 import type { Request, Response } from 'express';
 import { AppError } from '../../errors/app-error.js';
-import { withProviderReturnShop } from '../integrations/provider-return.js';
-import { requestProviderSync } from '../ad-connections/provider-sync-port.js';
-import { billingService, type BillingService } from '../billing/billing.service.js';
+import { withProviderReturnShop } from '../integrations/index.js';
+import { requestProviderSync } from '../ad-connections/index.js';
+import { billingService, type BillingService } from '../billing/index.js';
 import {
   metaAdListQuerySchema,
   metaAdParamsSchema,

@@ -1,15 +1,15 @@
 import type {
   UnifiedAdvertisingListQuery,
   UnifiedAdvertisingRangeQuery,
-} from '../../advertising/read/unified-advertising.schema.js';
+} from '../../advertising/index.js';
 import {
   unifiedAdvertisingIntelligenceService,
   type UnifiedAdvertisingIntelligenceService,
-} from '../../advertising/read/unified-advertising-intelligence.service.js';
+} from '../../advertising/index.js';
 import {
   unifiedPaidEntityService,
   type UnifiedPaidEntityService,
-} from '../../advertising/paid-entity/unified-paid-entity.service.js';
+} from '../../advertising/index.js';
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
@@ -17,7 +17,7 @@ import {
 import {
   intelligenceContextReadRepository,
   type IntelligenceContextReadRepository,
-} from '../../analytics-core/read/intelligence-context.read.repository.js';
+} from '../../analytics-core/index.js';
 import {
   recommendationLifecycleService,
   type RecommendationLifecycleService,

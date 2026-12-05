@@ -1,10 +1,10 @@
 import type { Request, Response } from 'express';
-import { toJsonSafe } from '../../meta/meta.utils.js';
+import { toJsonSafe } from '../../meta/index.js';
 import {
   analyticsEntityParamsSchema,
   analyticsListQuerySchema,
   analyticsRangeQuerySchema,
-} from '../../analytics-core/schema/analytics.schema.js';
+} from '../../analytics-core/index.js';
 import { adExposureWorkspace, type AdExposureWorkspace } from './ad-exposure.workspace.js';
 
 export class AdExposureController {

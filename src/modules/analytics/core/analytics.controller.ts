@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { analyticsWorkspaceCachedReads } from '../../../lib/store-decision-cache.js';
-import { toJsonSafe } from '../../meta/meta.utils.js';
+import { toJsonSafe } from '../../meta/index.js';
 import {
   analyticsEntityParamsSchema,
   analyticsListQuerySchema,
@@ -8,7 +8,7 @@ import {
   analyticsReadControlSchema,
   type AnalyticsListQuery,
   type AnalyticsRangeQuery,
-} from '../../analytics-core/schema/analytics.schema.js';
+} from '../../analytics-core/index.js';
 import { analyticsWorkspace, type AnalyticsWorkspace } from './analytics.workspace.js';
 import { productAdsWorkspace, type ProductAdsWorkspace } from '../product-ads/product-ads.workspace.js';
 

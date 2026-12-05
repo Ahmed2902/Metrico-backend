@@ -1,4 +1,4 @@
-import type { AdProviderName } from '../integrations/integration.schema.js';
+import type { AdProviderName } from '../integrations/index.js';
 
 /**
  * Canonical paid-media providers supported by the shared Advertising* model.

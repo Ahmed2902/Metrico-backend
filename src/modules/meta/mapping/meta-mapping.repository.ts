@@ -1,6 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
-import { selectedAccountIdsOf, selectedAccountsSelect, selectedCatalogIdsOf, selectedCatalogsSelect } from '../../ad-connections/ad-selection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
+import { selectedAccountIdsOf, selectedAccountsSelect, selectedCatalogIdsOf, selectedCatalogsSelect } from '../../ad-connections/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { deriveScopeFromMappings } from './meta-mapping.resolver.js';

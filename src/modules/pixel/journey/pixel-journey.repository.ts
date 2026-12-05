@@ -1,9 +1,9 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import { Prisma as PrismaSql } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import type { StorefrontJourneySource } from '../../tracking-core/privacy/pixel.types.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import type { StorefrontJourneySource } from '../../tracking-core/index.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 export interface SessionAggregateInput {
   anonymousVisitorId: string | null;

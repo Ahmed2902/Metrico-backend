@@ -2,8 +2,8 @@ import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
-import { analyticsRangeQuerySchema } from '../analytics-core/schema/analytics.schema.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });

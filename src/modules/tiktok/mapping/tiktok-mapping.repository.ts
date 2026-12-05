@@ -1,8 +1,8 @@
 import type { TikTokManualAdTarget } from './tiktok-mapping.schema.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { selectedAccountIdsOf, selectedAccountsSelect, selectedCatalogIdsOf, selectedCatalogsSelect } from '../../ad-connections/ad-selection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect, selectedCatalogIdsOf, selectedCatalogsSelect } from '../../ad-connections/index.js';
 
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
 const optionalJson = (value: unknown): Prisma.InputJsonValue | undefined =>

@@ -2,7 +2,7 @@ import { loadRoutingSummaries, routingKey } from '../routing/source-routing.js';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { billingService } from '../../billing/billing.service.js';
+import { billingService } from '../../billing/index.js';
 
 export function storefrontEventKey(storeId: string, eventId: string) {
   return `stride:event:${createHash('sha256')

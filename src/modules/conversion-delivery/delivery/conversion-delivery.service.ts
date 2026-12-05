@@ -1,7 +1,7 @@
 import { requireDevelopmentStore } from '../setup/purchase-test.service.js';
-import { decryptSecret } from '../../integrations/integration.utils.js';
+import { decryptSecret } from '../../integrations/index.js';
 import { storefrontEventKey } from './funnel.repository.js';
-import { purchaseEligibility, readPurchaseFacts, PURCHASE_POLICY } from '../../tracking-core/policy/purchase-policy.js';
+import { purchaseEligibility, readPurchaseFacts, PURCHASE_POLICY } from '../../tracking-core/index.js';
 import { deliveryDeadline, retryDelayMs, MAX_BROWSER_CLOCK_LEAD_MS } from '../routing/delivery-policy.js';
 import { freezeLegacyPurchaseFacts, prepareConversionContents } from './conversion-content.js';
 import { prisma } from '../../../lib/prisma.js';
@@ -18,8 +18,8 @@ import {
   billingService,
   type BillingService,
   type V1AdProvider,
-} from '../../billing/billing.service.js';
-import { encryptSecret } from '../../integrations/integration.utils.js';
+} from '../../billing/index.js';
+import { encryptSecret } from '../../integrations/index.js';
 import { ConversionDeliveryRepository } from './conversion-delivery.repository.js';
 import type {
   ConfigureDestinationInput,

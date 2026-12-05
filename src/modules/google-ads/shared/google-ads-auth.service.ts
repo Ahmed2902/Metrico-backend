@@ -1,7 +1,7 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
-import { billingService, type BillingService } from '../../billing/billing.service.js';
-import { decryptSecret, encryptSecret } from '../../integrations/integration.utils.js';
+import { billingService, type BillingService } from '../../billing/index.js';
+import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import type { GoogleAdsRepository } from '../google-ads.repository.js';
 import type { GoogleAdsApiContext } from '../google-ads.types.js';
 import {

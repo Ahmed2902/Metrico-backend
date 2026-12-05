@@ -1,5 +1,5 @@
 import { DELIVERY_AGE_MS, DELIVERY_SAFETY_MARGIN_MS } from '../routing/delivery-policy.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import { loadRoutingSummaries, routingKey, type RoutingInput } from '../routing/source-routing.js';
 import { ConversionProviderError } from '../providers/conversion-provider.error.js';
 import { acquireDispatch, recordProviderOutcome } from '../routing/dispatch-control.js';
@@ -11,7 +11,7 @@ import type {
 import { Prisma as PrismaSql } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { ConfigureDestinationInput, PurchaseCandidate } from '../conversion-delivery.types.js';
-import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../../ad-connections/ad-selection.js';
+import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../../ad-connections/index.js';
 
 const PUBLIC_DESTINATION_SELECT = {
   id: true,

@@ -4,7 +4,7 @@ import { logger } from '../../../lib/logger.js';
 import {
   advisorReadService,
   type AdvisorReadService,
-} from '../../business-knowledge/advisor-read.service.js';
+} from '../../business-knowledge/index.js';
 import { MCP_TOOLS, mcpToolExecutor, type McpToolExecutor } from '../tools/mcp-tools.js';
 
 export const MCP_MODERN_VERSION = '2026-07-28';

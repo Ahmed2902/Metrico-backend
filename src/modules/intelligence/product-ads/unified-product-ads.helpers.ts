@@ -1,6 +1,6 @@
-import { type UnifiedAdvertisingAccountRow, type UnifiedAdvertisingProvider } from '../../advertising/read/unified-advertising.repository.js';
+import { type UnifiedAdvertisingAccountRow, type UnifiedAdvertisingProvider } from '../../advertising/index.js';
 import type { IntelligenceStorefrontReadRepository } from '../read/intelligence-storefront.read.repository.js';
-import type { CommerceAnalyticsReadRepository } from '../../analytics-core/commerce/commerce-analytics.read.repository.js';
+import type { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { type UnifiedMappingResolutionRow, type UnifiedProductAdMetricRow } from './unified-product-ads.repository.js';
 
 

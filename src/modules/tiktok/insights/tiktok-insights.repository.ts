@@ -1,9 +1,9 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import { prisma } from '../../../lib/prisma.js';
-import { advertisingWriteRepository } from '../../advertising-store/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../../advertising-store/index.js';
 import { bulkUpsertTikTokInsights } from './tiktok-insights-postgres-bulk-upsert.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 function metricLevel(level: 'ADVERTISER' | 'CAMPAIGN' | 'ADGROUP' | 'AD') {
   if (level === 'ADVERTISER') return 'ACCOUNT' as const;

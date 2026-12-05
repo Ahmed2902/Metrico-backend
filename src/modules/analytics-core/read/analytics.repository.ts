@@ -1,6 +1,6 @@
 import { prisma } from '../../../lib/prisma.js';
-import { connectionFor } from '../../ad-connections/ad-connection.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { connectionFor } from '../../ad-connections/index.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 interface MetaEvidenceFilter {
   campaignIds?: string[];

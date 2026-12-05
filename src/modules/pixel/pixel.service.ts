@@ -1,7 +1,7 @@
 import type { CollectorContext } from './collector-context.js';
-import { checkoutProofHash } from '../tracking-core/policy/checkout-proof.js';
-import { classifyAcquisition } from '../tracking-core/attribution/acquisition.js';
-import { encryptSecret } from '../integrations/integration.utils.js';
+import { checkoutProofHash } from '../tracking-core/index.js';
+import { classifyAcquisition } from '../tracking-core/index.js';
+import { encryptSecret } from '../integrations/index.js';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { env } from '../../config/env.js';
@@ -12,7 +12,7 @@ import {
   extractStorefrontAttribution,
   isStorefrontBehaviorCaptureAllowed,
   sanitizeStorefrontUrl,
-} from '../tracking-core/privacy/pixel.privacy.js';
+} from '../tracking-core/index.js';
 import { PixelRepository } from './pixel.repository.js';
 import type {
   PixelDebugBatchInput,
@@ -24,7 +24,7 @@ import {
   PIXEL_CLEANUP_BATCH_SIZE,
   PIXEL_COLLECTOR_TOKEN_BYTES,
   type StorefrontAttributionInput,
-} from '../tracking-core/privacy/pixel.types.js';
+} from '../tracking-core/index.js';
 
 const COLLECTOR_PATH = '/v1/pixel/events';
 const TOKEN_PREFIX_LENGTH = 8;

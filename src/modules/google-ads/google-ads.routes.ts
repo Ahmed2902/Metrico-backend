@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription, requireAdProviderEntitlement } from '../billing/billing.middleware.js';
+import { requireActiveSubscription, requireAdProviderEntitlement } from '../billing/index.js';
 import { googleAdsController } from './google-ads.controller.js';
 
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');

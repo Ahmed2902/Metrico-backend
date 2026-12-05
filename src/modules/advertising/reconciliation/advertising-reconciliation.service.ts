@@ -5,16 +5,16 @@ import type {
 } from '../../../generated/prisma/client.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
-import { registerProviderSyncRequester } from '../../ad-connections/provider-sync-port.js';
-import { billingService, type BillingService } from '../../billing/billing.service.js';
-import { googleAdsMappingService } from '../../google-ads/mapping/google-ads-mapping.service.js';
-import type { GoogleAdsMappingService } from '../../google-ads/mapping/google-ads-mapping.service.js';
-import { GoogleAdsRepository } from '../../google-ads/google-ads.repository.js';
-import { GoogleAdsService } from '../../google-ads/google-ads.service.js';
-import { GoogleAdsApiService } from '../../google-ads/shared/google-ads-api.service.js';
-import { GoogleAdsAuthService } from '../../google-ads/shared/google-ads-auth.service.js';
-import { metaService, type MetaService } from '../../meta/meta.service.js';
-import { tiktokService, type TikTokService } from '../../tiktok/tiktok.service.js';
+import { registerProviderSyncRequester } from '../../ad-connections/index.js';
+import { billingService, type BillingService } from '../../billing/index.js';
+import { googleAdsMappingService } from '../../google-ads/index.js';
+import type { GoogleAdsMappingService } from '../../google-ads/index.js';
+import { GoogleAdsRepository } from '../../google-ads/index.js';
+import { GoogleAdsService } from '../../google-ads/index.js';
+import { GoogleAdsApiService } from '../../google-ads/index.js';
+import { GoogleAdsAuthService } from '../../google-ads/index.js';
+import { metaService, type MetaService } from '../../meta/index.js';
+import { tiktokService, type TikTokService } from '../../tiktok/index.js';
 import { AdvertisingReconciliationRepository } from './advertising-reconciliation.repository.js';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;

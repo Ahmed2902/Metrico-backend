@@ -1,29 +1,29 @@
 import { analyticsWorkspace, type AnalyticsWorkspace } from '../core/analytics.workspace.js';
-import { GoogleAdsAdvertisingEvidenceProvider } from '../../google-ads/evidence/google-ads.evidence-provider.js';
-import { MetaRepository } from '../../meta/meta.repository.js';
-import { TikTokRepository } from '../../tiktok/tiktok.repository.js';
+import { GoogleAdsAdvertisingEvidenceProvider } from '../../google-ads/index.js';
+import { MetaRepository } from '../../meta/index.js';
+import { TikTokRepository } from '../../tiktok/index.js';
 import {
   advertisingAccountScopeService,
   type AdvertisingAccountScopeService,
-} from '../../advertising-store/scope/advertising-account-scope.service.js';
+} from '../../advertising-store/index.js';
 import {
   canonicalPaidMediaReadService,
   type CanonicalPaidMediaReadService,
-} from '../../advertising-store/read/canonical-paid-media.read.service.js';
-import type { AdvertisingPlatform } from '../../advertising-store/advertising.types.js';
+} from '../../advertising-store/index.js';
+import type { AdvertisingPlatform } from '../../advertising-store/index.js';
 import type {
   AdvertisingEvidenceProvider,
   PaidMediaLevel,
   PaidMediaProviderCapabilities,
   PaidMediaReadQuery,
-} from '../../advertising-store/support/evidence-provider.types.js';
+} from '../../advertising-store/index.js';
 export type {
   AdvertisingEvidenceProvider,
   PaidMediaLevel,
   PaidMediaProviderCapabilities,
   PaidMediaReadQuery,
-} from '../../advertising-store/support/evidence-provider.types.js';
-import { PROVIDER_METRIC_SUPPORT, supportsMetric } from '../../advertising-store/support/provider-metric-support.js';
+} from '../../advertising-store/index.js';
+import { PROVIDER_METRIC_SUPPORT, supportsMetric } from '../../advertising-store/index.js';
 
 function bounded(query: PaidMediaReadQuery = {}) {
   return {

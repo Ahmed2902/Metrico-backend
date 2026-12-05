@@ -1,6 +1,6 @@
 import { AppError } from '../../../errors/app-error.js';
-import type { TikTokApiService } from '../../tiktok/shared/tiktok-api.service.js';
-import type { TikTokApiContext } from '../../tiktok/tiktok.types.js';
+import type { TikTokApiService } from '../../tiktok/index.js';
+import type { TikTokApiContext } from '../../tiktok/index.js';
 
 export async function listTikTokPixels(
   api: TikTokApiService,

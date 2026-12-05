@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../../errors/app-error.js';
-import { unifiedAdvertisingScopeService } from '../../advertising/scope/unified-advertising-scope.service.js';
-import { billingService, type V1AdProvider } from '../../billing/billing.service.js';
+import { unifiedAdvertisingScopeService } from '../../advertising/index.js';
+import { billingService, type V1AdProvider } from '../../billing/index.js';
 
 const PAID_MEDIA_SEARCH_TYPES = new Set(['CAMPAIGN', 'GROUP', 'AD', 'CREATIVE']);
 const V1_AD_PROVIDERS = new Set<V1AdProvider>(['META', 'TIKTOK', 'GOOGLE_ADS']);

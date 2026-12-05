@@ -1,10 +1,10 @@
 import { AppError } from '../../../errors/app-error.js';
-import { CanonicalCreativeVideoRetentionService } from '../../analytics-core/creative-retention/canonical-creative-video-retention.service.js';
-import type { CreativeVideoRetentionService } from '../../analytics-core/creative-retention/creative-video-retention.service.js';
-import { pagination } from '../../analytics-core/metrics/analytics.shared.js';
+import { CanonicalCreativeVideoRetentionService } from '../../analytics-core/index.js';
+import type { CreativeVideoRetentionService } from '../../analytics-core/index.js';
+import { pagination } from '../../analytics-core/index.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import { percentChange } from '../../analytics-core/metrics/analytics.metrics.js';
-import { IntelligenceContextReadRepository } from '../../analytics-core/read/intelligence-context.read.repository.js';
+import { percentChange } from '../../analytics-core/index.js';
+import { IntelligenceContextReadRepository } from '../../analytics-core/index.js';
 import {
   unifiedAdvertisingScopeService,
   type UnifiedAdvertisingScopeService,

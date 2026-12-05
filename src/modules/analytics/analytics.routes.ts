@@ -1,12 +1,12 @@
-import { restrictAdvertisingResponse } from '../billing/advertising-access.js';
-import { demoDataMiddleware } from '../demo/demo.middleware.js';
+import { restrictAdvertisingResponse } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import {
   requireActiveSubscription,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
+} from '../billing/index.js';
 import { adExposureController } from './ad-exposure/ad-exposure.controller.js';
 import { advertisingDailyController } from './advertising-analytics/advertising-daily.controller.js';
 import { analyticsController } from './core/analytics.controller.js';

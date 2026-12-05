@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { AppError } from '../../errors/app-error.js';
-import { ShopifyRepository } from '../shopify/shopify.repository.js';
-import { ShopifyApiService } from '../shopify/shared/shopify-api.service.js';
-import { ShopifyAuthService } from '../shopify/shared/shopify-auth.service.js';
+import { ShopifyRepository } from '../shopify/index.js';
+import { ShopifyApiService } from '../shopify/index.js';
+import { ShopifyAuthService } from '../shopify/index.js';
 
 const REQUIRED_PIXEL_SCOPES = ['write_pixels', 'read_pixels', 'read_customer_events'] as const;
 

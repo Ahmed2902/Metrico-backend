@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { unifiedAdvertisingDailyQuerySchema } from '../../advertising/read/unified-advertising.schema.js';
+import { unifiedAdvertisingDailyQuerySchema } from '../../advertising/index.js';
 import { advertisingDailyReadService } from './advertising-daily.read.service.js';
 
 export class AdvertisingDailyController {

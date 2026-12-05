@@ -1,6 +1,6 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
-import { usageBudgetService } from '../../usage-budget/usage-budget.service.js';
+import { usageBudgetService } from '../../usage-budget/index.js';
 import type { GoogleAdsObject } from '../google-ads.types.js';
 import { normalizeCustomerId } from './google-ads.utils.js';
 

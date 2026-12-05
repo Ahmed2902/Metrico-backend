@@ -47,7 +47,7 @@
     "ci": "npm run prisma:validate && npm run lint && npm run typecheck && npm run test && npm run smoke:v1-release:check && npm run perf:pool-budget:check",
     "release:check-config": "node scripts/check-deployment-pair.mjs",
     "pretest": "node scripts/generate-demo-schema.mjs",
-    "deps:check": "depcruise src --config .dependency-cruiser.cjs --collapse \"^src/modules/[^/]+\" --output-type err && node scripts/check-module-cycles.mjs",
+    "deps:check": "depcruise src --config .dependency-cruiser.cjs --collapse \"^src/modules/[^/]+\" --output-type err && node scripts/check-module-cycles.mjs --enforce",
     "deps:report": "depcruise src --config .dependency-cruiser.cjs --output-type err-long"
   },
   "dependencies": {

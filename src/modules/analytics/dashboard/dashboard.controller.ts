@@ -1,11 +1,11 @@
 import type { Request, Response } from 'express';
 import { dashboardCachedReads } from '../../../lib/store-decision-cache.js';
-import { toJsonSafe } from '../../meta/meta.utils.js';
+import { toJsonSafe } from '../../meta/index.js';
 import {
   analyticsRangeQuerySchema,
   analyticsReadControlSchema,
   type AnalyticsRangeQuery,
-} from '../../analytics-core/schema/analytics.schema.js';
+} from '../../analytics-core/index.js';
 import { dashboardWorkspace, type DashboardWorkspace } from './dashboard.workspace.js';
 
 export function dashboardCacheKey(storeId: string, query: AnalyticsRangeQuery): string {

@@ -2,9 +2,9 @@ import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { productImageUrl } from '../../../lib/product-image.js';
 import { storeDate, resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import type { AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
-import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
-import { pagination } from '../../analytics-core/metrics/analytics.shared.js';
+import type { AnalyticsRangeQuery } from '../../analytics-core/index.js';
+import { windowResponse } from '../../analytics-core/index.js';
+import { pagination } from '../../analytics-core/index.js';
 
 function nextDate(value: string): string {
   const date = new Date(`${value}T00:00:00.000Z`);

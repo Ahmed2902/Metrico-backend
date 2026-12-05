@@ -1,13 +1,13 @@
 import { AppError } from '../../errors/app-error.js';
 import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising-store/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising-store/index.js';
 import {
   bulkUpsertGoogleAds,
   type GoogleAdsBulkAdInput,
   type GoogleAdsBulkCreativeInput,
   type GoogleAdsBulkMetricInput,
 } from './sync/google-ads-postgres-bulk-upsert.js';
-import { integrationService, type IntegrationService } from '../integrations/integration.service.js';
+import { integrationService, type IntegrationService } from '../integrations/index.js';
 import type { GoogleAdsRepository } from './google-ads.repository.js';
 import type {
   GoogleAdsApiContext,

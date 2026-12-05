@@ -1,5 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
-import { connectionFor } from '../ad-connections/ad-connection.js';
+import { connectionFor } from '../ad-connections/index.js';
 import { AppError } from '../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../lib/store-decision-cache.js';
 import { IntegrationRepository } from './integration.repository.js';

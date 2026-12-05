@@ -1,7 +1,7 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
-import { decryptSecret, encryptSecret } from '../../integrations/integration.utils.js';
+import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import type { ShopifyRepository } from '../shopify.repository.js';
 import { shopifyAccessTokenSchema } from '../shopify.schema.js';
 import type { ShopifyAccessTokenResponse } from '../shopify.schema.js';

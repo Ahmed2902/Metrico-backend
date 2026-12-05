@@ -1,6 +1,6 @@
 import { env } from '../../../config/env.js';
 import { metaCallbackUrl } from '../../../config/public-urls.js';
-import { usageBudgetService } from '../../usage-budget/usage-budget.service.js';
+import { usageBudgetService } from '../../usage-budget/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
 import { measureRequestPerformanceSpan } from '../../../observability/request-performance.js';

@@ -1,5 +1,5 @@
 import { Prisma } from '../../../generated/prisma/client.js';
-import type { UnifiedAdvertisingPeriod, UnifiedAdvertisingProvider } from '../../advertising/read/unified-advertising.repository.js';
+import type { UnifiedAdvertisingPeriod, UnifiedAdvertisingProvider } from '../../advertising/index.js';
 
 
 export interface UnifiedProductMappingRow {

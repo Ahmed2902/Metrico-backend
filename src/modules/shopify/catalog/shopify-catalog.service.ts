@@ -1,5 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
-import type { IntegrationService } from '../../integrations/integration.service.js';
+import type { IntegrationService } from '../../integrations/index.js';
 import type { ShopifyRepository } from '../shopify.repository.js';
 import {
   COLLECTION_PRODUCTS_QUERY,

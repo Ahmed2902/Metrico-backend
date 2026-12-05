@@ -9,4 +9,6 @@ export type { MetaMetricRow, MetaMetrics, ProductMetrics } from './metrics/analy
 export { inRange, pagination, splitCommerce, splitMeta, windowResponse } from './metrics/analytics.shared.js';
 export type { AnalyticsWindows } from './metrics/analytics.shared.js';
 export { AnalyticsRepository } from './read/analytics.repository.js';
-export { IntelligenceContextReadRepository } from './read/intelligence-context.read.repository.js';
+export { IntelligenceContextReadRepository, intelligenceContextReadRepository } from './read/intelligence-context.read.repository.js';
+export { analyticsEntityParamsSchema, analyticsListQuerySchema, analyticsRangeQuerySchema, analyticsReadControlSchema } from './schema/analytics.schema.js';
+export type { AnalyticsListQuery, AnalyticsRangeQuery } from './schema/analytics.schema.js';

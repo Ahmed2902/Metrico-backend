@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
-import { billingService } from '../../billing/billing.service.js';
-import { verifyShopifyDevelopmentStore } from '../../shopify/shared/shopify-development-store.js';
-import { encryptSecret } from '../../integrations/integration.utils.js';
+import { billingService } from '../../billing/index.js';
+import { verifyShopifyDevelopmentStore } from '../../shopify/index.js';
+import { encryptSecret } from '../../integrations/index.js';
 import { ConversionDeliveryRepository } from '../delivery/conversion-delivery.repository.js';
 import { storefrontEventKey } from '../delivery/funnel.repository.js';
 

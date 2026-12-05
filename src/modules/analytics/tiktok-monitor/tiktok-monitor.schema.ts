@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { analyticsRangeQuerySchema } from '../../analytics-core/schema/analytics.schema.js';
+import { analyticsRangeQuerySchema } from '../../analytics-core/index.js';
 
 export const tiktokMonitorQuerySchema = analyticsRangeQuerySchema.safeExtend({
   days: z.coerce.number().int().min(1).max(365).default(14),

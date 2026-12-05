@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
-import { toJsonSafe } from '../../meta/meta.utils.js';
-import { analyticsRangeQuerySchema } from '../../analytics-core/schema/analytics.schema.js';
+import { toJsonSafe } from '../../meta/index.js';
+import { analyticsRangeQuerySchema } from '../../analytics-core/index.js';
 import {
   performanceAnalyticsWorkspace,
   type PerformanceAnalyticsWorkspace,

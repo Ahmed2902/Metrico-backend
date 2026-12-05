@@ -1,6 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { pixelCheckoutPurchaseReadRepository } from '../../pixel/behavior/pixel-checkout-purchase.read.repository.js';
+import { pixelCheckoutPurchaseReadRepository } from '../../pixel/index.js';
 
 export interface IntelligenceStorefrontEvidenceRow {
   period: 'CURRENT' | 'COMPARISON';

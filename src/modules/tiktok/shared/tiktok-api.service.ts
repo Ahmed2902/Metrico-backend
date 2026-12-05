@@ -1,5 +1,5 @@
 import { env } from '../../../config/env.js';
-import { usageBudgetService } from '../../usage-budget/usage-budget.service.js';
+import { usageBudgetService } from '../../usage-budget/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { measureRequestPerformanceSpan } from '../../../observability/request-performance.js';
 import type {

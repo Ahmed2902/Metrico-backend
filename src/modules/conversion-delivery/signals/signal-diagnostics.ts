@@ -1,8 +1,8 @@
-import { connectionFor } from '../../ad-connections/ad-connection.js';
+import { connectionFor } from '../../ad-connections/index.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
 import { env } from '../../../config/env.js';
-import { classifyAcquisition } from '../../tracking-core/attribution/acquisition.js';
+import { classifyAcquisition } from '../../tracking-core/index.js';
 
 const DAYS = 30;
 export async function conversionSignalHealth(storeId: string) {

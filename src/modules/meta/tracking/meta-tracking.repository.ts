@@ -1,6 +1,6 @@
 import { prisma } from '../../../lib/prisma.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 export class MetaTrackingRepository {
   private async selectedAdAccountIds(storeId: string): Promise<string[]> {

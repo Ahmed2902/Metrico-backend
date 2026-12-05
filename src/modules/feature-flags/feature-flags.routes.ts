@@ -2,7 +2,7 @@ import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
 import { featureFlagController } from './feature-flags.controller.js';
 
 // Flags never grant access: membership, role and subscription checks always run first.

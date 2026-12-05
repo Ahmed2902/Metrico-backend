@@ -7,7 +7,7 @@ import {
 import { customerOrderJourney } from '../signals/customer-journey.js';
 import { conversionSignalHealth, acquisitionAnalytics } from '../signals/signal-diagnostics.js';
 import { prisma } from '../../../lib/prisma.js';
-import { billingService } from '../../billing/billing.service.js';
+import { billingService } from '../../billing/index.js';
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import type { Request, Response } from 'express';

@@ -5,12 +5,12 @@ import {
   billingService,
   type BillingService,
   type V1AdProvider,
-} from '../../billing/billing.service.js';
+} from '../../billing/index.js';
 import {
   advisorReadService,
   type AdvisorReadService,
-} from '../../business-knowledge/advisor-read.service.js';
-import { recommendationLifecycleService, type RecommendationLifecycleService } from '../../intelligence/recommendations/recommendation-lifecycle.service.js';
+} from '../../business-knowledge/index.js';
+import { recommendationLifecycleService, type RecommendationLifecycleService } from '../../intelligence/index.js';
 
 const days = z.number().int().min(1).max(365).optional();
 const page = z.number().int().min(1).optional();

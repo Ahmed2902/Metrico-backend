@@ -4,7 +4,7 @@ import { requireRole, requireStoreMembership } from '../../middleware/store.midd
 import {
   requireAdProviderEntitlement,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
+} from '../billing/index.js';
 import { tiktokMappingController } from './mapping/tiktok-mapping.controller.js';
 import { tiktokController } from './tiktok.controller.js';
 import { tiktokWebhookController } from './webhook/tiktok-webhook.controller.js';

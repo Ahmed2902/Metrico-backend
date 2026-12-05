@@ -1,4 +1,4 @@
-import { budgetPauseResumeAt } from '../../usage-budget/usage-budget.service.js';
+import { budgetPauseResumeAt } from '../../usage-budget/index.js';
 import { env } from '../../../config/env.js';
 import {
   asRecord,

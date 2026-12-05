@@ -5,6 +5,11 @@ export type { UnifiedDataQualityService } from './data-quality/unified-data-qual
 export { intelligenceRouter } from './intelligence.routes.js';
 export { inventoryPlanningService } from './inventory-planning/inventory-planning.service.js';
 export type { InventoryPlanningService } from './inventory-planning/inventory-planning.service.js';
+export { unifiedProductAdsIntelligenceService } from './product-ads/unified-product-ads-intelligence.service.js';
+export type { UnifiedProductAdsIntelligenceService } from './product-ads/unified-product-ads-intelligence.service.js';
+export { UnifiedProductAdsRepository } from './product-ads/unified-product-ads.repository.js';
+export { unifiedProductAdsService } from './product-ads/unified-product-ads.service.js';
+export type { UnifiedProductAdsService } from './product-ads/unified-product-ads.service.js';
 export { IntelligenceCommerceReadRepository } from './read/intelligence-commerce.read.repository.js';
 export { intelligenceSnapshotReadService } from './read/intelligence-snapshot.read.service.js';
 export type { IntelligenceSnapshotReadService } from './read/intelligence-snapshot.read.service.js';
@@ -15,5 +20,3 @@ export type { RecommendationLifecycleService } from './recommendations/recommend
 export { unifiedDecisionService } from './recommendations/unified-decision.service.js';
 export type { UnifiedDecisionService } from './recommendations/unified-decision.service.js';
 export { scopeUnifiedRecommendationOccurrenceKey } from './recommendations/unified-recommendation-occurrence-scope.js';
-export { unifiedProductAdsIntelligenceService } from './product-ads/unified-product-ads-intelligence.service.js';
-export type { UnifiedProductAdsIntelligenceService } from './product-ads/unified-product-ads-intelligence.service.js';

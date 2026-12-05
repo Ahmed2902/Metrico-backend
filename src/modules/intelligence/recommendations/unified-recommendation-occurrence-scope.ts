@@ -1,7 +1,7 @@
 import {
   unifiedAdvertisingRangeQuerySchema,
   type UnifiedAdvertisingRangeQuery,
-} from '../../advertising/read/unified-advertising.schema.js';
+} from '../../advertising/index.js';
 
 const UNIFIED_OCCURRENCE_SCOPE_VERSION = 'u1';
 

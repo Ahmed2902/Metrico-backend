@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../../lib/prisma.js';
 import { AppError } from '../../../errors/app-error.js';
 import { loadRoutingSummaries, routingKey } from '../routing/source-routing.js';
-import { RECEIPT_DAYS, cartProofHash, signCartReceipt } from '../../tracking-core/policy/cart-receipt.js';
+import { RECEIPT_DAYS, cartProofHash, signCartReceipt } from '../../tracking-core/index.js';
 
 export const cartRecoverySchema = z.object({ installationId: z.uuid(), collectorToken: z.string().min(16).max(256),
   eventIds: z.array(z.string().min(1).max(255)).min(1).max(20), cartToken: z.string().min(16).max(1024) }).strict();

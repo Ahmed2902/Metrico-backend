@@ -6,7 +6,7 @@ import {
   TikTokMonitorReadRepository,
   type TikTokMonitorLevel,
 } from './tiktok-monitor.read.repository.js';
-import { selectedAccountIdsOf } from '../../ad-connections/ad-selection.js';
+import { selectedAccountIdsOf } from '../../ad-connections/index.js';
 
 function reportingWindow(days: number, now: Date) {
   const boundedDays = Math.min(Math.max(Math.trunc(days), 1), 90);

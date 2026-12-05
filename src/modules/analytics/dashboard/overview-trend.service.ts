@@ -1,8 +1,8 @@
 import { storeDate } from '../../../lib/store-dates.js';
 import type { AdvertisingAnalyticsRepository } from '../advertising-analytics/advertising-analytics.repository.js';
-import { aggregateMeta, aggregateOrders, orderDate } from '../../analytics-core/metrics/analytics.metrics.js';
-import type { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
-import type { AnalyticsWindows } from '../../analytics-core/metrics/analytics.shared.js';
+import { aggregateMeta, aggregateOrders, orderDate } from '../../analytics-core/index.js';
+import type { AnalyticsRepository } from '../../analytics-core/index.js';
+import type { AnalyticsWindows } from '../../analytics-core/index.js';
 
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];

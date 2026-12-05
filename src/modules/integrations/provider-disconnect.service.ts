@@ -1,7 +1,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { invalidateStoreDecisionCaches } from '../../lib/store-decision-cache.js';
-import type { AdProvider } from '../ad-connections/ad-connection.js';
-import { clearSelection } from '../ad-connections/ad-selection.js';
+import type { AdProvider } from '../ad-connections/index.js';
+import { clearSelection } from '../ad-connections/index.js';
 
 /**
  * Disconnect this store from one advertising channel. Never revoke a token that another store may

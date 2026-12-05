@@ -1,5 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
-import { adConnectionKey } from '../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../ad-connections/index.js';
 import {
   selectedAccountIdsOf,
   selectedAccountsSelect,
@@ -7,9 +7,9 @@ import {
   selectedCatalogsSelect,
   setSelectedAccounts,
   setSelectedCatalogs,
-} from '../ad-connections/ad-selection.js';
+} from '../ad-connections/index.js';
 import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising-store/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising-store/index.js';
 
 /**
  * TikTok's view of the shared `AdConnection` row. Storage is provider-neutral; the TikTok service

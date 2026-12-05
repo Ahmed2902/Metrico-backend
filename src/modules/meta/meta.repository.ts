@@ -1,14 +1,14 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { adConnectionKey } from '../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../ad-connections/index.js';
 import {
   clearSelection,
   selectedCatalogIdsOf,
   selectedCatalogsSelect,
   setSelectedAccounts,
-} from '../ad-connections/ad-selection.js';
-import { advertisingWriteRepository } from '../advertising-store/write/advertising-write.repository.js';
-import { enqueueMetaHierarchyPixelRepairs } from '../tracking-core/invalidation/pixel-source-invalidation.js';
+} from '../ad-connections/index.js';
+import { advertisingWriteRepository } from '../advertising-store/index.js';
+import { enqueueMetaHierarchyPixelRepairs } from '../tracking-core/index.js';
 import type { MetaAdAccountAsset } from './meta.types.js';
 
 const adAccountSelect = {

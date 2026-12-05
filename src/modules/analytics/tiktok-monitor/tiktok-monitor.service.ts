@@ -1,7 +1,7 @@
 import { AppError } from '../../../errors/app-error.js';
 import { TikTokMonitorReadRepository } from './tiktok-monitor.read.repository.js';
 import type { TikTokMonitorQuery } from './tiktok-monitor.schema.js';
-import { selectedAccountIdsOf } from '../../ad-connections/ad-selection.js';
+import { selectedAccountIdsOf } from '../../ad-connections/index.js';
 
 function reportingWindow(days: number, now: Date) {
   const toDate = now.toISOString().slice(0, 10);

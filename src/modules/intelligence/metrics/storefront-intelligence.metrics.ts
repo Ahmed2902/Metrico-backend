@@ -1,4 +1,4 @@
-import { derivePixelBehaviorInsights } from '../../pixel/behavior/pixel-behavior-insights.js';
+import { derivePixelBehaviorInsights } from '../../pixel/index.js';
 import type { IntelligenceStorefrontEvidenceRow } from '../read/intelligence-storefront.read.repository.js';
 import type {
   StorefrontBehaviorEvidence,

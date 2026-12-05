@@ -3,7 +3,7 @@ import { AppError } from '../../../errors/app-error.js';
 import {
   advertisingMappingProjectionRepository,
   type AdvertisingMappingProjectionRepository,
-} from '../../advertising-store/projection/advertising-mapping-projection.repository.js';
+} from '../../advertising-store/index.js';
 import { resolveTikTokAd, resolveTikTokCatalogItem } from './tiktok-mapping.resolver.js';
 import { TikTokMappingRepository } from './tiktok-mapping.repository.js';
 import type {

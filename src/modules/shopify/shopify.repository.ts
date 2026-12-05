@@ -1,7 +1,7 @@
 import { appendInventorySnapshots } from './shared/shopify-inventory-write.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { recordExternalPayload } from '../integrations/external-payload.js';
+import { recordExternalPayload } from '../integrations/index.js';
 import type {
   ShopifyInventoryLevel,
   ShopifyLocation,

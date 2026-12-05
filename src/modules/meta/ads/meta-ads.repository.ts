@@ -1,11 +1,11 @@
 import { Prisma } from '../../../generated/prisma/client.js';
-import { adConnectionKey } from '../../ad-connections/ad-connection.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import {
   enqueueMetaHierarchyPixelRepairs,
   type MetaHierarchyRepairEvidence,
-} from '../../tracking-core/invalidation/pixel-source-invalidation.js';
+} from '../../tracking-core/index.js';
 import { parseMetaMinorAmount } from '../meta.utils.js';
 import type {
   MetaAdPayload,
@@ -13,7 +13,7 @@ import type {
   MetaCampaignPayload,
   MetaCreativePayload,
 } from './meta-ads.schema.js';
-import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/ad-selection.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 function optionalDate(value: string | null | undefined): Date | null {
   if (!value) return null;

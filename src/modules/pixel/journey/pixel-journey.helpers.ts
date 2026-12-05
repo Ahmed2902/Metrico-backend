@@ -1,5 +1,5 @@
-import { classifyAcquisition } from '../../tracking-core/attribution/acquisition.js';
-import type { StorefrontJourneySource } from '../../tracking-core/privacy/pixel.types.js';
+import { classifyAcquisition } from '../../tracking-core/index.js';
+import type { StorefrontJourneySource } from '../../tracking-core/index.js';
 import type { PixelJourneyRepository} from './pixel-journey.repository.js';
 import { type SessionCollectionInput, type SessionProductInput, type SessionTouchInput } from './pixel-journey.repository.js';
 

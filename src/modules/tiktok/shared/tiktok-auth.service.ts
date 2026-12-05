@@ -1,6 +1,6 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
-import { decryptSecret, encryptSecret } from '../../integrations/integration.utils.js';
+import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import { requireTikTokAppCredentials } from '../tiktok.config.js';
 import type { TikTokRepository } from '../tiktok.repository.js';
 import type { TikTokApiContext } from '../tiktok.types.js';

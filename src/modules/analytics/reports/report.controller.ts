@@ -1,11 +1,11 @@
 import type { Request, Response } from 'express';
 import { CachedReadCoordinator, RedisJsonCache } from '../../../lib/redis-json-cache.js';
-import { toJsonSafe } from '../../meta/meta.utils.js';
+import { toJsonSafe } from '../../meta/index.js';
 import {
   analyticsRangeQuerySchema,
   analyticsReadControlSchema,
   type AnalyticsRangeQuery,
-} from '../../analytics-core/schema/analytics.schema.js';
+} from '../../analytics-core/index.js';
 import { reportWorkspace, type ReportWorkspace } from './report.workspace.js';
 
 const REPORT_CACHE_TTL_SECONDS = 30;
