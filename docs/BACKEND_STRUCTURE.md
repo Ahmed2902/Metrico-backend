@@ -150,3 +150,7 @@ Notes for future work:
 - A module's `index.ts` is its public surface. Add a name there when another module needs it. Imports inside a module stay relative.
 - Barrels load a module's whole file set. Tests that mock one file of a module (for example `vi.mock('.../billing.middleware.js')`) must provide every export the other modules use at load, or mock the barrel (`.../billing/index.js`) instead. Four tests were changed for this.
 - The rules cover `src/modules` only. `src/routes.ts`, `src/workers.ts` and the middleware folder still import deep paths; they are the composition root.
+
+### Data access only in repositories (ratchet)
+
+27 `*.service.ts` files still import the Prisma client directly (about 170 call sites). ESLint now bans `lib/prisma` imports in every service file except those 27, which are listed in `eslint.config.js`. The list only shrinks: moving a service's queries into a repository removes it from the list in the same PR.
