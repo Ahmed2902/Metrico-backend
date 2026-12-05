@@ -4,7 +4,7 @@ import {
   analyticsEntityParamsSchema,
   analyticsListQuerySchema,
   analyticsRangeQuerySchema,
-} from '../analytics.schema.js';
+} from '../../analytics-core/schema/analytics.schema.js';
 import { adExposureWorkspace, type AdExposureWorkspace } from './ad-exposure.workspace.js';
 
 export class AdExposureController {

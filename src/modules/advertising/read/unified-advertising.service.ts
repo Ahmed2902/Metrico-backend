@@ -9,7 +9,7 @@ import {
   type UnifiedAdvertisingScopeService,
 } from '../scope/unified-advertising-scope.service.js';
 import type { UnifiedAdvertisingRangeQuery } from './unified-advertising.schema.js';
-import { unsupportedMetrics } from '../provider/provider-metric-support.js';
+import { unsupportedMetrics } from '../../advertising-store/support/provider-metric-support.js';
 import {
   UnifiedAdvertisingRepository,
   type UnifiedAdvertisingAccountRow,

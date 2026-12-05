@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { analyticsEntityParamsSchema, analyticsRangeQuerySchema } from '../analytics.schema.js';
+import { analyticsEntityParamsSchema, analyticsRangeQuerySchema } from '../../analytics-core/schema/analytics.schema.js';
 import { productDetailSupportService } from './product-detail-support.service.js';
 
 const productImageIdsSchema = z

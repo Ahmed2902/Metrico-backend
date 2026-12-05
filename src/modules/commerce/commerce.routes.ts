@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/billing.middleware.js';
-import { analyticsRangeQuerySchema } from '../analytics/analytics.schema.js';
+import { analyticsRangeQuerySchema } from '../analytics-core/schema/analytics.schema.js';
 import { commerceService } from './commerce.service.js';
 
 export const commerceRouter = Router({ mergeParams: true });

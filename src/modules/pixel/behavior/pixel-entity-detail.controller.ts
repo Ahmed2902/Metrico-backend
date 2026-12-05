@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {
   analyticsEntityParamsSchema,
   analyticsRangeQuerySchema,
-} from '../../analytics/analytics.schema.js';
+} from '../../analytics-core/schema/analytics.schema.js';
 import { pixelEntityDetailService } from './pixel-entity-detail.service.js';
 
 const entityIdsSchema = z

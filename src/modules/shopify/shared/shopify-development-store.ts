@@ -1,7 +1,7 @@
-import { AppError } from '../../errors/app-error.js';
-import { ShopifyRepository } from '../shopify/shopify.repository.js';
-import { ShopifyApiService } from '../shopify/shared/shopify-api.service.js';
-import { ShopifyAuthService } from '../shopify/shared/shopify-auth.service.js';
+import { AppError } from '../../../errors/app-error.js';
+import { ShopifyRepository } from '../shopify.repository.js';
+import { ShopifyApiService } from './shopify-api.service.js';
+import { ShopifyAuthService } from './shopify-auth.service.js';
 
 const repository = new ShopifyRepository();
 const api = new ShopifyApiService(repository);

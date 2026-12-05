@@ -1,8 +1,8 @@
 export { adExposureWorkspace } from './ad-exposure/ad-exposure.workspace.js';
 export type { AdExposureWorkspace } from './ad-exposure/ad-exposure.workspace.js';
 export { analyticsRouter } from './analytics.routes.js';
-export { analyticsEntityParamsSchema, analyticsListQuerySchema, analyticsRangeQuerySchema } from './analytics.schema.js';
-export type { AnalyticsListQuery, AnalyticsRangeQuery } from './analytics.schema.js';
+export { analyticsEntityParamsSchema, analyticsListQuerySchema, analyticsRangeQuerySchema } from '../analytics-core/schema/analytics.schema.js';
+export type { AnalyticsListQuery, AnalyticsRangeQuery } from '../analytics-core/schema/analytics.schema.js';
 export { collectionDetailReadService } from './collections/collection-detail.read.service.js';
 export type { CollectionDetailReadService } from './collections/collection-detail.read.service.js';
 export { CommerceAnalyticsReadRepository } from '../analytics-core/commerce/commerce-analytics.read.repository.js';

@@ -3,7 +3,7 @@ import { UnifiedAdvertisingRepository } from '../../advertising/read/unified-adv
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import { metricChanges, percentChange, type MetaMetrics, type ProductMetrics } from '../../analytics-core/metrics/analytics.metrics.js';
 import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
-import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../analytics.schema.js';
+import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
 import { LegacyProductAdsCompatibilityRepository } from './legacy-product-ads-compatibility.repository.js';
 import { UnifiedProductAdsRepository } from '../../intelligence/product-ads/unified-product-ads.repository.js';
 import { unifiedProductAdsService } from '../../intelligence/product-ads/unified-product-ads.service.js';

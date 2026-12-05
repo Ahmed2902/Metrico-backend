@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const provider = readFileSync('src/modules/advertising/provider/advertising.provider.ts', 'utf8');
-const types = readFileSync('src/modules/advertising/advertising.types.ts', 'utf8');
+const provider = [
+  'src/modules/analytics/provider-evidence/advertising.provider.ts',
+  'src/modules/advertising-store/support/evidence-provider.types.ts',
+]
+  .map((file) => readFileSync(file, 'utf8'))
+  .join('\n');
+const types = readFileSync('src/modules/advertising-store/advertising.types.ts', 'utf8');
 const canonicalReads = readFileSync(
-  'src/modules/advertising/read/canonical-paid-media.read.service.ts',
+  'src/modules/advertising-store/read/canonical-paid-media.read.service.ts',
   'utf8',
 );
 const integrations = readFileSync('src/modules/integrations/integration.schema.ts', 'utf8');

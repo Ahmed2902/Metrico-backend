@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 const schema = readFileSync('prisma/models/advertising.prisma', 'utf8');
 const writeRepository = readFileSync(
-  'src/modules/advertising/write/advertising-write.repository.ts',
+  'src/modules/advertising-store/write/advertising-write.repository.ts',
   'utf8',
 );
 const assetGroupMigration = readFileSync(

@@ -48,7 +48,9 @@ After step 4b: 92 deep cross-module imports, 12 imports to a higher layer, 11 mo
 | 4b | Lower the shared read models so `advertising`, `intelligence` and `analytics` no longer form a cycle: new domain module `analytics-core` (metrics, shared helpers, analytics repository, commerce analytics, creative video retention, store context reader); Product x Ads unified service and repository move to `intelligence/product-ads/`. Merged (PR #248) |
 | 5 | `tracking-core` (new platform module: acquisition rules, pixel privacy and types, purchase policy, checkout proof, cart receipt signing, pixel source invalidation) so `shopify` and `meta` no longer import `pixel` or `conversion-delivery`; `conversion-delivery` folders `delivery/`, `routing/`, `signals/`, `setup/`, `providers/`; `pixel/health/`. Merged (PR #249) |
 | 6 | `mcp`: folders `oauth/`, `middleware/`, `protocol/`, `tools/`. `google-ads`: folders `mapping/`, `sync/`, `evidence/`, `shared/`; both get an `index.ts`. Merged (PR #250) |
-| 7 and 8 | Split by responsibility: `meta-mapping.resolver` into `resolver/` (index, catalog, ad); pure helper blocks extracted from `pixel-attribution`, `pixel-behavior`, `pixel-journey`, `unified-product-ads`, `intelligence` services and the Product x Ads and Meta collection mapping repositories. | This PR |
+| 7 and 8 | Split by responsibility: `meta-mapping.resolver` into `resolver/` (index, catalog, ad); pure helper blocks extracted from `pixel-attribution`, `pixel-behavior`, `pixel-journey`, `unified-product-ads`, `intelligence` services and the Product x Ads and Meta collection mapping repositories. Merged (PR #251) |
+| 9 | Naming proposal for `legacy-`/`unified-`/`canonical-` files | Merged (PR #252), waiting for Ahmed |
+| 10a | Break the remaining cycles: `advertising-store` (platform: canonical ad writers, projections, account scope, metric support, evidence types); provider controllers call manual sync through `ad-connections/provider-sync-port`; the provider registry moves to `analytics/provider-evidence`; `shopify-development-store` moves into `shopify`; `analytics.schema` moves to `analytics-core/schema`. | This PR |
 
 Note on `index.ts` while the cycle exists: `src/modules/intelligence/index.ts` lists the public surface,
 but other modules still import the deep paths. Importing the barrel from inside the 10-module cycle makes
@@ -131,3 +133,10 @@ Finding: none of these files is dead. Every one is imported by running code. The
 **`legacy-` files (both live, both Product x Ads compatibility):** `analytics/product-ads/legacy-ad-evidence.ts` (used by the analytics workspace) and `legacy-product-ads-compatibility.repository.ts` (used by the Product Ads workspace). I would mark both `@deprecated` and open an issue to remove them once the legacy Product Ads endpoints are retired; the issue number goes in the comment.
 
 I am not renaming any of these until you answer, because a rename is a large mechanical diff and the layered pairs need the decision above.
+
+### After step 10a
+
+The module-level cycle check reports **no cycles** (29 module nodes). 93 deep cross-module imports and 2 imports to a higher layer remain; those are the work left before the checks can fail CI.
+Two things to know:
+- `advertising-reconciliation.service.ts` registers itself with `ad-connections/provider-sync-port` when it loads. The API router imports it, so the Meta, TikTok and Google Ads `/sync` endpoints work as before; a router that mounts a provider without the reconciliation router would throw "Provider sync requester is not registered".
+- `TikTokWebhookService` no longer imports the reconciliation service. Its only call, `markTikTokUrgent`, was already a no-op, and the service keeps that behaviour with a local no-op.

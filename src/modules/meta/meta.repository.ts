@@ -7,7 +7,7 @@ import {
   selectedCatalogsSelect,
   setSelectedAccounts,
 } from '../ad-connections/ad-selection.js';
-import { advertisingWriteRepository } from '../advertising/write/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising-store/write/advertising-write.repository.js';
 import { enqueueMetaHierarchyPixelRepairs } from '../tracking-core/invalidation/pixel-source-invalidation.js';
 import type { MetaAdAccountAsset } from './meta.types.js';
 

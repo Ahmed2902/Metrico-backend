@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import {
   analyticsListQuerySchema,
   analyticsRangeQuerySchema,
-} from '../../analytics/analytics.schema.js';
+} from '../../analytics-core/schema/analytics.schema.js';
 import {
   pixelBehaviorOverviewReadService,
   type PixelBehaviorOverviewReadService,

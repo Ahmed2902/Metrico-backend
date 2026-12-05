@@ -2,7 +2,7 @@ import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import { productImageUrl } from '../../../lib/product-image.js';
 import { storeDate, resolveAnalyticsWindows } from '../../../lib/store-dates.js';
-import type { AnalyticsRangeQuery } from '../analytics.schema.js';
+import type { AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
 import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import { pagination } from '../../analytics-core/metrics/analytics.shared.js';
 

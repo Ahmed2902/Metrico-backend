@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../../src/lib/prisma.js';
-import { CanonicalPaidMediaReadService } from '../../../../src/modules/advertising/read/canonical-paid-media.read.service.js';
+import { CanonicalPaidMediaReadService } from '../../../../src/modules/advertising-store/read/canonical-paid-media.read.service.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const stores: string[] = [];

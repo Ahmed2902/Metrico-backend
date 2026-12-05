@@ -1,6 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import type { AdvertisingPlatform } from '../advertising.types.js';
+import type { AdvertisingPlatform } from '../../advertising-store/advertising.types.js';
 
 export type AdvertisingReadPeriod = 'CURRENT' | 'COMPARISON';
 export type AdvertisingReadEntityKind = 'CAMPAIGN' | 'GROUP' | 'AD' | 'CREATIVE';

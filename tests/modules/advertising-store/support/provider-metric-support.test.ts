@@ -3,14 +3,14 @@ import { GoogleAdsAdvertisingEvidenceProvider } from '../../../../src/modules/go
 import {
   MetaAdvertisingEvidenceProvider,
   TikTokAdvertisingEvidenceProvider,
-} from '../../../../src/modules/advertising/provider/advertising.provider.js';
+} from '../../../../src/modules/analytics/provider-evidence/advertising.provider.js';
 import {
   PAID_MEDIA_METRICS,
   PROVIDER_METRIC_SUPPORT,
   notAvailableFrom,
   supportsMetric,
   unsupportedMetrics,
-} from '../../../../src/modules/advertising/provider/provider-metric-support.js';
+} from '../../../../src/modules/advertising-store/support/provider-metric-support.js';
 import { UnifiedAdvertisingService } from '../../../../src/modules/advertising/read/unified-advertising.service.js';
 import { aggregateMeta } from '../../../../src/modules/analytics-core/metrics/analytics.metrics.js';
 import { creativeFatigueRule } from '../../../../src/modules/intelligence/rules/intelligence.rules.js';

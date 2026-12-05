@@ -1,10 +1,6 @@
 import { budgetPauseResumeAt } from '../../usage-budget/usage-budget.service.js';
 import { env } from '../../../config/env.js';
 import {
-  advertisingReconciliationService,
-  type AdvertisingReconciliationService,
-} from '../../advertising/reconciliation/advertising-reconciliation.service.js';
-import {
   asRecord,
   deriveTikTokDeliveryId,
   getTikTokWebhookAdvertiserIds,
@@ -15,7 +11,14 @@ import {
 import { TikTokWebhookRepository } from './tiktok-webhook.repository.js';
 
 const STALE_PROCESSING_MS = 5 * 60_000;
-type ReconciliationScheduler = Pick<AdvertisingReconciliationService, 'markTikTokUrgent'>;
+type ReconciliationScheduler = { markTikTokUrgent(storeId: string, kinds: string[]): Promise<unknown> };
+
+/**
+ * Provider notifications never trigger an additional report import (the reconciliation service's
+ * `markTikTokUrgent` has always been a no-op). Reporting refreshes on connection, explicit Sync, or
+ * the 24-hour reconciliation schedule only.
+ */
+const noUrgentReconciliation: ReconciliationScheduler = { markTikTokUrgent: async () => null };
 
 export class TikTokWebhookService {
   constructor(
@@ -152,5 +155,5 @@ export class TikTokWebhookService {
 
 export const tiktokWebhookService = new TikTokWebhookService(
   new TikTokWebhookRepository(),
-  advertisingReconciliationService,
+  noUrgentReconciliation,
 );

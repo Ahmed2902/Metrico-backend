@@ -7,7 +7,7 @@ import {
   type ProductMetrics,
 } from '../../analytics-core/metrics/analytics.metrics.js';
 import { AnalyticsRepository } from '../../analytics-core/read/analytics.repository.js';
-import type { AnalyticsRangeQuery } from '../analytics.schema.js';
+import type { AnalyticsRangeQuery } from '../../analytics-core/schema/analytics.schema.js';
 import { windowResponse } from '../../analytics-core/metrics/analytics.shared.js';
 import {
   CommerceAnalyticsReadRepository,

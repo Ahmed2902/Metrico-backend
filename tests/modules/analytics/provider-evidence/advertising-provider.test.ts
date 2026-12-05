@@ -3,7 +3,7 @@ import {
   AdvertisingProviderRegistry,
   MetaAdvertisingEvidenceProvider,
   TikTokAdvertisingEvidenceProvider,
-} from '../../../../src/modules/advertising/provider/advertising.provider.js';
+} from '../../../../src/modules/analytics/provider-evidence/advertising.provider.js';
 import { ADVERTISING_PROVIDERS } from '../../../../src/modules/integrations/integration.schema.js';
 
 describe('advertising provider registry', () => {

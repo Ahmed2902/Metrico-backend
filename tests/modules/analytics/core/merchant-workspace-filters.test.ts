@@ -20,7 +20,7 @@ vi.mock('../../../../src/modules/advertising/scope/unified-advertising-scope.ser
 import { AnalyticsRepository } from '../../../../src/modules/analytics-core/read/analytics.repository.js';
 import { UnifiedPaidEntityRepository } from '../../../../src/modules/advertising/paid-entity/unified-paid-entity.repository.js';
 import { AdvertisingDailyReadService } from '../../../../src/modules/analytics/advertising-analytics/advertising-daily.read.service.js';
-import { analyticsListQuerySchema } from '../../../../src/modules/analytics/analytics.schema.js';
+import { analyticsListQuerySchema } from '../../../../src/modules/analytics-core/schema/analytics.schema.js';
 import {
   unifiedAdvertisingDailyQuerySchema,
   unifiedAdvertisingListQuerySchema,
