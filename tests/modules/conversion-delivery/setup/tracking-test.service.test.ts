@@ -1,9 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TrackingTestService } from '../../../../src/modules/conversion-delivery/setup/tracking-test.service.js';
 import type { ConversionDeliveryRepository } from '../../../../src/modules/conversion-delivery/delivery/conversion-delivery.repository.js';
 import type { BillingService } from '../../../../src/modules/billing/billing.service.js';
-import { prisma } from '../../../../src/lib/prisma.js';
-vi.mock('../../../../src/lib/prisma.js', () => ({ prisma: { store: { findUnique: vi.fn() } } }));
 const destination = {
   id: 'destination-a',
   storeId: 'store-a',
@@ -16,6 +14,10 @@ const destination = {
 function setup(provider = 'META') {
   const repo = {
     findDestinationWithSecret: vi.fn().mockResolvedValue({ ...destination, provider }),
+    findStoreForTest: vi.fn().mockResolvedValue({
+      myshopifyDomain: 'current.myshopify.com',
+      currencyCode: 'USD',
+    }),
   };
   const billing = { requireAdProviderReadOnly: vi.fn().mockResolvedValue({}) };
   const sender = vi.fn().mockImplementation(async (_claim, beforeSend) => {
@@ -29,12 +31,6 @@ function setup(provider = 'META') {
   );
   return { service, repo, billing, sender };
 }
-beforeEach(() => {
-  vi.mocked(prisma.store.findUnique).mockResolvedValue({
-    myshopifyDomain: 'current.myshopify.com',
-    currencyCode: 'USD',
-  } as never);
-});
 describe('isolated tracking diagnostics', () => {
   it.each(['META', 'TIKTOK'])(
     'sends %s only with transient Test Events routing and synthetic identifiers',

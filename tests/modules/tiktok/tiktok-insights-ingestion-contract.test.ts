@@ -16,7 +16,8 @@ const bulkWriter = readFileSync(
 
 describe('TikTok insights ingestion contract', () => {
   it('bulk-resolves ads and persists each bounded batch set-wise', () => {
-    expect(service).toContain('tiktokAdId: { in: externalAdIds }');
+    expect(repository).toContain('tiktokAdId: { in: externalAdIds }');
+    expect(service).toContain('this.repository.findLocalAds(advertiser.id, externalAdIds)');
     expect(service).toContain('INSIGHT_WRITE_BATCH_SIZE = 100');
     expect(service).toContain('this.repository.upsertInsights(batch)');
     expect(service).not.toContain('this.adsRepository.getAd(');

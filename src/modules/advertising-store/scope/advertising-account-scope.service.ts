@@ -1,6 +1,9 @@
 import type { AdvertisingProvider } from '../../../generated/prisma/client.js';
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
+import {
+  advertisingAccountScopeRepository,
+  type AdvertisingAccountScopeRepository,
+} from './advertising-account-scope.repository.js';
 
 export interface AdvertisingAccountScope {
   id: string;
@@ -16,6 +19,10 @@ export interface AdvertisingAccountScope {
  * external account ids for the current store/provider. A canonical UUID is never trusted by itself.
  */
 export class AdvertisingAccountScopeService {
+  constructor(
+    private readonly repository: AdvertisingAccountScopeRepository = advertisingAccountScopeRepository,
+  ) {}
+
   async resolve(input: {
     storeId: string;
     provider: AdvertisingProvider;
@@ -33,23 +40,7 @@ export class AdvertisingAccountScopeService {
       return [];
     }
 
-    const accounts = await prisma.advertisingAccount.findMany({
-      where: {
-        storeId: input.storeId,
-        provider: input.provider,
-        providerEntityId: { in: input.selectedAccountExternalIds },
-        ...(input.accountId ? { id: input.accountId } : {}),
-      },
-      select: {
-        id: true,
-        providerEntityId: true,
-        name: true,
-        currency: true,
-        timezone: true,
-        status: true,
-      },
-      orderBy: [{ name: 'asc' }, { providerEntityId: 'asc' }],
-    });
+    const accounts = await this.repository.findSelectedAccounts(input);
 
     if (input.accountId && accounts.length === 0) {
       throw new AppError(

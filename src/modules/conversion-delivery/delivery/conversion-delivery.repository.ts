@@ -782,6 +782,18 @@ export class ConversionDeliveryRepository {
       data: { matchCoverage: coverage, reasonCode },
     });
   }
+  recordContentCoverage(id: string, storeId: string, contentCoverage: Record<string, unknown>) {
+    return prisma.conversionDelivery.updateMany({
+      where: { id, storeId },
+      data: { contentCoverage: contentCoverage as never },
+    });
+  }
+  findStoreForTest(storeId: string) {
+    return prisma.store.findUnique({
+      where: { id: storeId },
+      select: { myshopifyDomain: true, currencyCode: true },
+    });
+  }
   pauseForConnection(id: string, nextAttemptAt: Date) {
     return prisma.conversionDelivery.update({
       where: { id },
