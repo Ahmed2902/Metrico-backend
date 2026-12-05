@@ -1,7 +1,14 @@
 import type { AdvertisingGroupKind, AdvertisingProvider, Prisma } from '../../../generated/prisma/client.js';
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
+import {
+  advertisingAccountScopeRepository,
+  type AdvertisingAccountScopeRepository,
+} from '../scope/advertising-account-scope.repository.js';
+import {
+  canonicalPaidMediaReadRepository,
+  type CanonicalPaidMediaReadRepository,
+} from './canonical-paid-media.read.repository.js';
 
 export type CanonicalPaidMediaLevel = 'CAMPAIGN' | 'GROUP' | 'AD';
 
@@ -128,7 +135,11 @@ export function canonicalPaidMediaReportingWindow(
  * calendar.
  */
 export class CanonicalPaidMediaReadService {
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    private readonly repository: CanonicalPaidMediaReadRepository = canonicalPaidMediaReadRepository,
+    private readonly accountScope: AdvertisingAccountScopeRepository = advertisingAccountScopeRepository,
+  ) {}
 
   private async accounts(input: {
     storeId: string;
@@ -138,23 +149,7 @@ export class CanonicalPaidMediaReadService {
   }): Promise<CanonicalAccount[]> {
     if (input.selectedAccountExternalIds.length === 0) return [];
 
-    const accounts = await prisma.advertisingAccount.findMany({
-      where: {
-        storeId: input.storeId,
-        provider: input.provider,
-        providerEntityId: { in: input.selectedAccountExternalIds },
-        ...(input.accountId ? { id: input.accountId } : {}),
-      },
-      select: {
-        id: true,
-        providerEntityId: true,
-        name: true,
-        currency: true,
-        timezone: true,
-        status: true,
-      },
-      orderBy: [{ name: 'asc' }, { providerEntityId: 'asc' }],
-    });
+    const accounts = await this.accountScope.findSelectedAccounts(input);
 
     if (input.accountId && accounts.length === 0) {
       throw new AppError(
@@ -167,10 +162,7 @@ export class CanonicalPaidMediaReadService {
   }
 
   private async window(storeId: string, days: number): Promise<ReportingWindow> {
-    const store = await prisma.store.findUnique({
-      where: { id: storeId },
-      select: { ianaTimezone: true },
-    });
+    const store = await this.repository.findStoreTimezone(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     return canonicalPaidMediaReportingWindow(days, store.ianaTimezone, this.now());
   }
@@ -196,27 +188,9 @@ export class CanonicalPaidMediaReadService {
       };
     }
 
-    const [campaigns, groups, ads, metrics] = await Promise.all([
-      prisma.advertisingCampaign.count({ where: { accountId: { in: accountIds }, deletedAt: null } }),
-      prisma.advertisingGroup.count({ where: { accountId: { in: accountIds }, deletedAt: null } }),
-      prisma.advertisingAd.count({ where: { accountId: { in: accountIds }, deletedAt: null } }),
-      prisma.advertisingDailyMetric.groupBy({
-        by: ['currency'],
-        where: {
-          accountId: { in: accountIds },
-          level: overviewMetricLevel(input.provider),
-          date: { gte: window.from, lte: window.to },
-        },
-        _count: { _all: true, conversions: true, conversionValue: true },
-        _sum: {
-          spend: true,
-          impressions: true,
-          clicks: true,
-          conversions: true,
-          conversionValue: true,
-        },
-        orderBy: { currency: 'asc' },
-      }),
+    const [{ campaigns, groups, ads }, metrics] = await Promise.all([
+      this.repository.countHierarchy(accountIds),
+      this.repository.overviewMetrics(accountIds, overviewMetricLevel(input.provider), window),
     ]);
 
     return {
@@ -248,27 +222,7 @@ export class CanonicalPaidMediaReadService {
 
     const skip = (input.page - 1) * input.limit;
     if (input.level === 'CAMPAIGN') {
-      const [items, total] = await Promise.all([
-        prisma.advertisingCampaign.findMany({
-          where: { accountId: { in: accountIds }, deletedAt: null },
-          select: {
-            id: true,
-            accountId: true,
-            providerEntityId: true,
-            name: true,
-            status: true,
-            effectiveStatus: true,
-            objective: true,
-            campaignType: true,
-            budgetAmount: true,
-            budgetMode: true,
-          },
-          orderBy: [{ providerUpdatedAt: 'desc' }, { id: 'asc' }],
-          skip,
-          take: input.limit,
-        }),
-        prisma.advertisingCampaign.count({ where: { accountId: { in: accountIds }, deletedAt: null } }),
-      ]);
+      const [items, total] = await this.repository.listCampaigns(accountIds, skip, input.limit);
       const metrics = await this.campaignMetrics(
         input.provider,
         accountIds,
@@ -286,28 +240,7 @@ export class CanonicalPaidMediaReadService {
     }
 
     if (input.level === 'GROUP') {
-      const [items, total] = await Promise.all([
-        prisma.advertisingGroup.findMany({
-          where: { accountId: { in: accountIds }, deletedAt: null },
-          select: {
-            id: true,
-            accountId: true,
-            campaignId: true,
-            providerEntityId: true,
-            kind: true,
-            name: true,
-            status: true,
-            effectiveStatus: true,
-            optimizationGoal: true,
-            budgetAmount: true,
-            budgetMode: true,
-          },
-          orderBy: [{ providerUpdatedAt: 'desc' }, { id: 'asc' }],
-          skip,
-          take: input.limit,
-        }),
-        prisma.advertisingGroup.count({ where: { accountId: { in: accountIds }, deletedAt: null } }),
-      ]);
+      const [items, total] = await this.repository.listGroups(accountIds, skip, input.limit);
       const metrics = await this.groupMetrics(input.provider, accountIds, items, window);
       return {
         accounts,
@@ -319,29 +252,7 @@ export class CanonicalPaidMediaReadService {
       };
     }
 
-    const [items, total] = await Promise.all([
-      prisma.advertisingAd.findMany({
-        where: { accountId: { in: accountIds }, deletedAt: null },
-        select: {
-          id: true,
-          accountId: true,
-          campaignId: true,
-          groupId: true,
-          providerEntityId: true,
-          name: true,
-          status: true,
-          effectiveStatus: true,
-          format: true,
-          landingPageUrl: true,
-          targetScope: true,
-          targetScopeConfidence: true,
-        },
-        orderBy: [{ providerUpdatedAt: 'desc' }, { id: 'asc' }],
-        skip,
-        take: input.limit,
-      }),
-      prisma.advertisingAd.count({ where: { accountId: { in: accountIds }, deletedAt: null } }),
-    ]);
+    const [items, total] = await this.repository.listAds(accountIds, skip, input.limit);
     const metrics = await this.adMetrics(accountIds, items.map((item) => item.id), window);
     return {
       accounts,
@@ -404,46 +315,28 @@ export class CanonicalPaidMediaReadService {
 
   private async campaignByIdentifier(accountIds: string[], entityId: string) {
     if (isUuid(entityId)) {
-      const canonical = await prisma.advertisingCampaign.findFirst({
-        where: { id: entityId, accountId: { in: accountIds }, deletedAt: null },
-      });
+      const canonical = await this.repository.findCampaignById(accountIds, entityId);
       if (canonical) return canonical;
     }
-    const candidates = await prisma.advertisingCampaign.findMany({
-      where: { providerEntityId: entityId, accountId: { in: accountIds }, deletedAt: null },
-      take: 2,
-      orderBy: { id: 'asc' },
-    });
+    const candidates = await this.repository.findCampaignsByExternalId(accountIds, entityId);
     return this.singleExternalCandidate(candidates, entityId);
   }
 
   private async groupByIdentifier(accountIds: string[], entityId: string) {
     if (isUuid(entityId)) {
-      const canonical = await prisma.advertisingGroup.findFirst({
-        where: { id: entityId, accountId: { in: accountIds }, deletedAt: null },
-      });
+      const canonical = await this.repository.findGroupById(accountIds, entityId);
       if (canonical) return canonical;
     }
-    const candidates = await prisma.advertisingGroup.findMany({
-      where: { providerEntityId: entityId, accountId: { in: accountIds }, deletedAt: null },
-      take: 2,
-      orderBy: { id: 'asc' },
-    });
+    const candidates = await this.repository.findGroupsByExternalId(accountIds, entityId);
     return this.singleExternalCandidate(candidates, entityId);
   }
 
   private async adByIdentifier(accountIds: string[], entityId: string) {
     if (isUuid(entityId)) {
-      const canonical = await prisma.advertisingAd.findFirst({
-        where: { id: entityId, accountId: { in: accountIds }, deletedAt: null },
-      });
+      const canonical = await this.repository.findAdById(accountIds, entityId);
       if (canonical) return canonical;
     }
-    const candidates = await prisma.advertisingAd.findMany({
-      where: { providerEntityId: entityId, accountId: { in: accountIds }, deletedAt: null },
-      take: 2,
-      orderBy: { id: 'asc' },
-    });
+    const candidates = await this.repository.findAdsByExternalId(accountIds, entityId);
     return this.singleExternalCandidate(candidates, entityId);
   }
 
@@ -466,23 +359,12 @@ export class CanonicalPaidMediaReadService {
     window: ReportingWindow,
   ) {
     if (ids.length === 0) return new Map<string, MetricAggregate[]>();
-    const rows = await prisma.advertisingDailyMetric.groupBy({
-      by: ['campaignId', 'currency'],
-      where: {
-        accountId: { in: accountIds },
-        level: campaignMetricLevel(provider),
-        campaignId: { in: ids },
-        date: { gte: window.from, lte: window.to },
-      },
-      _count: { _all: true, conversions: true, conversionValue: true },
-      _sum: {
-        spend: true,
-        impressions: true,
-        clicks: true,
-        conversions: true,
-        conversionValue: true,
-      },
-    });
+    const rows = await this.repository.campaignMetricRows(
+      accountIds,
+      campaignMetricLevel(provider),
+      ids,
+      window,
+    );
     return this.groupMetricsById(
       rows.map((row) => ({ id: row.campaignId, metric: aggregateRow(row) })),
     );
@@ -497,23 +379,7 @@ export class CanonicalPaidMediaReadService {
     if (groups.length === 0) return new Map<string, MetricAggregate[]>();
     if (provider !== 'GOOGLE_ADS') {
       const ids = groups.map((group) => group.id);
-      const rows = await prisma.advertisingDailyMetric.groupBy({
-        by: ['groupId', 'currency'],
-        where: {
-          accountId: { in: accountIds },
-          level: 'AD',
-          groupId: { in: ids },
-          date: { gte: window.from, lte: window.to },
-        },
-        _count: { _all: true, conversions: true, conversionValue: true },
-        _sum: {
-          spend: true,
-          impressions: true,
-          clicks: true,
-          conversions: true,
-          conversionValue: true,
-        },
-      });
+      const rows = await this.repository.groupMetricRowsFromAds(accountIds, ids, window);
       return this.groupMetricsById(
         rows.map((row) => ({ id: row.groupId, metric: aggregateRow(row) })),
       );
@@ -532,22 +398,7 @@ export class CanonicalPaidMediaReadService {
         : []),
     ];
     if (levelFilters.length === 0) return new Map<string, MetricAggregate[]>();
-    const rows = await prisma.advertisingDailyMetric.groupBy({
-      by: ['groupId', 'currency'],
-      where: {
-        accountId: { in: accountIds },
-        OR: levelFilters,
-        date: { gte: window.from, lte: window.to },
-      },
-      _count: { _all: true, conversions: true, conversionValue: true },
-      _sum: {
-        spend: true,
-        impressions: true,
-        clicks: true,
-        conversions: true,
-        conversionValue: true,
-      },
-    });
+    const rows = await this.repository.groupMetricRowsByLevel(accountIds, levelFilters, window);
     return this.groupMetricsById(
       rows.map((row) => ({ id: row.groupId, metric: aggregateRow(row) })),
     );
@@ -555,23 +406,7 @@ export class CanonicalPaidMediaReadService {
 
   private async adMetrics(accountIds: string[], ids: string[], window: ReportingWindow) {
     if (ids.length === 0) return new Map<string, MetricAggregate[]>();
-    const rows = await prisma.advertisingDailyMetric.groupBy({
-      by: ['adId', 'currency'],
-      where: {
-        accountId: { in: accountIds },
-        level: 'AD',
-        adId: { in: ids },
-        date: { gte: window.from, lte: window.to },
-      },
-      _count: { _all: true, conversions: true, conversionValue: true },
-      _sum: {
-        spend: true,
-        impressions: true,
-        clicks: true,
-        conversions: true,
-        conversionValue: true,
-      },
-    });
+    const rows = await this.repository.adMetricRows(accountIds, ids, window);
     return this.groupMetricsById(rows.map((row) => ({ id: row.adId, metric: aggregateRow(row) })));
   }
 

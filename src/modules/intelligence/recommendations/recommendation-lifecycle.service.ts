@@ -1,6 +1,9 @@
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import { recommendationDecision } from './recommendation-decision.js';
+import {
+  recommendationLifecycleRepository,
+  type RecommendationLifecycleRepository,
+} from './recommendation-lifecycle.repository.js';
 import {
   publicRecommendation,
   recommendationHasRequiredEvidence,
@@ -74,7 +77,11 @@ function entityKey(type: RecommendationDraft['entityType'], id: string) {
   return `${type}:${id}`;
 }
 
-async function loadEntityNames(storeId: string, recommendations: RankedRecommendation[]) {
+async function loadEntityNames(
+  repository: RecommendationLifecycleRepository,
+  storeId: string,
+  recommendations: RankedRecommendation[],
+) {
   const ids = {
     accounts: new Set<string>(),
     campaigns: new Set<string>(),
@@ -99,60 +106,7 @@ async function loadEntityNames(storeId: string, recommendations: RankedRecommend
   }
 
   const [accounts, campaigns, groups, adSets, ads, creatives, products, collections] =
-    await Promise.all([
-      ids.accounts.size
-        ? prisma.advertisingAccount.findMany({
-            where: { id: { in: [...ids.accounts] }, storeId },
-            select: { id: true, name: true },
-          })
-        : Promise.resolve([]),
-      ids.campaigns.size
-        ? prisma.advertisingCampaign.findMany({
-            where: { id: { in: [...ids.campaigns] }, account: { storeId } },
-            select: { id: true, name: true },
-          })
-        : Promise.resolve([]),
-      ids.groups.size
-        ? prisma.advertisingGroup.findMany({
-            where: { id: { in: [...ids.groups] }, account: { storeId } },
-            select: { id: true, name: true },
-          })
-        : Promise.resolve([]),
-      ids.adSets.size
-        ? prisma.advertisingGroup.findMany({
-            where: {
-              id: { in: [...ids.adSets] },
-              kind: 'AD_SET',
-              account: { storeId },
-            },
-            select: { id: true, name: true },
-          })
-        : Promise.resolve([]),
-      ids.ads.size
-        ? prisma.advertisingAd.findMany({
-            where: { id: { in: [...ids.ads] }, account: { storeId } },
-            select: { id: true, name: true },
-          })
-        : Promise.resolve([]),
-      ids.creatives.size
-        ? prisma.advertisingCreative.findMany({
-            where: { id: { in: [...ids.creatives] }, account: { storeId } },
-            select: { id: true, name: true, title: true },
-          })
-        : Promise.resolve([]),
-      ids.products.size
-        ? prisma.product.findMany({
-            where: { id: { in: [...ids.products] }, storeId, deletedAt: null },
-            select: { id: true, title: true },
-          })
-        : Promise.resolve([]),
-      ids.collections.size
-        ? prisma.collection.findMany({
-            where: { id: { in: [...ids.collections] }, storeId, deletedAt: null },
-            select: { id: true, title: true },
-          })
-        : Promise.resolve([]),
-    ]);
+    await repository.findEntityNames(storeId, ids);
 
   const names = new Map<string, string>();
   for (const item of accounts) names.set(entityKey('AD_ACCOUNT', item.id), item.name);
@@ -186,6 +140,10 @@ function decorateRecommendation(
 }
 
 export class RecommendationLifecycleService {
+  constructor(
+    private readonly repository: RecommendationLifecycleRepository = recommendationLifecycleRepository,
+  ) {}
+
   async attach(
     storeId: string,
     recommendations: RankedRecommendation[],
@@ -195,7 +153,7 @@ export class RecommendationLifecycleService {
       recommendationHasRequiredEvidence(recommendation, dataQuality),
     );
     const occurrenceKeys = supported.map(recommendationOccurrenceKey);
-    const entityNamesPromise = loadEntityNames(storeId, supported);
+    const entityNamesPromise = loadEntityNames(this.repository, storeId, supported);
     let stored: Array<{
       occurrenceKey: string;
       state: RecommendationLifecycleState;
@@ -204,10 +162,7 @@ export class RecommendationLifecycleService {
 
     if (occurrenceKeys.length > 0) {
       try {
-        stored = await prisma.recommendationLifecycle.findMany({
-          where: { storeId, occurrenceKey: { in: occurrenceKeys } },
-          select: { occurrenceKey: true, state: true, updatedAt: true },
-        });
+        stored = await this.repository.findStored(storeId, occurrenceKeys);
       } catch (error) {
         if (!lifecycleStorageUnavailable(error)) throw error;
       }
@@ -247,20 +202,7 @@ export class RecommendationLifecycleService {
     const timestamps = transitionTimestamps(state, now);
 
     try {
-      return await prisma.recommendationLifecycle.upsert({
-        where: { storeId_occurrenceKey: { storeId, occurrenceKey } },
-        create: { storeId, occurrenceKey, state, ...timestamps },
-        update: { state, ...timestamps },
-        select: {
-          occurrenceKey: true,
-          state: true,
-          reviewedAt: true,
-          dismissedAt: true,
-          resolvedAt: true,
-          reopenedAt: true,
-          updatedAt: true,
-        },
-      });
+      return await this.repository.upsertState(storeId, occurrenceKey, state, timestamps);
     } catch (error) {
       if (lifecycleStorageUnavailable(error)) {
         throw new AppError(

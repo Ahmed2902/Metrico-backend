@@ -1,6 +1,8 @@
-import { Prisma } from '../../../generated/prisma/client.js';
-import { prisma } from '../../../lib/prisma.js';
 import { deterministicUuid } from '../shared/google-ads.utils.js';
+import {
+  googleAdsMappingRepository,
+  type GoogleAdsMappingRepository,
+} from './google-ads-mapping.repository.js';
 
 const PRODUCT_PATH = /(?:^|\/)products\/([^/?#]+)/i;
 const COLLECTION_PATH = /(?:^|\/)collections\/([^/?#]+)/i;
@@ -44,55 +46,13 @@ function parseStoreUrl(rawUrl: string, hosts: Set<string>) {
  * fabricate an AdvertisingAd merely to allocate Shopping/PMax spend.
  */
 export class GoogleAdsMappingService {
+  constructor(
+    private readonly repository: GoogleAdsMappingRepository = googleAdsMappingRepository,
+  ) {}
+
   async projectDeterministicFinalUrls(storeId: string) {
     const [store, ads, products, collections, confirmedProducts, confirmedCollections] =
-      await Promise.all([
-        prisma.store.findUnique({
-          where: { id: storeId },
-          select: { myshopifyDomain: true, primaryDomainHost: true },
-        }),
-        prisma.advertisingAd.findMany({
-          where: {
-            deletedAt: null,
-            landingPageUrl: { not: null },
-            account: { storeId, provider: 'GOOGLE_ADS' },
-          },
-          select: { id: true, landingPageUrl: true },
-        }),
-        prisma.product.findMany({
-          where: { storeId, deletedAt: null, handle: { not: null } },
-          select: {
-            id: true,
-            handle: true,
-            variants: {
-              where: { deletedAt: null },
-              select: { id: true, shopifyVariantId: true },
-            },
-          },
-        }),
-        prisma.collection.findMany({
-          where: { storeId, deletedAt: null, handle: { not: null } },
-          select: { id: true, handle: true },
-        }),
-        prisma.advertisingProductMapping.findMany({
-          where: {
-            validUntil: null,
-            isMerchantConfirmed: true,
-            ad: { account: { storeId, provider: 'GOOGLE_ADS' } },
-          },
-          select: { adId: true },
-          distinct: ['adId'],
-        }),
-        prisma.advertisingCollectionMapping.findMany({
-          where: {
-            validUntil: null,
-            isMerchantConfirmed: true,
-            ad: { account: { storeId, provider: 'GOOGLE_ADS' } },
-          },
-          select: { adId: true },
-          distinct: ['adId'],
-        }),
-      ]);
+      await this.repository.loadProjectionInputs(storeId);
 
     if (!store) return { productMappings: 0, collectionMappings: 0, unmappedAds: ads.length };
 
@@ -127,36 +87,12 @@ export class GoogleAdsMappingService {
     let collectionMappings = 0;
     let unmappedAds = 0;
 
-    await prisma.$transaction(async (tx) => {
-      await tx.advertisingProductMapping.updateMany({
-        where: {
-          validUntil: null,
-          source: 'LANDING_PAGE',
-          isMerchantConfirmed: false,
-          ad: { account: { storeId, provider: 'GOOGLE_ADS' } },
-        },
-        data: { validUntil: now },
-      });
-      await tx.advertisingCollectionMapping.updateMany({
-        where: {
-          validUntil: null,
-          source: 'LANDING_PAGE',
-          isMerchantConfirmed: false,
-          ad: { account: { storeId, provider: 'GOOGLE_ADS' } },
-        },
-        data: { validUntil: now },
-      });
-      await tx.advertisingAd.updateMany({
-        where: {
-          id: { in: ads.map((ad) => ad.id), notIn: [...protectedAdIds] },
-          account: { storeId, provider: 'GOOGLE_ADS' },
-        },
-        data: {
-          targetScope: 'UNKNOWN',
-          targetScopeConfidence: null,
-          targetScopeEvidence: Prisma.DbNull,
-        },
-      });
+    await this.repository.inTransaction(storeId, async (writer) => {
+      await writer.expireLandingPageMappings(now);
+      await writer.resetTargetScopes(
+        ads.map((ad) => ad.id),
+        [...protectedAdIds],
+      );
 
       for (const ad of ads) {
         if (!ad.landingPageUrl) continue;
@@ -186,52 +122,16 @@ export class GoogleAdsMappingService {
             product.id,
             variantId ?? 'PRODUCT',
           );
-          await tx.advertisingProductMapping.upsert({
-            where: { id: mappingId },
-            create: {
-              id: mappingId,
-              adId: ad.id,
-              productId: product.id,
-              variantId,
-              granularity: variantId ? 'VARIANT' : 'PRODUCT',
-              source: 'LANDING_PAGE',
-              confidence: new Prisma.Decimal(1),
-              evidenceJson: {
-                provider: 'GOOGLE_ADS',
-                matchedBy: variantId ? 'SHOPIFY_PRODUCT_VARIANT_URL' : 'SHOPIFY_PRODUCT_URL',
-                url: ad.landingPageUrl,
-              },
-              landingUrl: ad.landingPageUrl,
-              providerData: { provider: 'GOOGLE_ADS', deterministic: true },
-              validFrom: now,
-            },
-            update: {
-              variantId,
-              granularity: variantId ? 'VARIANT' : 'PRODUCT',
-              confidence: new Prisma.Decimal(1),
-              evidenceJson: {
-                provider: 'GOOGLE_ADS',
-                matchedBy: variantId ? 'SHOPIFY_PRODUCT_VARIANT_URL' : 'SHOPIFY_PRODUCT_URL',
-                url: ad.landingPageUrl,
-              },
-              landingUrl: ad.landingPageUrl,
-              providerData: { provider: 'GOOGLE_ADS', deterministic: true },
-              validUntil: null,
-            },
+          await writer.upsertProductMapping({
+            id: mappingId,
+            adId: ad.id,
+            productId: product.id,
+            variantId,
+            landingUrl: ad.landingPageUrl,
+            now,
           });
           if (!protectedAdIds.has(ad.id)) {
-            await tx.advertisingAd.update({
-              where: { id: ad.id },
-              data: {
-                targetScope: variantId ? 'VARIANT' : 'PRODUCT',
-                targetScopeConfidence: new Prisma.Decimal(1),
-                targetScopeEvidence: {
-                  provider: 'GOOGLE_ADS',
-                  matchedBy: 'LANDING_PAGE',
-                  url: ad.landingPageUrl,
-                },
-              },
-            });
+            await writer.markTargetScope(ad.id, variantId ? 'VARIANT' : 'PRODUCT', ad.landingPageUrl);
           }
           productMappings += 1;
           continue;
@@ -249,48 +149,15 @@ export class GoogleAdsMappingService {
             ad.id,
             collection.id,
           );
-          await tx.advertisingCollectionMapping.upsert({
-            where: { id: mappingId },
-            create: {
-              id: mappingId,
-              adId: ad.id,
-              collectionId: collection.id,
-              source: 'LANDING_PAGE',
-              confidence: new Prisma.Decimal(1),
-              evidenceJson: {
-                provider: 'GOOGLE_ADS',
-                matchedBy: 'SHOPIFY_COLLECTION_URL',
-                url: ad.landingPageUrl,
-              },
-              landingUrl: ad.landingPageUrl,
-              providerData: { provider: 'GOOGLE_ADS', deterministic: true },
-              validFrom: now,
-            },
-            update: {
-              confidence: new Prisma.Decimal(1),
-              evidenceJson: {
-                provider: 'GOOGLE_ADS',
-                matchedBy: 'SHOPIFY_COLLECTION_URL',
-                url: ad.landingPageUrl,
-              },
-              landingUrl: ad.landingPageUrl,
-              providerData: { provider: 'GOOGLE_ADS', deterministic: true },
-              validUntil: null,
-            },
+          await writer.upsertCollectionMapping({
+            id: mappingId,
+            adId: ad.id,
+            collectionId: collection.id,
+            landingUrl: ad.landingPageUrl,
+            now,
           });
           if (!protectedAdIds.has(ad.id)) {
-            await tx.advertisingAd.update({
-              where: { id: ad.id },
-              data: {
-                targetScope: 'COLLECTION',
-                targetScopeConfidence: new Prisma.Decimal(1),
-                targetScopeEvidence: {
-                  provider: 'GOOGLE_ADS',
-                  matchedBy: 'LANDING_PAGE',
-                  url: ad.landingPageUrl,
-                },
-              },
-            });
+            await writer.markTargetScope(ad.id, 'COLLECTION', ad.landingPageUrl);
           }
           collectionMappings += 1;
           continue;

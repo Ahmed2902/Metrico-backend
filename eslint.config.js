@@ -18,17 +18,8 @@ export default tseslint.config(
     },
   },
   {
-    // AHM-239: data access belongs in repositories. These service files still import the Prisma
-    // client directly; the list only shrinks. Do not add to it.
+    // AHM-239: data access belongs in repositories. Services never import the Prisma client.
     files: ['src/modules/**/*.service.ts'],
-    ignores: [
-      'src/modules/advertising-store/read/canonical-paid-media.read.service.ts',
-      'src/modules/analytics/commerce/product-detail-support.service.ts',
-      'src/modules/billing/billing.service.ts',
-      'src/modules/commerce/commerce.service.ts',
-      'src/modules/google-ads/mapping/google-ads-mapping.service.ts',
-      'src/modules/intelligence/recommendations/recommendation-lifecycle.service.ts',
-    ],
     rules: {
       'no-restricted-imports': [
         'error',
