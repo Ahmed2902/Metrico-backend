@@ -4,6 +4,8 @@ Source of rules: Stable Rule IDs index in Linear (167 active IDs). Searched `src
 
 **What this is and is not.** A rule ID found in a path is evidence that the code or tests name the rule. It is not proof the rule is correctly or completely implemented, and a rule missing from the search can still be implemented without citing its ID. Classification (Reuse, Extend, Consolidate, New build, Retire) is not assigned: that needs a person to read each rule against its code. Rules with no reference are listed as **Not found at inspected SHA**, not as New build.
 
+> **Update (AHM-168):** every rule now has a status and a target issue in [RULE_CLASSIFICATION.md](RULE_CLASSIFICATION.md). The evidence below is the older pass and is kept as it was.
+
 ## Summary by domain
 
 | Domain | Rules | Code and tests | Code only | Tests only | Docs only | Not found |
