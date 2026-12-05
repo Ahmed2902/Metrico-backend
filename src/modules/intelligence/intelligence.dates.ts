@@ -196,7 +196,7 @@ function dayOfWeek(date: string): number {
   return new Date(Date.UTC(year!, month! - 1, day!)).getUTCDay();
 }
 
-/** Reporting weeks run Sunday through Saturday. Returns the Sunday of the week containing `date`. */
+/** Reporting weeks run Sunday through Saturday (RPT-06, TZ-04). Returns the Sunday of the week containing `date`. */
 export function startOfReportingWeek(date: string): string {
   return addDateDays(date, -dayOfWeek(date));
 }

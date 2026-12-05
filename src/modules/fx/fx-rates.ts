@@ -6,6 +6,11 @@
 
 export const FX_SOURCE = 'frankfurter-v2';
 
+/**
+ * Rate rules: a missing day carries the latest preceding published rate with a visible flag (FX-03),
+ * corrections add a higher version and keep older ones (FX-04), and rates stay full-precision decimal
+ * strings, rounded only for display (FX-05).
+ */
 export type FxQuality = 'FRESH' | 'STALE_CARRIED_FORWARD' | 'UNAVAILABLE';
 
 export interface FxObservation {
