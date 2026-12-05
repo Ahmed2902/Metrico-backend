@@ -3,6 +3,7 @@ import { canonicalPurchaseFacts } from '../../tracking-core/index.js';
 import { verifyCartReceipt } from '../../tracking-core/index.js';
 import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../tracking-core/index.js';
 import { Prisma } from '../../../generated/prisma/client.js';
+import { normaliseRegion } from '../../regions/index.js';
 import { prisma } from '../../../lib/prisma.js';
 import type {
   ShopifyOrderLineItem,
@@ -68,6 +69,9 @@ export class ShopifyOrderRepository {
         update: { ...this.orderData(storeId, order), ...(recoveryEventId ? { recoveryEventId } : {}) },
         select: { id: true },
       });
+
+      // Region only, and only when the sync asked for it: an order synced without the field leaves any earlier region alone.
+      if (order.shippingAddress !== undefined) await this.saveRegion(tx, storeId, savedOrder.id, order.shippingAddress);
 
       // Upgrade existing orders once. A later reconcile never changes frozen facts.
       const facts = canonicalPurchaseFacts(order);
@@ -245,6 +249,26 @@ export class ShopifyOrderRepository {
     });
   }
 
+  private async saveRegion(
+    tx: Prisma.TransactionClient,
+    storeId: string,
+    orderId: string,
+    address: NonNullable<ShopifyImportedOrder['shippingAddress']> | null,
+  ) {
+    const raw = address ?? {};
+    const region = normaliseRegion(raw);
+    const data = {
+      status: region.status,
+      method: region.method,
+      countryCode: region.countryCode,
+      regionKey: region.regionKey,
+      rawProvince: raw.province ?? null,
+      rawProvinceCode: raw.provinceCode ?? null,
+      rawCity: raw.city ?? null,
+    };
+    await tx.orderRegion.upsert({ where: { orderId }, create: { storeId, orderId, ...data }, update: data });
+  }
+
   private orderData(storeId: string, order: ShopifyImportedOrder) {
     const journey = order.customerJourneySummary;
     const evidenceExpiry = new Date(new Date(order.processedAt ?? order.createdAt).getTime() + 30 * 86400_000);
@@ -285,7 +309,7 @@ export class ShopifyOrderRepository {
           utmCampaign: sanitizeAttributionValue(u?.campaign) ?? landing.utmCampaign, utmContent: sanitizeAttributionValue(u?.content) ?? landing.utmContent,
           landingPageUrl: sanitizeStorefrontUrl(v.landingPage), referrerUrl: sanitizeStorefrontUrl(v.referrerUrl) }];
       })) } : {}),
-      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary'].includes(key)))),
+      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary', 'shippingAddress'].includes(key)))),
     };
   }
 
