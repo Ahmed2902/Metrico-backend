@@ -1,5 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
-import { UnifiedAdvertisingRepository } from '../../advertising/unified-advertising.repository.js';
+import { UnifiedAdvertisingRepository } from '../../advertising/read/unified-advertising.repository.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import { metricChanges, percentChange, type MetaMetrics, type ProductMetrics } from '../core/analytics.metrics.js';
 import { AnalyticsRepository } from '../core/analytics.repository.js';

@@ -1,9 +1,9 @@
 import { prisma } from '../../lib/prisma.js';
-import { advertisingAccountScopeService } from '../advertising/advertising-account-scope.service.js';
-import { canonicalPaidMediaReadService } from '../advertising/canonical-paid-media.read.service.js';
-import type { AdvertisingEvidenceProvider, PaidMediaLevel, PaidMediaProviderCapabilities, PaidMediaReadQuery } from '../advertising/advertising.provider.js';
+import { advertisingAccountScopeService } from '../advertising/scope/advertising-account-scope.service.js';
+import { canonicalPaidMediaReadService } from '../advertising/read/canonical-paid-media.read.service.js';
+import type { AdvertisingEvidenceProvider, PaidMediaLevel, PaidMediaProviderCapabilities, PaidMediaReadQuery } from '../advertising/provider/advertising.provider.js';
 import { GoogleAdsRepository } from './google-ads.repository.js';
-import { PROVIDER_METRIC_SUPPORT, supportsMetric } from '../advertising/provider-metric-support.js';
+import { PROVIDER_METRIC_SUPPORT, supportsMetric } from '../advertising/provider/provider-metric-support.js';
 
 function bounded(query: PaidMediaReadQuery = {}) {
   return {

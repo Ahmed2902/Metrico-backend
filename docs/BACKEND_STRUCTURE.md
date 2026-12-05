@@ -41,7 +41,8 @@ raw SQL stays in repositories or `*.queries.ts` next to them.
 | --- | --- | --- |
 | 1 | `src/lib/store-dates.ts` shared helpers, dependency check (report only) | Merged (PR #244) |
 | 2 | `intelligence`: folders `core/`, `rules/`, `metrics/`, `read/`, `recommendations/`, `data-quality/`, `inventory-planning/`, and `index.ts` | Merged (PR #245) |
-| 3 | `analytics`: folders `core/`, `dashboard/`, `advertising-analytics/`, `ad-exposure/`, `commerce/`, `product-ads/`, `collections/`, `creative-retention/`, `product-leaderboard/`, `reports/`, `tiktok-monitor/`, and `index.ts` | This PR |
+| 3 | `analytics`: folders `core/`, `dashboard/`, `advertising-analytics/`, `ad-exposure/`, `commerce/`, `product-ads/`, `collections/`, `creative-retention/`, `product-leaderboard/`, `reports/`, `tiktok-monitor/`, and `index.ts` | Merged (PR #246) |
+| 4a | `advertising`: folders `read/`, `write/`, `projection/`, `paid-entity/`, `scope/`, `provider/`, `reconciliation/`, and `index.ts`. Breaking the advertising/analytics/intelligence cycle is step 4b. | This PR |
 
 Note on `index.ts` while the cycle exists: `src/modules/intelligence/index.ts` lists the public surface,
 but other modules still import the deep paths. Importing the barrel from inside the 10-module cycle makes

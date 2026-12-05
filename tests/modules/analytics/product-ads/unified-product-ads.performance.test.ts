@@ -6,7 +6,7 @@ import {
   runWithRequestPerformanceContext,
   type RequestPerformanceContext,
 } from '../../../../src/observability/request-performance.js';
-import { UnifiedAdvertisingRepository } from '../../../../src/modules/advertising/unified-advertising.repository.js';
+import { UnifiedAdvertisingRepository } from '../../../../src/modules/advertising/read/unified-advertising.repository.js';
 import { CommerceAnalyticsReadRepository } from '../../../../src/modules/analytics/commerce/commerce-analytics.read.repository.js';
 import { UnifiedProductAdsRepository } from '../../../../src/modules/analytics/product-ads/unified-product-ads.repository.js';
 import { UnifiedProductAdsService } from '../../../../src/modules/analytics/product-ads/unified-product-ads.service.js';

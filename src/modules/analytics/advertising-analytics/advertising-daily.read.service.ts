@@ -1,8 +1,8 @@
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
-import { unifiedAdvertisingScopeService } from '../../advertising/unified-advertising-scope.service.js';
-import type { UnifiedAdvertisingDailyQuery } from '../../advertising/unified-advertising.schema.js';
-import type { UnifiedAdvertisingProvider } from '../../advertising/unified-advertising.repository.js';
+import { unifiedAdvertisingScopeService } from '../../advertising/scope/unified-advertising-scope.service.js';
+import type { UnifiedAdvertisingDailyQuery } from '../../advertising/read/unified-advertising.schema.js';
+import type { UnifiedAdvertisingProvider } from '../../advertising/read/unified-advertising.repository.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import { windowResponse } from '../core/analytics.shared.js';
 

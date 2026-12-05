@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { advertisingProviderRegistry } from '../../../src/modules/advertising/advertising.provider.js';
+import { advertisingProviderRegistry } from '../../../src/modules/advertising/provider/advertising.provider.js';
 import { billingAdProviderSchema } from '../../../src/modules/billing/billing.schema.js';
 import { BUSINESS_KNOWLEDGE_CATALOG } from '../../../src/modules/business-knowledge/business-knowledge.catalog.js';
 import { MCP_TOOLS } from '../../../src/modules/mcp/mcp-tools.js';

@@ -3,7 +3,7 @@ import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache
 import {
   advertisingMappingProjectionRepository,
   type AdvertisingMappingProjectionRepository,
-} from '../../advertising/advertising-mapping-projection.repository.js';
+} from '../../advertising/projection/advertising-mapping-projection.repository.js';
 import { integrationService, type IntegrationService } from '../../integrations/integration.service.js';
 import { MetaCollectionMappingRepository } from './meta-collection-mapping.repository.js';
 import { deriveScopeFromMappings, resolveAd, resolveCatalogItem } from './meta-mapping.resolver.js';

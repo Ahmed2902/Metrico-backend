@@ -1,4 +1,4 @@
-import { AdvertisingReadRepository } from '../../advertising/advertising-read.repository.js';
+import { AdvertisingReadRepository } from '../../advertising/read/advertising-read.repository.js';
 
 export type AdvertisingEntityKind = 'CAMPAIGN' | 'ADSET' | 'AD' | 'CREATIVE';
 export type AdvertisingEntityPeriod = 'CURRENT' | 'COMPARISON';

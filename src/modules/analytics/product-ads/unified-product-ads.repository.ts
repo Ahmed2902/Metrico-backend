@@ -4,7 +4,7 @@ import type {
   UnifiedAdvertisingAccountRow,
   UnifiedAdvertisingPeriod,
   UnifiedAdvertisingProvider,
-} from '../../advertising/unified-advertising.repository.js';
+} from '../../advertising/read/unified-advertising.repository.js';
 
 export interface UnifiedProductMappingRow {
   id: string;

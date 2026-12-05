@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AdvertisingProjectionRepository } from '../../../src/modules/advertising/advertising-projection.repository.js';
+import type { AdvertisingProjectionRepository } from '../../../src/modules/advertising/projection/advertising-projection.repository.js';
 import type { MetaAdsRepository } from '../../../src/modules/meta/ads/meta-ads.repository.js';
 import { MetaAdsService } from '../../../src/modules/meta/ads/meta-ads.service.js';
 import type { MetaApiService } from '../../../src/modules/meta/shared/meta-api.service.js';

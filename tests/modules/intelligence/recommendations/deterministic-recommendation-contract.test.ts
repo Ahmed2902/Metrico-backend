@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   unifiedPaidEntitySignals,
   type PaidEntityMetrics,
-} from '../../../../src/modules/advertising/unified-paid-entity.service.js';
+} from '../../../../src/modules/advertising/paid-entity/unified-paid-entity.service.js';
 import type { RecommendationDraft } from '../../../../src/modules/intelligence/intelligence.types.js';
 import {
   publicRecommendation,

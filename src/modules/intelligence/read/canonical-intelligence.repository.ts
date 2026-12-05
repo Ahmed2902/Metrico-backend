@@ -1,4 +1,4 @@
-import { AdvertisingIntelligenceReadRepository } from '../../advertising/advertising-intelligence-read.repository.js';
+import { AdvertisingIntelligenceReadRepository } from '../../advertising/read/advertising-intelligence-read.repository.js';
 import { IntelligenceRepository } from '../core/intelligence.repository.js';
 
 const PURCHASE_ACTION_TYPE = 'offsite_conversion.fb_pixel_purchase';
