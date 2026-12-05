@@ -14,7 +14,7 @@ import {
 } from '../../middleware/rate-limit.middleware.js';
 import { authController } from './auth.controller.js';
 import { authService } from './auth.service.js';
-import { googleCallback, googleRedirect } from './google.oauth.js';
+import { googleCallback, googleRedirect } from './oauth/google.oauth.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
 

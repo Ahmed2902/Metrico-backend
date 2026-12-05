@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AuthEmailDeliveryService } from '../../../src/modules/auth/auth.email-delivery.js';
+import type { AuthEmailDeliveryService } from '../../../src/modules/auth/email/auth.email-delivery.js';
 import type { AuthRepository } from '../../../src/modules/auth/auth.repository.js';
 import { AuthService } from '../../../src/modules/auth/auth.service.js';
 import { hashAuthToken, hashPassword } from '../../../src/modules/auth/auth.utils.js';

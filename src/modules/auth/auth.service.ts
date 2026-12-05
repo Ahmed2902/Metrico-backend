@@ -4,7 +4,7 @@ import type { StoreAccessClaim } from '../../types/auth.js';
 import {
   authEmailDeliveryService,
   type AuthEmailDeliveryService,
-} from './auth.email-delivery.js';
+} from './email/auth.email-delivery.js';
 import { AuthRepository, type AuthTokenKind } from './auth.repository.js';
 import type {
   EmailRequestInput,

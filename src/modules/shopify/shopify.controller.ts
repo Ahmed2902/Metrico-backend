@@ -1,9 +1,9 @@
 import type { Request, Response } from 'express';
-import { shopifyDisconnectService } from './shopify-disconnect.service.js';
+import { shopifyDisconnectService } from './connection/shopify-disconnect.service.js';
 import { shopifyOrderBackfillParamsSchema } from './order/shopify-order.schema.js';
 import { shopifyCallbackSchema, shopifyInstallSchema } from './shopify.schema.js';
-import { shopifySyncQueueService, type ShopifySyncQueueService } from './shopify-sync-queue.service.js';
-import { shopifySyncRunParamsSchema } from './shopify-sync.schema.js';
+import { shopifySyncQueueService, type ShopifySyncQueueService } from './sync/shopify-sync-queue.service.js';
+import { shopifySyncRunParamsSchema } from './sync/shopify-sync.schema.js';
 import { shopifyService, type ShopifyService } from './shopify.service.js';
 import {
   buildShopifySuccessRedirect,

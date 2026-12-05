@@ -1,1 +1,1 @@
-export { escapeHtml, sendEmail } from './auth.email.js';
+export { escapeHtml, sendEmail } from './email/auth.email.js';

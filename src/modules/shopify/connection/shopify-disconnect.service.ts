@@ -1,9 +1,9 @@
-import { AppError } from '../../errors/app-error.js';
-import { invalidateStoreDecisionCaches } from '../../lib/store-decision-cache.js';
-import { prisma } from '../../lib/prisma.js';
-import { ShopifyRepository } from './shopify.repository.js';
-import { ShopifyApiService } from './shared/shopify-api.service.js';
-import { ShopifyAuthService } from './shared/shopify-auth.service.js';
+import { AppError } from '../../../errors/app-error.js';
+import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
+import { prisma } from '../../../lib/prisma.js';
+import { ShopifyRepository } from '../shopify.repository.js';
+import { ShopifyApiService } from '../shared/shopify-api.service.js';
+import { ShopifyAuthService } from '../shared/shopify-auth.service.js';
 
 const APP_UNINSTALL_MUTATION = `
   mutation DisconnectStride {

@@ -8,7 +8,7 @@ import {
   verifyEmailSchema,
 } from './auth.schema.js';
 import { authService, type AuthService } from './auth.service.js';
-import { createDevelopmentAutoSession } from './dev-session.service.js';
+import { createDevelopmentAutoSession } from './dev/dev-session.service.js';
 import {
   clearRefreshCookie,
   REFRESH_COOKIE_NAME,

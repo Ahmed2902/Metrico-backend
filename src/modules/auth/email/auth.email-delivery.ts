@@ -1,8 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { env } from '../../config/env.js';
-import { logger } from '../../lib/logger.js';
+import { env } from '../../../config/env.js';
+import { logger } from '../../../lib/logger.js';
 import { authEmailSender, type AuthEmailSender } from './auth.email.js';
-import { AuthRepository, type AuthTokenKind } from './auth.repository.js';
+import { AuthRepository, type AuthTokenKind } from '../auth.repository.js';
 
 const VERSION = 'v1';
 const ALGORITHM = 'aes-256-gcm';

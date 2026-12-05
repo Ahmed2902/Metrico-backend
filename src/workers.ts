@@ -5,7 +5,7 @@ import { prisma } from './lib/prisma.js';
 import { cleanupExternalPayloads } from './modules/integrations/external-payload.js';
 import { WorkSignals } from './lib/work-signals.js';
 import { advertisingReconciliationService } from './modules/advertising/reconciliation/advertising-reconciliation.service.js';
-import { authEmailDeliveryService } from './modules/auth/auth.email-delivery.js';
+import { authEmailDeliveryService } from './modules/auth/email/auth.email-delivery.js';
 import { billingReconciliationService } from './modules/billing/billing-reconciliation.service.js';
 import { conversionDeliveryService } from './modules/conversion-delivery/delivery/conversion-delivery.service.js';
 import { pixelAttributionService } from './modules/pixel/attribution/pixel-attribution.service.js';
