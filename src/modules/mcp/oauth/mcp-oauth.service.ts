@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { env } from '../../../config/env.js';
+import { isKnownNativeAppRedirect } from './native-app-redirects.js';
 import { AppError } from '../../../errors/app-error.js';
 import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import { mcpOAuthRepository, type McpOAuthRepository } from './mcp-oauth.repository.js';
@@ -561,6 +562,12 @@ export class McpOAuthService {
     }
     const loopback =
       url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+    if (isKnownNativeAppRedirect(url)) {
+      if (url.username || url.password || url.hash) {
+        throw new AppError('Invalid MCP redirect URI', 400, 'MCP_INVALID_REDIRECT_URI');
+      }
+      return;
+    }
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
       throw new AppError(
         'MCP redirect URI must use HTTPS or loopback',

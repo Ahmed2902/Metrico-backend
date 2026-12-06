@@ -32,6 +32,7 @@
     "perf:pool-budget:check": "node scripts/check-db-pool-budget.mjs --self-test",
     "smoke:v1-release": "node scripts/v1-release-smoke.mjs",
     "mcp:catalogue": "UPDATE_MCP_CATALOGUE=1 vitest run tests/modules/mcp/tools/mcp-catalogue.test.ts",
+    "mcp:guides": "UPDATE_MCP_GUIDES=1 vitest run tests/modules/mcp/clients/client-guides.test.ts",
     "smoke:mcp-release": "node scripts/mcp-release-smoke.mjs",
     "shopify:app-store:check": "node scripts/check-shopify-app-store-readiness.mjs",
     "shopify:app-config": "node scripts/shopify-app-config.mjs",
