@@ -15,6 +15,8 @@ import {
   orderParamsSchema,
 } from './cost.schema.js';
 import { costService } from './cost.service.js';
+import { shippingSettingInputSchema } from './shipping.schema.js';
+import { shippingCostService } from './shipping.service.js';
 
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
 
@@ -58,4 +60,19 @@ costRouter.get('/coverage', async (req, res) => {
 costRouter.get('/orders/:orderId', async (req, res) => {
   const { orderId } = orderParamsSchema.parse(req.params);
   res.json(await costService.orderCosts(req.context.storeId!, orderId));
+});
+
+// Shipping cost source of truth (04.2).
+costRouter.get('/shipping/setting', async (req, res) => {
+  res.json(await shippingCostService.getSetting(req.context.storeId!));
+});
+costRouter.put('/shipping/setting', ownerOrAdmin, async (req, res) => {
+  res.json(await shippingCostService.setSetting(req.context.storeId!, req.context.userId ?? null, shippingSettingInputSchema.parse(req.body)));
+});
+costRouter.get('/shipping/summary', async (req, res) => {
+  res.json(await shippingCostService.summary(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
+});
+costRouter.get('/shipping/orders/:orderId', async (req, res) => {
+  const { orderId } = orderParamsSchema.parse(req.params);
+  res.json(await shippingCostService.orderShipping(req.context.storeId!, orderId));
 });

@@ -218,6 +218,7 @@ model Store {
   courierShipments                CourierShipment[]
   cogsOverrides                   CogsOverride[]
   costItems                       CostItem[]
+  shippingCostSettings            ShippingCostSetting[]
   orderRegions                    OrderRegion[]
   courierShipmentEvents           CourierShipmentEvent[]
   courierShipmentLinks            CourierShipmentOrderLink[]
