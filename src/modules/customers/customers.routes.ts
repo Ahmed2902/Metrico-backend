@@ -1,0 +1,15 @@
+import { Router } from 'express';
+
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
+import { customersQuerySchema, customersService } from './customers.service.js';
+
+export const customersRouter = Router({ mergeParams: true });
+customersRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+
+// Customers (05.1, 05.2): new vs returning, repeat rate, cohorts and lifetime value, with a comparison period.
+// Customers are never returned: only counts, rates and amounts.
+customersRouter.get('/', async (req, res) => {
+  res.json(await customersService.read(req.context.storeId!, customersQuerySchema.parse(req.query)));
+});

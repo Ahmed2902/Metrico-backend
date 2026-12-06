@@ -16,6 +16,7 @@ import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-stat
 import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.service.js';
 import { fxService } from './modules/fx/fx.service.js';
 import { moneyFindingSource } from './modules/business-performance/index.js';
+import { customerFindingSource } from './modules/customers/index.js';
 import { findingsService } from './modules/intelligence/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
@@ -27,6 +28,7 @@ import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.se
 // and retention maintenance are the only daily schedules.
 // Money findings read the Money in & out statement, which lives above the intelligence layer, so they plug in here.
 findingsService.registerSource(moneyFindingSource);
+findingsService.registerSource(customerFindingSource);
 
 const workers = new WorkSignals(
   {

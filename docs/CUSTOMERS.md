@@ -1,6 +1,6 @@
-# Customers: new vs returning, cohorts and lifetime value (AHM-187, 05.1)
+# Customers: new vs returning, cohorts and lifetime value (AHM-187, AHM-188)
 
-`CustomersService.read(storeId, query)` returns customer numbers for a store, computed live from orders. The REST route and the MCP tool arrive with AHM-188; this is the data layer they both read.
+`CustomersService.read(storeId, query)` returns customer numbers for a store, computed live from orders. The REST route, the MCP tool and the Advisor findings (AHM-188, below) all read it, so they cannot disagree.
 
 ## What it returns
 
@@ -44,3 +44,37 @@ If Shopify denies the field for a shop (`Access denied for customer field`), the
 - Lifetime value is observed so far, not predicted.
 
 Tests: `tests/modules/customers/` (fixture maths, database service, privacy, redaction, capture, `orderValues`).
+
+## REST API (AHM-188)
+
+`GET /v1/stores/:storeId/customers`. Needs a session, store membership and an active subscription.
+
+| Query | Meaning |
+| --- | --- |
+| `days` | 1 to 365 completed store-local days ending today. Default 30. |
+| `from`, `to` | `YYYY-MM-DD` in the store timezone. Give both or neither. |
+| `compare` | `true` (default) or `false`. The previous period of the same length. |
+
+The response has the sections listed above: `period`, `previous`, `cohorts`, `breakdowns`, `identity`, `courier`, `basis` and `dataQuality`. The frontend should show a "customer identity is not collected yet" state when `identity.state` is `NOT_CAPTURED`, and a notice when it is `PARTIAL`.
+
+## MCP (AHM-188)
+
+`stride_get_customers` (read-only) calls the same service with the same query parsing, so it returns the same numbers as the route.
+
+- `view`: `overview` (default), `cohorts`, or `breakdown` (also needs `breakdown`: `channel` or `firstProduct`).
+- `days`, `from`, `to`, `compare` as for the route.
+
+The `customers` surface of `stride_get_commerce` now returns the same overview as `stride_get_customers`. The older order-classification read (`/analytics/customers`) still exists for the app and is unchanged; it is not what MCP clients see.
+
+## Advisor findings (AHM-188)
+
+Four rules in the Advisor, area `CUSTOMERS`, from the same read over the last 90 days against the 90 before. They run in the daily findings generation and after a sync, registered at worker start-up like the Money findings. A store whose customer identity is `NOT_CAPTURED` raises nothing. Money impact is Unknown for all of them.
+
+| Rule | Fires when | Silent when |
+| --- | --- | --- |
+| `customers_repeat_rate_dropping` | The repeat rate fell by 5 points or more **and** 15% or more against the previous period. | Either period has under 30 customers, or either rate is unknown. |
+| `customers_channel_ltv_better` | A first-order channel's customers have spent 1.5 times or more per customer than the customer-weighted rest. | The group has under 15 customers, its value is not fully known, there is no other group, or it is `Not attributed`. |
+| `customers_product_ltv_better` | The same, by first product. | The same, and `No product`. |
+| `customers_cohort_retaining_worse` | The newest cohort (20 or more customers) retained 20% or more, and 3 points or more, worse than the mean of the three cohorts before it, at the latest month (1 to 3) it has fully lived through. | Fewer than four cohorts of 20 customers, or a month not yet complete. |
+
+Lifetime value in the two LTV rules is observed so far, not predicted, and the draft carries the limitation `LTV_OBSERVED_NOT_PREDICTED`. With a courier connected each draft also carries `COURIER_OUTCOMES_PENDING`.
