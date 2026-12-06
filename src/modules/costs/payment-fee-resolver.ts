@@ -1,0 +1,205 @@
+/**
+ * Payment fees per order (AHM-181, 04.3). Pure: no database, no clock.
+ *
+ * - Shopify Payments: the fee Shopify actually charged (balance transactions), summed as Shopify reports it, including
+ *   fee refunds as negative rows. Source ACTUAL.
+ * - Any other gateway: the merchant's rule for that gateway, percent of the charged amount plus a fixed fee,
+ *   effective on the order date. Source ESTIMATED.
+ * - A Shopify Payments order with no actual fee yet (the payouts scope is not approved, or not synced) falls back to a
+ *   rule for `shopify_payments` if the merchant set one, flagged so Data quality can ask them to approve the scope.
+ * - No rule: Unknown, never zero. No currency conversion.
+ */
+import { activeAt } from './cost-resolver.js';
+
+export const SHOPIFY_PAYMENTS_KEY = 'shopify_payments';
+
+/** `Cash on Delivery (COD)` becomes `cash_on_delivery_cod`: the form rules are keyed by. */
+export const gatewayKeyOf = (name: string): string =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+export type FeeSource = 'ACTUAL' | 'ESTIMATED' | 'UNKNOWN';
+export type FeeUnknownReason = 'NO_RULE' | 'NO_AMOUNT' | 'CURRENCY_MISMATCH' | 'NO_GATEWAY_DATA';
+
+export interface FeeRuleRow {
+  gatewayKey: string;
+  displayName: string;
+  percent: number;
+  fixedAmount: number;
+  currencyCode: string;
+  effectiveFrom: Date;
+  effectiveUntil: Date | null;
+  version: number;
+}
+export interface ActualFeeRow {
+  sourceId: string;
+  feeAmount: number;
+  currencyCode: string;
+  occurredAt: Date;
+}
+export interface GatewayInput {
+  gatewayKey: string;
+  gatewayName: string;
+  /** What this gateway processed, when Shopify said. */
+  amount: number | null;
+}
+export interface PaymentFeeOrderInput {
+  orderId: string;
+  createdAt: Date;
+  currencyCode: string;
+  /** The amount originally charged: the current total plus anything refunded. Null when unknown. */
+  chargedTotal: number | null;
+  gateways: GatewayInput[];
+  actualFees: ActualFeeRow[];
+}
+
+export interface FeeLine {
+  gatewayKey: string;
+  gatewayName: string;
+  source: FeeSource;
+  amount: number | null;
+  currencyCode: string;
+  reason: FeeUnknownReason | null;
+  /** ACTUAL: how many Shopify records the amount sums. ESTIMATED: the rule version used. */
+  basis: { actualRecords?: number; ruleVersion?: number; percent?: number; fixedAmount?: number; base?: number };
+  /** True when Shopify Payments had no actual fee and a rule stood in. */
+  fallbackFromActual: boolean;
+}
+export interface ResolvedPaymentFees {
+  orderId: string;
+  lines: FeeLine[];
+  /** Sum of known lines; null when any line is Unknown or there is no gateway data. */
+  total: number | null;
+  knownSubtotal: number;
+  status: 'KNOWN' | 'INCOMPLETE';
+}
+
+const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
+
+export function ruleAt(rules: FeeRuleRow[], key: string, at: Date): FeeRuleRow | null {
+  let best: FeeRuleRow | null = null;
+  for (const rule of rules) {
+    if (rule.gatewayKey !== key || !activeAt(rule, at)) continue;
+    if (!best || rule.effectiveFrom.getTime() > best.effectiveFrom.getTime()) best = rule;
+  }
+  return best;
+}
+
+export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeRuleRow[]): ResolvedPaymentFees {
+  const lines: FeeLine[] = [];
+  const unknown = (g: { gatewayKey: string; gatewayName: string }, reason: FeeUnknownReason, fallback = false): FeeLine => ({
+    gatewayKey: g.gatewayKey,
+    gatewayName: g.gatewayName,
+    source: 'UNKNOWN',
+    amount: null,
+    currencyCode: order.currencyCode,
+    reason,
+    basis: {},
+    fallbackFromActual: fallback,
+  });
+
+  const hasActual = order.actualFees.length > 0;
+  const gateways = [...order.gateways];
+  if (hasActual && !gateways.some((g) => g.gatewayKey === SHOPIFY_PAYMENTS_KEY))
+    gateways.unshift({ gatewayKey: SHOPIFY_PAYMENTS_KEY, gatewayName: 'Shopify Payments', amount: null });
+
+  if (gateways.length === 0) {
+    return { orderId: order.orderId, lines: [unknown({ gatewayKey: '', gatewayName: '' }, 'NO_GATEWAY_DATA')], total: null, knownSubtotal: 0, status: 'INCOMPLETE' };
+  }
+
+  for (const g of gateways) {
+    if (g.gatewayKey === SHOPIFY_PAYMENTS_KEY && hasActual) {
+      const currencies = new Set(order.actualFees.map((f) => f.currencyCode));
+      if (currencies.size > 1 || !currencies.has(order.currencyCode)) {
+        lines.push(unknown(g, 'CURRENCY_MISMATCH'));
+        continue;
+      }
+      lines.push({
+        gatewayKey: g.gatewayKey,
+        gatewayName: g.gatewayName,
+        source: 'ACTUAL',
+        amount: round(order.actualFees.reduce((sum, f) => sum + f.feeAmount, 0)),
+        currencyCode: order.currencyCode,
+        reason: null,
+        basis: { actualRecords: order.actualFees.length },
+        fallbackFromActual: false,
+      });
+      continue;
+    }
+
+    const fallback = g.gatewayKey === SHOPIFY_PAYMENTS_KEY;
+    const rule = ruleAt(rules, g.gatewayKey, order.createdAt);
+    if (!rule) {
+      lines.push(unknown(g, 'NO_RULE', fallback));
+      continue;
+    }
+    if (rule.currencyCode !== order.currencyCode) {
+      lines.push(unknown(g, 'CURRENCY_MISMATCH', fallback));
+      continue;
+    }
+    // One gateway carries the whole charge; with several, the split is only used when Shopify gave amounts.
+    const base = g.amount ?? (gateways.length === 1 ? order.chargedTotal : null);
+    if (base === null) {
+      lines.push(unknown(g, 'NO_AMOUNT', fallback));
+      continue;
+    }
+    lines.push({
+      gatewayKey: g.gatewayKey,
+      gatewayName: g.gatewayName,
+      source: 'ESTIMATED',
+      amount: round((base * rule.percent) / 100 + rule.fixedAmount),
+      currencyCode: order.currencyCode,
+      reason: null,
+      basis: { ruleVersion: rule.version, percent: rule.percent, fixedAmount: rule.fixedAmount, base },
+      fallbackFromActual: fallback,
+    });
+  }
+
+  const known = lines.filter((l) => l.amount !== null);
+  const knownSubtotal = round(known.reduce((sum, l) => sum + (l.amount ?? 0), 0));
+  const complete = known.length === lines.length;
+  return { orderId: order.orderId, lines, total: complete ? knownSubtotal : null, knownSubtotal, status: complete ? 'KNOWN' : 'INCOMPLETE' };
+}
+
+/** Totals over many orders. Unknown orders are counted by gateway, never added as zero. */
+export function summarisePaymentFees(orders: ResolvedPaymentFees[]) {
+  let actual = 0;
+  let estimated = 0;
+  let knownOrders = 0;
+  let fallbackOrders = 0;
+  const unknownByGateway = new Map<string, { gatewayKey: string; gatewayName: string; orders: number; reason: FeeUnknownReason }>();
+  let noGatewayData = 0;
+  for (const order of orders) {
+    if (order.status === 'KNOWN') knownOrders += 1;
+    let fellBack = false;
+    for (const line of order.lines) {
+      if (line.source === 'ACTUAL') actual += line.amount ?? 0;
+      else if (line.source === 'ESTIMATED') estimated += line.amount ?? 0;
+      else if (line.reason === 'NO_GATEWAY_DATA') noGatewayData += 1;
+      else {
+        const key = `${line.gatewayKey}|${line.reason}`;
+        const entry = unknownByGateway.get(key) ?? { gatewayKey: line.gatewayKey, gatewayName: line.gatewayName, orders: 0, reason: line.reason! };
+        entry.orders += 1;
+        unknownByGateway.set(key, entry);
+      }
+      if (line.fallbackFromActual) fellBack = true;
+    }
+    if (fellBack) fallbackOrders += 1;
+  }
+  return {
+    orders: orders.length,
+    knownOrders,
+    unknownOrders: orders.length - knownOrders,
+    actual: round(actual),
+    estimated: round(estimated),
+    knownSubtotal: round(actual + estimated),
+    /** Null when any order's fee is unknown: the total would understate. Use knownSubtotal with the counts. */
+    total: knownOrders === orders.length ? round(actual + estimated) : null,
+    fallbackOrders,
+    noGatewayData,
+    unknownByGateway: [...unknownByGateway.values()].sort((a, b) => b.orders - a.orders),
+  };
+}

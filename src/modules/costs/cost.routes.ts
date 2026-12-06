@@ -16,6 +16,8 @@ import {
 } from './cost.schema.js';
 import { costService } from './cost.service.js';
 import { inspectionInputSchema, orderIdParamsSchema, returnCostInputSchema } from './returns.schema.js';
+import { feeRuleEndSchema, feeRuleInputSchema, gatewayKeyParamsSchema } from './payment-fee.schema.js';
+import { paymentFeeService } from './payment-fee.service.js';
 import { returnsService } from './returns.service.js';
 import { shippingSettingInputSchema } from './shipping.schema.js';
 import { shippingCostService } from './shipping.service.js';
@@ -93,4 +95,30 @@ costRouter.get('/shipping/summary', async (req, res) => {
 costRouter.get('/shipping/orders/:orderId', async (req, res) => {
   const { orderId } = orderParamsSchema.parse(req.params);
   res.json(await shippingCostService.orderShipping(req.context.storeId!, orderId));
+});
+
+// Payment fees (04.3). Actual Shopify Payments fees and merchant rules for other gateways.
+costRouter.get('/payment-fees/rules', async (req, res) => {
+  res.json({ rules: await paymentFeeService.listRules(req.context.storeId!) });
+});
+costRouter.put('/payment-fees/rules', ownerOrAdmin, async (req, res) => {
+  res.json(await paymentFeeService.setRule(req.context.storeId!, req.context.userId ?? null, feeRuleInputSchema.parse(req.body)));
+});
+costRouter.get('/payment-fees/rules/:gatewayKey/history', async (req, res) => {
+  const { gatewayKey } = gatewayKeyParamsSchema.parse(req.params);
+  res.json({ versions: await paymentFeeService.ruleHistory(req.context.storeId!, gatewayKey) });
+});
+costRouter.post('/payment-fees/rules/:gatewayKey/end', ownerOrAdmin, async (req, res) => {
+  const { gatewayKey } = gatewayKeyParamsSchema.parse(req.params);
+  res.json(await paymentFeeService.endRule(req.context.storeId!, gatewayKey, feeRuleEndSchema.parse(req.body ?? {}).effectiveUntil));
+});
+costRouter.get('/payment-fees/gateways', async (req, res) => {
+  res.json(await paymentFeeService.gateways(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
+});
+costRouter.get('/payment-fees/summary', async (req, res) => {
+  res.json(await paymentFeeService.summary(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
+});
+costRouter.get('/payment-fees/orders/:orderId', async (req, res) => {
+  const { orderId } = orderParamsSchema.parse(req.params);
+  res.json(await paymentFeeService.orderFees(req.context.storeId!, orderId));
 });
