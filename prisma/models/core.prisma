@@ -217,6 +217,8 @@ model Store {
   courierConnections              CourierConnection[]
   courierShipments                CourierShipment[]
   courierShipmentEvents           CourierShipmentEvent[]
+  businessBrainSections           BusinessBrainSection[]
+  businessBrainHistory            BusinessBrainHistory[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]

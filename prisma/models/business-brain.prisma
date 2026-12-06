@@ -1,0 +1,46 @@
+/// Business Brain context (AHM-174, 03.1): what the merchant knows about their business, shared by the app and connected AI.
+/// One row per store and section; every change also writes an immutable history row (who, when, previous value).
+
+enum BusinessBrainSectionKey {
+  BRAND_VOICE
+  GOALS
+  RULES
+  NOTES
+  SEASONALITY
+  COMPETITORS
+  AD_POLICY
+  PERSONAS
+  PRODUCT_FACTS
+}
+
+model BusinessBrainSection {
+  id              String                  @id @default(uuid()) @db.Uuid
+  storeId         String                  @db.Uuid
+  section         BusinessBrainSectionKey
+  value           Json
+  /// Starts at 1 and goes up by one on every change. 0 means never written.
+  version         Int
+  updatedByUserId String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, section])
+}
+
+model BusinessBrainHistory {
+  id              String                  @id @default(uuid()) @db.Uuid
+  storeId         String                  @db.Uuid
+  section         BusinessBrainSectionKey
+  version         Int
+  value           Json
+  previousValue   Json?
+  changedByUserId String?
+  changedAt       DateTime                @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, section, version])
+  @@index([storeId, changedAt])
+}
