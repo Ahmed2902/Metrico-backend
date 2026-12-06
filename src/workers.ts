@@ -15,6 +15,7 @@ import { pixelService } from './modules/pixel/pixel.service.js';
 import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.service.js';
 import { fxService } from './modules/fx/fx.service.js';
+import { findingsService } from './modules/intelligence/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
@@ -67,6 +68,8 @@ const workers = new WorkSignals(
       if (result.failed) throw new Error('Storefront rollup needs retry');
       return result.hasMore || result.storesRolled >= 10 || repaired >= 10;
     },
+    // Advisor findings: each store's next 03:00 store-local, or a debounced request after a sync.
+    findings: async () => (await findingsService.processDue(2)).claimed > 0,
     // Rates are global, so the earliest store-local 03:00 triggers the refresh (idempotent).
     fxRefresh: async () => {
       await fxService.refresh();
@@ -86,7 +89,7 @@ const workers = new WorkSignals(
       logger.debug('Completed daily retention maintenance');
     },
   },
-  ['billing', 'reconciliation', 'advertising', 'retention'],
+  ['billing', 'reconciliation', 'advertising', 'retention', 'findings'],
 );
 
 export function startWorkers(): void {

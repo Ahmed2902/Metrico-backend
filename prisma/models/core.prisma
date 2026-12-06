@@ -248,5 +248,7 @@ model Store {
   storefrontMetaTargetEvidence    StorefrontMetaTargetEvidenceDaily[]
   storefrontAttributionRollup     StorefrontAttributionRollupState?
   recommendationLifecycles        RecommendationLifecycle[]
+  findings                        Finding[]
+  findingGeneration               FindingGeneration?
 }
 
