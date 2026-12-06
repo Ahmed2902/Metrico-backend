@@ -35,7 +35,7 @@ export class BrainService {
         return [section, { slug: SECTION_SLUGS[section], value: row?.value ?? emptyValue[section], version: row?.version ?? 0, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null }];
       }),
     );
-    return { currencyCode: store.currencyCode, sections, limits: LIMITS };
+    return { currencyCode: store.currencyCode, timeZone: store.ianaTimezone, sections, limits: LIMITS };
   }
 
   async update(storeId: string, userId: string | null, section: BrainSection, rawValue: unknown, expectedVersion?: number) {
