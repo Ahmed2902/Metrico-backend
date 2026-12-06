@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { courierHealthService } from './courier-health.service.js';
 import { shipmentLinkService } from './shipment-link.service.js';
 
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
@@ -15,6 +16,9 @@ const idParam = z.object({ shipmentId: z.string().uuid() });
 export const shipmentRouter = Router({ mergeParams: true });
 shipmentRouter.use(requireAuth, requireStoreMembership);
 
+shipmentRouter.get('/health', async (req, res) => {
+  res.json(await courierHealthService.read(req.context.storeId!));
+});
 shipmentRouter.get('/unmatched', async (req, res) => {
   const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().uuid().optional() }).parse(req.query);
   res.json(await shipmentLinkService.unmatched(req.context.storeId!, query.limit, query.cursor));
