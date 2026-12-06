@@ -392,8 +392,16 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       },
     });
 
+    // Fixed costs and one-off expenses (AHM-182) hold restrictive store FKs and must go with the store.
+    await prisma.fixedCost.create({
+      data: { storeId: store.id, costKey: randomUUID(), version: 1, name: 'Rent', category: 'OPERATIONS', amount: 100, currencyCode: 'USD', startMonth: '2026-01' },
+    });
+    await prisma.oneOffExpense.create({ data: { storeId: store.id, name: 'Shoot', category: 'MARKETING', amount: 50, currencyCode: 'USD', expenseDate: '2026-01-15' } });
+
     expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
 
+    expect(await prisma.fixedCost.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.oneOffExpense.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.advertisingProductMapping.findUnique({ where: { id: canonicalProductMapping.id } })).toBeNull();
     expect(await prisma.advertisingCollectionMapping.findUnique({ where: { id: canonicalCollectionMapping.id } })).toBeNull();
     expect(await prisma.advertisingAd.findUnique({ where: { id: canonicalAd.id } })).toBeNull();
