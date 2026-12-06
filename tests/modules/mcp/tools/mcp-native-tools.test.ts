@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../../src/errors/app-error.js';
+import { dataQualityService } from '../../../../src/modules/data-quality/index.js';
 import { deliveryService } from '../../../../src/modules/delivery/index.js';
 import { MCP_TOOLS, McpToolExecutor } from '../../../../src/modules/mcp/tools/mcp-tools.js';
 
@@ -313,6 +314,19 @@ describe('Metrico MCP tools', () => {
     const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_delivery');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     overview.mockRestore();
+  });
+
+  it('reads data quality for the authenticated store only, read-only, default 30 days', async () => {
+    const read = vi.spyOn(dataQualityService, 'read').mockResolvedValue({ overallScore: 100, items: [] } as never);
+    const executor = new McpToolExecutor(reads() as never, billing() as never);
+    expect(await executor.call(storeId, 'stride_get_data_quality', {})).toMatchObject({ overallScore: 100 });
+    expect(read).toHaveBeenCalledWith(storeId, 30);
+    await executor.call(storeId, 'stride_get_data_quality', { days: 7 });
+    expect(read).toHaveBeenLastCalledWith(storeId, 7);
+    await expect(executor.call(storeId, 'stride_get_data_quality', { storeId: 'other' })).rejects.toThrow();
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_data_quality');
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    read.mockRestore();
   });
 
   it('reads decision settings without exposing a write surface', async () => {
