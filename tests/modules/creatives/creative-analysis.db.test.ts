@@ -90,7 +90,7 @@ describeDatabase('Creative analysis with a real database (AHM-242)', () => {
     const res = await new CreativesService(undefined, scopeOf(s.accounts), () => NOW).analysis(s.storeId, query());
     expect(res.items.find((i) => i.adId === s.small.id)).toBeUndefined();
     const g = res.items.find((i) => i.adId === s.google.id)!;
-    expect(g.video).toMatchObject({ state: 'NO_VIDEO_DATA', definitions: null });
+    expect(g.video).toMatchObject({ state: 'NO_VIDEO_DATA', retentionBase: 'IMPRESSIONS' });
     expect(g.results.purchases).toBeNull();
     expect(g.results.roas).toBeNull();
     expect(g.funnel.find((f) => f.key === 'addToCart')!.count).toBeNull();

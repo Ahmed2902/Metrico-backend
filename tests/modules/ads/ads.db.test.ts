@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { AdsRepository } from '../../../src/modules/ads/ads.repository.js';
 import { AdsService } from '../../../src/modules/ads/ads.service.js';
+import { UnifiedPaidEntityService } from '../../../src/modules/advertising/paid-entity/paid-entity.service.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const storeIds: string[] = [];
@@ -35,6 +36,10 @@ async function setup() {
 
 afterEach(async () => {
   for (const storeId of storeIds.splice(0)) {
+    await prisma.advertisingDailyMetric.deleteMany({ where: { account: { storeId } } });
+    await prisma.advertisingGroup.deleteMany({ where: { account: { storeId } } });
+    await prisma.advertisingCampaign.deleteMany({ where: { account: { storeId } } });
+    await prisma.advertisingAccount.deleteMany({ where: { storeId } });
     await prisma.courierShipment.deleteMany({ where: { storeId } });
     await prisma.courierConnection.deleteMany({ where: { storeId } });
     await prisma.orderRegion.deleteMany({ where: { storeId } });
@@ -134,5 +139,47 @@ describeDatabase('Ads reads with a real database (AHM-194)', () => {
     const res = await service.overview(s.storeId, { from: '2026-03-01', to: '2026-03-20', days: 30 });
     expect(res.state).toBe('NO_AD_ACCOUNT');
     expect(res.channels.map((c) => c.displayLabel)).toEqual(['Meta', 'TikTok', 'Google Ads (Beta)']);
+  });
+
+  it('reads Google daily trend, campaign types, ad groups and asset groups with a real database (AHM-243)', async () => {
+    const s = await setup();
+    const unique = randomUUID();
+    const google = await prisma.advertisingAccount.create({ data: { storeId: s.storeId, provider: 'GOOGLE_ADS', providerEntityId: `cus-${unique}`, name: 'Google', currency: 'EGP' } });
+    const camp = (type: string, key: string) => prisma.advertisingCampaign.create({ data: { accountId: google.id, providerEntityId: `camp-${key}-${unique}`, name: `Camp ${key}`, campaignType: type } });
+    const search = await camp('SEARCH', 's');
+    const pmax = await camp('PERFORMANCE_MAX', 'p');
+    const adGroup = await prisma.advertisingGroup.create({ data: { accountId: google.id, campaignId: search.id, providerEntityId: `ag-${unique}`, kind: 'AD_GROUP', name: 'Ad group 1' } });
+    const assetGroup = await prisma.advertisingGroup.create({ data: { accountId: google.id, campaignId: pmax.id, providerEntityId: `asg-${unique}`, kind: 'ASSET_GROUP', name: 'Asset group 1' } });
+    const m = (over: Record<string, unknown>) =>
+      prisma.advertisingDailyMetric.create({ data: { metricKey: `m-${randomUUID()}`, accountId: google.id, date: new Date('2026-03-10T00:00:00.000Z'), currency: 'EGP', spend: 0, impressions: 0, clicks: 0, ...over } as never });
+    await m({ level: 'ACCOUNT', spend: 100, impressions: 5000, clicks: 100, conversions: 5, conversionValue: 900 });
+    await m({ level: 'ACCOUNT', date: new Date('2026-03-11T00:00:00.000Z'), spend: 40, impressions: 2000, clicks: 30 });
+    await m({ level: 'CAMPAIGN', campaignId: search.id, spend: 60, impressions: 3000, clicks: 70, conversions: 3, conversionValue: 500 });
+    await m({ level: 'CAMPAIGN', campaignId: pmax.id, spend: 40, impressions: 2000, clicks: 30, conversions: 2, conversionValue: 400 });
+    await m({ level: 'GROUP', campaignId: search.id, groupId: adGroup.id, spend: 60, impressions: 3000, clicks: 70, conversions: 3, conversionValue: 500 });
+    await m({ level: 'ASSET_GROUP', campaignId: pmax.id, groupId: assetGroup.id, spend: 40, impressions: 2000, clicks: 30, conversions: 2, conversionValue: 400 });
+
+    const account = { id: google.id, provider: 'GOOGLE_ADS', providerEntityId: google.providerEntityId, name: 'Google', currency: 'EGP' };
+    const scope = { resolve: async () => ({ accounts: [account] }) } as never;
+    const service = new AdsService(undefined, undefined, new UnifiedPaidEntityService(scope), scope, () => NOW);
+
+    const trend = await service.trend(s.storeId, { from: '2026-03-09', to: '2026-03-12', days: 30, provider: 'ALL' });
+    const channel = trend.channels[0]!;
+    expect(channel.displayLabel).toBe('Google Ads (Beta)');
+    expect(channel.totals).toMatchObject({ spend: 140, impressions: 7000, clicks: 130, conversions: 5, conversionValue: 900 });
+    expect(channel.days.map((d) => [d.date, d.hasData])).toEqual([['2026-03-09', false], ['2026-03-10', true], ['2026-03-11', true], ['2026-03-12', false]]);
+    // 11 March reported no conversions at all: null, not 0.
+    expect(channel.days[2]).toMatchObject({ spend: 40, conversions: null, roas: null });
+    expect(trend.googleCampaignTypes!.items.map((i) => [i.campaignType, i.spend, i.conversions])).toEqual([['SEARCH', 60, 3], ['PERFORMANCE_MAX', 40, 2]]);
+
+    const groups = await service.entityList(s.storeId, 'GROUP', { provider: 'GOOGLE_ADS', days: 30, from: '2026-03-01', to: '2026-03-20', page: 1, limit: 25 });
+    const byName = Object.fromEntries(groups.items.map((i) => [i.entity.name, i]));
+    expect(byName['Ad group 1']!.entity.metadata.groupKind).toBe('AD_GROUP');
+    expect(byName['Asset group 1']!.entity.metadata.groupKind).toBe('ASSET_GROUP');
+    expect(byName['Asset group 1']!.current).toMatchObject({ spend: 40, providerConversions: 2 });
+    expect(byName['Ad group 1']!.channel.displayLabel).toBe('Google Ads (Beta)');
+    const one = await service.entityList(s.storeId, 'GROUP', { provider: 'ALL', days: 30, page: 1, limit: 25 }, adGroup.id);
+    expect(one.items).toHaveLength(1);
+    await expect(service.entityList(s.storeId, 'GROUP', { provider: 'ALL', days: 30, page: 1, limit: 25 }, randomUUID())).rejects.toMatchObject({ code: 'ADS_ENTITY_NOT_FOUND' });
   });
 });

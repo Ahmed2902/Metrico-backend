@@ -150,8 +150,14 @@ function dayFacts(provider: AnalysisProvider, row: AdDayRow) {
       avgWatch: null,
     };
   }
-  // Google Ads: this sync stores no video, landing or cart fields for an ad.
-  return { linkClicks: null, landingPageViews: null, addToCart: null, initiateCheckout: null, plays: null, hookViews: null, holdViews: null, p25: null, p50: null, p75: null, p95: null, p100: null, avgWatch: null };
+  // Google Ads: no landing or cart fields. Video is views and watch quartiles per impression, stored by the sync as
+  // `providerMetrics.video`. A quartile rate is turned into an implied count of impressions so days add up.
+  const g = (pm.video && typeof pm.video === 'object' ? pm.video : {}) as Record<string, unknown>;
+  const implied = (rate: unknown) => {
+    const r = number(rate);
+    return r === null || row.impressions <= 0 ? null : r * row.impressions;
+  };
+  return { linkClicks: null, landingPageViews: null, addToCart: null, initiateCheckout: null, plays: metricTotal(g.views), hookViews: null, holdViews: null, p25: implied(g.p25Rate), p50: implied(g.p50Rate), p75: implied(g.p75Rate), p95: null, p100: implied(g.p100Rate), avgWatch: null };
 }
 
 export function aggregateAdFacts(provider: AnalysisProvider, rows: AdDayRow[]): AdFacts {
@@ -210,10 +216,18 @@ const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 
 const ratio = (part: number | null, whole: number | null) => (part === null || whole === null || whole <= 0 ? null : round(part / whole));
 const per = (spend: number, count: number | null) => (count === null || count <= 0 || spend <= 0 ? null : round(spend / count, 2));
 
-export const VIDEO_DEFINITIONS: Record<AnalysisProvider, { hook: string; hold: string; hookSeconds: number | null; holdLabel: string } | null> = {
-  META: { hook: '3-second video plays divided by impressions', hold: 'ThruPlays (15 seconds, or the whole video if shorter) divided by 3-second video plays', hookSeconds: 3, holdLabel: 'ThruPlays' },
-  TIKTOK: { hook: '2-second video views divided by impressions', hold: '6-second video views divided by 2-second video views', hookSeconds: 2, holdLabel: '6-second views' },
-  GOOGLE_ADS: null,
+export const VIDEO_DEFINITIONS: Record<AnalysisProvider, { hook: string | null; hold: string | null; hookSeconds: number | null; holdLabel: string | null; retentionBase: 'PLAYS' | 'IMPRESSIONS'; views?: string; retention?: string }> = {
+  META: { hook: '3-second video plays divided by impressions', hold: 'ThruPlays (15 seconds, or the whole video if shorter) divided by 3-second video plays', hookSeconds: 3, holdLabel: 'ThruPlays', retentionBase: 'PLAYS' },
+  TIKTOK: { hook: '2-second video views divided by impressions', hold: '6-second video views divided by 2-second video views', hookSeconds: 2, holdLabel: '6-second views', retentionBase: 'PLAYS' },
+  GOOGLE_ADS: {
+    hook: null,
+    hold: null,
+    hookSeconds: null,
+    holdLabel: null,
+    retentionBase: 'IMPRESSIONS',
+    views: 'Video views as Google counts them (30 seconds, or the whole video if shorter, or an interaction), divided by impressions is the view rate',
+    retention: 'Share of impressions where the viewer watched 25, 50, 75 and 100 percent (Google reports this per impression, not per view)',
+  },
 };
 
 export type RetentionStage = 'START_TO_25' | 'P25_TO_50' | 'P50_TO_75' | 'P75_TO_95' | 'P95_TO_100';
@@ -222,8 +236,13 @@ export interface VideoAnalysis {
   state: 'KNOWN' | 'INSUFFICIENT_SAMPLE' | 'NO_VIDEO_DATA';
   /** Why a number is Unknown, in words. Null when nothing is missing. */
   reason: string | null;
-  definitions: { hook: string; hold: string } | null;
+  definitions: { hook: string | null; hold: string | null; views: string | null; retention: string | null } | null;
+  /** What the retention shares are measured against: plays (Meta, TikTok) or impressions (Google Ads). */
+  retentionBase: 'PLAYS' | 'IMPRESSIONS' | null;
+  /** Plays for Meta and TikTok; video views for Google Ads. */
   plays: number | null;
+  /** Google Ads only: video views divided by impressions. Null where the platform reports a hook rate instead. */
+  viewRate: number | null;
   hook: { seconds: number | null; views: number | null; rate: number | null; costPerView: number | null };
   hold: { label: string | null; views: number | null; rate: number | null; costPerView: number | null };
   averageWatchSeconds: number | null;
@@ -236,38 +255,43 @@ export interface VideoAnalysis {
 function videoAnalysis(provider: AnalysisProvider, f: AdFacts): VideoAnalysis {
   const defs = VIDEO_DEFINITIONS[provider];
   const v = f.video;
-  const base = { definitions: defs ? { hook: defs.hook, hold: defs.hold } : null };
+  const base = { definitions: { hook: defs.hook, hold: defs.hold, views: defs.views ?? null, retention: defs.retention ?? (defs.retentionBase === 'PLAYS' ? 'Share of plays that reached each point of the video' : null) }, retentionBase: defs.retentionBase };
   const empty = (state: VideoAnalysis['state'], reason: string): VideoAnalysis => ({
-    state, reason, ...base, plays: v.plays,
-    hook: { seconds: defs?.hookSeconds ?? null, views: v.hookViews, rate: null, costPerView: null },
-    hold: { label: defs?.holdLabel ?? null, views: v.holdViews, rate: null, costPerView: null },
+    state, reason, ...base, plays: v.plays, viewRate: null,
+    hook: { seconds: defs.hookSeconds, views: v.hookViews, rate: null, costPerView: null },
+    hold: { label: defs.holdLabel, views: v.holdViews, rate: null, costPerView: null },
     averageWatchSeconds: null, retention: { p25: null, p50: null, p75: null, p95: null, p100: null }, completionRate: null, largestDrop: null,
   });
-  if (!defs) return empty('NO_VIDEO_DATA', 'Metrico does not read video metrics for this platform’s ads yet.');
-  if (v.plays === null && v.hookViews === null) return empty('NO_VIDEO_DATA', 'The platform reported no video metrics for this ad in the period.');
+  if (v.plays === null && v.hookViews === null && v.p25 === null && v.p100 === null) return empty('NO_VIDEO_DATA', 'The platform reported no video metrics for this ad in the period.');
   if ((v.plays ?? 0) < MIN_VIDEO_PLAYS) return empty('INSUFFICIENT_SAMPLE', `Fewer than ${MIN_VIDEO_PLAYS} plays in the period, so the rates would be noise.`);
 
-  const plays = v.plays!;
+  const byImpressions = defs.retentionBase === 'IMPRESSIONS';
+  // Meta and TikTok measure watch points against plays; Google measures them against impressions.
+  const base0 = byImpressions ? f.impressions : v.plays;
   const points: Array<[RetentionStage, number | null, number | null]> = [
-    ['START_TO_25', plays, v.p25], ['P25_TO_50', v.p25, v.p50], ['P50_TO_75', v.p50, v.p75], ['P75_TO_95', v.p75, v.p95], ['P95_TO_100', v.p95, v.p100],
+    ['START_TO_25', base0, v.p25], ['P25_TO_50', v.p25, v.p50], ['P50_TO_75', v.p50, v.p75], ['P75_TO_95', v.p75, v.p95], ['P95_TO_100', v.p95, v.p100],
   ];
   let largestDrop: VideoAnalysis['largestDrop'] = null;
   for (const [stage, from, to] of points) {
+    // Against impressions the first step is mostly people who scrolled past, so it is not called a drop-off.
+    if (byImpressions && stage === 'START_TO_25') continue;
     if (from === null || to === null || from <= 0) continue;
     const drop = round(1 - to / from);
     if (largestDrop === null || drop > largestDrop.rate) largestDrop = { stage, rate: drop };
   }
   const w = v.avgWatchSecondsWeighted;
+  const googleReason = 'Google Ads does not report a 3-second view count, so hook rate and hold rate are Unknown. View rate and watch quartiles are shown instead.';
   return {
     state: 'KNOWN',
-    reason: v.hookViews === null ? `The platform reported no ${defs.hookSeconds}-second view count for this ad, so hook and hold are Unknown.` : null,
+    reason: byImpressions ? googleReason : v.hookViews === null ? `The platform reported no ${defs.hookSeconds}-second view count for this ad, so hook and hold are Unknown.` : null,
     ...base,
-    plays,
+    plays: v.plays,
+    viewRate: byImpressions && f.impressions >= MIN_IMPRESSIONS_FOR_RATES ? ratio(v.plays, f.impressions) : null,
     hook: { seconds: defs.hookSeconds, views: v.hookViews, rate: f.impressions >= MIN_IMPRESSIONS_FOR_RATES ? ratio(v.hookViews, f.impressions) : null, costPerView: per(f.spend, v.hookViews) },
     hold: { label: defs.holdLabel, views: v.holdViews, rate: ratio(v.holdViews, v.hookViews), costPerView: per(f.spend, v.holdViews) },
     averageWatchSeconds: w && w.plays > 0 ? round(w.seconds / w.plays, 1) : null,
-    retention: { p25: ratio(v.p25, plays), p50: ratio(v.p50, plays), p75: ratio(v.p75, plays), p95: ratio(v.p95, plays), p100: ratio(v.p100, plays) },
-    completionRate: ratio(v.p100, plays),
+    retention: { p25: ratio(v.p25, base0), p50: ratio(v.p50, base0), p75: ratio(v.p75, base0), p95: ratio(v.p95, base0), p100: ratio(v.p100, base0) },
+    completionRate: ratio(v.p100, base0),
     largestDrop,
   };
 }
