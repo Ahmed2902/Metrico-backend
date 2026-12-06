@@ -26,7 +26,7 @@ const CURRENCY_LEAVES = new Set([
 const COUNT_LEAVES = new Set([
   'impressions', 'reach', 'clicks', 'purchases', 'units', 'orders', 'newOrders', 'returningOrders', 'unknownCustomerOrders',
   'sessions', 'lines', 'linesWithCost', 'feeLines', 'feeLinesKnown', 'productViewSessions', 'addToCartSessions', 'cartViewSessions', 'checkoutStartSessions', 'checkoutCompletedSessions',
-  'linkedPurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth',
+  'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth',
 ]);
 
 function humanise(path: string): string {
