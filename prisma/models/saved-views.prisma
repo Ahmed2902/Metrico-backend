@@ -1,0 +1,28 @@
+/// Saved views (AHM-216, 09.2): a screen's filters under a name, for one person or the whole team. `params` is the
+/// screen's URL query as an object (area, date range, comparison, breakdowns), so opening a view is the same as
+/// opening the screen with that query. Nothing about customers is stored here.
+
+enum SavedViewVisibility {
+  PERSONAL
+  TEAM
+}
+
+model SavedView {
+  id          String              @id @default(uuid()) @db.Uuid
+  storeId     String              @db.Uuid
+  /// The person who made it. A personal view is visible to this person only.
+  ownerUserId String              @db.Uuid
+  name        String
+  /// Which screen it belongs to, for example ADS, PRODUCTS, MONEY (validated by the API).
+  area        String
+  visibility  SavedViewVisibility
+  params      Json
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  owner User  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, area, visibility])
+  @@index([ownerUserId, storeId])
+}

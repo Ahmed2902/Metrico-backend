@@ -62,6 +62,7 @@ model User {
   sessions          RefreshSession[]
   authTokens        AuthToken[]
   emailDeliveries   AuthEmailDelivery[]
+  savedViews        SavedView[]
 
   @@index([createdAt])
 }
@@ -256,5 +257,6 @@ model Store {
   storefrontAttributionRollup     StorefrontAttributionRollupState?
   recommendationLifecycles        RecommendationLifecycle[]
   reportSnapshots                 ReportSnapshot[]
+  savedViews                      SavedView[]
 }
 
