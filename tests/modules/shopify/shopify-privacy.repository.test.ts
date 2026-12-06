@@ -354,6 +354,8 @@ describeDatabase('ShopifyPrivacyRepository', () => {
 
     await prisma.finding.create({ data: { storeId: store.id, key: 'fnd_purge', ruleId: 'creative_fatigue_symptoms', area: 'ADS', subjectType: 'CREATIVE', payload: {}, firstSeenAt: new Date(), lastSeenAt: new Date() } });
     await prisma.findingGeneration.create({ data: { storeId: store.id } });
+    await prisma.businessBrainSection.create({ data: { storeId: store.id, section: 'GOALS', value: { targetRoas: 3 }, version: 1 } });
+    await prisma.businessBrainHistory.create({ data: { storeId: store.id, section: 'GOALS', version: 1, value: { targetRoas: 3 } } });
 
     const syncRun = await prisma.syncRun.create({
       data: {
@@ -413,6 +415,8 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.order.findUnique({ where: { id: order.id } })).toBeNull();
     expect(await prisma.finding.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.findingGeneration.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.businessBrainSection.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.businessBrainHistory.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.storefrontEvent.findFirst({ where: { storeId: store.id } })).toBeNull();
     expect(await prisma.externalPayload.findUnique({ where: { id: externalPayload.id } })).toBeNull();
     expect(await prisma.webhookDelivery.findUnique({ where: { id: oldDelivery.id } })).toBeNull();
