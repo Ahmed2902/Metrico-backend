@@ -23,6 +23,7 @@ import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.route
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
 import { advisorFeedRouter, brainRouter } from './modules/business-knowledge/index.js';
 import { businessPerformanceRouter } from './modules/business-performance/business-performance.routes.js';
+import { adsRouter } from './modules/ads/ads.routes.js';
 import { creativesRouter } from './modules/creatives/creatives.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
 import { featureFlagRouter } from './modules/feature-flags/feature-flags.routes.js';
@@ -78,6 +79,7 @@ router.use('/v1/stores/:storeId/feature-flags', featureFlagRouter);
 router.use('/v1/stores/:storeId/business-performance', businessPerformanceRouter);
 router.use('/v1/stores/:storeId/customers', customersRouter);
 router.use('/v1/stores/:storeId/creatives', creativesRouter);
+router.use('/v1/stores/:storeId/ads', adsRouter);
 router.use('/v1/stores/:storeId/business-brain', brainRouter);
 router.use('/v1/stores/:storeId/findings', advisorFeedRouter);
 router.use('/v1/stores/:storeId/sync-health', syncHealthRouter);

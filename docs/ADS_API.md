@@ -1,0 +1,35 @@
+# Ads read APIs (AHM-194)
+
+Read-only. Every route is under `/v1/stores/:storeId/ads` and needs a session, store membership and an active subscription. The same service backs the MCP tool `stride_get_ads`, so the API and the connected AI return the same numbers.
+
+| Route | MCP `view` | What it returns |
+| --- | --- | --- |
+| `GET /overview` | `overview` | Spend by channel, platform-reported results next to Shopify orders the pixel credits to the channel, per-platform data quality |
+| `GET /campaigns`, `GET /campaigns/:id` | `campaigns` (+ `id`) | Campaign list or one campaign, with the channel label on each item |
+| `GET /ads`, `GET /ads/:id` | `ads` (+ `id`) | Ad list or one ad, same shape |
+| `GET /regions` | `regions` | Orders and order value by region, delivery outcomes where a courier is connected |
+
+Range: `days` (1 to 365, default 30, ending today in the store's timezone) or `from` and `to` together (`YYYY-MM-DD`). Lists also take `provider` (`ALL`, `META`, `TIKTOK`, `GOOGLE_ADS`), `page`, `limit`, `search`, `campaignId`. `contractVersion` is `"1"`.
+
+## Rules the numbers follow
+
+- **Spend is the Money line.** `overview` reads daily spend and builds it with `buildMoneyStatement`, the builder the Money screen uses. A channel's `spend.amount` here equals that channel's line in Money, and `spend.matchesMoneyLine` says so. A channel the plan will not let us read leaves spend Unknown (`state: BLOCKED` at the top), never zero.
+- **Two kinds of result, labelled apart.** `providerReported` is what the platform says (its own purchases, value and ROAS: not Shopify truth, can overlap across platforms). `shopify` is Shopify orders whose last non-direct visit the Metrico pixel linked to the channel (AHM-193 attribution evidence). They are never added together.
+- **Thin evidence shows as thin.** `shopify.state` is `UNKNOWN` when no order in the period has attribution evidence, `PARTIAL` when only some do, `KNOWN` when all do. `firstParty.coverage` is the share of genuine orders with evidence. Orders placed before evidence existed have none and are not credited to any channel.
+- **Google Ads is always "Google Ads (Beta)".** Every channel and every list item carries `displayLabel`, `label` and `beta`.
+- **Currency.** Spend in an ad account's currency other than the store's is not converted and is left out of spend. `dataQuality.fx.state` is `SAME_CURRENCY`, `NOT_CONVERTED`, `UNKNOWN_CURRENCY` or `NO_ACCOUNT`.
+- **Freshness.** `dataQuality.freshness` is `FRESH`, `STALE` (no sync for 48 hours) or `NO_DATA`. `capabilityGaps` lists the metrics a platform cannot give and why.
+
+## Regions
+
+- Orders and order value per Egyptian governorate from the order's matched region. An order with no region, or a key that is not a known governorate, is in `unknownRegion`; it is never guessed into a governorate. Cancelled and test orders are left out.
+- Spend by region is **Unknown** (`spend.state: UNKNOWN`). No connected ad platform gives Metrico a region breakdown yet, and spend is never spread across regions by a guess.
+- `courier.mode`:
+  - `NO_COURIER`: each region's `delivery` is `{ state: "NEEDS_COURIER", message: "Connect a courier to see this." }` and revenue is `ASSUMED_AT_ORDER_CREATION`.
+  - `COURIER_CONNECTED`: `delivery` has shipments, delivered, returned and failed counts from forward shipments (cancelled and replaced shipments excluded). Rates (`deliveryRate`, `returnRate`, `failedRate`) are shown only with at least 10 finished shipments in the region; below that they are `null` and `lowSample` is `true`, with the counts still shown.
+- Order counts and values are the same in both modes.
+- No address, name, phone or email is read or returned. Only region names.
+
+## Plan limits
+
+Campaign and ad lists go through the same scope check as the rest of paid media, so a plan limited to one ad channel only sees that channel and a request for another is refused. Nothing in these routes writes.
