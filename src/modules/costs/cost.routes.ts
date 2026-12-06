@@ -91,6 +91,8 @@ costRouter.post('/returns/orders/:orderId/costs', ownerOrAdmin, async (req, res)
   const { orderId } = orderIdParamsSchema.parse(req.params);
   const result = await returnsService.addCost(req.context.storeId!, req.context.userId ?? null, orderId, returnCostInputSchema.parse(req.body));
   res.status(result.created ? 201 : 200).json(result);
+});
+
 // Shipping cost source of truth (04.2).
 costRouter.get('/shipping/setting', async (req, res) => {
   res.json(await shippingCostService.getSetting(req.context.storeId!));
