@@ -37,8 +37,51 @@ model ReportSnapshot {
   store       Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
   supersedes  ReportSnapshot?  @relation("ReportCorrection", fields: [supersedesId], references: [id], onDelete: NoAction)
   corrections ReportSnapshot[] @relation("ReportCorrection")
+  publicLinks ReportPublicLink[]
 
   @@unique([storeId, type, periodFrom, periodTo, version])
   @@index([storeId, createdAt])
   @@index([supersedesId])
+}
+
+/// Public, aggregate-only link to one report snapshot (AHM-218, 09.4). The token is shown once and only its SHA-256 is kept,
+/// so a database read cannot recover a working link. Expired and revoked links look the same as links that never existed.
+model ReportPublicLink {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  reportId        String    @db.Uuid
+  tokenHash       String    @unique
+  /// Null only when the owner chose a link that never expires.
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  createdByUserId String?   @db.Uuid
+  revokedByUserId String?   @db.Uuid
+  viewCount       Int       @default(0)
+  lastViewedAt    DateTime?
+  createdAt       DateTime  @default(now())
+
+  store    Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  report   ReportSnapshot     @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  accesses ReportLinkAccess[]
+
+  @@index([storeId, reportId])
+}
+
+enum ReportLinkEvent {
+  VIEWED
+  EXPIRED
+  REVOKED
+}
+
+/// What an access log keeps: when, what happened, and the country the CDN reported. No IP address, no user agent, no viewer identity.
+model ReportLinkAccess {
+  id         String          @id @default(uuid()) @db.Uuid
+  linkId     String          @db.Uuid
+  occurredAt DateTime        @default(now())
+  event      ReportLinkEvent
+  country    String?         @db.VarChar(2)
+
+  link ReportPublicLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([linkId, occurredAt])
 }
