@@ -37,6 +37,8 @@ describe('Bosta routes are mounted', () => {
     ['delete', `/v1/stores/${storeId}/report-schedules/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
     ['post', `/v1/stores/${storeId}/report-schedules/e3a4529d-c72f-42c0-af41-e758cdda0ffd/run`],
     ['get', `/v1/stores/${storeId}/report-schedules/e3a4529d-c72f-42c0-af41-e758cdda0ffd/deliveries`],
+    ['get', `/v1/stores/${storeId}/ai-connections`],
+    ['delete', `/v1/stores/${storeId}/ai-connections/abcdefgh`],
     ['get', `/v1/stores/${storeId}/saved-views`],
     ['post', `/v1/stores/${storeId}/saved-views`],
     ['get', `/v1/stores/${storeId}/saved-views/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
