@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../../src/errors/app-error.js';
+import { deliveryService } from '../../../../src/modules/delivery/index.js';
 import { MCP_TOOLS, McpToolExecutor } from '../../../../src/modules/mcp/tools/mcp-tools.js';
 
 const storeId = '11111111-1111-4111-8111-111111111111';
@@ -299,6 +300,19 @@ describe('Metrico MCP tools', () => {
     ).rejects.toThrow('targetType is required');
     expect(plan.requireEntitlement).not.toHaveBeenCalled();
     expect(value.attributionMappings).not.toHaveBeenCalled();
+  });
+
+  it('reads delivery outcomes for the authenticated store only, read-only, default 30 days', async () => {
+    const overview = vi.spyOn(deliveryService, 'overview').mockResolvedValue({ courierMode: 'none', courier: { outcomes: null } } as never);
+    const executor = new McpToolExecutor(reads() as never, billing() as never);
+    expect(await executor.call(storeId, 'stride_get_delivery', {})).toMatchObject({ courierMode: 'none' });
+    expect(overview).toHaveBeenCalledWith(storeId, { days: 30 });
+    await executor.call(storeId, 'stride_get_delivery', { days: 7 });
+    expect(overview).toHaveBeenLastCalledWith(storeId, { days: 7 });
+    await expect(executor.call(storeId, 'stride_get_delivery', { storeId: 'other' })).rejects.toThrow();
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_delivery');
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    overview.mockRestore();
   });
 
   it('reads decision settings without exposing a write surface', async () => {

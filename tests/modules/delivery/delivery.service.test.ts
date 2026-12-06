@@ -26,8 +26,15 @@ function setup(mode: 'none' | 'bosta') {
       ],
     })),
   };
-  const service = new DeliveryService(repository as never, { get: async () => mode }, () => new Date('2026-12-05T10:00:00Z'));
-  return { service, repository };
+  const outcomes = {
+    read: vi.fn(async () => ({
+      deliveryRate: { state: 'AVAILABLE', value: 0.8, of: 10 },
+      returnToOriginRate: { state: 'AVAILABLE', value: 0.1, of: 10 },
+      averageDeliveryDays: { state: 'AVAILABLE', value: 3.2, sample: 8, withoutDates: 0 },
+    })),
+  };
+  const service = new DeliveryService(repository as never, { get: async () => mode }, () => new Date('2026-12-05T10:00:00Z'), outcomes as never);
+  return { service, repository, outcomes };
 }
 
 describe('DeliveryService.overview', () => {
@@ -56,10 +63,35 @@ describe('DeliveryService.overview', () => {
     }
   });
 
-  it('says courier data is pending, not zero, when Bosta is connected but the metric is not computed yet', async () => {
-    const { courier, courierMode } = await setup('bosta').service.overview('s1', { days: 30 });
+  it('does not read courier outcomes without a courier', async () => {
+    const { service, outcomes } = setup('none');
+    const { courier } = await service.overview('s1', { days: 30 });
+    expect(outcomes.read).not.toHaveBeenCalled();
+    expect(courier.outcomes).toBeNull();
+  });
+
+  it('with Bosta, fills the courier metrics from the shared outcome numbers and says what it cannot know', async () => {
+    const { service, outcomes } = setup('bosta');
+    const { courier, courierMode } = await service.overview('s1', { days: 30 });
     expect(courierMode).toBe('bosta');
+    expect(outcomes.read).toHaveBeenCalledWith('s1', expect.objectContaining({ days: 30 }));
+    expect(courier.deliveryRate).toEqual({ state: 'AVAILABLE', value: 0.8, sample: 10 });
+    expect(courier.returnToOriginRate).toEqual({ state: 'AVAILABLE', value: 0.1, sample: 10 });
+    expect(courier.averageDeliveryDays).toEqual({ state: 'AVAILABLE', value: 3.2, sample: 8 });
+    expect(courier.refusalRate.state).toBe('DATA_NOT_SYNCED');
+  });
+
+  it('says courier data is pending, not zero, when no order has a final outcome yet', async () => {
+    const { service, outcomes } = setup('bosta');
+    outcomes.read.mockResolvedValueOnce({
+      deliveryRate: { state: 'NO_FINAL_ORDERS', value: null, of: 0 },
+      returnToOriginRate: { state: 'NO_FINAL_ORDERS', value: null, of: 0 },
+      averageDeliveryDays: { state: 'NO_DELIVERED_ORDERS', value: null, sample: 0, withoutDates: 0 },
+    } as never);
+    const { courier } = await service.overview('s1', { days: 30 });
     expect(courier.deliveryRate.state).toBe('COURIER_DATA_PENDING');
+    expect(courier.averageDeliveryDays.state).toBe('COURIER_DATA_PENDING');
+    expect(JSON.stringify(courier.deliveryRate)).not.toMatch(/"value"/);
   });
 
   it('never reports time to fulfil as 0 while fulfilment times are not collected', async () => {

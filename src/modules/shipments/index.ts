@@ -8,3 +8,6 @@ export { courierHealthService, CourierHealthService } from './courier-health.ser
 export { courierHealthItems, COURIER_HEALTH_THRESHOLDS } from './courier-health.js';
 export type { CourierHealthItem, CourierHealthCode, HealthLink } from './courier-health.js';
 export { shipmentDetailService, ShipmentDetailService } from './shipment-detail.service.js';
+export { courierOutcomesService, CourierOutcomesService } from './courier-outcomes.service.js';
+export { summariseCourierOutcomes, COURIER_OUTCOME_MIN_GROUP } from './courier-outcomes.js';
+export type { CourierOutcomeSummary, GroupOutcome, OutcomeOrder, OutcomeShipment, RateValue } from './courier-outcomes.js';

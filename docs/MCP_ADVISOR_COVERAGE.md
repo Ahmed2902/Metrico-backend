@@ -30,6 +30,7 @@ operations that are intentionally not exposed.
 | `stride_get_product_ads` | Product-centric Shopify x Meta mapped-spend/economics evidence | Shared/multi-product spend is not silently allocated as exact product spend |
 | `stride_get_recommendations` | Deterministic recommendation lifecycle/evidence/quality/precision/limitations/confidence/data quality | Plan recommendation limit is enforced; no action execution |
 | `stride_get_decision_settings` | Existing intelligence settings and inventory-planning settings used by deterministic rules | Read-only; exposes rule inputs such as inventory mode, restock lead time, and low-stock threshold, not setting writes |
+| `stride_get_delivery` | Shopify fulfilment counts plus, with a courier, the status funnel, delivery and return-to-origin rates, delivery days, outcomes by region and product, cash on delivery with the courier and unmatched shipments | Read-only; courier fields say a courier is needed when none is connected; no refusal rate because the courier does not report refusals separately |
 | `stride_get_report` | Historical current-vs-comparison commerce/advertising report with deterministic intelligence context | Existing Metrico report methodology is reused and the MCP response preserves the active plan's recommendation limit |
 
 ## Read models intentionally reused instead of recalculated
