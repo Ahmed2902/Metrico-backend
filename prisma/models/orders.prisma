@@ -14,6 +14,7 @@ enum RestockStatus {
 
 model Order {
   signalCustomerLink               StorefrontCustomerLink?
+  attributionEvidence              OrderAttributionEvidence[]
   courierShipments                 CourierShipment[]                @relation("CourierShipmentCurrentOrder")
   courierShipmentLinks             CourierShipmentOrderLink[]       @relation("CourierShipmentLinkOrder")
   id                               String                  @id @default(uuid()) @db.Uuid

@@ -6,6 +6,7 @@ import {
   requireActiveSubscription,
   requireBillingEntitlement,
 } from '../billing/index.js';
+import { orderAttributionController } from './attribution/order-attribution.controller.js';
 import { pixelAttributionController } from './attribution/pixel-attribution.controller.js';
 import { pixelBehaviorController } from './behavior/pixel-behavior.controller.js';
 import { pixelEntityDetailController } from './behavior/pixel-entity-detail.controller.js';
@@ -39,6 +40,14 @@ pixelStoreRouter.get(
   '/journeys/:anonymousVisitorId',
   requireBillingEntitlement('VISITOR_JOURNEYS'),
   pixelJourneyController.visitorJourney,
+);
+
+// Why one order was attributed the way it was: the first-party touches, the model, and every earlier version.
+// It lists a visitor's touches across sessions, so it sits behind the same plan feature as visitor journeys.
+pixelStoreRouter.get(
+  '/orders/:orderId/attribution',
+  requireBillingEntitlement('VISITOR_JOURNEYS'),
+  orderAttributionController.read,
 );
 
 pixelStoreRouter.get('/analytics/overview', pixelBehaviorController.overview);

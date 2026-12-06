@@ -253,6 +253,7 @@ model Store {
   storefrontEvents                StorefrontEvent[]
   storefrontConsentWithdrawals    StorefrontConsentWithdrawal[]
   storefrontSessionRepairs        StorefrontSessionRepair[]
+  orderAttributionEvidence        OrderAttributionEvidence[]
   storefrontSessions              StorefrontSession[]
   storefrontBehaviorDaily         StorefrontBehaviorDaily[]
   storefrontBehaviorRollup        StorefrontBehaviorRollupState?

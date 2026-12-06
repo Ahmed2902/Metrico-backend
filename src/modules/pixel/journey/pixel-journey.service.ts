@@ -1,4 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
+import { orderAttributionService, type OrderAttributionService } from '../attribution/order-attribution.service.js';
 import type { StorefrontJourneySource } from '../../tracking-core/index.js';
 import { PixelJourneyRepository, type SessionCollectionInput, type SessionProductInput, type SessionTouchInput } from './pixel-journey.repository.js';
 import type { JourneySession} from './pixel-journey.helpers.js';
@@ -8,6 +9,8 @@ export class PixelJourneyService {
   constructor(
     private readonly repository: PixelJourneyRepository = new PixelJourneyRepository(),
     private readonly now: () => Date = () => new Date(),
+    /** Keeps the per-order attribution evidence current (AHM-193). Off unless given, so unit tests need no database. */
+    private readonly orderAttribution: Pick<OrderAttributionService, 'recomputeForSession'> | null = null,
   ) {}
 
   async materializeSessions(storeId: string, browserSessionIds: string[]) {
@@ -109,7 +112,7 @@ export class PixelJourneyService {
       rollupDirtyAt: materializedAt,
     };
 
-    return this.repository.replaceSessionReadModel(
+    const result = await this.repository.replaceSessionReadModel(
       storeId,
       browserSessionId,
       repairMarker.id,
@@ -118,6 +121,24 @@ export class PixelJourneyService {
       products,
       collections,
     );
+    await this.refreshAttributionEvidence(storeId, aggregate);
+    return result;
+  }
+
+  /** A rebuilt session may carry a late touch for an order it, or the same visitor, already has. Never fails the session. */
+  private async refreshAttributionEvidence(
+    storeId: string,
+    session: { anonymousVisitorId: string | null; orderId: string | null; startedAt: Date; endedAt: Date },
+  ) {
+    if (!this.orderAttribution) return;
+    await this.orderAttribution
+      .recomputeForSession(storeId, {
+        visitorId: session.anonymousVisitorId,
+        orderId: session.orderId,
+        startedAt: session.startedAt,
+        endedAt: session.endedAt,
+      })
+      .catch(() => undefined);
   }
 
   async repairDirtySessions(limit = DEFAULT_REPAIR_BATCH) {
@@ -157,7 +178,16 @@ export class PixelJourneyService {
           order.id,
           this.now(),
         );
-        if (updated.count === 1) linked += 1;
+        if (updated.count === 1) {
+          linked += 1;
+          // The order just got its session, so its first attribution evidence can be written.
+          await this.refreshAttributionEvidence(session.storeId, {
+            anonymousVisitorId: null,
+            orderId: order.id,
+            startedAt: this.now(),
+            endedAt: this.now(),
+          });
+        }
         else stale += 1;
         continue;
       }
@@ -406,4 +436,4 @@ export class PixelJourneyService {
   }
 }
 
-export const pixelJourneyService = new PixelJourneyService();
+export const pixelJourneyService = new PixelJourneyService(undefined, undefined, orderAttributionService);

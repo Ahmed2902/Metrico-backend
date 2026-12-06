@@ -131,6 +131,9 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.businessBrainHistory.deleteMany({ where: { storeId } });
         await tx.businessBrainSection.deleteMany({ where: { storeId } });
 
+        // First-party attribution evidence holds a visitor's touches for an order. It cascades; deleted first for clarity.
+        await tx.orderAttributionEvidence.deleteMany({ where: { storeId } });
+
         const orders = await tx.order.findMany({ where: { storeId }, select: { id: true } });
         const orderIds = orders.map((order) => order.id);
         if (orderIds.length > 0) {
