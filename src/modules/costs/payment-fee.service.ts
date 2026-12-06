@@ -1,5 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import { CourierFeeRepository } from './courier-fee.repository.js';
+import { isCodGateway, resolveCourierCodFee, type CourierFeeShipment } from './courier-fee-resolver.js';
 import { PaymentFeeRepository, type PaymentFeeOrderRow } from './payment-fee.repository.js';
 import { actualFeeRecordSchema, orderGatewaysSchema, type ActualFeeRecord, type FeeRuleInput } from './payment-fee.schema.js';
 import {
@@ -21,6 +23,7 @@ export class PaymentFeeService {
   constructor(
     private readonly repository: PaymentFeeRepository = new PaymentFeeRepository(),
     private readonly now: () => Date = () => new Date(),
+    private readonly courierFees: Pick<CourierFeeRepository, 'shipmentsByOrder'> = new CourierFeeRepository(),
   ) {}
 
   private async store(storeId: string) {
@@ -112,7 +115,14 @@ export class PaymentFeeService {
 
   // --- resolving --------------------------------------------------------------------------------------------------
 
-  private resolveRow(order: PaymentFeeOrderRow, rules: FeeRuleRow[], fallbackCurrency: string): ResolvedPaymentFees {
+  /** The courier's shipments, read only for the orders paid by a cash-on-delivery gateway. */
+  private async courierShipments(storeId: string, orders: PaymentFeeOrderRow[]): Promise<Map<string, CourierFeeShipment[]>> {
+    const cod = orders.filter((o) => o.paymentGateways.some((g) => isCodGateway(g.gatewayKey))).map((o) => o.id);
+    return this.courierFees.shipmentsByOrder(storeId, cod);
+  }
+
+  private resolveRow(order: PaymentFeeOrderRow, rules: FeeRuleRow[], fallbackCurrency: string, shipments?: CourierFeeShipment[]): ResolvedPaymentFees {
+    const currencyCode = order.currencyCode ?? fallbackCurrency;
     const refunded = order.refunds.reduce((sum, r) => sum + (r.totalRefunded === null ? 0 : Number(r.totalRefunded.toString())), 0);
     return resolveOrderPaymentFees(
       {
@@ -122,6 +132,7 @@ export class PaymentFeeService {
         chargedTotal: order.currentTotalAmount === null ? null : Number(order.currentTotalAmount.toString()) + refunded,
         gateways: order.paymentGateways.map((g) => ({ gatewayKey: g.gatewayKey, gatewayName: g.gatewayName, amount: g.amount === null ? null : Number(g.amount.toString()) })),
         actualFees: order.paymentFeesActual.map((f) => ({ sourceId: f.sourceId, feeAmount: Number(f.feeAmount.toString()), currencyCode: f.currencyCode, occurredAt: f.occurredAt })),
+        courierCodFee: shipments && shipments.length > 0 ? resolveCourierCodFee(currencyCode, shipments) : null,
       },
       rules,
     );
@@ -131,7 +142,8 @@ export class PaymentFeeService {
     const store = await this.store(storeId);
     const order = await this.repository.order(storeId, orderId);
     if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
-    return this.resolveRow(order, await this.repository.rules(storeId), store.currencyCode);
+    const shipments = await this.courierShipments(storeId, [order]);
+    return this.resolveRow(order, await this.repository.rules(storeId), store.currencyCode, shipments.get(order.id));
   }
 
   /** Fees for a period, split Actual and Estimated, with Data quality items for what is Unknown or estimated by fallback. */
@@ -149,7 +161,8 @@ export class PaymentFeeService {
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
       if (page.length === 0) break;
-      for (const order of page) resolved.push(this.resolveRow(order, rules, store.currencyCode));
+      const shipments = await this.courierShipments(storeId, page);
+      for (const order of page) resolved.push(this.resolveRow(order, rules, store.currencyCode, shipments.get(order.id)));
       cursor = page[page.length - 1]!.id;
       if (resolved.length >= MAX_ORDERS) {
         truncated = true;

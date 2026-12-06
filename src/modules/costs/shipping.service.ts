@@ -1,6 +1,8 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { EGYPT_GOVERNORATES } from '../regions/index.js';
+import { CourierFeeRepository } from './courier-fee.repository.js';
+import type { CourierFeeShipment } from './courier-fee-resolver.js';
 import { resolveOrderShipping, settingAt, summariseShipping, DEFAULT_SHIPPING_SOURCE, type ResolvedShipping, type ShippingSettingRow } from './shipping-resolver.js';
 import { chargedOf, ShippingCostRepository, type ShippingOrderRow } from './shipping.repository.js';
 import type { ShippingSettingInput } from './shipping.schema.js';
@@ -13,6 +15,7 @@ export class ShippingCostService {
   constructor(
     private readonly repository: ShippingCostRepository = new ShippingCostRepository(),
     private readonly now: () => Date = () => new Date(),
+    private readonly courierFees: Pick<CourierFeeRepository, 'shipmentsByOrder'> = new CourierFeeRepository(),
   ) {}
 
   private async store(storeId: string) {
@@ -72,7 +75,7 @@ export class ShippingCostService {
     );
   }
 
-  private resolveRow(order: ShippingOrderRow, settings: ShippingSettingRow[], fallbackCurrency: string): ResolvedShipping {
+  private resolveRow(order: ShippingOrderRow, settings: ShippingSettingRow[], fallbackCurrency: string, shipments?: CourierFeeShipment[]): ResolvedShipping {
     const key = order.region?.regionKey ?? null;
     return resolveOrderShipping(
       {
@@ -82,6 +85,7 @@ export class ShippingCostService {
         charged: chargedOf(order),
         regionKey: key,
         regionName: key ? (REGION_NAMES.get(key) ?? null) : null,
+        ...(shipments ? { courierShipments: shipments } : {}),
       },
       settings,
     );
@@ -91,7 +95,9 @@ export class ShippingCostService {
     const store = await this.store(storeId);
     const order = await this.repository.order(storeId, orderId);
     if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
-    return this.resolveRow(order, await this.repository.settings(storeId), store.currencyCode);
+    const settings = await this.repository.settings(storeId);
+    const shipments = settingAt(settings, order.shopifyCreatedAt)?.source === 'COURIER' ? ((await this.courierFees.shipmentsByOrder(storeId, [order.id])).get(order.id) ?? []) : undefined;
+    return this.resolveRow(order, settings, store.currencyCode, shipments);
   }
 
   /** Shipping charged, cost and profit/loss for the orders in a period, with a count of orders whose cost is unknown. */
@@ -109,7 +115,10 @@ export class ShippingCostService {
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
       if (page.length === 0) break;
-      for (const order of page) resolved.push(this.resolveRow(order, settings, store.currencyCode));
+      // The courier's shipments are read only when some order's source is COURIER (the store switched to it in this period).
+      const needsCourier = page.some((o) => settingAt(settings, o.shopifyCreatedAt)?.source === 'COURIER');
+      const shipments = needsCourier ? await this.courierFees.shipmentsByOrder(storeId, page.map((o) => o.id)) : null;
+      for (const order of page) resolved.push(this.resolveRow(order, settings, store.currencyCode, shipments?.get(order.id) ?? (shipments ? [] : undefined)));
       cursor = page[page.length - 1]!.id;
       if (resolved.length >= MAX_ORDERS) {
         truncated = true;
@@ -117,7 +126,13 @@ export class ShippingCostService {
       }
       if (page.length < PAGE) break;
     }
-    return { range: { from, to, timezone: store.ianaTimezone }, currencyCode: store.currencyCode, ...summariseShipping(resolved), truncated };
+    const totals = summariseShipping(resolved);
+    const dataQuality: Array<{ code: string; orders: number; message: string }> = [];
+    const missing = totals.unknownByReason;
+    if (missing.NO_LINKED_SHIPMENT) dataQuality.push({ code: 'COURIER_SHIPMENT_NOT_LINKED', orders: missing.NO_LINKED_SHIPMENT, message: 'These orders have no courier shipment linked, so their courier shipping cost is Unknown, not zero. Link them in Orders.' });
+    if (missing.COURIER_FEE_MISSING) dataQuality.push({ code: 'COURIER_FEE_MISSING', orders: missing.COURIER_FEE_MISSING, message: 'The courier has not reported a fee for these orders’ shipments, so their shipping cost is Unknown, not zero.' });
+    if (missing.CURRENCY_UNKNOWN) dataQuality.push({ code: 'COURIER_FEE_CURRENCY_UNKNOWN', orders: missing.CURRENCY_UNKNOWN, message: 'The courier did not say which currency its fee is in, so the cost is Unknown rather than assumed.' });
+    return { range: { from, to, timezone: store.ianaTimezone }, currencyCode: store.currencyCode, ...totals, dataQuality, truncated };
   }
 }
 

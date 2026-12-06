@@ -5,16 +5,17 @@
  *  - SHOPIFY_SHIPPING_CHARGE: what the customer paid for shipping is treated as the cost (profit/loss is zero).
  *  - MERCHANT_RULE: a flat amount per order, or a per-region table with a default (a region without its own rate, or an
  *    unknown region, uses the default and the label says so).
- *  - COURIER: the courier's own fee. The fees themselves come from project 08; until they exist the cost is Unknown,
- *    never zero and never the customer's charge.
+ *  - COURIER: the courier's own delivery fee on the shipments linked to the order (AHM-211). No linked shipment, or a
+ *    fee the courier has not reported, is Unknown, never zero and never the customer's charge.
  *
  * The order picks its source by the order's creation time, so a switch never changes earlier orders. No currency
  * conversion: a rule in another currency than the order is Unknown.
  */
 import { activeAt } from './cost-resolver.js';
+import { courierLabel, resolveCourierShippingFee, type CourierFeeShipment, type CourierFeeUnknownReason } from './courier-fee-resolver.js';
 
 export type ShippingSource = 'COURIER' | 'SHOPIFY_SHIPPING_CHARGE' | 'MERCHANT_RULE';
-export type ShippingUnknownReason = 'NO_CHARGE_DATA' | 'CURRENCY_MISMATCH' | 'NO_RULE_AMOUNT' | 'COURIER_FEES_NOT_AVAILABLE';
+export type ShippingUnknownReason = 'NO_CHARGE_DATA' | 'CURRENCY_MISMATCH' | 'NO_RULE_AMOUNT' | CourierFeeUnknownReason;
 
 export interface ShippingSettingRow {
   id: string;
@@ -36,6 +37,8 @@ export interface ShippingOrderInput {
   /** The matched governorate key, or null when the region is unknown or was not synced. */
   regionKey: string | null;
   regionName: string | null;
+  /** The shipments linked to the order. Only read when the order's source is COURIER. */
+  courierShipments?: CourierFeeShipment[];
 }
 
 export interface ResolvedShipping {
@@ -92,7 +95,10 @@ export function resolveOrderShipping(order: ShippingOrderInput, settings: Shippi
   });
 
   if (source === 'COURIER') {
-    return unknown('Courier fees (not available yet)', 'COURIER_FEES_NOT_AVAILABLE');
+    const fee = resolveCourierShippingFee(order.currencyCode, order.courierShipments ?? []);
+    const label = `Courier fees (${courierLabel(fee.provider)})`;
+    if (fee.status !== 'KNOWN' || fee.amount === null) return unknown(label, fee.reason ?? 'NO_LINKED_SHIPMENT');
+    return { ...base, sourceLabel: label, cost: fee.amount, profitLoss: order.charged === null ? null : round(order.charged - fee.amount), status: 'KNOWN', reason: order.charged === null ? 'NO_CHARGE_DATA' : null };
   }
 
   if (source === 'SHOPIFY_SHIPPING_CHARGE') {
@@ -141,8 +147,10 @@ export function summariseShipping(orders: ResolvedShipping[]) {
   let loss = 0;
   let lossOrders = 0;
   const bySource: Record<string, number> = {};
+  const unknownByReason: Record<string, number> = {};
   for (const o of orders) {
     bySource[o.source] = (bySource[o.source] ?? 0) + 1;
+    if (o.status === 'UNKNOWN' && o.reason) unknownByReason[o.reason] = (unknownByReason[o.reason] ?? 0) + 1;
     if (o.charged !== null) charged += o.charged;
     if (o.status === 'KNOWN' && o.cost !== null) {
       known += 1;
@@ -168,5 +176,7 @@ export function summariseShipping(orders: ResolvedShipping[]) {
     shippingLoss: round(loss),
     lossOrders,
     bySource,
+    /** Orders whose cost is Unknown, by why. Feeds the Data quality items. */
+    unknownByReason,
   };
 }
