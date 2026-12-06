@@ -55,6 +55,8 @@ model Order {
   lineItems OrderLineItem[]
   refunds   Refund[]
   region    OrderRegion?
+  paymentGateways   OrderPaymentGateway[]
+  paymentFeesActual PaymentFeeActual[]
 
   @@unique([id, storeId])
   @@unique([storeId, shopifyOrderId])
