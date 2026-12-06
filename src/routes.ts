@@ -9,6 +9,7 @@ import { tiktokRouter, tiktokStoreRouter } from './modules/tiktok/tiktok.routes.
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
 import { geoRouter } from './modules/geo/geo.routes.js';
 import { costRouter } from './modules/costs/index.js';
+import { regionRouter } from './modules/regions/index.js';
 import { googleAdsRouter, googleAdsStoreRouter } from './modules/google-ads/google-ads.routes.js';
 import { Router } from 'express';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
@@ -56,6 +57,7 @@ router.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
 router.use('/v1/stores/:storeId/commerce', commerceRouter);
 router.use('/v1/stores/:storeId/geo', geoRouter);
 router.use('/v1/stores/:storeId/costs', costRouter);
+router.use('/v1/stores/:storeId/regions', regionRouter);
 router.use('/v1/integrations/meta', metaRouter);
 router.use('/v1/integrations/tiktok', tiktokRouter);
 router.use('/v1/integrations/google-ads', googleAdsRouter);

@@ -101,6 +101,14 @@ const envSchema = z.object({
   SHOPIFY_ESSENTIALS_PLAN_HANDLE: z.string().min(1).optional(),
   SHOPIFY_PRO_PLAN_HANDLE: z.string().min(1).optional(),
   SHOPIFY_BILLING_VERIFY_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  /**
+   * Fetch only the region of an order's shipping address (country, province, city) to build delivery regions (AHM-192).
+   * Shopify gates address fields behind protected customer data approval, so this stays off until the app has it.
+   */
+  SHOPIFY_ORDER_REGION_SYNC: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   SHOPIFY_ENHANCED_MATCHING_APPROVED: z
     .enum(['true', 'false'])
     .default('false')
