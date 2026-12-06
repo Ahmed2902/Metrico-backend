@@ -1,6 +1,7 @@
 import { BRAIN_MCP_TOOLS, brainMcpToolExecutor } from './brain-mcp-tools.js';
 import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tools.js';
 import { ADS_MCP_TOOLS, adsMcpToolExecutor } from './ads-mcp-tools.js';
+import { DELIVERY_HEALTH_MCP_TOOLS, deliveryHealthMcpToolExecutor } from './delivery-health-mcp-tools.js';
 import { CREATIVES_MCP_TOOLS, creativesMcpToolExecutor } from './creatives-mcp-tools.js';
 import { CUSTOMERS_MCP_TOOLS, customersMcpToolExecutor } from './customers-mcp-tools.js';
 import { MONEY_MCP_TOOLS, moneyMcpToolExecutor } from './money-mcp-tools.js';
@@ -104,6 +105,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   ...CUSTOMERS_MCP_TOOLS,
   ...CREATIVES_MCP_TOOLS,
   ...ADS_MCP_TOOLS,
+  ...DELIVERY_HEALTH_MCP_TOOLS,
   {
     name: 'stride_get_context',
     title: 'Get Metrico business context',
@@ -395,6 +397,7 @@ export class McpToolExecutor {
     if (customersMcpToolExecutor.has(name)) return customersMcpToolExecutor.call(storeId, name, rawArguments);
     if (creativesMcpToolExecutor.has(name)) return creativesMcpToolExecutor.call(storeId, name, rawArguments);
     if (adsMcpToolExecutor.has(name)) return adsMcpToolExecutor.call(storeId, name, rawArguments);
+    if (deliveryHealthMcpToolExecutor.has(name)) return deliveryHealthMcpToolExecutor.call(storeId, name, rawArguments);
     const args = rawArguments ?? {};
     switch (name) {
       case 'stride_get_context':
