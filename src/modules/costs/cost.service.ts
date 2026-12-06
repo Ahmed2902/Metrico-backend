@@ -158,7 +158,7 @@ export class CostService {
   // --- resolving --------------------------------------------------------------------------------------------------
 
   /** Resolves a batch of orders. The cost rows are loaded once for the whole batch. */
-  private async resolveBatch(
+  async resolveBatch(
     storeId: string,
     storeCurrency: string,
     orders: Array<{ id: string; shopifyCreatedAt: Date; currencyCode: string | null; lineItems: Parameters<typeof toCostLine>[0][] }>,

@@ -15,6 +15,8 @@ import {
   orderParamsSchema,
 } from './cost.schema.js';
 import { costService } from './cost.service.js';
+import { inspectionInputSchema, orderIdParamsSchema, returnCostInputSchema } from './returns.schema.js';
+import { returnsService } from './returns.service.js';
 
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
 
@@ -58,4 +60,22 @@ costRouter.get('/coverage', async (req, res) => {
 costRouter.get('/orders/:orderId', async (req, res) => {
   const { orderId } = orderParamsSchema.parse(req.params);
   res.json(await costService.orderCosts(req.context.storeId!, orderId));
+});
+
+// Net revenue, COGS reversals and return loss (04.5). Members read; only owners and admins record an inspection or a cost.
+costRouter.get('/returns/products', async (req, res) => {
+  res.json(await returnsService.productSummary(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
+});
+costRouter.get('/returns/orders/:orderId', async (req, res) => {
+  const { orderId } = orderIdParamsSchema.parse(req.params);
+  res.json(await returnsService.orderReturn(req.context.storeId!, orderId));
+});
+costRouter.put('/returns/orders/:orderId/inspection', ownerOrAdmin, async (req, res) => {
+  const { orderId } = orderIdParamsSchema.parse(req.params);
+  res.json(await returnsService.setInspection(req.context.storeId!, req.context.userId ?? null, orderId, inspectionInputSchema.parse(req.body)));
+});
+costRouter.post('/returns/orders/:orderId/costs', ownerOrAdmin, async (req, res) => {
+  const { orderId } = orderIdParamsSchema.parse(req.params);
+  const result = await returnsService.addCost(req.context.storeId!, req.context.userId ?? null, orderId, returnCostInputSchema.parse(req.body));
+  res.status(result.created ? 201 : 200).json(result);
 });
