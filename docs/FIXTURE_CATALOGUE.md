@@ -27,7 +27,7 @@ FXT-REV-001 and FXT-REV-002 batches predate pairing and are checked as sets that
 | FXT-TZ-001 | 2 | independent | TZ-02, TZ-05 | engine-tested |
 | FXT-SYNC-001 | 11 | independent | SYNC-01, SYNC-02, SYNC-03, SYNC-04, SYNC-05, SYNC-06, SYNC-07, SYNC-12 | engine-tested |
 | FXT-REV-003 | 30 | no courier + Bosta | REV-19, REV-20, REV-21 | 0/30 engine-tested; rest contract-only (AHM-183) |
-| FXT-CST-001 | 8 | independent + no courier + Bosta | INV-07, REV-14, REV-15 | 0/8 engine-tested; rest contract-only (AHM-179, AHM-183) |
+| FXT-CST-001 | 8 | independent + no courier + Bosta | INV-07, REV-14, REV-15 | 2/8 engine-tested; rest contract-only (AHM-183) |
 | FXT-INV-001 | 6 | independent | INV-03, INV-04, INV-05, INV-06, INV-12, INV-19, INV-20, INV-21 | 0/6 engine-tested; rest contract-only (AHM-196, AHM-199, AHM-200) |
 | FXT-SHP-001 | 10 | no courier + Bosta | SHP-02, SHP-03, SHP-04, SHP-06, SHP-07, SHP-09 | engine-tested |
 | FXT-SHP-002 | 16 | no courier + Bosta | REV-02, REV-05, REV-10, REV-12, SHP-10, SHP-11, SHP-12, SHP-13, SHP-14, SHP-16, SHP-17, SHP-18 | 14/16 engine-tested; rest contract-only (AHM-209) |
