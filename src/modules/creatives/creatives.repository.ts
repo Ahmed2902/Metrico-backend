@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import type { AdDayRow } from './creative-analysis.js';
 import type { AdWindowMetrics } from './top-creatives.js';
 
 type Raw = {
@@ -68,6 +69,50 @@ export class CreativesRepository {
       byAd.set(r.ad_id, entry);
     }
     return [...byAd.values()];
+  }
+
+  /**
+   * Daily AD rows (both windows) for the ads that had enough impressions in the current window, biggest spend first.
+   * Only the provider fields the analysis reads are pulled out of the metrics JSON, so a long action list is not shipped
+   * for every row.
+   */
+  async analysisRows(input: { accountIds: string[]; currentFrom: Date; currentTo: Date; previousFrom: Date; limit: number; minImpressions: number; adId?: string }) {
+    if (input.accountIds.length === 0) return [] as Array<AdDayRow & { bucket: 'CURRENT' | 'PREVIOUS'; currency: string | null }>;
+    const accounts = Prisma.join(input.accountIds.map((id) => Prisma.sql`${id}::uuid`));
+    const only = input.adId ? Prisma.sql`AND m."adId" = ${input.adId}::uuid` : Prisma.empty;
+    const rows = await prisma.$queryRaw<Array<{
+      ad_id: string; day: string; bucket: 'CURRENT' | 'PREVIOUS'; currency: string | null; spend: Prisma.Decimal | null; impressions: bigint | null; clicks: bigint | null;
+      frequency: Prisma.Decimal | null; conversions: Prisma.Decimal | null; conversion_value: Prisma.Decimal | null; pm: Record<string, unknown> | null;
+    }>>(Prisma.sql`
+      WITH picked AS (
+        SELECT m."adId" FROM "AdvertisingDailyMetric" m
+        WHERE m."level" = 'AD' AND m."adId" IS NOT NULL AND m."accountId" IN (${accounts}) AND m."date" BETWEEN ${input.currentFrom} AND ${input.currentTo} ${only}
+        GROUP BY m."adId" HAVING COALESCE(SUM(m."impressions"), 0) >= ${input.minImpressions}
+        ORDER BY COALESCE(SUM(m."spend"), 0) DESC, m."adId" ASC LIMIT ${input.limit}
+      )
+      SELECT m."adId" AS ad_id, to_char(m."date", 'YYYY-MM-DD') AS day,
+        CASE WHEN m."date" BETWEEN ${input.currentFrom} AND ${input.currentTo} THEN 'CURRENT' ELSE 'PREVIOUS' END AS bucket,
+        m."currency" AS currency, m."spend" AS spend, m."impressions" AS impressions, m."clicks" AS clicks, m."frequency" AS frequency,
+        m."conversions" AS conversions, m."conversionValue" AS conversion_value,
+        jsonb_build_object(
+          'actions', m."providerMetrics"->'actions', 'videoMetrics', m."providerMetrics"->'videoMetrics',
+          'outboundClicks', m."providerMetrics"->'outboundClicks', 'inlineLinkClicks', m."providerMetrics"->'inlineLinkClicks',
+          'videoPlayActions', m."providerMetrics"->'videoPlayActions', 'videoWatched2s', m."providerMetrics"->'videoWatched2s',
+          'videoWatched6s', m."providerMetrics"->'videoWatched6s', 'videoViewsP25', m."providerMetrics"->'videoViewsP25',
+          'videoViewsP50', m."providerMetrics"->'videoViewsP50', 'videoViewsP75', m."providerMetrics"->'videoViewsP75',
+          'videoViewsP100', m."providerMetrics"->'videoViewsP100') AS pm
+      FROM "AdvertisingDailyMetric" m
+      WHERE m."level" = 'AD' AND m."adId" IN (SELECT "adId" FROM picked) AND m."accountId" IN (${accounts})
+        AND m."date" BETWEEN ${input.previousFrom} AND ${input.currentTo}
+      ORDER BY m."adId", m."date"`);
+    return rows.map((r) => ({
+      adId: r.ad_id, date: r.day, bucket: r.bucket, currency: r.currency,
+      spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.clicks),
+      frequency: r.frequency === null ? null : num(r.frequency),
+      conversions: r.conversions === null ? null : num(r.conversions),
+      conversionValue: r.conversion_value === null ? null : num(r.conversion_value),
+      providerMetrics: r.pm,
+    }));
   }
 
   async adDetails(adIds: string[]) {
