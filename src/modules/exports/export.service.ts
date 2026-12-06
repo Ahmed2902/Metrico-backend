@@ -1,0 +1,118 @@
+import { AppError } from '../../errors/app-error.js';
+import { storeDate } from '../../lib/store-dates.js';
+import { reportService } from '../reports/index.js';
+import { shopifyOrdersQuerySchema, shopifyProductsQuerySchema, shopifyReadService } from '../shopify/index.js';
+import { ORDER_COLUMNS, PRODUCT_COLUMNS, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
+import { ExportRepository } from './export.repository.js';
+import { renderReportPdf, type ReportForPdf } from './report-pdf.js';
+import { buildXlsx, csvHeader, csvRows, type Column } from './table.js';
+
+/** Largest table written in one file. Beyond this the merchant narrows the filters; a file is never silently cut short. */
+export const MAX_EXPORT_ROWS = 50_000;
+const PAGE_SIZE = 100;
+
+export type TableFormat = 'csv' | 'xlsx';
+export interface Page<Row> {
+  items: Row[];
+  total: number;
+  hasMore: boolean;
+}
+export interface Dataset<Row> {
+  key: string;
+  title: string;
+  columns: ReadonlyArray<Column<Row>>;
+  /** Parses the same filters the list endpoint accepts. The caller's page and limit are ignored: an export is every matching row. */
+  parse: (query: Record<string, unknown>) => unknown;
+  page: (storeId: string, filters: unknown, page: number) => Promise<Page<Row>>;
+}
+
+const withPaging = (query: Record<string, unknown>, page: number) => ({ ...query, page, limit: PAGE_SIZE });
+function datasets(): Record<string, Dataset<never>> {
+  const orders: Dataset<OrderExportRow> = {
+    key: 'orders',
+    title: 'Orders',
+    columns: ORDER_COLUMNS,
+    parse: (q) => shopifyOrdersQuerySchema.parse(withPaging(q, 1)),
+    page: (storeId, filters, page) => shopifyReadService.listOrders(storeId, { ...(filters as object), page, limit: PAGE_SIZE } as never) as Promise<Page<OrderExportRow>>,
+  };
+  const products: Dataset<ProductExportRow> = {
+    key: 'products',
+    title: 'Products',
+    columns: PRODUCT_COLUMNS,
+    parse: (q) => shopifyProductsQuerySchema.parse(withPaging(q, 1)),
+    page: (storeId, filters, page) => shopifyReadService.listProducts(storeId, { ...(filters as object), page, limit: PAGE_SIZE } as never) as Promise<Page<ProductExportRow>>,
+  };
+  return { orders: orders as never, products: products as never };
+}
+export const EXPORT_DATASETS = Object.keys(datasets());
+
+export interface TableExport {
+  filename: string;
+  contentType: string;
+  /** Rows the file will contain, known before any row is written. */
+  total: number;
+  /** CSV is written page by page; XLSX is built whole. */
+  chunks: () => AsyncGenerator<Buffer>;
+}
+
+export class ExportService {
+  constructor(
+    private readonly repository: ExportRepository = new ExportRepository(),
+    private readonly sets: Record<string, Dataset<never>> = datasets(),
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  async table(storeId: string, datasetKey: string, format: TableFormat, query: Record<string, unknown>): Promise<TableExport> {
+    const dataset = this.sets[datasetKey] as Dataset<unknown> | undefined;
+    if (!dataset) throw new AppError(`Unknown export ${datasetKey}`, 404, 'EXPORT_UNKNOWN');
+    const store = await this.repository.storeInfo(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const filters = dataset.parse(query);
+    const first = await dataset.page(storeId, filters, 1);
+    if (first.total > MAX_EXPORT_ROWS) {
+      throw new AppError(`This export has ${first.total} rows. The most one file holds is ${MAX_EXPORT_ROWS}. Narrow the filters (for example a shorter date range) and export again.`, 413, 'EXPORT_TOO_LARGE', { total: first.total, max: MAX_EXPORT_ROWS });
+    }
+    const timeZone = store.ianaTimezone;
+    const columns = dataset.columns;
+    const stamp = storeDate(this.now(), timeZone);
+    const filename = `${dataset.key}-${stamp}.${format}`;
+
+    const pages = async function* (): AsyncGenerator<unknown[]> {
+      yield first.items;
+      let more = first.hasMore;
+      for (let page = 2; more && page <= Math.ceil(MAX_EXPORT_ROWS / PAGE_SIZE) + 1; page++) {
+        const next = await dataset.page(storeId, filters, page);
+        yield next.items;
+        more = next.hasMore;
+      }
+    };
+
+    if (format === 'csv') {
+      return {
+        filename, total: first.total, contentType: 'text/csv; charset=utf-8',
+        chunks: async function* () {
+          yield Buffer.from(csvHeader(columns));
+          for await (const items of pages()) yield Buffer.from(csvRows(columns, items, timeZone));
+        },
+      };
+    }
+    return {
+      filename, total: first.total, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      chunks: async function* () {
+        const rows: unknown[] = [];
+        for await (const items of pages()) rows.push(...items);
+        yield buildXlsx(dataset.title, columns, rows, timeZone);
+      },
+    };
+  }
+
+  /** A report snapshot as PDF, from the stored snapshot only. A superseded version stays downloadable and says so. */
+  async reportPdf(storeId: string, reportId: string) {
+    const report = (await reportService.get(storeId, reportId)) as unknown as ReportForPdf;
+    const body = renderReportPdf(report);
+    const filename = `${report.type.toLowerCase().replace(/_/g, '-')}-${report.period.from}-to-${report.period.to}-v${report.version}.pdf`;
+    return { filename, contentType: 'application/pdf', body };
+  }
+}
+
+export const exportService = new ExportService();

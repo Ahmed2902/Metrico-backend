@@ -1,0 +1,37 @@
+import { Router } from 'express';
+import { z } from 'zod';
+
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { rateLimit } from '../../middleware/rate-limit.middleware.js';
+import { requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
+import { exportService } from './export.service.js';
+
+const exportLimit = rateLimit({ name: 'export', max: 30, windowMs: 60 * 60_000, key: (req) => `${req.context.storeId}:${req.context.userId}` });
+const formatSchema = z.enum(['csv', 'xlsx']).default('csv');
+
+// Mounted under /v1/stores/:storeId/exports. Any member may export what they can already see on screen.
+export const exportRouter = Router({ mergeParams: true });
+exportRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+
+exportRouter.get('/reports/:reportId', exportLimit, async (req, res) => {
+  const { reportId } = z.object({ reportId: z.string().uuid() }).parse(req.params);
+  const file = await exportService.reportPdf(req.context.storeId!, reportId);
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(file.body);
+});
+
+exportRouter.get('/:dataset', exportLimit, async (req, res) => {
+  const { dataset } = z.object({ dataset: z.string().max(40) }).parse(req.params);
+  const { format, ...filters } = req.query as Record<string, unknown>;
+  const file = await exportService.table(req.context.storeId!, dataset, formatSchema.parse(format), filters);
+  res.status(200);
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Export-Total', String(file.total));
+  for await (const chunk of file.chunks()) res.write(chunk);
+  res.end();
+});

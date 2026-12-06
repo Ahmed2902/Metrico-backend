@@ -6,3 +6,4 @@ export { ShopifyRepository } from './shopify.repository.js';
 export { shopifyService } from './shopify.service.js';
 export type { ShopifyService } from './shopify.service.js';
 export { shopifyReadService } from './read/shopify-read.service.js';
+export { shopifyOrdersQuerySchema, shopifyProductsQuerySchema } from './read/shopify-read.schema.js';
