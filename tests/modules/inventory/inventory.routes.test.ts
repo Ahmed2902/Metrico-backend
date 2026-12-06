@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 import type * as InventoryServiceModule from '../../../src/modules/inventory/inventory.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), list: vi.fn(), detail: vi.fn(), locations: vi.fn(), setLocation: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), list: vi.fn(), detail: vi.fn(), locations: vi.fn(), setLocation: vi.fn(), demandList: vi.fn(), demandDetail: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
@@ -14,6 +14,11 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
 vi.mock('../../../src/modules/inventory/inventory.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof InventoryServiceModule>()),
   inventoryService: { list: mocks.list, detail: mocks.detail, locations: mocks.locations, setLocation: mocks.setLocation },
+}));
+
+vi.mock('../../../src/modules/inventory/demand.service.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  demandService: { list: mocks.demandList, detail: mocks.demandDetail },
 }));
 
 import { app } from '../../../src/app.js';
@@ -26,7 +31,7 @@ const id = randomUUID();
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
-  for (const fn of [mocks.list, mocks.detail, mocks.locations, mocks.setLocation]) fn.mockResolvedValue({ contractVersion: '1' });
+  for (const fn of [mocks.list, mocks.detail, mocks.locations, mocks.setLocation, mocks.demandList, mocks.demandDetail]) fn.mockResolvedValue({ contractVersion: '1' });
 });
 
 describe('Inventory routes (AHM-196)', () => {
@@ -60,5 +65,18 @@ describe('Inventory routes (AHM-196)', () => {
       expect((await request(app).patch(path).set('authorization', admin).send(body)).status, JSON.stringify(body)).toBe(400);
     }
     expect((await request(app).patch(`/v1/stores/${store}/inventory/locations/nope`).set('authorization', admin).send({ countsTowardStock: true })).status).toBe(400);
+  });
+});
+
+describe('Demand routes (AHM-197)', () => {
+  it('need a session, and are not mistaken for a variant id', async () => {
+    expect((await request(app).get(`/v1/stores/${store}/inventory/demand`)).status).toBe(401);
+    const auth = `Bearer ${await token(store)}`;
+    expect((await request(app).get(`/v1/stores/${store}/inventory/demand?limit=10&sort=units90_desc&includeNoDemand=true`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.demandList).toHaveBeenCalledWith(store, expect.objectContaining({ limit: '10', sort: 'units90_desc', includeNoDemand: 'true' }));
+    expect(mocks.detail).not.toHaveBeenCalled();
+    expect((await request(app).get(`/v1/stores/${store}/inventory/demand/${id}`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.demandDetail).toHaveBeenCalledWith(store, id);
+    expect((await request(app).get(`/v1/stores/${store}/inventory/demand/not-a-uuid`).set('authorization', auth)).status).toBe(400);
   });
 });
