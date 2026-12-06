@@ -32,6 +32,8 @@ const RULE_VERSION = '1';
 const MAX_ENTITY_EVALUATION = 100;
 const MAX_PRODUCT_EVALUATION = 100;
 const REQUIRED_FRESHNESS_HOURS = 48;
+/** A profitable product counts as under-supported when mapped ad spend is at most this share of its contribution. */
+export const LOW_PAID_SUPPORT_SHARE = 0.05;
 const MIN_EXACT_MAPPING_CONFIDENCE = 0.7;
 
 function date(value: string): Date {
@@ -300,7 +302,10 @@ function productDraft(input: {
   if (
     authoritativeCommerce &&
     exactMappingUsable &&
-    spend === 0 &&
+    spend !== null &&
+    input.item.current.commerce.contributionBeforeAds !== null &&
+    input.item.current.commerce.contributionBeforeAds !== undefined &&
+    spend <= input.item.current.commerce.contributionBeforeAds * LOW_PAID_SUPPORT_SHARE &&
     input.item.current.commerce.netProductRevenue !== null &&
     input.item.current.commerce.netProductRevenue !== undefined &&
     input.item.current.commerce.netProductRevenue > 0 &&
@@ -316,7 +321,7 @@ function productDraft(input: {
       severity: 'LOW',
       title: 'Profitable product has low mapped paid support',
       summary:
-        'Shopify contribution is positive, trusted inventory is healthy, and exact mapped paid-media evidence reports zero spend.',
+        'Shopify contribution is positive, trusted inventory is healthy, and exact mapped paid spend is zero or a small fraction of that contribution.',
       suggestedAction:
         'Review whether limited paid support is intentional; validate demand and constraints before any budget increase.',
       impactScore: 0.45,
@@ -325,6 +330,10 @@ function productDraft(input: {
         mappedPaidSpend: spend,
         commerce: input.item.current.commerce,
         inventory: input.item.current.inventory,
+        spendShareOfContribution:
+          input.item.current.commerce.contributionBeforeAds && input.item.current.commerce.contributionBeforeAds > 0
+            ? spend / input.item.current.commerce.contributionBeforeAds
+            : null,
       },
     });
   }

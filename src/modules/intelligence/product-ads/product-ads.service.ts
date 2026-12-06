@@ -11,6 +11,7 @@ import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { pagination } from '../../analytics-core/index.js';
 import { UnifiedProductAdsRepository, type UnifiedMappingAccountingRow, type UnifiedProductMappingRow } from './product-ads.repository.js';
 import type { Confidence, MappingResolution} from './product-ads.helpers.js';
+import { mappedSpendByMethod, reconcileSpend } from './product-ads.reconciliation.js';
 import { MIN_AUTOMATIC_MAPPING_CONFIDENCE, MIN_COST_COVERAGE, aggregateAdRows, commerceFromAggregate, insertRanked, inventoryStatus, pixelMetrics, rankCompare } from './product-ads.helpers.js';
 
 export class UnifiedProductAdsService {
@@ -264,6 +265,13 @@ export class UnifiedProductAdsService {
           compatibleSpend !== null && compatibleSpend > 0
             ? exactMappedSpend / compatibleSpend
             : null,
+        // Mapped plus unmapped equals total spend; unmapped is split by reason and never spread over products (AHM-191).
+        reconciliation: reconcileSpend({
+          totalSpend: compatibleSpend,
+          exactSpend: exactMappedSpend,
+          sharedSpend,
+          ambiguousSpend: ambiguousObservedSpend,
+        }),
         missingAccountIds,
         exactMappedSpendByProvider: [...mappedByProvider.entries()]
           .sort(([left], [right]) => left.localeCompare(right))
@@ -453,6 +461,11 @@ export class UnifiedProductAdsService {
         confidence: exactConfidence,
         merchantConfirmed,
         exactMappedAdCount: exactAds.length,
+        // How the mapped spend was mapped: direct product ad, catalog, or confirmed by the merchant.
+        mappedSpendByMethod: {
+          current: mappedSpendByMethod({ exactAdIds, mappings: mappingRows, adSpend: currentAdRows }),
+          comparison: mappedSpendByMethod({ exactAdIds, mappings: mappingRows, adSpend: comparisonAdRows }),
+        },
         limitations: mappingLimitations,
         evidence: mappingRows.map((row: UnifiedProductMappingRow) => ({
           provider: row.ad.account.provider,
