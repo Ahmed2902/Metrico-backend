@@ -1,0 +1,103 @@
+import { logger } from '../../../lib/logger.js';
+import { nextDailySyncInstant } from '../../../lib/store-dates.js';
+import { intelligenceService, type IntelligenceService } from '../core/intelligence.service.js';
+import type { RecommendationDraft } from '../intelligence.types.js';
+import { loadEntityNames } from '../recommendations/recommendation-lifecycle.service.js';
+import { recommendationLifecycleRepository } from '../recommendations/recommendation-lifecycle.repository.js';
+import { recommendationHasRequiredEvidence } from '../recommendations/recommendation-public-contract.js';
+import { findingRegistry } from './default-registry.js';
+import type { FindingRegistry } from './finding-registry.js';
+import type { Finding, FindingArea } from './finding.types.js';
+import { FindingsRepository } from './findings.repository.js';
+
+const CLAIM_STALE_MS = 15 * 60_000;
+/** After a sync, wait a little so several syncs in a row cause one recompute. */
+const RECOMPUTE_DEBOUNCE_MS = 2 * 60_000;
+const RETRY_BASE_MS = 5 * 60_000;
+const RETRY_MAX_MS = 6 * 3_600_000;
+
+/** Turns today's rule results into stored Findings (AHM-175). Advice only: nothing here acts on an ad platform. */
+export class FindingsService {
+  constructor(
+    private readonly repository: FindingsRepository = new FindingsRepository(),
+    private readonly intelligence: Pick<IntelligenceService, 'snapshot'> = intelligenceService,
+    private readonly registry: FindingRegistry = findingRegistry,
+    private readonly now: () => Date = () => new Date(),
+    private readonly loadNames: (storeId: string, drafts: RecommendationDraft[]) => Promise<ReadonlyMap<string, string>> = (storeId, drafts) =>
+      loadEntityNames(recommendationLifecycleRepository, storeId, drafts as Array<RecommendationDraft & { priority: number }>),
+  ) {}
+
+  /** Findings for one store right now, without storing anything. Rules without a registration are reported, never guessed. */
+  async build(storeId: string, now = this.now()): Promise<{ findings: Finding[]; unregisteredRules: string[] }> {
+    const snapshot = await this.intelligence.snapshot(storeId, now);
+    const drafts = snapshot.recommendations.filter((draft) => recommendationHasRequiredEvidence(draft, snapshot.dataQuality));
+    const [courierMode, names] = await Promise.all([this.repository.courierMode(storeId), this.loadNames(storeId, drafts)]);
+    const findings = new Map<string, Finding>();
+    const unregistered = new Set<string>();
+    // Drafts arrive highest priority first, so when two collide on one id the more important one wins.
+    for (const draft of drafts) {
+      // Courier-only rules do not run without a courier.
+      if (courierMode === 'none' && this.registry.describe(draft.ruleId)?.requiresCourier) continue;
+      const finding = this.registry.toFinding(draft, { storeId, now, courierMode, names });
+      if (!finding) unregistered.add(draft.ruleId);
+      else if (!findings.has(finding.id)) findings.set(finding.id, finding);
+    }
+    return { findings: [...findings.values()], unregisteredRules: [...unregistered].sort() };
+  }
+
+  async generate(storeId: string, now = this.now()) {
+    const { findings, unregisteredRules } = await this.build(storeId, now);
+    if (unregisteredRules.length > 0) logger.warn({ storeId, unregisteredRules }, 'Advisor rules produced results with no Finding registration');
+    const counts = await this.repository.sync(storeId, findings, now);
+    return { ...counts, total: findings.length, unregisteredRules };
+  }
+
+  courierMode(storeId: string) {
+    return this.repository.courierMode(storeId);
+  }
+
+  get(storeId: string, findingId: string) {
+    return this.repository.get(storeId, findingId);
+  }
+
+  list(storeId: string, filter: { area?: FindingArea; status?: 'ACTIVE' | 'CLEARED' | 'ALL' } = {}) {
+    return this.repository.list(storeId, filter);
+  }
+
+  /** Called after a sync finishes. Many calls in a short time cause one recompute. */
+  async requestRecompute(storeId: string): Promise<void> {
+    const at = new Date(this.now().getTime() + RECOMPUTE_DEBOUNCE_MS);
+    await this.repository.requestRecompute(storeId, at);
+    await this.repository.scheduleWork(at);
+  }
+
+  /** Worker entry. Returns true when more stores are likely due, so the worker runs again at once. */
+  async processDue(limit = 2): Promise<{ claimed: number }> {
+    const now = this.now();
+    await this.repository.ensureStates(now);
+    const claims = await this.repository.claimDue(limit, now, new Date(now.getTime() - CLAIM_STALE_MS));
+    for (const claim of claims) {
+      try {
+        const result = await this.generate(claim.storeId, now);
+        const zone = (await this.repository.storeTimezone(claim.storeId)) ?? 'UTC';
+        await this.repository.completeSuccess({ storeId: claim.storeId, claimToken: claim.claimToken, now: this.now(), requestedBefore: now, nextDailyAt: nextDailySyncInstant(this.now(), zone), findingCount: result.total, unregisteredRules: result.unregisteredRules });
+      } catch (error) {
+        const failures = await this.repository.failureCount(claim.storeId);
+        const retryAt = new Date(this.now().getTime() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(failures, 8)));
+        logger.error({ err: error, storeId: claim.storeId }, 'Finding generation failed; will retry');
+        await this.repository.completeFailure({ storeId: claim.storeId, claimToken: claim.claimToken, retryAt, error: error instanceof Error ? error.message : 'Finding generation failed' });
+      }
+    }
+    // Wake again at the next due time. Never sooner than 30 seconds, so a locked or retrying store cannot spin the worker.
+    const next = await this.repository.nextWake();
+    if (next) await this.repository.scheduleWork(new Date(Math.max(next.getTime(), this.now().getTime() + 30_000)));
+    return { claimed: claims.length };
+  }
+
+  /** When the worker should next wake. Null when no store needs work. */
+  nextWake() {
+    return this.repository.nextWake();
+  }
+}
+
+export const findingsService = new FindingsService();

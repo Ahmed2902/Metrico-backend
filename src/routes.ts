@@ -21,6 +21,7 @@ import { mcpOAuthRouter } from './modules/mcp/oauth/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
+import { advisorFeedRouter, brainRouter } from './modules/business-knowledge/index.js';
 import { businessPerformanceRouter } from './modules/business-performance/business-performance.routes.js';
 import { featureFlagRouter } from './modules/feature-flags/feature-flags.routes.js';
 import { syncHealthRouter } from './modules/sync-health/sync-health.routes.js';
@@ -73,6 +74,8 @@ router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/attribution', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/feature-flags', featureFlagRouter);
 router.use('/v1/stores/:storeId/business-performance', businessPerformanceRouter);
+router.use('/v1/stores/:storeId/business-brain', brainRouter);
+router.use('/v1/stores/:storeId/findings', advisorFeedRouter);
 router.use('/v1/stores/:storeId/sync-health', syncHealthRouter);
 router.use('/v1/stores', storeRouter);
 

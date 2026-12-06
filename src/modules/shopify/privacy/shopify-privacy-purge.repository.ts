@@ -52,6 +52,9 @@ export class ShopifyPrivacyPurgeRepository {
         });
 
         await tx.shopifyDataRequest.deleteMany({ where: { storeId } });
+        // Advisor findings and their schedule hold store-derived evidence. They cascade with the store; deleted here explicitly for clarity.
+        await tx.finding.deleteMany({ where: { storeId } });
+        await tx.findingGeneration.deleteMany({ where: { storeId } });
         if (deliveryIds.length > 0) {
           await tx.webhookDelivery.deleteMany({ where: { id: { in: deliveryIds } } });
         }
@@ -124,6 +127,9 @@ export class ShopifyPrivacyPurgeRepository {
         // Return-loss rows reference the store (Restrict) and the order (Cascade); remove them explicitly so the store delete cannot be blocked.
         await tx.returnLossCost.deleteMany({ where: { storeId } });
         await tx.returnInspection.deleteMany({ where: { storeId } });
+        // Business Brain context references the store with a restrictive FK, so it is removed explicitly.
+        await tx.businessBrainHistory.deleteMany({ where: { storeId } });
+        await tx.businessBrainSection.deleteMany({ where: { storeId } });
 
         const orders = await tx.order.findMany({ where: { storeId }, select: { id: true } });
         const orderIds = orders.map((order) => order.id);
