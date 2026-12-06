@@ -90,3 +90,19 @@ export function orderMoney(input: {
     otherCostsTotal: otherTotal,
   };
 }
+
+const complete = (m: Measure) => m.total > 0 && m.known === m.total;
+
+/**
+ * One order's net revenue and contribution (before ads and return loss), from the same figures the statement adds up.
+ * Each is null unless every input behind it is known: a missing cost never makes an order look more profitable.
+ */
+export function orderValues(o: OrderMoney): { netRevenue: number | null; contribution: number | null } {
+  if (!complete(o.grossSales) || !complete(o.discounts) || !complete(o.refunds)) return { netRevenue: null, contribution: null };
+  const netRevenue = round(o.grossSales.amount - o.discounts.amount - o.refunds.amount);
+  const fees = add(o.paymentFeesActual, o.paymentFeesEstimated);
+  const cogs = add(o.cogsUnit, o.cogsCustom);
+  const costsKnown = complete(o.shippingCharged) && complete(o.shippingCost) && complete(fees) && complete(o.cogsUnit) && (o.cogsCustom.total === 0 || complete(o.cogsCustom)) && o.otherCostsUnknown === 0;
+  if (!costsKnown) return { netRevenue, contribution: null };
+  return { netRevenue, contribution: round(netRevenue + o.shippingCharged.amount - cogs.amount - o.shippingCost.amount - fees.amount - Object.values(o.otherCosts).reduce((sum, v) => sum + v, 0)) };
+}
