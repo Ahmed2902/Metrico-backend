@@ -1,0 +1,281 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+import { env } from '../../config/env.js';
+import { frontendUrl, reportUnsubscribeApiUrl } from '../../config/public-urls.js';
+import { AppError } from '../../errors/app-error.js';
+import { logger } from '../../lib/logger.js';
+import { sendEmail } from '../auth/index.js';
+import { exportService } from '../exports/index.js';
+import { reportLinkService } from '../report-links/index.js';
+import { REPORT_TYPES, reportService } from '../reports/index.js';
+import { ReportScheduleRepository, type ClaimedDelivery, type RecipientInput, type ScheduleRow } from './report-schedule.repository.js';
+import { buildReportEmail, buildSkippedEmail, type EmailSnapshot } from './schedule-email.js';
+import { MAX_ATTEMPTS, nextSendAfter, periodFor, retryDelayMs, type ScheduleTiming } from './schedule-time.js';
+
+export const MAX_SCHEDULES_PER_STORE = 20;
+export const MAX_EXTERNAL_RECIPIENTS = 10;
+
+export interface ScheduleInput {
+  reportType: string;
+  frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
+  weekday?: number | null;
+  dayOfMonth?: number | null;
+  /** HH:MM, store-local. */
+  sendTime: string;
+  format: 'EMAIL_PDF' | 'EMAIL_LINK';
+  memberUserIds: string[];
+  externalEmails: string[];
+}
+
+const keyBytes = () => Buffer.from(env.TOKEN_ENCRYPTION_KEY, 'base64');
+const sign = (recipientId: string) => createHmac('sha256', keyBytes()).update(`report-unsubscribe:${recipientId}`).digest('base64url');
+/** Derived, not stored: the same recipient always gets the same link, and a database read cannot forge one. */
+export const unsubscribeToken = (recipientId: string) => `${recipientId}.${sign(recipientId)}`;
+export function parseUnsubscribeToken(token: string): string | null {
+  const [id, mac, extra] = token.split('.');
+  if (!id || !mac || extra !== undefined || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const expected = Buffer.from(sign(id));
+  const given = Buffer.from(mac);
+  return given.length === expected.length && timingSafeEqual(given, expected) ? id : null;
+}
+
+const timingOf = (s: { frequency: ScheduleTiming['frequency']; weekday: number | null; dayOfMonth: number | null; sendHour: number; sendMinute: number }): ScheduleTiming => ({
+  frequency: s.frequency, weekday: s.weekday, dayOfMonth: s.dayOfMonth, sendHour: s.sendHour, sendMinute: s.sendMinute,
+});
+const pad = (n: number) => String(n).padStart(2, '0');
+const normaliseEmail = (e: string) => e.trim().toLowerCase();
+const errorText = (e: unknown) => (e instanceof AppError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e)).slice(0, 500);
+
+interface Deps {
+  reports: { create: typeof reportService.create; get: typeof reportService.get };
+  pdf: (storeId: string, reportId: string) => Promise<{ filename: string; body: Buffer }>;
+  links: { create: typeof reportLinkService.create };
+  send: typeof sendEmail;
+}
+const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r) => exportService.reportPdf(s, r), links: reportLinkService, send: sendEmail });
+
+export class ReportScheduleService {
+  constructor(
+    private readonly repository: ReportScheduleRepository = new ReportScheduleRepository(),
+    private readonly now: () => Date = () => new Date(),
+    private readonly deps: Deps = defaultDeps(),
+  ) {}
+
+  // ---- management -------------------------------------------------------------------------------------------------
+
+  private async shape(storeId: string, row: ScheduleRow) {
+    const members = await this.repository.members(storeId);
+    const byUser = new Map(members.map((m) => [m.userId, m]));
+    return {
+      id: row.id, reportType: row.reportType, title: REPORT_TYPES[row.reportType]?.title ?? row.reportType, frequency: row.frequency, weekday: row.weekday, dayOfMonth: row.dayOfMonth,
+      sendTime: `${pad(row.sendHour)}:${pad(row.sendMinute)}`, timezone: row.store.ianaTimezone, format: row.format, enabled: row.enabled,
+      nextSendAt: row.enabled ? row.nextSendAt : null, lastRunAt: row.lastRunAt, lastResult: row.lastResult, lastError: row.lastError, lastReportId: row.lastReportId,
+      recipients: row.recipients.map((r) => ({ id: r.id, kind: r.userId ? ('MEMBER' as const) : ('EXTERNAL' as const), userId: r.userId, name: r.userId ? (byUser.get(r.userId)?.user.name ?? null) : null, email: r.userId ? (byUser.get(r.userId)?.user.email ?? null) : r.email, unsubscribed: r.unsubscribedAt !== null })),
+    };
+  }
+
+  async list(storeId: string) {
+    const rows = await this.repository.list(storeId);
+    return { schedules: await Promise.all(rows.map((r) => this.shape(storeId, r))) };
+  }
+
+  async get(storeId: string, id: string) {
+    return this.shape(storeId, await this.require(storeId, id));
+  }
+
+  async create(storeId: string, userId: string | null, input: ScheduleInput) {
+    const store = await this.repository.storeInfo(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    if ((await this.repository.count(storeId)) >= MAX_SCHEDULES_PER_STORE) throw new AppError(`At most ${MAX_SCHEDULES_PER_STORE} scheduled reports per store`, 409, 'REPORT_SCHEDULE_LIMIT');
+    const data = this.dataOf(input, store.ianaTimezone);
+    const recipients = await this.recipientsOf(storeId, input.memberUserIds, input.externalEmails);
+    return this.shape(storeId, await this.repository.create(storeId, userId, data, recipients));
+  }
+
+  async update(storeId: string, id: string, input: Partial<ScheduleInput> & { enabled?: boolean }) {
+    const current = await this.require(storeId, id);
+    const merged: ScheduleInput = {
+      reportType: input.reportType ?? current.reportType,
+      frequency: input.frequency ?? current.frequency,
+      weekday: input.frequency || input.weekday !== undefined ? (input.weekday ?? null) : current.weekday,
+      dayOfMonth: input.frequency || input.dayOfMonth !== undefined ? (input.dayOfMonth ?? null) : current.dayOfMonth,
+      sendTime: input.sendTime ?? `${pad(current.sendHour)}:${pad(current.sendMinute)}`,
+      format: input.format ?? current.format,
+      memberUserIds: [],
+      externalEmails: [],
+    };
+    const data = { ...this.dataOf(merged, current.store.ianaTimezone), enabled: input.enabled ?? current.enabled };
+    const recipients = input.memberUserIds || input.externalEmails
+      ? await this.recipientsOf(
+          storeId,
+          input.memberUserIds ?? current.recipients.flatMap((r) => (r.userId ? [r.userId] : [])),
+          input.externalEmails ?? current.recipients.flatMap((r) => (r.email ? [r.email] : [])),
+        )
+      : undefined;
+    return this.shape(storeId, await this.repository.update(id, data, recipients));
+  }
+
+  async remove(storeId: string, id: string) {
+    await this.require(storeId, id);
+    await this.repository.remove(id);
+    return { deleted: true };
+  }
+
+  async history(storeId: string, id: string, limit: number) {
+    await this.require(storeId, id);
+    return { deliveries: await this.repository.deliveries(id, limit) };
+  }
+
+  /** "Send now": queue a delivery that is due immediately. It follows the same path, retries and history as a scheduled one. */
+  async runNow(storeId: string, id: string) {
+    const schedule = await this.require(storeId, id);
+    await this.repository.enqueueNow(schedule.id, this.now());
+    return { queued: true };
+  }
+
+  private async require(storeId: string, id: string) {
+    const row = await this.repository.find(storeId, id);
+    if (!row) throw new AppError('Scheduled report not found', 404, 'REPORT_SCHEDULE_NOT_FOUND');
+    return row;
+  }
+
+  private dataOf(input: ScheduleInput, timeZone: string) {
+    if (!REPORT_TYPES[input.reportType]) throw new AppError(`Unknown report type ${input.reportType}`, 400, 'REPORT_TYPE_UNKNOWN');
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(input.sendTime);
+    if (!match) throw new AppError('Send time must be HH:MM, 24-hour, in the store time zone', 400, 'REPORT_SCHEDULE_INVALID');
+    const weekday = input.frequency === 'WEEKLY' ? (input.weekday ?? null) : null;
+    const dayOfMonth = input.frequency === 'MONTHLY' ? (input.dayOfMonth ?? null) : null;
+    if (input.frequency === 'WEEKLY' && (weekday === null || weekday < 1 || weekday > 7)) throw new AppError('Choose the weekday (1 Monday to 7 Sunday)', 400, 'REPORT_SCHEDULE_INVALID');
+    if (input.frequency === 'MONTHLY' && (dayOfMonth === null || dayOfMonth < 1 || dayOfMonth > 31)) throw new AppError('Choose the day of the month (1 to 31)', 400, 'REPORT_SCHEDULE_INVALID');
+    const timing: ScheduleTiming = { frequency: input.frequency, weekday, dayOfMonth, sendHour: Number(match[1]), sendMinute: Number(match[2]) };
+    return { reportType: input.reportType, ...timing, format: input.format, enabled: true, nextSendAt: nextSendAfter(timing, timeZone, this.now()) };
+  }
+
+  private async recipientsOf(storeId: string, memberUserIds: string[], externalEmails: string[]): Promise<RecipientInput[]> {
+    const ids = [...new Set(memberUserIds)];
+    const emails = [...new Set(externalEmails.map(normaliseEmail))];
+    if (emails.length > MAX_EXTERNAL_RECIPIENTS) throw new AppError(`At most ${MAX_EXTERNAL_RECIPIENTS} outside recipients`, 400, 'REPORT_SCHEDULE_INVALID');
+    if (ids.length + emails.length === 0) throw new AppError('Add at least one recipient', 400, 'REPORT_SCHEDULE_INVALID');
+    const members = await this.repository.members(storeId, ids);
+    if (members.length !== ids.length) throw new AppError('Every member recipient must belong to this store', 400, 'REPORT_SCHEDULE_INVALID');
+    const memberEmails = new Set(members.map((m) => normaliseEmail(m.user.email)));
+    return [...ids.map((userId) => ({ userId })), ...emails.filter((e) => !memberEmails.has(e)).map((email) => ({ email }))];
+  }
+
+  // ---- unsubscribe -------------------------------------------------------------------------------------------------
+
+  async unsubscribe(token: string) {
+    const id = parseUnsubscribeToken(token);
+    const recipient = id ? await this.repository.recipient(id) : null;
+    if (!recipient || !recipient.email) throw new AppError('This link is not valid', 404, 'REPORT_UNSUBSCRIBE_NOT_FOUND');
+    await this.repository.unsubscribe(recipient.id, this.now());
+    return { unsubscribed: true };
+  }
+
+  // ---- worker ------------------------------------------------------------------------------------------------------
+
+  /** One pass of the worker: make deliveries for what is due, then send what is ready. `more` asks to be run again at once. */
+  async processDue(limit = 10) {
+    const enqueued = await this.repository.enqueueDue(this.now(), 50, (schedule, from) => nextSendAfter(timingOf(schedule), schedule.store.ianaTimezone, from));
+    let processed = 0;
+    for (; processed < limit; processed++) {
+      const delivery = await this.repository.claimDelivery(this.now());
+      if (!delivery) break;
+      await this.deliver(delivery);
+    }
+    return { enqueued, processed, more: processed >= limit };
+  }
+
+  private async deliver(delivery: ClaimedDelivery) {
+    const { schedule } = delivery;
+    const storeId = schedule.storeId;
+    const timeZone = schedule.store.ianaTimezone;
+    const period = periodFor(schedule.frequency, delivery.dueAt, timeZone);
+    const delivered = new Set(delivery.delivered);
+    let reportId = delivery.reportId;
+    let linkId: string | null = null;
+    try {
+      if (!reportId) {
+        try {
+          reportId = (await this.deps.reports.create(storeId, null, { type: schedule.reportType, ...period })).id;
+        } catch (error) {
+          if (error instanceof AppError && error.code === 'REPORT_ALREADY_EXISTS') reportId = (error.details as { reportId: string }).reportId;
+          else if (error instanceof AppError && error.code === 'REPORT_BLOCKED') return await this.skipped(delivery, period, error);
+          else throw error;
+        }
+      }
+      const snapshot = (await this.deps.reports.get(storeId, reportId)) as unknown as EmailSnapshot;
+      const recipients = await this.eligible(schedule);
+      if (recipients.length === 0 && delivered.size === 0) throw new AppError('No active recipients', 409, 'REPORT_SCHEDULE_NO_RECIPIENTS');
+
+      const pdf = schedule.format === 'EMAIL_PDF' ? await this.deps.pdf(storeId, reportId) : null;
+      let linkUrl: string | null = null;
+      if (schedule.format === 'EMAIL_LINK' && recipients.some((r) => !delivered.has(r.id))) {
+        const link = await this.deps.links.create(storeId, null, { reportId, expiresInDays: 30 });
+        linkUrl = link.url;
+        linkId = link.id;
+      }
+      let failed = 0;
+      let lastFailure = '';
+      for (const recipient of recipients) {
+        if (delivered.has(recipient.id)) continue;
+        const token = recipient.external ? unsubscribeToken(recipient.id) : null;
+        const email = buildReportEmail({ snapshot, linkUrl, pdfAttached: pdf !== null, unsubscribeUrl: token ? frontendUrl(`/unsubscribe/reports/${token}`) : null, openUrl: frontendUrl('/reports') });
+        try {
+          await this.deps.send({
+            to: recipient.email, ...email, idempotencyKey: `metrico-report/${delivery.id}/${recipient.id}`,
+            ...(pdf ? { attachments: [{ filename: pdf.filename, content: pdf.body.toString('base64') }] } : {}),
+            ...(token ? { headers: { 'List-Unsubscribe': `<${reportUnsubscribeApiUrl(token)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+          });
+          delivered.add(recipient.id);
+        } catch (error) {
+          failed++;
+          lastFailure = errorText(error);
+        }
+      }
+      if (failed > 0) throw new AppError(`${failed} of ${recipients.length} emails could not be sent. ${lastFailure}`, 502, 'REPORT_EMAIL_FAILED');
+      await this.repository.finish(delivery.id, schedule.id, this.now(), {
+        result: snapshot.completeness === 'COMPLETE' ? 'SENT' : 'SENT_PARTIAL', lastError: null, delivered: [...delivered], reportId, periodFrom: period.from, periodTo: period.to, linkId,
+      });
+    } catch (error) {
+      const message = errorText(error);
+      if (delivery.attempts >= MAX_ATTEMPTS) {
+        logger.error({ deliveryId: delivery.id, code: error instanceof AppError ? error.code : 'ERROR' }, 'Scheduled report failed after the last attempt');
+        await this.repository.finish(delivery.id, schedule.id, this.now(), { result: 'FAILED', lastError: message, delivered: [...delivered], reportId, periodFrom: period.from, periodTo: period.to, linkId });
+      } else {
+        await this.repository.retryLater(delivery.id, { nextAttemptAt: new Date(this.now().getTime() + retryDelayMs(delivery.attempts)), lastError: message, delivered: [...delivered], reportId, periodFrom: period.from, periodTo: period.to });
+      }
+    }
+  }
+
+  /** Nothing could be produced: nothing is sent to the recipients, and the store's owners are told why. */
+  private async skipped(delivery: ClaimedDelivery, period: { from: string; to: string }, error: AppError) {
+    const { schedule } = delivery;
+    const missing = (error.details as { missing?: Array<{ section?: string; reason?: string }> } | undefined)?.missing ?? [];
+    const reasons = missing.length > 0 ? missing.map((m) => m.reason ?? 'A required source is not ready').filter((r, i, all) => all.indexOf(r) === i) : [error.message];
+    let note: string | null = reasons.join(' | ');
+    try {
+      const owners = (await this.repository.members(schedule.storeId)).filter((m) => m.role === 'OWNER');
+      const mail = buildSkippedEmail({ title: REPORT_TYPES[schedule.reportType]?.title ?? schedule.reportType, period, reasons, openUrl: frontendUrl('/settings/integrations') });
+      for (const owner of owners) await this.deps.send({ to: owner.user.email, ...mail, idempotencyKey: `metrico-report-skipped/${delivery.id}/${owner.userId}` });
+    } catch (mailError) {
+      note = `${note} (the owner could not be emailed: ${errorText(mailError)})`;
+    }
+    await this.repository.finish(delivery.id, schedule.id, this.now(), { result: 'SKIPPED_BLOCKED', lastError: note, delivered: [], reportId: null, periodFrom: period.from, periodTo: period.to, linkId: null });
+  }
+
+  /** People who should get this send now: members still in the store, and outside addresses that have not unsubscribed. */
+  private async eligible(schedule: ScheduleRow): Promise<Array<{ id: string; email: string; external: boolean }>> {
+    const members = new Map((await this.repository.members(schedule.storeId)).map((m) => [m.userId, m.user.email]));
+    const out: Array<{ id: string; email: string; external: boolean }> = [];
+    for (const r of schedule.recipients) {
+      if (r.userId) {
+        const email = members.get(r.userId);
+        if (email) out.push({ id: r.id, email, external: false });
+      } else if (r.email && !r.unsubscribedAt) out.push({ id: r.id, email: r.email, external: true });
+    }
+    return out;
+  }
+}
+
+export const reportScheduleService = new ReportScheduleService();

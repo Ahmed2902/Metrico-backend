@@ -68,3 +68,8 @@ export function tiktokWebhookUrl(): string {
 export function bostaWebhookUrl(token: string): string {
   return new URL(`/v1/integrations/bosta/webhooks/${encodeURIComponent(token)}`, `${backendOrigin()}/`).toString();
 }
+
+/** One-click unsubscribe for scheduled report emails (RFC 8058): the mail client POSTs to this address. */
+export function reportUnsubscribeApiUrl(token: string): string {
+  return new URL(`/v1/public/report-schedules/unsubscribe/${encodeURIComponent(token)}`, `${backendOrigin()}/`).toString();
+}

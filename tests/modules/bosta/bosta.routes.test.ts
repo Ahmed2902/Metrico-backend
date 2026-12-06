@@ -5,6 +5,7 @@ import { app } from '../../../src/app.js';
 import { AppError } from '../../../src/errors/app-error.js';
 import { bostaWebhookService } from '../../../src/modules/bosta/index.js';
 import { reportLinkService } from '../../../src/modules/report-links/index.js';
+import { reportScheduleService } from '../../../src/modules/report-schedules/index.js';
 
 const storeId = 'e3a4529d-c72f-42c0-af41-e758cdda0ffd';
 
@@ -30,6 +31,12 @@ describe('Bosta routes are mounted', () => {
     ['post', `/v1/stores/${storeId}/report-links`],
     ['post', `/v1/stores/${storeId}/report-links/e3a4529d-c72f-42c0-af41-e758cdda0ffd/revoke`],
     ['get', `/v1/stores/${storeId}/report-links/e3a4529d-c72f-42c0-af41-e758cdda0ffd/access`],
+    ['get', `/v1/stores/${storeId}/report-schedules`],
+    ['post', `/v1/stores/${storeId}/report-schedules`],
+    ['patch', `/v1/stores/${storeId}/report-schedules/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
+    ['delete', `/v1/stores/${storeId}/report-schedules/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
+    ['post', `/v1/stores/${storeId}/report-schedules/e3a4529d-c72f-42c0-af41-e758cdda0ffd/run`],
+    ['get', `/v1/stores/${storeId}/report-schedules/e3a4529d-c72f-42c0-af41-e758cdda0ffd/deliveries`],
     ['get', `/v1/stores/${storeId}/saved-views`],
     ['post', `/v1/stores/${storeId}/saved-views`],
     ['get', `/v1/stores/${storeId}/saved-views/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
@@ -74,6 +81,16 @@ describe('Bosta routes are mounted', () => {
     expect(ok.headers['cache-control']).toBe('private, no-store');
     expect(ok.headers['x-robots-tag']).toContain('noindex');
     expect(ok.headers['referrer-policy']).toBe('no-referrer');
+  });
+
+  it('the report email unsubscribe is a public POST (a GET must not unsubscribe, mail scanners open links)', async () => {
+    const unsubscribe = vi.spyOn(reportScheduleService, 'unsubscribe').mockResolvedValue({ unsubscribed: true });
+    const get = await request(app).get('/v1/public/report-schedules/unsubscribe/abc');
+    expect(get.status).toBe(404);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    const post = await request(app).post('/v1/public/report-schedules/unsubscribe/abc');
+    expect(post.status).toBe(200);
+    expect(unsubscribe).toHaveBeenCalledWith('abc');
   });
 
   it('maps a rejected webhook to its status code', async () => {
