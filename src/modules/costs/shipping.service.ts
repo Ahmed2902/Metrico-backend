@@ -94,6 +94,29 @@ export class ShippingCostService {
     return this.resolveRow(order, await this.repository.settings(storeId), store.currencyCode);
   }
 
+  /** Every order's resolved shipping in a window, dated in the store timezone. Feeds the Money in & out statement. */
+  async rangeRows(storeId: string, from: string, to: string) {
+    const store = await this.store(storeId);
+    const window = dateWindow(from, to, store.ianaTimezone);
+    const settings = await this.repository.settings(storeId);
+    const rows: Array<ResolvedShipping & { orderDate: string; orderCurrency: string }> = [];
+    let cursor: string | undefined;
+    let truncated = false;
+    for (;;) {
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      if (page.length === 0) break;
+      for (const order of page)
+        rows.push({ ...this.resolveRow(order, settings, store.currencyCode), orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone), orderCurrency: order.currencyCode ?? store.currencyCode });
+      cursor = page[page.length - 1]!.id;
+      if (rows.length >= MAX_ORDERS) {
+        truncated = true;
+        break;
+      }
+      if (page.length < PAGE) break;
+    }
+    return { rows, truncated, courierConnected: await this.repository.hasActiveCourier(storeId) };
+  }
+
   /** Shipping charged, cost and profit/loss for the orders in a period, with a count of orders whose cost is unknown. */
   async summary(storeId: string, range: { from?: string; to?: string; days: number }) {
     const store = await this.store(storeId);

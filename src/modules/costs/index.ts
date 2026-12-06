@@ -13,3 +13,7 @@ export { gatewayKeyOf, resolveOrderPaymentFees, summarisePaymentFees } from './p
 export type { FeeLine, ResolvedPaymentFees } from './payment-fee-resolver.js';
 export { operatingCostService } from './operating-cost.service.js';
 export { allocateEvenly, spreadCharges } from './operating-costs.js';
+export type { OperatingCostService } from './operating-cost.service.js';
+export type { PaymentFeeService } from './payment-fee.service.js';
+export type { ReturnsService } from './returns.service.js';
+export type { ShippingCostService } from './shipping.service.js';

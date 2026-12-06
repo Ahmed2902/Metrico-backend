@@ -86,6 +86,21 @@ export class ReturnsRepository {
     return out;
   }
 
+  /** Confirmed costs whose confirmation falls in the window. */
+  async costsConfirmedBetween(storeId: string, from: Date, to: Date) {
+    const rows = await prisma.returnLossCost.findMany({
+      where: { storeId, confirmedAt: { gte: from, lte: to }, evidenced: true },
+      select: { amount: true, currencyCode: true, confirmedAt: true },
+    });
+    return rows.map((r) => ({ amount: num(r.amount), currency: r.currencyCode, confirmedAt: r.confirmedAt }));
+  }
+
+  /** Total of evidenced costs not confirmed yet, in one currency. */
+  async pendingCostTotal(storeId: string, currency: string) {
+    const agg = await prisma.returnLossCost.aggregate({ where: { storeId, confirmedAt: null, evidenced: true, currencyCode: currency }, _sum: { amount: true } });
+    return agg._sum.amount === null ? 0 : num(agg._sum.amount);
+  }
+
   findCost(storeId: string, eventId: string) {
     return prisma.returnLossCost.findUnique({ where: { storeId_eventId: { storeId, eventId } } });
   }

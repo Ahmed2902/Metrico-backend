@@ -33,6 +33,10 @@ export class ReturnsService {
   }
 
   private async assembled(storeId: string, currency: string, orders: ReturnsOrderRow[]) {
+    return (await this.assembledWithCosts(storeId, currency, orders)).map((r) => r.view);
+  }
+
+  private async assembledWithCosts(storeId: string, currency: string, orders: ReturnsOrderRow[]) {
     if (orders.length === 0) return [];
     const ids = orders.map((o) => o.id);
     const [resolved, inspections, costs] = await Promise.all([
@@ -41,7 +45,49 @@ export class ReturnsService {
       this.repository.costs(ids),
     ]);
     const byOrder = new Map(resolved.map((r) => [r.orderId, r.costs]));
-    return orders.map((order) => this.one(order, currency, byOrder.get(order.id)!, inspections, costs));
+    return orders.map((order) => {
+      const resolvedCosts = byOrder.get(order.id)!;
+      return { view: this.one(order, currency, resolvedCosts, inspections, costs), resolvedCosts };
+    });
+  }
+
+  /** Every order in a window with its line economics, resolved costs and return loss, dated in the store timezone. */
+  async rangeOrders(storeId: string, from: string, to: string) {
+    const store = await this.store(storeId);
+    const window = dateWindow(from, to, store.ianaTimezone);
+    const out: Array<{ view: Awaited<ReturnType<ReturnsService['assembled']>>[number]; resolvedCosts: ResolvedOrderCosts; orderDate: string; cancelled: boolean }> = [];
+    let cursor: string | undefined;
+    let truncated = false;
+    for (;;) {
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      if (page.length === 0) break;
+      const batch = await this.assembledWithCosts(storeId, store.currencyCode, page);
+      batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null }));
+      cursor = page[page.length - 1]!.id;
+      if (out.length >= MAX_ORDERS) {
+        truncated = true;
+        break;
+      }
+      if (page.length < PAGE) break;
+    }
+    return { store, rows: out, truncated };
+  }
+
+  /** Return-loss costs recognised (confirmed) in a window, by store-local day. Pending ones are listed separately, never summed in. */
+  async returnLossByDay(storeId: string, from: string, to: string) {
+    const store = await this.store(storeId);
+    const window = dateWindow(from, to, store.ianaTimezone);
+    const rows = await this.repository.costsConfirmedBetween(storeId, window.instantFrom, window.instantTo);
+    const days = new Map<string, { confirmed: number; foreignCurrency: number }>();
+    for (const r of rows) {
+      const date = storeDate(r.confirmedAt!, store.ianaTimezone);
+      const day = days.get(date) ?? { confirmed: 0, foreignCurrency: 0 };
+      if (r.currency === store.currencyCode) day.confirmed = round(day.confirmed + r.amount);
+      else day.foreignCurrency += 1;
+      days.set(date, day);
+    }
+    const pending = await this.repository.pendingCostTotal(storeId, store.currencyCode);
+    return { days, pending };
   }
 
   private one(order: ReturnsOrderRow, storeCurrency: string, resolved: ResolvedOrderCosts, inspections: Inspections, costs: Costs) {
