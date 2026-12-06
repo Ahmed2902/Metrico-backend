@@ -137,6 +137,10 @@ export class ShopifyPrivacyPurgeRepository {
           await tx.order.deleteMany({ where: { id: { in: orderIds } } });
         }
 
+        // Report snapshots are immutable; only a privacy purge may delete them (see the ReportSnapshot trigger).
+        await tx.$executeRaw`SELECT set_config('metrico.privacy_purge', 'on', true)`;
+        await tx.reportSnapshot.deleteMany({ where: { storeId } });
+
         await tx.restock.deleteMany({ where: { storeId } });
         await tx.inventoryLevelCurrent.deleteMany({ where: { inventoryItem: { storeId } } });
         await tx.inventorySnapshot.deleteMany({ where: { inventoryItem: { storeId } } });

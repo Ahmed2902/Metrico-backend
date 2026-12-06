@@ -1,0 +1,44 @@
+/// Immutable report snapshots (AHM-215, 09.1). A snapshot is the finished numbers of one report for one store-local
+/// period, with their value states and the readiness of every source when it was made. It is never updated; a
+/// correction is a new row (next version) that points at the one it replaces, and both stay readable.
+
+enum ReportCompleteness {
+  COMPLETE
+  PARTIAL
+}
+
+model ReportSnapshot {
+  id               String             @id @default(uuid()) @db.Uuid
+  storeId          String             @db.Uuid
+  /// MONEY_SUMMARY, DELIVERY_SUMMARY or WEEKLY_BUSINESS_REVIEW. A string so a new report type needs no migration.
+  type             String
+  /// Store-local calendar dates, inclusive.
+  periodFrom       DateTime           @db.Date
+  periodTo         DateTime           @db.Date
+  timezone         String
+  /// 1 for the first snapshot of a type and period, then 2, 3 ... for corrections.
+  version          Int
+  supersedesId     String?            @db.Uuid
+  correctionReason String?
+  completeness     ReportCompleteness
+  /// What is missing and why: [{ section, source, state, severity, reason }]. Empty only when COMPLETE.
+  missing          Json
+  /// The readiness of every source when the report was made: [{ source, state, lastSuccessAt }].
+  sources          Json
+  /// The numbers, section by section, exactly as they were then. Withheld sections are absent, never zero.
+  content          Json
+  courierMode      String
+  /// Which cost and FX versions were in force: counts and newest timestamps, enough to see what changed later.
+  versions         Json
+  contractVersion  Int
+  createdByUserId  String?
+  createdAt        DateTime           @default(now())
+
+  store       Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  supersedes  ReportSnapshot?  @relation("ReportCorrection", fields: [supersedesId], references: [id], onDelete: NoAction)
+  corrections ReportSnapshot[] @relation("ReportCorrection")
+
+  @@unique([storeId, type, periodFrom, periodTo, version])
+  @@index([storeId, createdAt])
+  @@index([supersedesId])
+}

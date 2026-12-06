@@ -410,8 +410,14 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       data: { storeId: store.id, orderId: order.id, sourceId: 'bt-1', feeAmount: 3, currencyCode: 'USD', occurredAt: now },
     });
 
+    // Report snapshots (AHM-215) are immutable and chained; only the privacy purge may remove them, in one statement.
+    const report = { storeId: store.id, type: 'MONEY_SUMMARY', periodFrom: new Date('2026-03-02'), periodTo: new Date('2026-03-08'), timezone: 'UTC', completeness: 'COMPLETE' as const, missing: [], sources: [], content: {}, courierMode: 'none', versions: {}, contractVersion: 1 };
+    const firstReport = await prisma.reportSnapshot.create({ data: { ...report, version: 1 } });
+    await prisma.reportSnapshot.create({ data: { ...report, version: 2, supersedesId: firstReport.id, correctionReason: 'fix' } });
+
     expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
 
+    expect(await prisma.reportSnapshot.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.shippingCostSetting.findUnique({ where: { id: shippingSetting.id } })).toBeNull();
     expect(await prisma.shippingCostRegionRate.count({ where: { settingId: shippingSetting.id } })).toBe(0);
     expect(await prisma.orderRegion.count({ where: { storeId: store.id } })).toBe(0);
