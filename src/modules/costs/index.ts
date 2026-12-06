@@ -5,3 +5,6 @@ export type { CostLine, ItemRow, OverrideRow, ResolvedItem, ResolvedLine, Resolv
 export { returnsService } from './returns.service.js';
 export { resolveReturnLoss } from './return-loss.js';
 export { resolveLineEconomics } from './line-economics.js';
+export { shippingCostService } from './shipping.service.js';
+export { resolveOrderShipping, settingAt, summariseShipping } from './shipping-resolver.js';
+export type { ResolvedShipping, ShippingSettingRow, ShippingSource } from './shipping-resolver.js';

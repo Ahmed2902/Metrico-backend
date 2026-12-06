@@ -396,8 +396,23 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       },
     });
 
+    // Cost, region and shipping-source rows (AHM-179, AHM-192, AHM-180) hold restrictive store FKs and must go too.
+    await prisma.orderRegion.create({ data: { storeId: store.id, orderId: order.id, status: 'MATCHED', method: 'PROVINCE_CODE', regionKey: 'EG-C' } });
+    await prisma.cogsOverride.create({ data: { storeId: store.id, scopeType: 'VARIANT', scopeId: variant.id, amount: 10, currencyCode: 'USD', effectiveFrom: now } });
+    await prisma.costItem.create({
+      data: { storeId: store.id, itemKey: randomUUID(), version: 1, name: 'Box', category: 'OTHER', basis: 'PER_ORDER', amount: 5, currencyCode: 'USD', effectiveFrom: now },
+    });
+    const shippingSetting = await prisma.shippingCostSetting.create({
+      data: { storeId: store.id, source: 'MERCHANT_RULE', defaultAmount: 40, currencyCode: 'USD', effectiveFrom: now, rates: { create: [{ regionKey: 'EG-C', amount: 30 }] } },
+    });
+
     expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
 
+    expect(await prisma.shippingCostSetting.findUnique({ where: { id: shippingSetting.id } })).toBeNull();
+    expect(await prisma.shippingCostRegionRate.count({ where: { settingId: shippingSetting.id } })).toBe(0);
+    expect(await prisma.orderRegion.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.cogsOverride.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.costItem.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.advertisingProductMapping.findUnique({ where: { id: canonicalProductMapping.id } })).toBeNull();
     expect(await prisma.advertisingCollectionMapping.findUnique({ where: { id: canonicalCollectionMapping.id } })).toBeNull();
     expect(await prisma.advertisingAd.findUnique({ where: { id: canonicalAd.id } })).toBeNull();

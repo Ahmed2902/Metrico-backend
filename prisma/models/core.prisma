@@ -220,6 +220,8 @@ model Store {
   costItems                       CostItem[]
   returnInspections               ReturnInspection[]
   returnLossCosts                 ReturnLossCost[]
+  shippingCostSettings            ShippingCostSetting[]
+  orderRegions                    OrderRegion[]
   courierShipmentEvents           CourierShipmentEvent[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
