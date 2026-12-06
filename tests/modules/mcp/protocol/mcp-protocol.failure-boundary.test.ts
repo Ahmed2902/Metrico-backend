@@ -9,10 +9,10 @@ const storeId = '11111111-1111-4111-8111-111111111111';
 const headers = {
   protocolVersion: MCP_MODERN_VERSION,
   method: 'tools/call',
-  name: 'stride_get_snapshot',
+  name: 'metrico_get_snapshot',
 };
 const params = {
-  name: 'stride_get_snapshot',
+  name: 'metrico_get_snapshot',
   arguments: {},
   _meta: {
     'io.modelcontextprotocol/protocolVersion': MCP_MODERN_VERSION,

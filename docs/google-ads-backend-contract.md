@@ -159,7 +159,7 @@ The provider registry exposes Google with:
 - reach: period reach is unavailable unless Google exposes trustworthy deduplicated period evidence
 - assets: entities are readable, but Metrico does not claim asset-level normalized delivery metrics
 
-The shared read-only MCP `stride_get_paid_media` provider enum includes `GOOGLE_ADS`; it delegates to the same provider-neutral advisor/provider registry used by HTTP analytics. MCP remains store-bound, entitlement checked, read-only, and token-free. Google PMax/asset/attribution limitations are exposed through provider capabilities.
+The shared read-only MCP `metrico_get_paid_media` provider enum includes `GOOGLE_ADS`; it delegates to the same provider-neutral advisor/provider registry used by HTTP analytics. MCP remains store-bound, entitlement checked, read-only, and token-free. Google PMax/asset/attribution limitations are exposed through provider capabilities.
 
 ## Billing / channel entitlement
 

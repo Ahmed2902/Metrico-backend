@@ -84,9 +84,9 @@ describe('McpProtocolService', () => {
         ttlMs: 3_600_000,
         cacheScope: 'public',
         resources: expect.arrayContaining([
-          expect.objectContaining({ uri: 'stride://knowledge/catalog' }),
-          expect.objectContaining({ uri: 'stride://store/context' }),
-          expect.objectContaining({ uri: 'stride://store/snapshot' }),
+          expect.objectContaining({ uri: 'metrico://knowledge/catalog' }),
+          expect.objectContaining({ uri: 'metrico://store/context' }),
+          expect.objectContaining({ uri: 'metrico://store/snapshot' }),
         ]),
       },
     });
@@ -95,23 +95,23 @@ describe('McpProtocolService', () => {
   it.each([
     [
       'method header mismatch',
-      { protocolVersion: MCP_MODERN_VERSION, method: 'tools/list', name: 'stride_get_snapshot' },
+      { protocolVersion: MCP_MODERN_VERSION, method: 'tools/list', name: 'metrico_get_snapshot' },
       { code: -32020, message: 'Mcp-Method header does not match JSON-RPC method' },
     ],
     [
       'name header mismatch',
-      { protocolVersion: MCP_MODERN_VERSION, method: 'tools/call', name: 'stride_get_context' },
+      { protocolVersion: MCP_MODERN_VERSION, method: 'tools/call', name: 'metrico_get_context' },
       { code: -32020, message: 'Mcp-Name header does not match request principal' },
     ],
     [
       'body/header protocol mismatch',
-      { protocolVersion: MCP_MODERN_VERSION, method: 'tools/call', name: 'stride_get_snapshot' },
+      { protocolVersion: MCP_MODERN_VERSION, method: 'tools/call', name: 'metrico_get_snapshot' },
       { code: -32020, message: 'Protocol version header/body mismatch or missing body metadata' },
     ],
   ])('rejects modern %s', async (kind, headers, expected) => {
     const { value } = service();
     const params = {
-      name: 'stride_get_snapshot',
+      name: 'metrico_get_snapshot',
       arguments: {},
       _meta:
         kind === 'body/header protocol mismatch'
@@ -136,9 +136,9 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         id: 'modern-no-header',
         method: 'tools/call',
-        params: { name: 'stride_get_snapshot', arguments: {}, _meta: modernMeta },
+        params: { name: 'metrico_get_snapshot', arguments: {}, _meta: modernMeta },
       },
-      { method: 'tools/call', name: 'stride_get_snapshot' },
+      { method: 'tools/call', name: 'metrico_get_snapshot' },
     );
 
     expect(response.status).toBe(400);
@@ -221,9 +221,9 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         id: { nested: true } as never,
         method: 'tools/call',
-        params: { name: 'stride_get_snapshot', arguments: {}, _meta: modernMeta },
+        params: { name: 'metrico_get_snapshot', arguments: {}, _meta: modernMeta },
       },
-      modernHeaders('tools/call', 'stride_get_snapshot'),
+      modernHeaders('tools/call', 'metrico_get_snapshot'),
     );
 
     expect(response.status).toBe(400);
@@ -246,7 +246,7 @@ describe('McpProtocolService', () => {
         method: 'tools/call',
         params: [] as never,
       },
-      modernHeaders('tools/call', 'stride_get_snapshot'),
+      modernHeaders('tools/call', 'metrico_get_snapshot'),
     );
 
     expect(response.status).toBe(400);
@@ -267,15 +267,15 @@ describe('McpProtocolService', () => {
         id: 'tool-1',
         method: 'tools/call',
         params: {
-          name: 'stride_get_snapshot',
+          name: 'metrico_get_snapshot',
           arguments: { days: 30 },
           _meta: modernMeta,
         },
       },
-      modernHeaders('tools/call', 'stride_get_snapshot'),
+      modernHeaders('tools/call', 'metrico_get_snapshot'),
     );
 
-    expect(tools.call).toHaveBeenCalledWith(storeId, 'stride_get_snapshot', { days: 30 });
+    expect(tools.call).toHaveBeenCalledWith(storeId, 'metrico_get_snapshot', { days: 30 });
     expect(response.body).toMatchObject({
       result: {
         resultType: 'complete',
@@ -311,9 +311,9 @@ describe('McpProtocolService', () => {
       storeId,
       {
         jsonrpc: '2.0', id: 7, method: 'tools/call',
-        params: { name: 'stride_get_snapshot', arguments: {}, _meta: modernMeta },
+        params: { name: 'metrico_get_snapshot', arguments: {}, _meta: modernMeta },
       },
-      modernHeaders('tools/call', 'stride_get_snapshot'),
+      modernHeaders('tools/call', 'metrico_get_snapshot'),
     );
     expect(logged).toHaveBeenCalledWith(
       expect.objectContaining({ err: error }),
@@ -340,9 +340,9 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         id: 7,
         method: 'tools/call',
-        params: { name: 'stride_get_snapshot', arguments: { days: 0 }, _meta: modernMeta },
+        params: { name: 'metrico_get_snapshot', arguments: { days: 0 }, _meta: modernMeta },
       },
-      modernHeaders('tools/call', 'stride_get_snapshot'),
+      modernHeaders('tools/call', 'metrico_get_snapshot'),
     );
 
     expect(response.body).toMatchObject({ error: { code: -32602, message: 'Invalid params' } });
@@ -356,9 +356,9 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         id: 8,
         method: 'resources/read',
-        params: { uri: 'stride://store/context', _meta: modernMeta },
+        params: { uri: 'metrico://store/context', _meta: modernMeta },
       },
-      modernHeaders('resources/read', 'stride://store/context'),
+      modernHeaders('resources/read', 'metrico://store/context'),
     );
     const catalog = await value.handle(
       storeId,
@@ -366,9 +366,9 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         id: 9,
         method: 'resources/read',
-        params: { uri: 'stride://knowledge/catalog', _meta: modernMeta },
+        params: { uri: 'metrico://knowledge/catalog', _meta: modernMeta },
       },
-      modernHeaders('resources/read', 'stride://knowledge/catalog'),
+      modernHeaders('resources/read', 'metrico://knowledge/catalog'),
     );
 
     expect(reads.context).toHaveBeenCalledWith(storeId);
@@ -384,9 +384,9 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         id: 10,
         method: 'resources/read',
-        params: { uri: 'stride://store/secrets', _meta: modernMeta },
+        params: { uri: 'metrico://store/secrets', _meta: modernMeta },
       },
-      modernHeaders('resources/read', 'stride://store/secrets'),
+      modernHeaders('resources/read', 'metrico://store/secrets'),
     );
 
     expect(response.body).toMatchObject({ error: { code: -32602 } });
@@ -422,11 +422,11 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         id: 13,
         method: 'tools/call',
-        params: { name: 'stride_get_snapshot', arguments: { days: 7 } },
+        params: { name: 'metrico_get_snapshot', arguments: { days: 7 } },
       },
       { protocolVersion: MCP_LEGACY_VERSION },
     );
-    expect(tools.call).toHaveBeenCalledWith(storeId, 'stride_get_snapshot', { days: 7 });
+    expect(tools.call).toHaveBeenCalledWith(storeId, 'metrico_get_snapshot', { days: 7 });
     expect(JSON.stringify(called.body)).not.toContain('resultType');
   });
 
@@ -437,9 +437,9 @@ describe('McpProtocolService', () => {
       {
         jsonrpc: '2.0',
         method: 'tools/call',
-        params: { name: 'stride_get_snapshot', arguments: {}, _meta: modernMeta },
+        params: { name: 'metrico_get_snapshot', arguments: {}, _meta: modernMeta },
       },
-      modernHeaders('tools/call', 'stride_get_snapshot'),
+      modernHeaders('tools/call', 'metrico_get_snapshot'),
     );
 
     expect(response).toEqual({ status: 202, body: null });
@@ -455,12 +455,12 @@ describe('McpProtocolService', () => {
         jsonrpc: '2.0',
         method: 'tools/call',
         params: {
-          name: 'stride_get_snapshot',
+          name: 'metrico_get_snapshot',
           arguments: {},
           _meta: { 'io.modelcontextprotocol/protocolVersion': MCP_MODERN_VERSION },
         },
       },
-      modernHeaders('tools/call', 'stride_get_snapshot'),
+      modernHeaders('tools/call', 'metrico_get_snapshot'),
     );
 
     expect(response).toEqual({ status: 202, body: null });

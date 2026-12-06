@@ -1,4 +1,7 @@
 import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tools.js';
+import { describeWithGuidance } from './mcp-tool-guidance.js';
+import { START_HERE_RULES, nextSteps } from './mcp-start-here.js';
+import { UNLISTED_LEGACY_TOOLS, canonicalToolName } from './mcp-tool-names.js';
 import { z } from 'zod';
 import { AppError } from '../../../errors/app-error.js';
 import {
@@ -11,7 +14,7 @@ import {
   type AdvisorReadService,
 } from '../../business-knowledge/index.js';
 import { dataQualityService } from '../../data-quality/index.js';
-import { deliveryService } from '../../delivery/index.js';
+import { courierModeService, deliveryService } from '../../delivery/index.js';
 import { recommendationLifecycleService, type RecommendationLifecycleService } from '../../intelligence/index.js';
 
 const days = z.number().int().min(1).max(365).optional();
@@ -94,10 +97,19 @@ function providerAccessBlock(error: unknown): error is AppError {
   );
 }
 
-export const MCP_TOOLS: readonly McpToolDefinition[] = [
+const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
   ...COMMERCE_MCP_TOOLS,
   {
-    name: 'stride_get_context',
+    name: 'metrico_start_here',
+    title: 'Start here',
+    description:
+      'The first call in a conversation. Returns who the store is, whether a courier is connected, the rules for reading Metrico’s numbers, and an ordered list of the tools to call next for each kind of question.',
+    inputSchema: schema({}),
+    outputSchema: objectOutputSchema,
+    annotations: readAnnotations,
+  },
+  {
+    name: 'metrico_get_context',
     title: 'Get Metrico business context',
     description:
       'Get the connected merchant/store identity, currency, timezone, domains, integration readiness, freshness, and Metrico truth-model rules. Use this before making assumptions about what data is connected or which currency/timezone applies.',
@@ -106,7 +118,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_snapshot',
+    name: 'metrico_get_snapshot',
     title: 'Get advisor snapshot',
     description:
       'Get a compact cross-domain marketing-advisor snapshot: Shopify commerce truth, profitability/contribution, paid-media pressure, dashboard signals, deterministic Metrico recommendations with lifecycle state and data quality, first-party storefront behavior including derived funnel understanding, and Product × Ads evidence. Start here for broad questions such as “how are we doing?”, “what changed?”, or “what needs attention?”. Drill down with the other tools before making entity-specific claims not present in the snapshot.',
@@ -121,7 +133,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_search',
+    name: 'metrico_search',
     title: 'Search Metrico business evidence',
     description:
       'Search business entities and deterministic findings Metrico knows about by name, internal/external id, or matching aggregate evidence. Searches Shopify products/collections, entitled Meta/TikTok/Google Ads paid-media entities, Pixel landing pages and attribution sources, and Metrico recommendations; it deliberately excludes raw customer PII. Use it to resolve names before a detail call.',
@@ -148,7 +160,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_commerce',
+    name: 'metrico_get_commerce',
     title: 'Read Shopify commerce intelligence',
     description:
       'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` and `inventory` expose their analytical read models. Shopify remains the commerce source of truth.',
@@ -180,7 +192,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_paid_media',
+    name: 'metrico_get_paid_media',
     title: 'Read paid-media intelligence',
     description:
       'Read provider-reported paid-media evidence through Metrico’s normalized provider layer while preserving the store plan’s selected advertising-channel entitlement. `overview`, `list`, and `detail` support Meta, TikTok, and Google Ads according to returned capabilities. The generic hierarchy is Campaign → Group → Ad; provider capabilities label Meta groups as Ad Sets, TikTok/normal Google groups as Ad Groups, and Google Performance Max groups as Asset Groups. Meta-only `ad_exposure_list` and `ad_exposure_detail` add its specialized reverse mapping view. Google conversion value/ROAS remain provider attribution, PMax does not fabricate ads, and asset-level delivery metrics/reach remain unavailable unless Google supplies trustworthy evidence. Provider conversion/value metrics are not Shopify purchase truth.',
@@ -204,7 +216,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_storefront',
+    name: 'metrico_get_storefront',
     title: 'Read first-party storefront behavior',
     description:
       'Read Metrico Pixel first-party observed behavior. `overview` includes the same derived cart abandonment, checkout abandonment, largest valid funnel drop, change points and methodology used by the Metrico HTTP UI. `products`, `collections`, and `landing_pages` provide aggregate entity behavior. Observed behavior identifies where the funnel changes, not why it changed. Owner/admin-only Pixel operational health is intentionally not exposed by the generic store-scoped MCP token.',
@@ -219,7 +231,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_attribution',
+    name: 'metrico_get_attribution',
     title: 'Read first-party attribution evidence',
     description:
       'Read Metrico first-party attribution and aggregate journey evidence separately from provider attribution. Sources and Meta-ad evidence follow the standard Pixel analytics entitlement; aggregate paths and PRODUCT/COLLECTION mapping evidence preserve Metrico’s Pro advanced-attribution entitlement. Raw visitor/session journeys are intentionally not exposed through MCP.',
@@ -238,7 +250,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_product_ads',
+    name: 'metrico_get_product_ads',
     title: 'Read Product × Ads evidence',
     description:
       'Read the product-centric cross-domain connection between Shopify product economics and canonical mapped paid-media exposure. Optionally scope to Meta, TikTok, Google Ads, or ALL; Essentials is constrained to its selected channel by the canonical unified advertising scope. Returns mapping confidence/coverage, mapped vs shared/unmapped spend, contribution after mapped ads, and methodology. Google mappings are emitted only from deterministic Shopify-owned final URLs; PMax/Shopping shared spend is not guessed or divided across products. Never allocate shared/multi-product spend as if it were exact.',
@@ -259,7 +271,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_delivery',
+    name: 'metrico_get_delivery',
     title: 'Read delivery outcomes',
     description:
       'Read how orders were fulfilled and, with a connected courier (Bosta), what happened to them: status funnel, delivery rate, return-to-origin and post-delivery return rates over orders with a final outcome, average delivery days, outcomes by region and by product (small samples are labelled), cash on delivery still with the courier per currency, and shipments not yet matched to an order. Without a courier the courier fields say a courier is needed; they are never zero. Rates are fractions from 0 to 1 and every rate states how many orders it is of. The courier does not report refusals separately from other returns, so there is no refusal rate. Read-only.',
@@ -268,7 +280,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_data_quality',
+    name: 'metrico_get_data_quality',
     title: 'Check data quality',
     description:
       'Read everything that makes the store’s numbers less trustworthy before answering: missing product costs, unknown or estimated payment fees, unknown shipping cost, stale or paused syncs, unavailable exchange rates, provider capability gaps, courier drift, and orders with no region. Each item has an area, severity, count affected, money affected only where known (null means Unknown, never zero) and where to fix it. Each area has a 0 to 100 trust score (100 minus 40 per critical and 20 per warning item); an area whose source could not be read is Unavailable with its reason, never clean. Check this first when a number looks Partial or Unknown. Read-only.',
@@ -277,7 +289,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_recommendations',
+    name: 'metrico_get_recommendations',
     title: 'Read Metrico recommendations',
     description:
       'Get Metrico deterministic recommendations with the finding, affected entity, measured values, current/comparison period, explicit rule threshold crossed, suggested action, lifecycle state, attribution source/limitations and diagnostic data-quality context. No probability or confidence grade is implied. Use this for “what should I do?” and “why did Metrico flag this?” questions. Recommendations are advice only; MCP cannot execute the suggested action.',
@@ -286,7 +298,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_decision_settings',
+    name: 'metrico_get_decision_settings',
     title: 'Read Metrico decision settings',
     description:
       'Read the merchant settings that shape Metrico deterministic decision rules without changing them. Returns the existing intelligence settings plus inventory-planning inputs such as restock lead time and low-stock threshold. Use this to explain why inventory-aware recommendations behave as they do.',
@@ -295,7 +307,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
-    name: 'stride_get_report',
+    name: 'metrico_get_report',
     title: 'Read historical Metrico report',
     description:
       'Get a historical current-vs-comparison analytical report with commerce/advertising overview and plan-limited deterministic intelligence context, including recommendation lifecycle state, for a chosen day window. Use for retrospective questions, trend explanation and period comparisons.',
@@ -306,7 +318,12 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     outputSchema: objectOutputSchema,
     annotations: readAnnotations,
   },
-] as const;
+];
+
+/** What `tools/list` publishes: one tool per question, each saying its value states and courier behaviour. */
+export const MCP_TOOLS: readonly McpToolDefinition[] = RAW_MCP_TOOLS.filter(
+  (tool) => !UNLISTED_LEGACY_TOOLS.has(tool.name),
+).map((tool) => ({ ...tool, description: describeWithGuidance(tool.name, tool.description) }));
 
 const contextInput = z.object({}).strict();
 const deliveryInput = z.object({ days }).strict();
@@ -396,19 +413,36 @@ export class McpToolExecutor {
     private readonly reads: AdvisorReadService = advisorReadService,
     private readonly billing: BillingService = billingService,
     private readonly recommendationLifecycle: RecommendationLifecycleService = recommendationLifecycleService,
+    private readonly courierMode: { get(storeId: string): Promise<'none' | 'bosta'> } = courierModeService,
   ) {}
 
-  async call(storeId: string, name: string, rawArguments: unknown) {
+  async call(storeId: string, requestedName: string, rawArguments: unknown) {
+    // An old stride_* name is answered by the tool that replaced it.
+    const name = canonicalToolName(requestedName);
     if (COMMERCE_MCP_TOOLS.some((tool) => tool.name === name))
       return commerceMcpToolExecutor.call(storeId, name, rawArguments);
     const args = rawArguments ?? {};
     switch (name) {
-      case 'stride_get_context':
+      case 'metrico_start_here': {
+        contextInput.parse(args);
+        const [context, courierMode] = await Promise.all([
+          this.reads.context(storeId),
+          this.courierMode.get(storeId),
+        ]);
+        return {
+          store: context.store,
+          integrations: context.integrations,
+          courierMode,
+          rules: START_HERE_RULES,
+          nextSteps: nextSteps(courierMode),
+        };
+      }
+      case 'metrico_get_context':
         contextInput.parse(args);
         return this.reads.context(storeId);
-      case 'stride_get_snapshot':
+      case 'metrico_get_snapshot':
         return this.reads.snapshot(storeId, snapshotInput.parse(args));
-      case 'stride_search': {
+      case 'metrico_search': {
         const input = searchInput.parse(args);
         const requested = input.entityTypes?.length ? input.entityTypes : [...advisorEntityTypes];
         const needsPaidMedia = requested.some((type) => paidMediaSearchTypes.has(type));
@@ -472,7 +506,7 @@ export class McpToolExecutor {
           paidMediaAccess: { allowedProviders, blockedProviders },
         };
       }
-      case 'stride_get_commerce': {
+      case 'metrico_get_commerce': {
         const input = commerceInput.parse(args);
         if (input.surface === 'overview') return this.reads.overview(storeId, input.days);
         if (input.surface === 'performance') return this.reads.performance(storeId, input.days);
@@ -498,7 +532,7 @@ export class McpToolExecutor {
         if (input.surface === 'customers') return this.reads.customers(storeId, input.days);
         return this.reads.inventory(storeId, input);
       }
-      case 'stride_get_paid_media': {
+      case 'metrico_get_paid_media': {
         const input = paidMediaInput.parse(args);
         let detailEntityId: string | undefined;
         let level: 'CAMPAIGN' | 'GROUP' | 'AD' | 'CREATIVE' | undefined;
@@ -540,7 +574,7 @@ export class McpToolExecutor {
           input.days,
         );
       }
-      case 'stride_get_storefront': {
+      case 'metrico_get_storefront': {
         const input = storefrontInput.parse(args);
         if (input.surface === 'overview') {
           return this.reads.storefrontOverview(storeId, input.days);
@@ -551,7 +585,7 @@ export class McpToolExecutor {
         }
         return this.reads.storefrontLandingPages(storeId, input);
       }
-      case 'stride_get_attribution': {
+      case 'metrico_get_attribution': {
         const input = attributionInput.parse(args);
         if (input.surface === 'sources') return this.reads.attributionSources(storeId, input);
         if (input.surface === 'meta_ads') return this.reads.attributionMetaAds(storeId, input);
@@ -566,7 +600,7 @@ export class McpToolExecutor {
         await this.billing.requireEntitlement(storeId, 'ADVANCED_ATTRIBUTION');
         return this.reads.attributionPaths(storeId, input);
       }
-      case 'stride_get_product_ads': {
+      case 'metrico_get_product_ads': {
         const input = productAdsInput.parse(args);
         if (input.action === 'list') return this.reads.productAdsList(storeId, input);
         return this.reads.productAdsDetail(
@@ -576,15 +610,15 @@ export class McpToolExecutor {
           input.provider ?? 'ALL',
         );
       }
-      case 'stride_get_data_quality':
+      case 'metrico_get_data_quality':
         return dataQualityService.read(storeId, deliveryInput.parse(args).days ?? 30);
-      case 'stride_get_delivery': {
+      case 'metrico_get_delivery': {
         const input = deliveryInput.parse(args);
         return deliveryService.overview(storeId, { days: input.days ?? 30 });
       }
-      case 'stride_get_recommendations':
+      case 'metrico_get_recommendations':
         return this.reads.recommendations(storeId, recommendationInput.parse(args));
-      case 'stride_get_decision_settings': {
+      case 'metrico_get_decision_settings': {
         decisionSettingsInput.parse(args);
         const [intelligence, inventoryPlanning] = await Promise.all([
           this.reads.intelligenceSettings(storeId),
@@ -592,7 +626,7 @@ export class McpToolExecutor {
         ]);
         return { intelligence, inventoryPlanning };
       }
-      case 'stride_get_report': {
+      case 'metrico_get_report': {
         const input = reportInput.parse(args);
         const [report, plan] = await Promise.all([
           this.reads.report(storeId, input),

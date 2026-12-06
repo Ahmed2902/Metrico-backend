@@ -482,7 +482,7 @@ describe('Unified Product × Ads mixed provider conversion evidence', () => {
     };
     const executor = new McpToolExecutor(reads as never, {} as never);
 
-    const payload = (await executor.call(storeId, 'stride_get_product_ads', {
+    const payload = (await executor.call(storeId, 'metrico_get_product_ads', {
       action: 'list',
       provider: 'ALL',
       days: 30,

@@ -184,3 +184,10 @@ After that, perform one real connection from each supported client UI because cl
 - Claude: Remote MCP custom connectors: https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
 - Anthropic API MCP connector: https://docs.anthropic.com/en/docs/agents-and-tools/mcp-connector
 - MCP protocol versions: https://ts.sdk.modelcontextprotocol.io/v2/protocol-versions
+
+## Tool names (AHM-222)
+
+Every tool is now `metrico_*` and every resource `metrico://`. The earlier `stride_*` tool names and `stride://` resource URIs
+still answer for one release (the answer says the name is deprecated) but are not listed. The full list of tools, resources
+and deprecated names is in [MCP_CATALOGUE.md](./MCP_CATALOGUE.md), generated from the server. Start a conversation with
+`metrico_start_here`.

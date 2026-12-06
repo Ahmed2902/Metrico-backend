@@ -1,6 +1,6 @@
 # Central Data Quality (AHM-220)
 
-`GET /v1/stores/:storeId/data-quality?days=30` (any store member, active subscription; MCP `stride_get_data_quality`)
+`GET /v1/stores/:storeId/data-quality?days=30` (any store member, active subscription; MCP `metrico_get_data_quality`)
 returns one list of everything that makes the store's numbers less trustworthy, most serious first.
 
 ```

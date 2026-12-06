@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../../errors/app-error.js';
 import { unifiedAdvertisingScopeService } from '../../advertising/index.js';
 import { billingService, type V1AdProvider } from '../../billing/index.js';
+import { canonicalToolName } from '../tools/mcp-tool-names.js';
 
 const PAID_MEDIA_SEARCH_TYPES = new Set(['CAMPAIGN', 'GROUP', 'AD', 'CREATIVE']);
 const V1_AD_PROVIDERS = new Set<V1AdProvider>(['META', 'TIKTOK', 'GOOGLE_ADS']);
@@ -15,7 +16,7 @@ function toolCall(req: Request) {
   const record = params as Record<string, unknown>;
   const args = record.arguments;
   return {
-    name: typeof record.name === 'string' ? record.name : '',
+    name: typeof record.name === 'string' ? canonicalToolName(record.name) : '',
     args:
       args && typeof args === 'object' && !Array.isArray(args)
         ? (args as Record<string, unknown>)
@@ -46,14 +47,14 @@ export async function requireMcpToolEntitlement(req: Request, res: Response, nex
       unknown
     >;
 
-    if (call.name === 'stride_get_paid_media') {
+    if (call.name === 'metrico_get_paid_media') {
       const requestedProvider = provider(call.args.provider);
       if (requestedProvider) {
         await billingService.requireAdProviderReadOnly(storeId, requestedProvider);
       }
     }
 
-    if (call.name === 'stride_get_product_ads') {
+    if (call.name === 'metrico_get_product_ads') {
       const requested = call.args.provider;
       const requestedProvider = provider(requested);
       if (requested === undefined || requested === 'ALL' || requestedProvider) {
@@ -64,21 +65,21 @@ export async function requireMcpToolEntitlement(req: Request, res: Response, nex
       }
     }
 
-    if (call.name === 'stride_get_attribution') {
+    if (call.name === 'metrico_get_attribution') {
       const surface = call.args.surface;
       if (surface === 'paths' || surface === 'mappings') {
         await billingService.requireEntitlement(storeId, 'ADVANCED_ATTRIBUTION');
       }
     }
 
-    if (call.name === 'stride_search' && maxAdChannels(plan) !== null) {
+    if (call.name === 'metrico_search' && maxAdChannels(plan) !== null) {
       const types = Array.isArray(call.args.entityTypes)
         ? call.args.entityTypes.filter((value): value is string => typeof value === 'string')
         : null;
       const searchesPaidMedia = !types || types.some((type) => PAID_MEDIA_SEARCH_TYPES.has(type));
       if (searchesPaidMedia) {
         throw new AppError(
-          'On Essentials, MCP search must be scoped to non-paid-media entity types. Use stride_get_paid_media with the selected channel for paid-media lookup.',
+          'On Essentials, MCP search must be scoped to non-paid-media entity types. Use metrico_get_paid_media with the selected channel for paid-media lookup.',
           403,
           'PLAN_AD_CHANNEL_LIMIT',
         );
