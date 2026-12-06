@@ -1,6 +1,7 @@
 import { AppError } from '../../../errors/app-error.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import {
+  REQUIRED_COST_COVERAGE,
   emptyProductMetrics,
   metricChanges,
   totalProductMetrics,
@@ -15,7 +16,6 @@ import {
 } from '../../analytics-core/index.js';
 import { ProductLeaderboardReadRepository } from './product-leaderboard.read.repository.js';
 
-const MIN_COST_COVERAGE = 0.8;
 
 export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number };
 
@@ -25,7 +25,7 @@ function productMetrics(row: CommerceProductEconomicsAggregateRow): ProductMetri
   const netProductRevenue = Math.max(0, row.productRevenue - row.refunds);
   const costCoverage =
     row.costRelevantUnits > 0 ? row.costCoveredUnits / row.costRelevantUnits : 0;
-  const cogs = costCoverage >= MIN_COST_COVERAGE ? row.rawCogs : null;
+  const cogs = costCoverage >= REQUIRED_COST_COVERAGE ? row.rawCogs : null;
 
   return {
     orderCount: row.orderCount,

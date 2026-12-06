@@ -171,7 +171,7 @@ export class MoneyService {
       },
       courier: {
         connected: courierConnected,
-        mode: courierConnected ? 'COURIER_CONNECTED_OUTCOMES_PENDING' : 'NO_COURIER',
+        mode: (courierConnected ? 'COURIER_CONNECTED_OUTCOMES_PENDING' : 'NO_COURIER') as 'COURIER_CONNECTED_OUTCOMES_PENDING' | 'NO_COURIER',
         lineModes: {
           revenue: 'ASSUMED_AT_ORDER_CREATION',
           shippingCost: [...new Set(current.shipping.rows.map((r) => r.source))].sort(),

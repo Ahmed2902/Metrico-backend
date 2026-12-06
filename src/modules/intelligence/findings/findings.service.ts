@@ -10,6 +10,13 @@ import type { FindingRegistry } from './finding-registry.js';
 import type { Finding, FindingArea } from './finding.types.js';
 import { FindingsRepository } from './findings.repository.js';
 
+/**
+ * A domain that raises findings from its own numbers (for example Money) registers one. It returns drafts for one store.
+ * It does its own evidence checks. A source that throws fails the whole run, so findings from the last good run stay in place
+ * instead of being cleared for a source that merely could not be read.
+ */
+export type FindingDraftSource = (storeId: string, now: Date) => Promise<RecommendationDraft[]>;
+
 const CLAIM_STALE_MS = 15 * 60_000;
 /** After a sync, wait a little so several syncs in a row cause one recompute. */
 const RECOMPUTE_DEBOUNCE_MS = 2 * 60_000;
@@ -27,10 +34,21 @@ export class FindingsService {
       loadEntityNames(recommendationLifecycleRepository, storeId, drafts as Array<RecommendationDraft & { priority: number }>),
   ) {}
 
+  private readonly sources: FindingDraftSource[] = [];
+
+  /** Adds a draft source. Called once at start-up by the process that generates findings. */
+  registerSource(source: FindingDraftSource): this {
+    if (!this.sources.includes(source)) this.sources.push(source);
+    return this;
+  }
+
   /** Findings for one store right now, without storing anything. Rules without a registration are reported, never guessed. */
   async build(storeId: string, now = this.now()): Promise<{ findings: Finding[]; unregisteredRules: string[] }> {
     const snapshot = await this.intelligence.snapshot(storeId, now);
-    const drafts = snapshot.recommendations.filter((draft) => recommendationHasRequiredEvidence(draft, snapshot.dataQuality));
+    const snapshotDrafts = snapshot.recommendations.filter((draft) => recommendationHasRequiredEvidence(draft, snapshot.dataQuality));
+    const sourceDrafts = (await Promise.all(this.sources.map((source) => source(storeId, now)))).flat();
+    // Snapshot drafts come first (highest priority first); a source draft with the same id never replaces them.
+    const drafts = [...snapshotDrafts, ...sourceDrafts];
     const [courierMode, names] = await Promise.all([this.repository.courierMode(storeId), this.loadNames(storeId, drafts)]);
     const findings = new Map<string, Finding>();
     const unregistered = new Set<string>();

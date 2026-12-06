@@ -20,5 +20,7 @@ export type { RecommendationLifecycleService } from './recommendations/recommend
 export { unifiedDecisionService } from './recommendations/decision.service.js';
 export type { UnifiedDecisionService } from './recommendations/decision.service.js';
 export { scopeUnifiedRecommendationOccurrenceKey } from './recommendations/recommendation-occurrence-scope.js';
+export type { FindingDraftSource } from './findings/index.js';
+export type { RecommendationDraft, RecommendationLimitation } from './intelligence.types.js';
 export { findingsService, findingRegistry, findingStatusService, effectiveStatus, statusChangeSchema, EFFECTIVE_STATUSES, DISMISS_REASONS, FINDING_AREAS } from './findings/index.js';
 export type { Finding, FindingArea, EvidenceItem, ValueState, EffectiveStatus, UserStatus, DismissReason, StatusChange, StoredFinding, StatusEvent, FindingRuleDescriptor } from './findings/index.js';

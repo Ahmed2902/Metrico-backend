@@ -94,9 +94,12 @@ describe('Finding registry (AHM-175)', () => {
     const product: ProductEvidence = {
       entityId: 'p1', externalEntityId: 'gid://p1', name: 'Shirt', currency: 'USD', revenue: 5_000, netRevenue: 4_800, units: 90, revenueShare: 0.3,
       mappedMetaSpend: 1_000, mappedImpressions: 30_000, mappedSpendShare: 0.4, mappedProviderValue: 4_000, providerRoas: 4, mappingConfidence: 0.9, mappingCoverage: 0.5,
-      contributionBeforeAds: 600, contributionAfterAds: -400, costCoverage: 0.85, inventoryTrusted: true, stockAvailable: 100, recentUnitsPerDay: 5, daysCover: 20,
+      contributionBeforeAds: 600, contributionAfterAds: -400, costCoverage: 1, inventoryTrusted: true, stockAvailable: 100, recentUnitsPerDay: 5, daysCover: 20,
     };
-    const finding = registry.toFinding(marginTrapRule(product, { start, end })!, context)!;
+    const draft = marginTrapRule(product, { start, end })!;
+    // The rule itself now needs every cost; the evidence labelling still has to cope with partial cost inputs from other rules.
+    draft.evidence.costCoverage = 0.85;
+    const finding = registry.toFinding(draft, context)!;
     const state = (key: string) => finding.evidence.find((e) => e.key === key)?.state;
     expect(state('mappedMetaSpend')).toBe('PARTIAL');
     expect(state('contributionAfterAds')).toBe('PARTIAL');

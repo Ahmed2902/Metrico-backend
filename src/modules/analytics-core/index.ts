@@ -4,6 +4,7 @@ export { CommerceAnalyticsService } from './commerce/commerce-analytics.service.
 export { CanonicalCreativeVideoRetentionService } from './creative-retention/creative-video-retention.service.js';
 export { CreativeVideoRetentionService } from './creative-retention/meta-creative-video-retention.service.js';
 export type { CreativeVideoRetention } from './creative-retention/meta-creative-video-retention.service.js';
+export { REQUIRED_COST_COVERAGE, costCoverageIsComplete } from './metrics/product-contribution.js';
 export { aggregateMeta, aggregateOrders, aggregateProducts, commerceRowDate, emptyMetaMetrics, emptyProductMetrics, metricChanges, numeric, orderDate, percentChange, totalProductMetrics } from './metrics/analytics.metrics.js';
 export type { MetaMetricRow, MetaMetrics, ProductMetrics } from './metrics/analytics.metrics.js';
 export { inRange, pagination, splitCommerce, splitMeta, windowResponse } from './metrics/analytics.shared.js';
