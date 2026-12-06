@@ -17,6 +17,14 @@ import { FindingsRepository } from './findings.repository.js';
  */
 export type FindingDraftSource = (storeId: string, now: Date) => Promise<RecommendationDraft[]>;
 
+/**
+ * Inventory rules the snapshot still computes for recommendations but that no longer become Findings (AHM-201). They used the
+ * store-wide default lead time and an approximate sales pace. The inventory findings source raises the same conditions from the
+ * per-variant forecast (AHM-199) with its own lead times, so the Advisor shows one inventory answer. Shared-exposure inventory
+ * conflicts stay: spend shared across several products has no per-product replacement.
+ */
+export const RETIRED_SNAPSHOT_FINDING_RULES: ReadonlySet<string> = new Set(['inventory_runway_risk', 'inventory_spend_conflict', 'unified_inventory_paid_spend_conflict', 'unified_inventory_overstock_weak_demand']);
+
 const CLAIM_STALE_MS = 15 * 60_000;
 /** After a sync, wait a little so several syncs in a row cause one recompute. */
 const RECOMPUTE_DEBOUNCE_MS = 2 * 60_000;
@@ -45,7 +53,7 @@ export class FindingsService {
   /** Findings for one store right now, without storing anything. Rules without a registration are reported, never guessed. */
   async build(storeId: string, now = this.now()): Promise<{ findings: Finding[]; unregisteredRules: string[] }> {
     const snapshot = await this.intelligence.snapshot(storeId, now);
-    const snapshotDrafts = snapshot.recommendations.filter((draft) => recommendationHasRequiredEvidence(draft, snapshot.dataQuality));
+    const snapshotDrafts = snapshot.recommendations.filter((draft) => !RETIRED_SNAPSHOT_FINDING_RULES.has(draft.ruleId) && recommendationHasRequiredEvidence(draft, snapshot.dataQuality));
     const sourceDrafts = (await Promise.all(this.sources.map((source) => source(storeId, now)))).flat();
     // Snapshot drafts come first (highest priority first); a source draft with the same id never replaces them.
     const drafts = [...snapshotDrafts, ...sourceDrafts];

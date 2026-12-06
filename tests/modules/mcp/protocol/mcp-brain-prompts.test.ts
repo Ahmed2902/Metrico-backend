@@ -242,10 +242,30 @@ describe('MCP prompts', () => {
     expect(out).not.toContain('not stored in the Business Brain');
   });
 
+  it('plan_restock reads the reorder forecast and the slow-moving stock through the tool executor (AHM-201)', async () => {
+    const { service, tools } = build();
+    const out = text((await service.get(storeId, 'plan_restock', {})) as never);
+    expect(tools.call).toHaveBeenCalledWith(storeId, 'stride_get_inventory', { view: 'forecast', status: 'REORDER_NOW', sort: 'urgency', limit: 15 });
+    expect(tools.call).toHaveBeenCalledWith(storeId, 'stride_get_inventory', { view: 'valuation', groupBy: 'product', onlySlowMoving: true, limit: 10 });
+    expect(out).toContain('at or below their reorder point');
+    expect(out).toContain('slow-moving stock');
+    expect(out).toMatch(/before a reorder placed today could arrive/);
+    expect(out).toMatch(/no arrival date/);
+  });
+
+  it('plan_restock still works, and says where to look, when the forecast cannot be read (AHM-201)', async () => {
+    const { reads } = brainReads([finding('fnd_' + 'a'.repeat(32), 'inventory_low_stock')]);
+    const tools = { call: vi.fn().mockRejectedValue(new Error('plan does not include inventory')) };
+    const out = text((await new McpPromptService(reads, tools as never, { catalog: vi.fn() } as never).get(storeId, 'plan_restock', {})) as never);
+    expect(out).toContain('inventory_low_stock');
+    expect(out).toContain('could not be read here');
+    expect(out).not.toContain('slow-moving stock, by value');
+  });
+
   it('plan_restock points to the inventory tool when nothing is flagged', async () => {
     const { reads } = brainReads([]);
     const service = new McpPromptService(reads, { call: vi.fn() } as never, { catalog: vi.fn() } as never);
-    expect(text((await service.get(storeId, 'plan_restock', {})) as never)).toContain('metrico_get_inventory');
+    expect(text((await service.get(storeId, 'plan_restock', {})) as never)).toContain('stride_get_inventory');
   });
 
   it('refuses an unknown prompt', async () => {
