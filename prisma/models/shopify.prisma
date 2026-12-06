@@ -188,6 +188,8 @@ model Location {
   name                 String
   isActive             Boolean  @default(true)
   fulfillsOnlineOrders Boolean?
+  /// Merchant override of whether this location's stock counts toward what can be sold. Null means follow Shopify.
+  countsTowardStock    Boolean?
   shipsInventory       Boolean?
   hasActiveInventory   Boolean?
   deactivatedAt        DateTime?

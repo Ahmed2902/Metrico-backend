@@ -1,0 +1,64 @@
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
+import type * as InventoryServiceModule from '../../../src/modules/inventory/inventory.service.js';
+
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), list: vi.fn(), detail: vi.fn(), locations: vi.fn(), setLocation: vi.fn() }));
+
+vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof BillingServiceModule>()),
+  billingService: { requireActive: mocks.requireActive },
+}));
+vi.mock('../../../src/modules/inventory/inventory.service.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof InventoryServiceModule>()),
+  inventoryService: { list: mocks.list, detail: mocks.detail, locations: mocks.locations, setLocation: mocks.setLocation },
+}));
+
+import { app } from '../../../src/app.js';
+import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
+
+const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'MEMBER' = 'MEMBER') => issueAccessToken(randomUUID(), [{ storeId, role }]);
+const store = randomUUID();
+const id = randomUUID();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.requireActive.mockResolvedValue({ accessActive: true });
+  for (const fn of [mocks.list, mocks.detail, mocks.locations, mocks.setLocation]) fn.mockResolvedValue({ contractVersion: '1' });
+});
+
+describe('Inventory routes (AHM-196)', () => {
+  it('need a session and a store membership', async () => {
+    expect((await request(app).get(`/v1/stores/${store}/inventory`)).status).toBe(401);
+    expect((await request(app).get(`/v1/stores/${randomUUID()}/inventory`).set('authorization', `Bearer ${await token(store)}`)).status).toBe(404);
+    expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it('serve the list, one variant and the locations to a member', async () => {
+    const auth = `Bearer ${await token(store)}`;
+    expect((await request(app).get(`/v1/stores/${store}/inventory?limit=10&sort=available_asc&state=KNOWN`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.list).toHaveBeenCalledWith(store, expect.objectContaining({ limit: '10', sort: 'available_asc', state: 'KNOWN' }));
+    expect((await request(app).get(`/v1/stores/${store}/inventory/${id}?days=14`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.detail).toHaveBeenCalledWith(store, id, expect.objectContaining({ days: '14' }));
+    expect((await request(app).get(`/v1/stores/${store}/inventory/locations`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.locations).toHaveBeenCalledWith(store);
+    expect((await request(app).get(`/v1/stores/${store}/inventory/not-a-uuid`).set('authorization', auth)).status).toBe(400);
+  });
+
+  it('lets only an owner or admin choose which locations count, and validates the body', async () => {
+    const path = `/v1/stores/${store}/inventory/locations/${id}`;
+    expect((await request(app).patch(path).set('authorization', `Bearer ${await token(store, 'MEMBER')}`).send({ countsTowardStock: true })).status).toBe(403);
+    expect(mocks.setLocation).not.toHaveBeenCalled();
+    const admin = `Bearer ${await token(store, 'ADMIN')}`;
+    expect((await request(app).patch(path).set('authorization', admin).send({ countsTowardStock: false })).status).toBe(200);
+    expect(mocks.setLocation).toHaveBeenLastCalledWith(store, id, false);
+    expect((await request(app).patch(path).set('authorization', admin).send({ countsTowardStock: null })).status).toBe(200);
+    expect(mocks.setLocation).toHaveBeenLastCalledWith(store, id, null);
+    for (const body of [{}, { countsTowardStock: 'yes' }, { countsTowardStock: true, extra: 1 }]) {
+      expect((await request(app).patch(path).set('authorization', admin).send(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await request(app).patch(`/v1/stores/${store}/inventory/locations/nope`).set('authorization', admin).send({ countsTowardStock: true })).status).toBe(400);
+  });
+});

@@ -1,0 +1,43 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { INVENTORY_MCP_TOOLS, InventoryMcpToolExecutor, inventoryMcpToolExecutor } from '../../../../src/modules/mcp/tools/inventory-mcp-tools.js';
+import { MCP_TOOLS, McpToolExecutor } from '../../../../src/modules/mcp/tools/mcp-tools.js';
+
+const storeId = '11111111-1111-4111-8111-111111111111';
+const variantId = '22222222-2222-4222-8222-222222222222';
+const fake = () => ({ list: vi.fn().mockResolvedValue({ v: 'list' }), detail: vi.fn().mockResolvedValue({ v: 'detail' }), locations: vi.fn().mockResolvedValue({ v: 'locations' }) });
+
+describe('Inventory MCP tool (AHM-196)', () => {
+  it('is registered once and read-only, and says untracked stock is Unknown', () => {
+    const names = MCP_TOOLS.map((t) => t.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const tool of INVENTORY_MCP_TOOLS) {
+      expect(names).toContain(tool.name);
+      expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+      expect(tool.description).toMatch(/Unknown, never 0/);
+      expect(tool.description).toMatch(/never changes stock/);
+    }
+  });
+
+  it('routes to the same reads as REST, with the same schemas', async () => {
+    const f = fake();
+    const exec = new InventoryMcpToolExecutor(f as never);
+    expect(await exec.call(storeId, 'stride_get_inventory', { limit: 5, sort: 'available_asc' })).toEqual({ v: 'list' });
+    expect(f.list).toHaveBeenLastCalledWith(storeId, expect.objectContaining({ limit: 5, sort: 'available_asc', page: 1 }));
+    expect(await exec.call(storeId, 'stride_get_inventory', { variantId, days: 14 })).toEqual({ v: 'detail' });
+    expect(f.detail).toHaveBeenLastCalledWith(storeId, variantId, { days: 14 });
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'locations' })).toEqual({ v: 'locations' });
+  });
+
+  it('rejects bad input', async () => {
+    const exec = new InventoryMcpToolExecutor(fake() as never);
+    for (const bad of [{ variantId: 'x' }, { limit: 0 }, { limit: 101 }, { state: 'X' }, { surprise: 1 }, { days: 0 }]) await expect(exec.call(storeId, 'stride_get_inventory', bad)).rejects.toThrow();
+    await expect(exec.call(storeId, 'stride_other', {})).rejects.toThrow();
+  });
+
+  it('is dispatched by the main tool executor', async () => {
+    const call = vi.spyOn(inventoryMcpToolExecutor, 'call').mockResolvedValue({ same: true } as never);
+    expect(await new McpToolExecutor({} as never).call(storeId, 'stride_get_inventory', {})).toEqual({ same: true });
+    call.mockRestore();
+  });
+});
