@@ -24,3 +24,6 @@ export type { FindingDraftSource } from './findings/index.js';
 export type { RecommendationDraft, RecommendationLimitation } from './intelligence.types.js';
 export { findingsService, findingRegistry, findingStatusService, effectiveStatus, statusChangeSchema, EFFECTIVE_STATUSES, DISMISS_REASONS, FINDING_AREAS } from './findings/index.js';
 export type { Finding, FindingArea, EvidenceItem, ValueState, EffectiveStatus, UserStatus, DismissReason, StatusChange, StoredFinding, StatusEvent, FindingRuleDescriptor } from './findings/index.js';
+export { creativeFatigueSignals, CREATIVE_FATIGUE_THRESHOLDS } from './rules/intelligence.rules.js';
+export type { CreativeFatigueSignals, CreativeFatigueState, CreativeFatigueUnknownReason } from './rules/intelligence.rules.js';
+export type { HistoricalMetrics } from './intelligence.types.js';
