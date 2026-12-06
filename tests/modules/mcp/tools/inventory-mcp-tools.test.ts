@@ -42,6 +42,16 @@ describe('Inventory MCP tool (AHM-196)', () => {
     expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/out-of-stock days left out/);
   });
 
+  it('reads planning settings, or what applies to one variant (AHM-198)', async () => {
+    const planning = { settings: vi.fn().mockResolvedValue({ v: 'settings' }), resolve: vi.fn().mockResolvedValue({ v: 'resolved' }) };
+    const exec = new InventoryMcpToolExecutor(fake() as never, demandFake() as never, planning as never);
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'planning' })).toEqual({ v: 'settings' });
+    expect(planning.settings).toHaveBeenCalledWith(storeId);
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'planning', variantId })).toEqual({ v: 'resolved' });
+    expect(planning.resolve).toHaveBeenCalledWith(storeId, variantId);
+    expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/lead time/);
+  });
+
   it('rejects bad input', async () => {
     const exec = new InventoryMcpToolExecutor(fake() as never);
     for (const bad of [{ variantId: 'x' }, { limit: 0 }, { limit: 101 }, { state: 'X' }, { surprise: 1 }, { days: 0 }]) await expect(exec.call(storeId, 'stride_get_inventory', bad)).rejects.toThrow();

@@ -63,7 +63,8 @@ function brainReads(items = [finding('fnd_' + 'a'.repeat(32), 'inventory_low_sto
     feed: vi.fn().mockResolvedValue({ items, total: items.length, counts: { OPEN: items.length }, courierMode: 'OFF', context: { goals: {} } }),
     detail: vi.fn().mockResolvedValue({ id: 'x', context: { seasons: [{ id: 's1' }, { id: 's2' }], goals: null }, seasonIds: ['s1'], history: [] }),
   };
-  return { reads: new BrainMcpReads(brain as never, feed as never), brain, feed };
+  const planning = { brainSection: vi.fn().mockResolvedValue({ leadTimeDays: 21, safetyBufferDays: 10, defaultSupplier: 'Acme Textiles', merchantConfirmed: true, overrides: [] }) };
+  return { reads: new BrainMcpReads(brain as never, feed as never, planning as never), brain, feed, planning };
 }
 
 function protocol() {
@@ -92,6 +93,14 @@ describe('Brain MCP tools', () => {
     expect(out).toMatchObject({ total: 4, returned: 1, goalsSet: false, more: { nextPage: 2 } });
     expect(out.items[0]).toMatchObject({ ruleId: 'inventory_low_stock', impact: { amount: null } });
     expect(feed.feed).toHaveBeenCalledWith(storeId, expect.objectContaining({ status: 'OPEN', pageSize: 1, page: 1 }));
+  });
+
+  it('links the merchant restock settings into the Brain context (AHM-198)', async () => {
+    const { reads, planning } = brainReads();
+    const out = (await new BrainMcpToolExecutor(reads).call(storeId, 'stride_get_brain_context', {})) as { inventoryPlanning: { leadTimeDays: number; defaultSupplier: string }; brandVoice: unknown };
+    expect(planning.brainSection).toHaveBeenCalledWith(storeId);
+    expect(out.inventoryPlanning).toMatchObject({ leadTimeDays: 21, defaultSupplier: 'Acme Textiles' });
+    expect(out.brandVoice).toBeDefined();
   });
 
   it('rejects bad input and unknown fields', async () => {
@@ -223,6 +232,14 @@ describe('MCP prompts', () => {
     const out = text((await build().service.get(storeId, 'plan_restock', {})) as never);
     expect(out).toContain('inventory_low_stock');
     expect(out).not.toContain('ads_wasted_spend');
+  });
+
+  it('plan_restock embeds the merchant lead time, buffer and supplier (AHM-198)', async () => {
+    const out = text((await build().service.get(storeId, 'plan_restock', {})) as never);
+    expect(out).toContain('"leadTimeDays": 21');
+    expect(out).toContain('Acme Textiles');
+    expect(out).toContain('merchantConfirmed');
+    expect(out).not.toContain('not stored in the Business Brain');
   });
 
   it('plan_restock points to the inventory tool when nothing is flagged', async () => {

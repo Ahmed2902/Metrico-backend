@@ -44,4 +44,4 @@ An unknown prompt or bad argument returns JSON-RPC `-32602`.
 ## Not verified
 
 - A manual check with a real client (Claude, ChatGPT) is still needed. Tests cover the protocol, the tools and the prompt text only. How a client renders prompts is not verified.
-- Supplier lead time is not stored in Brain; `plan_restock` says so and does not guess.
+- Supplier lead time is not a Brain section. The merchant's lead time, safety buffer and supplier (store default and per-product overrides) are linked into the Brain context as `inventoryPlanning` (AHM-198, see INVENTORY_CONTRACT.md). Until the merchant saves their own, `merchantConfirmed` is false and the values are Metrico starting values; `plan_restock` says so and does not present them as supplier terms.

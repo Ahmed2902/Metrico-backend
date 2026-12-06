@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { demandListQuerySchema, demandService, inventoryDetailQuerySchema, inventoryListQuerySchema, inventoryService, type DemandListQuery, type DemandService, type InventoryService } from '../../inventory/index.js';
+import { demandListQuerySchema, demandService, inventoryDetailQuerySchema, inventoryListQuerySchema, inventoryService, planningService, type DemandListQuery, type DemandService, type InventoryService, type PlanningService } from '../../inventory/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
 /**
@@ -15,11 +15,11 @@ export const INVENTORY_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'stride_get_inventory',
     title: 'Inventory: stock, demand and velocity per variant',
     description:
-      'Stock for each product variant: on hand, available (sellable now), committed to open orders and incoming, summed over the Shopify locations that count toward what the store can sell, with the per-location breakdown and the units held at locations that are not counted. A variant Shopify does not track has no stock count: it is Unknown, never 0. Oversold variants (available below zero) are flagged. Pass variantId for one variant with its stock at the end of each store-local day (history). view=demand gives units ordered over the last 7, 28 and 90 complete days per variant (cancelled and test orders left out; refunded units, and refused units where a courier is connected, shown next to it, not subtracted), and velocity: units per day over the days the variant could be bought, with out-of-stock days left out so a stock-out does not look like low demand (partial or Unknown, with the reason, where stock history is incomplete). It also attaches the merchant’s own seasonality calendar as context; there is no automatic seasonal model. With variantId it adds the daily series. view=locations lists the locations and whether each counts, with the reason (Metrico’s own setting; a location Shopify does not describe and the merchant has not chosen is not counted and is flagged for review). Read-only: Metrico never changes stock in Shopify.',
+      'Stock for each product variant: on hand, available (sellable now), committed to open orders and incoming, summed over the Shopify locations that count toward what the store can sell, with the per-location breakdown and the units held at locations that are not counted. A variant Shopify does not track has no stock count: it is Unknown, never 0. Oversold variants (available below zero) are flagged. Pass variantId for one variant with its stock at the end of each store-local day (history). view=demand gives units ordered over the last 7, 28 and 90 complete days per variant (cancelled and test orders left out; refunded units, and refused units where a courier is connected, shown next to it, not subtracted), and velocity: units per day over the days the variant could be bought, with out-of-stock days left out so a stock-out does not look like low demand (partial or Unknown, with the reason, where stock history is incomplete). It also attaches the merchant’s own seasonality calendar as context; there is no automatic seasonal model. With variantId it adds the daily series. view=planning gives the merchant’s restock settings: default lead time (days), safety buffer (days of cover) and supplier, with overrides per product or variant; with variantId it gives the values that apply to that variant and whether each comes from the variant, its product or the store default, and says when the merchant has not yet set their own (then they are Metrico starting values, not the merchant’s supplier terms). view=locations lists the locations and whether each counts, with the reason (Metrico’s own setting; a location Shopify does not describe and the merchant has not chosen is not counted and is flagged for review). Read-only: Metrico never changes stock in Shopify.',
     inputSchema: {
       type: 'object',
       properties: {
-        view: { enum: ['stock', 'demand', 'locations'], description: 'Defaults to stock.' },
+        view: { enum: ['stock', 'demand', 'planning', 'locations'], description: 'Defaults to stock.' },
         variantId: { type: 'string', description: 'A Metrico variant id, for one variant with its daily history.' },
         days: { type: 'integer', minimum: 1, maximum: 365, description: 'History length for one variant. Defaults to 30.' },
         page: { type: 'integer', minimum: 1 },
@@ -38,7 +38,7 @@ export const INVENTORY_MCP_TOOLS: readonly McpToolDefinition[] = [
 
 const input = z
   .object({
-    view: z.enum(['stock', 'demand', 'locations']).optional(),
+    view: z.enum(['stock', 'demand', 'planning', 'locations']).optional(),
     variantId: z.string().uuid().optional(),
     days: z.number().int().min(1).max(365).optional(),
     page: z.number().int().min(1).optional(),
@@ -55,6 +55,7 @@ export class InventoryMcpToolExecutor {
   constructor(
     private readonly inventory: Pick<InventoryService, 'list' | 'detail' | 'locations'> = inventoryService,
     private readonly demand: Pick<DemandService, 'list' | 'detail'> = demandService,
+    private readonly planning: Pick<PlanningService, 'settings' | 'resolve'> = planningService,
   ) {}
 
   has(name: string) {
@@ -65,6 +66,7 @@ export class InventoryMcpToolExecutor {
     if (name !== 'stride_get_inventory') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     const { view, variantId, days, includeNoDemand, ...rest } = input.parse(raw ?? {});
     if (view === 'locations') return this.inventory.locations(storeId);
+    if (view === 'planning') return variantId ? this.planning.resolve(storeId, variantId) : this.planning.settings(storeId);
     if (view === 'demand') {
       if (variantId) return this.demand.detail(storeId, variantId);
       // Validated here and again in the service, so a bad sort or limit fails the same way as on the REST route.

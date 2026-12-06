@@ -70,3 +70,26 @@ Each item has `demand` and `velocity` for the `7`, `28` and `90` day windows. Th
 - `demand[w]`: `units` (ordered, cancelled and test orders left out), `refundedUnits` (refund lines on those orders, not subtracted), `refusedUnits` (units on orders whose forward shipment was returned, failed or is returning; `null` with no courier connected, and `courier.mode` says which mode applies). Refused units still count as demand.
 - `velocity[w]`: `unitsPerDay` over the days the variant could be bought. A day is **out of stock** when the available units at the end of that store-local day were at or below zero; those days are left out of both the units and the day count, so a stock-out does not look like low demand. `state` is `KNOWN`; `PARTIAL` (stock was not yet observed on some days, which are counted as in stock, and `reason` says how many); `STOCK_UNKNOWN` (untracked, or no day's stock known, so stock-outs could not be left out); or `NO_DAYS_IN_STOCK` (`unitsPerDay: null`). A real rate of `0` stays `0`.
 - `seasonality`: the merchant's own Business Brain calendar entries that overlap the 90 days or start within 60 days, each `PAST`, `ACTIVE` or `UPCOMING`. Context only; there is no automatic seasonal model.
+
+## Lead time, safety buffer and supplier (AHM-198)
+
+One setting set, three levels. **A variant setting beats its product setting, which beats the store default**, and each field (`leadTimeDays`, `safetyBufferDays`, `supplierName`) is resolved on its own, so a variant can set only its lead time and still follow its product's supplier.
+
+- **Store defaults** are the existing inventory planning settings on the store (`PATCH /v1/stores/:storeId/intelligence/settings/inventory-planning`, Owner/Admin), extended with `safetyBufferDays` (0 to 365, default 7) and `supplierName` (optional, null clears). A save that leaves out the new fields keeps them. Reading `GET .../intelligence/settings/inventory-planning` and `stride_get_decision_settings` return `inventorySafetyBufferDays` and `inventoryDefaultSupplier` next to the lead time and low-stock threshold. There is no second store for defaults.
+- **Overrides** are per product or per variant: `InventoryPlanningOverride`, one row per target, each field nullable (null follows the next level up). A row with nothing left is deleted.
+- **History** (`InventoryPlanningHistory`) keeps who changed what and the values before and after, for the store defaults and for every override, and survives the product or variant being deleted.
+- **Not the merchant's yet.** The store default lead time (14 days) and buffer (7 days) are Metrico starting values until the merchant saves the planning settings once. Every resolved field carries `merchantConfirmed`, and the Brain context says so in `inventoryPlanning.note`. Do not present starting values as supplier terms.
+
+| Route | MCP | Notes |
+| --- | --- | --- |
+| `GET /v1/stores/:storeId/inventory/planning` | `stride_get_inventory` `view=planning` | Store defaults and every override |
+| `GET .../inventory/planning/variants/:variantId` | `view=planning` + `variantId` | What applies to one variant: each field's `value`, `source` (`VARIANT`, `PRODUCT`, `STORE`, or `NONE` for a missing supplier) and `merchantConfirmed`, plus `coverDays` (lead time plus buffer) |
+| `PUT .../inventory/planning/overrides` | | Owner/Admin. Body: `productId` **or** `variantId`, and any of `leadTimeDays`, `safetyBufferDays` (0 to 365, whole days), `supplierName` (1 to 120 characters). A field left out is unchanged, `null` follows the next level up. Returns the override (`null` and `cleared: true` when nothing is left) and `changed` |
+| `DELETE .../inventory/planning/overrides/:id` | | Owner/Admin |
+| `GET .../inventory/planning/history` | | `limit` (1 to 100), `page`, newest first |
+
+**Brain.** `stride_get_brain_context` and `stride://brain/context` carry an `inventoryPlanning` linked section (default lead time, buffer and supplier, `merchantConfirmed`, up to 30 overrides with product and variant names, and a `more` hint when cut), and the `plan_restock` prompt embeds it. Supplier lead times are inventory settings, not Brain sections, so the REST Brain endpoints are unchanged; the web app reads them from `GET .../inventory/planning`.
+
+**For the forecast (AHM-199).** `PlanningService.resolveMany(storeId, [{ variantId, productId }])` returns the resolved values for many variants in one read. The reorder point is velocity times `coverDays`.
+
+Not changed: the existing low-stock and runway findings (`inventoryRunwayRiskRule`, `inventorySpendConflictRule`) still use the store default lead time; per-product values reach them with the forecast and shared metrics (AHM-199, AHM-201).

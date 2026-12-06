@@ -6,3 +6,5 @@ export * from './inventory.model.js';
 export { demandService, DemandService, demandListQuerySchema } from './demand.service.js';
 export type { DemandListQuery } from './demand.service.js';
 export * from './demand.model.js';
+export { planningService, PlanningService } from './planning.service.js';
+export * from './planning.model.js';

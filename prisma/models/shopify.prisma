@@ -34,6 +34,7 @@ model Product {
   store               Store                       @relation(fields: [storeId], references: [id], onDelete: Restrict)
   variants            ProductVariant[]
   collections         ProductCollection[]
+  planningOverrides   InventoryPlanningOverride[]
   orderLineItems      OrderLineItem[]
   adMappings          AdProductMapping[]
   tiktokAdMappings    TikTokAdProductMapping[]
@@ -74,6 +75,7 @@ model ProductVariant {
   costs                 VariantCost[]
   orderLineItems        OrderLineItem[]
   restockLines          RestockLine[]
+  planningOverrides     InventoryPlanningOverride[]
   adMappings            AdProductMapping[]
   catalogMappings       CatalogItemVariantMapping[]
   tiktokAdMappings      TikTokAdProductMapping[]

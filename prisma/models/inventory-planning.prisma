@@ -1,0 +1,45 @@
+enum InventoryPlanningScope {
+  STORE
+  PRODUCT
+  VARIANT
+}
+
+/// Lead time, safety buffer and supplier for one product or one variant (AHM-198). Every field is optional: null follows
+/// the next level up (variant, then product, then the store default on Store). A row with all three null is deleted.
+model InventoryPlanningOverride {
+  id               String   @id @default(uuid()) @db.Uuid
+  storeId          String   @db.Uuid
+  productId        String?  @db.Uuid
+  variantId        String?  @db.Uuid
+  leadTimeDays     Int?
+  safetyBufferDays Int?
+  supplierName     String?
+  updatedByUserId  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  store   Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  product Product?        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, productId])
+  @@unique([storeId, variantId])
+}
+
+/// Every change to the store defaults or an override. Kept as it was written; no foreign key to the product or variant,
+/// so the history outlives them.
+model InventoryPlanningHistory {
+  id              String                 @id @default(uuid()) @db.Uuid
+  storeId         String                 @db.Uuid
+  scope           InventoryPlanningScope
+  productId       String?                @db.Uuid
+  variantId       String?                @db.Uuid
+  before          Json?
+  after           Json?
+  changedByUserId String?
+  changedAt       DateTime               @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, changedAt])
+}
