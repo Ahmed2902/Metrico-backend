@@ -21,7 +21,7 @@ const ORDER = 'A variant setting beats its product setting, which beats the stor
 export class PlanningService {
   constructor(private readonly repository: Pick<PlanningRepository, 'storeDefaults' | 'target' | 'overrides' | 'overridesFor' | 'save' | 'remove' | 'history'> = new PlanningRepository()) {}
 
-  private async defaults(storeId: string): Promise<StoreDefaults & { reviewedAt: Date | null }> {
+  private async defaults(storeId: string): Promise<StoreDefaults & { slowMovingDays: number; reviewedAt: Date | null }> {
     const s = await this.repository.storeDefaults(storeId);
     if (!s) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     return {
@@ -29,9 +29,15 @@ export class PlanningService {
       safetyBufferDays: s.inventorySafetyBufferDays,
       supplierName: s.inventoryDefaultSupplier,
       lowStockThreshold: s.inventoryLowStockThreshold,
+      slowMovingDays: s.inventorySlowMovingDays,
       merchantConfirmed: s.inventoryReviewedAt !== null,
       reviewedAt: s.inventoryReviewedAt,
     };
+  }
+
+  /** Stock with more days of cover than this is slow-moving (AHM-200). */
+  async slowMovingDays(storeId: string) {
+    return (await this.defaults(storeId)).slowMovingDays;
   }
 
   private shape(row: OverrideRow) {
@@ -115,6 +121,7 @@ export class PlanningService {
       safetyBufferDays: defaults.safetyBufferDays,
       defaultSupplier: defaults.supplierName,
       lowStockThreshold: defaults.lowStockThreshold,
+      slowMovingDays: defaults.slowMovingDays,
       merchantConfirmed: defaults.merchantConfirmed,
       note: defaults.merchantConfirmed ? null : 'The merchant has not saved their own lead time and safety buffer yet. These are Metrico starting values, not the merchant’s supplier terms. Say so and do not present them as the merchant’s.',
       overrides: overrides.slice(0, PLANNING_BRAIN_OVERRIDES_SHOWN).map((o) => ({

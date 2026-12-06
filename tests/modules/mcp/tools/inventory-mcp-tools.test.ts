@@ -65,6 +65,19 @@ describe('Inventory MCP tool (AHM-196)', () => {
     expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/never 0/);
   });
 
+  it('reads the valuation with the same schema as REST (AHM-200)', async () => {
+    const valuation = { read: vi.fn().mockResolvedValue({ v: 'valuation' }) };
+    const exec = new InventoryMcpToolExecutor(fake() as never, demandFake() as never, undefined, undefined, valuation as never);
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'valuation', groupBy: 'collection', slowMovingDays: 60, onlySlowMoving: true, sort: 'units_desc', limit: 5, variantId })).toEqual({ v: 'valuation' });
+    expect(valuation.read).toHaveBeenLastCalledWith(storeId, { sort: 'units_desc', limit: 5, groupBy: 'collection', slowMovingDays: 60, onlySlowMoving: 'true', variantId });
+    await exec.call(storeId, 'stride_get_inventory', { view: 'valuation' });
+    expect(valuation.read).toHaveBeenLastCalledWith(storeId, {});
+    await expect(exec.call(storeId, 'stride_get_inventory', { view: 'valuation', groupBy: 'brand' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'stride_get_inventory', { view: 'valuation', sort: 'urgency' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'stride_get_inventory', { view: 'valuation', slowMovingDays: 0 })).rejects.toThrow();
+    expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/never valued at 0/);
+  });
+
   it('rejects bad input', async () => {
     const exec = new InventoryMcpToolExecutor(fake() as never);
     for (const bad of [{ variantId: 'x' }, { limit: 0 }, { limit: 101 }, { state: 'X' }, { surprise: 1 }, { days: 0 }]) await expect(exec.call(storeId, 'stride_get_inventory', bad)).rejects.toThrow();

@@ -6,6 +6,7 @@ import { requireActiveSubscription } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
 import { demandService } from './demand.service.js';
 import { forecastService } from './forecast.service.js';
+import { valuationService } from './valuation.service.js';
 import { planningHistoryQuerySchema } from './planning.model.js';
 import { planningService } from './planning.service.js';
 import { inventoryParamsSchema, inventoryService, locationSettingSchema } from './inventory.service.js';
@@ -36,6 +37,9 @@ inventoryRouter.get('/forecast', async (req, res) => {
 });
 inventoryRouter.get('/forecast/:id', async (req, res) => {
   res.json(await forecastService.detail(req.context.storeId!, inventoryParamsSchema.parse(req.params).id));
+});
+inventoryRouter.get('/valuation', async (req, res) => {
+  res.json(await valuationService.read(req.context.storeId!, req.query as never));
 });
 inventoryRouter.get('/planning', async (req, res) => {
   res.json(await planningService.settings(req.context.storeId!));

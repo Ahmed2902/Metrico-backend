@@ -19,7 +19,7 @@ export class PlanningRepository {
   storeDefaults(storeId: string) {
     return prisma.store.findUnique({
       where: { id: storeId },
-      select: { inventoryRestockLeadTimeDays: true, inventorySafetyBufferDays: true, inventoryDefaultSupplier: true, inventoryLowStockThreshold: true, inventoryReviewedAt: true },
+      select: { inventoryRestockLeadTimeDays: true, inventorySafetyBufferDays: true, inventoryDefaultSupplier: true, inventoryLowStockThreshold: true, inventorySlowMovingDays: true, inventoryReviewedAt: true },
     });
   }
 
