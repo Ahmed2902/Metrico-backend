@@ -5,6 +5,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { courierHealthService } from './courier-health.service.js';
+import { shipmentDetailService } from './shipment-detail.service.js';
 import { shipmentLinkService } from './shipment-link.service.js';
 
 const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
@@ -26,6 +27,10 @@ shipmentRouter.get('/unmatched', async (req, res) => {
 shipmentRouter.get('/orders/:orderId', async (req, res) => {
   const { orderId } = z.object({ orderId: z.string().uuid() }).parse(req.params);
   res.json(await shipmentLinkService.orderShipments(req.context.storeId!, orderId));
+});
+shipmentRouter.get('/:shipmentId', async (req, res) => {
+  const { shipmentId } = idParam.parse(req.params);
+  res.json(await shipmentDetailService.read(req.context.storeId!, shipmentId));
 });
 shipmentRouter.get('/:shipmentId/links', async (req, res) => {
   const { shipmentId } = idParam.parse(req.params);
