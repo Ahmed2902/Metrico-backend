@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ForecastService, forecastListQuerySchema, forecastService, inventoryForecastCaptureSource } from '../../../src/modules/inventory/forecast.service.js';
+import { ForecastService, forecastListQuerySchema } from '../../../src/modules/inventory/forecast.service.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -18,11 +18,13 @@ describe('Forecast service (AHM-199)', () => {
     await expect(service.detail('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it('the daily capture hook raises no findings, and a failed capture never fails the findings run', async () => {
-    const capture = vi.spyOn(forecastService, 'capture').mockResolvedValue({ date: '2026-03-10', stored: 2 });
-    expect(await inventoryForecastCaptureSource('11111111-1111-4111-8111-111111111111')).toEqual([]);
-    expect(capture).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
-    capture.mockRejectedValue(new Error('database down'));
-    expect(await inventoryForecastCaptureSource('11111111-1111-4111-8111-111111111111')).toEqual([]);
+  it('captures a forecast it was handed without reading the facts again', async () => {
+    const facts = vi.fn();
+    const replaceDay = vi.fn().mockResolvedValue(2);
+    const service = new ForecastService({ facts } as never, { resolveMany: vi.fn() } as never, { replaceDay, history: vi.fn(), latest: vi.fn() } as never);
+    const computed = { facts: { context: { today: '2026-03-10' } }, items: [{ variantId: 'v1', forecast: { state: 'FORECAST' } }, { variantId: 'v2', forecast: { state: 'NO_DEMAND' } }] };
+    expect(await service.capture('11111111-1111-4111-8111-111111111111', computed as never)).toEqual({ date: '2026-03-10', stored: 2 });
+    expect(facts).not.toHaveBeenCalled();
+    expect(replaceDay).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', '2026-03-10', [{ variantId: 'v1', forecast: { state: 'FORECAST' } }, { variantId: 'v2', forecast: { state: 'NO_DEMAND' } }], expect.any(Function));
   });
 });

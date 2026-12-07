@@ -92,7 +92,7 @@ One setting set, three levels. **A variant setting beats its product setting, wh
 
 **For the forecast (AHM-199).** `PlanningService.resolveMany(storeId, [{ variantId, productId }])` returns the resolved values for many variants in one read. The reorder point is velocity times `coverDays`.
 
-Not changed: the existing low-stock and runway findings (`inventoryRunwayRiskRule`, `inventorySpendConflictRule`) still use the store default lead time; per-product values reach them with the forecast and shared metrics (AHM-199, AHM-201).
+The legacy low-stock and runway rules (`inventoryRunwayRiskRule`, `inventorySpendConflictRule`) used only the store default lead time. Since AHM-201 they no longer become Findings: the findings below use the per-variant lead times (see "Inventory findings").
 
 ## Stock-out and reorder forecast (AHM-199)
 
@@ -145,7 +145,7 @@ A number that cannot be worked out is `null` with a reason, never 0.
 
 ### Stored daily
 
-`InventoryForecastSnapshot` holds one row per variant per store-local day (state, status, available, incoming, units per day, days of cover, reorder point, dates, the lead time and buffer used, confidence), rewritten if the same day is captured again, kept 400 days. It is captured by the daily findings run (03:00 store-local, and after a sync) through a hook registered in the worker; a capture failure is logged and never fails the findings run. The detail read returns the last 90 days, newest first; a day without a row was not captured. Reads never write. Findings that use these numbers (stock-out and reorder findings) come with AHM-201.
+`InventoryForecastSnapshot` holds one row per variant per store-local day (state, status, available, incoming, units per day, days of cover, reorder point, dates, the lead time and buffer used, confidence), rewritten if the same day is captured again, kept 400 days. It is captured by the daily findings run (03:00 store-local, and after a sync) through a hook registered in the worker; a capture failure is logged and never fails the findings run. The detail read returns the last 90 days, newest first; a day without a row was not captured. Reads never write. Findings that use these numbers are raised by the same source (see "Inventory findings", AHM-201).
 
 Seasonality from the merchant's own calendar is attached for context. There is no automatic seasonal model, so a forecast does not anticipate a calendar event.
 
@@ -168,3 +168,22 @@ Query: `groupBy` (`variant` default, `product`, `collection`), `page`, `limit` (
 **Slow-moving.** Stock is slow-moving when its days of cover (from the forecast, AHM-199) are more than `slowMovingDays`, or when it had no sales in the last 28 days. `slowMoving.value` and `units` count slow stock with a known cost, `variants` counts slow variants whatever their cost. Stock without enough sales history to say (fewer than 14 days it could be bought) is **not** counted as slow: it is reported apart as `unclassifiedUnits` and `unclassifiedValue`. `shareOfValue` is the slow value over the total known value.
 
 **Groups.** A product in several collections is counted in each, so collection values do not add up to the total.
+
+## Inventory findings (AHM-201)
+
+One source for inventory numbers: the findings, the Inventory screens and the MCP tools all read the forecast (AHM-199), valuation (AHM-200) and planning (AHM-198) services. A single findings-run source (`inventoryFindingSource`, registered in `src/workers.ts`) reads the forecast once, stores the day's trend row from that same read, and raises these Findings (area Products). A failed read throws, so the last good findings stay in place.
+
+| Rule | Subject | Fires when | Severity |
+|---|---|---|---|
+| `inventory_stockout_before_restock` | variant | days of cover is shorter than the lead time (a reorder placed today arrives after stock runs out) | Critical at 3 days of cover or less, else High |
+| `inventory_reorder_now` | variant | available plus incoming is at or below the reorder point, and the variant does not run out before a reorder could arrive (that one is raised instead) | High with HIGH confidence, else Medium |
+| `inventory_ads_on_low_stock` | product | ads mapped to the product spent in the last 7 days (known, above 0, mapping confidence 0.7 or merchant-confirmed, at least one exact ad) and at-risk variants hold at least half of the product's units sold in 28 days | Critical if any variant runs out before restock, else High |
+| `inventory_slow_moving_value` | store | slow-moving stock is at least 25% of the stock value, over at least 3 variants, with at least 80% of units costed | High at 50% or more, else Medium |
+
+**Evidence gates.** The per-variant rules need a real forecast (tracked stock, at least 14 days it could be bought, sales above 0), at least 10 units sold in the 28-day window, and a forecast confidence of MEDIUM or HIGH. Below any of these nothing is raised, and an untracked, out-of-stock-already (no pace) or no-demand variant never fires. A lead time that is only Metrico's starting value caps confidence at MEDIUM and the finding says so (`LEAD_TIME_NOT_CONFIRMED`). Incoming units are noted (`INCOMING_ARRIVAL_UNKNOWN`) because Shopify gives no arrival date. The slow-moving rule never fires on an unknown or mostly uncosted value, and a partly costed value is labelled PARTIAL.
+
+**Retired snapshot rules.** `inventory_runway_risk`, `inventory_spend_conflict`, `unified_inventory_paid_spend_conflict` and `unified_inventory_overstock_weak_demand` are still computed for the recommendations feed but are dropped from Findings (`RETIRED_SNAPSHOT_FINDING_RULES`): they used the store-wide default lead time and an approximate pace. `shared_exposure_inventory_conflict` stays: spend shared across several products has no per-product replacement.
+
+**Commerce MCP.** `metrico_get_inventory` now returns the forecast list (`stride_get_inventory` view=forecast) instead of its own variant runway calculation. The commerce snapshot's internal variant analysis is unchanged for its own findings and is not an inventory number the screens read.
+
+**`plan_restock` prompt.** It embeds the open inventory findings, the variants at the reorder point (forecast, most urgent first), the products holding slow-moving stock (valuation), and the merchant's lead time, buffer and supplier. The forecast reads are optional: if they fail the prompt says where to look instead.

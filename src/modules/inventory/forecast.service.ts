@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
-import { logger } from '../../lib/logger.js';
 import { addDateDays } from '../../lib/store-dates.js';
 import { VELOCITY_WINDOWS, seasonalContext, velocityFor } from './demand.model.js';
 import { demandService, type DemandService } from './demand.service.js';
@@ -131,24 +130,11 @@ export class ForecastService {
   }
 
   /** Stores today's forecast for the store (best sellers first), replacing an earlier capture of the same day. Called by the daily findings run. */
-  async capture(storeId: string) {
-    const { facts, items } = await this.compute(storeId, { includeNoDemand: false });
+  async capture(storeId: string, computed?: Pick<Awaited<ReturnType<ForecastService['compute']>>, 'facts' | 'items'>) {
+    const { facts, items } = computed ?? (await this.compute(storeId, { includeNoDemand: false }));
     const stored = await this.repository.replaceDay(storeId, facts.context.today, items.map((i) => ({ variantId: i.variantId, forecast: i.forecast })), addDateDays);
     return { date: facts.context.today, stored };
   }
 }
 
 export const forecastService = new ForecastService();
-
-/**
- * A findings-run hook (AHM-175 sources): captures the day's forecast as a side effect and raises no drafts yet. Stock-out
- * and reorder findings from these numbers come with AHM-201. A capture failure is logged and never fails the findings run.
- */
-export const inventoryForecastCaptureSource = async (storeId: string): Promise<never[]> => {
-  try {
-    await forecastService.capture(storeId);
-  } catch (err) {
-    logger.warn({ err, storeId }, 'Inventory forecast capture failed');
-  }
-  return [];
-};

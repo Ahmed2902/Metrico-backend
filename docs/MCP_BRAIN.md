@@ -37,7 +37,7 @@ New capability `prompts` with `prompts/list` and `prompts/get`, on the modern (2
 | `weekly_review` | none | Embeds goals, rules and seasons, and tells the AI to read the snapshot and findings and write a four-part review. |
 | `explain_number` | `metric` | Embeds the truth model and matching knowledge-catalog entries; the AI explains the number and reads the value with a tool. |
 | `draft_ad_variants` | `adId`, `provider` (default META), `days` (default 30) | Fetches the ad's performance through the normal tool executor and embeds brand voice, approved claims and banned words. **Metrico writes no copy.** |
-| `plan_restock` | none | Embeds open inventory findings and tells the AI to check cover and the merchant's decision settings. |
+| `plan_restock` | none | Embeds open inventory findings, the variants at their reorder point (forecast), the products holding slow-moving stock (valuation) and the merchant's lead time, buffer and supplier; tells the AI to check cover against the lead time. |
 
 An unknown prompt or bad argument returns JSON-RPC `-32602`.
 
