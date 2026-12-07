@@ -1,0 +1,79 @@
+/// Cost model (AHM-179). Shopify's variant cost (`VariantCost`) is the default COGS; a Metrico override wins.
+/// Everything here is effective-dated and never edited in place: a change ends the current row and adds the next
+/// one, so a report for an earlier date never changes.
+
+enum CostCategory {
+  COGS
+  SHIPPING
+  PAYMENT_FEES
+  MARKETING
+  OPERATIONS
+  OTHER
+}
+
+enum CostBasis {
+  PER_UNIT
+  PER_ORDER
+  PERCENT_OF_REVENUE
+}
+
+enum CostScopeType {
+  ALL_PRODUCTS
+  COLLECTION
+  PRODUCT
+  VARIANT
+}
+
+enum CogsOverrideScope {
+  PRODUCT
+  VARIANT
+}
+
+/// A Metrico unit-cost override for one product or variant. A variant override beats a product override, and
+/// either beats the Shopify cost.
+model CogsOverride {
+  id              String            @id @default(uuid()) @db.Uuid
+  storeId         String            @db.Uuid
+  scopeType       CogsOverrideScope
+  /// The internal product or variant id, checked against the store when saved.
+  scopeId         String            @db.Uuid
+  amount          Decimal           @db.Decimal(20, 6)
+  currencyCode    String
+  effectiveFrom   DateTime
+  effectiveUntil  DateTime?
+  note            String?
+  createdByUserId String?
+  createdAt       DateTime          @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, scopeType, scopeId, effectiveFrom])
+}
+
+/// A custom cost line (a box, embroidery, a platform fee). One `itemKey` is one item over time; each change is a new
+/// `version` row.
+model CostItem {
+  id              String        @id @default(uuid()) @db.Uuid
+  storeId         String        @db.Uuid
+  itemKey         String        @db.Uuid
+  version         Int
+  name            String
+  category        CostCategory
+  basis           CostBasis
+  /// A money amount in `currencyCode` for per unit and per order, a percentage (0 to 100) for percent of revenue.
+  amount          Decimal       @db.Decimal(20, 6)
+  currencyCode    String?
+  scopeType       CostScopeType @default(ALL_PRODUCTS)
+  /// The internal collection, product or variant id; null for all products.
+  scopeId         String?       @db.Uuid
+  effectiveFrom   DateTime
+  effectiveUntil  DateTime?
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime      @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, itemKey, version])
+  @@index([storeId, category, effectiveFrom])
+}

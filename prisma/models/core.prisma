@@ -217,6 +217,8 @@ model Store {
   courierConnections              CourierConnection[]
   courierShipments                CourierShipment[]
   orderRegions                    OrderRegion[]
+  cogsOverrides                   CogsOverride[]
+  costItems                       CostItem[]
   courierShipmentEvents           CourierShipmentEvent[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
