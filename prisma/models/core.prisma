@@ -228,6 +228,8 @@ model Store {
   fixedCosts                      FixedCost[]
   oneOffExpenses                  OneOffExpense[]
   courierShipmentEvents           CourierShipmentEvent[]
+  businessBrainSections           BusinessBrainSection[]
+  businessBrainHistory            BusinessBrainHistory[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]

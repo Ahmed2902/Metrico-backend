@@ -367,6 +367,9 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       },
     });
 
+    await prisma.businessBrainSection.create({ data: { storeId: store.id, section: 'GOALS', value: { targetRoas: 3 }, version: 1 } });
+    await prisma.businessBrainHistory.create({ data: { storeId: store.id, section: 'GOALS', version: 1, value: { targetRoas: 3 } } });
+
     const syncRun = await prisma.syncRun.create({
       data: {
         provider: 'SHOPIFY',
@@ -457,6 +460,8 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.adConnection.findUnique({ where: { id: metaConnection.id } })).toBeNull();
     expect(await prisma.adConnection.findUnique({ where: { id: tiktokConnection.id } })).toBeNull();
     expect(await prisma.order.findUnique({ where: { id: order.id } })).toBeNull();
+    expect(await prisma.businessBrainSection.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.businessBrainHistory.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.paymentFeeRule.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.orderPaymentGateway.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.paymentFeeActual.count({ where: { storeId: store.id } })).toBe(0);
