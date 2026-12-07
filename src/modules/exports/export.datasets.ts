@@ -1,0 +1,93 @@
+import type { Column } from './table.js';
+
+/**
+ * What each export may contain (AHM-217). A dataset is an allow-list: only the columns listed here are ever written, so a new
+ * field on an order cannot reach a file by accident. No dataset carries customer name, email, phone or address.
+ */
+export interface OrderExportRow {
+  name: string;
+  shopifyCreatedAt: Date;
+  processedAt: Date | null;
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+  sourceName: string | null;
+  isTest: boolean;
+  currencyCode: string;
+  displayFinancialStatus: string | null;
+  displayFulfillmentStatus: string | null;
+  lineItemCount: number;
+  orderedQuantity: number;
+  currentQuantity: number;
+  currentSubtotalAmount: string | null;
+  currentShippingAmount: string | null;
+  currentTotalDiscountsAmount: string | null;
+  currentTotalTaxAmount: string | null;
+  currentTotalAmount: string | null;
+  discountCodes: string[] | null;
+  refundCount: number;
+  refundedAmount: string | null;
+}
+
+const money = (header: string, key: keyof OrderExportRow): Column<OrderExportRow> => ({ header, kind: 'number', value: (r) => r[key] as string | null });
+
+export const ORDER_COLUMNS: ReadonlyArray<Column<OrderExportRow>> = [
+  { header: 'Order', value: (r) => r.name, width: 14 },
+  { header: 'Placed (store time)', value: (r) => r.shopifyCreatedAt, width: 20 },
+  { header: 'Processed (store time)', value: (r) => r.processedAt, width: 20 },
+  { header: 'Cancelled (store time)', value: (r) => r.cancelledAt, blank: '', width: 20 },
+  { header: 'Cancel reason', value: (r) => r.cancelReason, blank: '' },
+  { header: 'Channel', value: (r) => r.sourceName },
+  { header: 'Test order', value: (r) => r.isTest },
+  { header: 'Currency', value: (r) => r.currencyCode },
+  { header: 'Payment status', value: (r) => r.displayFinancialStatus },
+  { header: 'Fulfilment status', value: (r) => r.displayFulfillmentStatus },
+  { header: 'Line items', kind: 'number', value: (r) => r.lineItemCount },
+  { header: 'Quantity ordered', kind: 'number', value: (r) => r.orderedQuantity },
+  { header: 'Quantity now', kind: 'number', value: (r) => r.currentQuantity },
+  money('Subtotal', 'currentSubtotalAmount'),
+  money('Shipping charged', 'currentShippingAmount'),
+  money('Discounts', 'currentTotalDiscountsAmount'),
+  money('Tax', 'currentTotalTaxAmount'),
+  money('Total', 'currentTotalAmount'),
+  { header: 'Discount codes', value: (r) => (r.discountCodes && r.discountCodes.length > 0 ? r.discountCodes.join('; ') : null), blank: '' },
+  { header: 'Refunds', kind: 'number', value: (r) => r.refundCount },
+  money('Refunded', 'refundedAmount'),
+];
+
+export interface ProductExportRow {
+  title: string;
+  handle: string | null;
+  productType: string | null;
+  vendor: string | null;
+  status: string | null;
+  tags: string[] | null;
+  variantCount: number;
+  tracksInventory: boolean | null;
+  totalInventory: number | null;
+  availableInventory: number;
+  onHandInventory: number;
+  incomingInventory: number;
+  minPrice: string | null;
+  maxPrice: string | null;
+  publishedAt: Date | null;
+  shopifyUpdatedAt: Date | null;
+}
+
+export const PRODUCT_COLUMNS: ReadonlyArray<Column<ProductExportRow>> = [
+  { header: 'Product', value: (r) => r.title, width: 36 },
+  { header: 'Handle', value: (r) => r.handle },
+  { header: 'Type', value: (r) => r.productType, blank: '' },
+  { header: 'Vendor', value: (r) => r.vendor, blank: '' },
+  { header: 'Status', value: (r) => r.status },
+  { header: 'Tags', value: (r) => (r.tags && r.tags.length > 0 ? r.tags.join('; ') : null), blank: '' },
+  { header: 'Variants', kind: 'number', value: (r) => r.variantCount },
+  { header: 'Tracks inventory', value: (r) => r.tracksInventory },
+  { header: 'Total inventory', kind: 'number', value: (r) => r.totalInventory },
+  { header: 'Available', kind: 'number', value: (r) => r.availableInventory },
+  { header: 'On hand', kind: 'number', value: (r) => r.onHandInventory },
+  { header: 'Incoming', kind: 'number', value: (r) => r.incomingInventory },
+  { header: 'Lowest price', kind: 'number', value: (r) => r.minPrice },
+  { header: 'Highest price', kind: 'number', value: (r) => r.maxPrice },
+  { header: 'Published (store time)', value: (r) => r.publishedAt, blank: 'Not published', width: 20 },
+  { header: 'Updated (store time)', value: (r) => r.shopifyUpdatedAt, width: 20 },
+];
