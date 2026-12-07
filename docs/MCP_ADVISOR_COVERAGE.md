@@ -31,6 +31,7 @@ operations that are intentionally not exposed.
 | `stride_get_recommendations` | Deterministic recommendation lifecycle/evidence/quality/precision/limitations/confidence/data quality | Plan recommendation limit is enforced; no action execution |
 | `stride_get_decision_settings` | Existing intelligence settings and inventory-planning settings used by deterministic rules | Read-only; exposes rule inputs such as inventory mode, restock lead time, and low-stock threshold, not setting writes |
 | `stride_get_delivery` | Shopify fulfilment counts plus, with a courier, the status funnel, delivery and return-to-origin rates, delivery days, outcomes by region and product, cash on delivery with the courier and unmatched shipments | Read-only; courier fields say a courier is needed when none is connected; no refusal rate because the courier does not report refusals separately |
+| `stride_get_data_quality` | Everything that makes numbers less trustworthy (missing costs, unknown or estimated fees, unknown shipping cost, stale or paused syncs, FX unavailable, provider gaps, courier drift, unknown regions) with a trust score per area | Read-only; an unreadable area is Unavailable, never clean; money affected is null (Unknown) unless known |
 | `stride_get_report` | Historical current-vs-comparison commerce/advertising report with deterministic intelligence context | Existing Metrico report methodology is reused and the MCP response preserves the active plan's recommendation limit |
 
 ## Read models intentionally reused instead of recalculated
