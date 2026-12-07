@@ -45,3 +45,29 @@ Before this change the finding needed only 1,000 impressions and no spend gate. 
 ## Notes for the frontend
 
 Home and Ads can use `items` directly. Show `result.basisLabel` next to the purchase count. Show fatigue as a tag only for `SIGNALS`; for `UNKNOWN` show nothing or the reason on demand.
+
+## Creative analysis (AHM-242)
+
+Fatigue is one symptom. The analysis read answers the questions a merchant asks about each creative: does the hook work, do people keep watching, do they click, do clicks reach the cart.
+
+- `GET /v1/stores/:storeId/creatives/analysis` — `days` (1–90, default 14), or `from` and `to` together, `provider`, `mediaType` (`VIDEO` | `IMAGE`), `limit` (1–100, default 25, biggest spend first).
+- `GET /v1/stores/:storeId/creatives/analysis/:adId` — the same item for one ad (`CREATIVE_ANALYSIS_NOT_FOUND` when the ad has too little delivery or is not in the store).
+- MCP: `stride_get_creative_analysis` (read-only; `adId` for one ad). Same numbers as REST.
+
+Every item carries: delivery, click rate, **video** (hook, hold, 25/50/75/95/100 retention, average watch time where reported, the stage where most viewers leave), **funnel** (impressions → clicks → landing views → add to cart → checkout → purchases, each `null` when the platform does not report it), platform-reported results, change against the previous period, and a **diagnosis**.
+
+### Definitions (per platform, as reported)
+
+| | Hook rate | Hold rate |
+|---|---|---|
+| Meta | 3-second plays ÷ impressions | ThruPlays ÷ 3-second plays |
+| TikTok | 2-second views ÷ impressions | 6-second views ÷ 2-second views |
+| Google Ads | Unknown (video fields are not read yet) | Unknown |
+
+The `definitions` on each item state this in words so the UI never has to hard-code it.
+
+### Diagnosis
+
+Each ad is compared with the **account's own median** for the same platform and media type, never an outside benchmark. Flags (`WEAK_HOOK`, watched but not clicking, clicks not reaching the cart, strong across the funnel) carry the numbers behind them. The diagnosis state is `READY`, `NEEDS_PEERS` (fewer than 3 comparable ads) or `INSUFFICIENT_SAMPLE` (under 1,000 impressions, 100 video plays, or 100 clicks for landing-page rates). Thresholds are exported as `ANALYSIS_THRESHOLDS`.
+
+Missing numbers are `null`, never 0. Results are labelled platform-reported and are not mixed with Shopify numbers. Observed behaviour, not a cause.

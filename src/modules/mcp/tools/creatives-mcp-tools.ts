@@ -29,19 +29,55 @@ export const CREATIVES_MCP_TOOLS: readonly McpToolDefinition[] = [
     outputSchema,
     annotations,
   },
+  {
+    name: 'stride_get_creative_analysis',
+    title: 'Creative analysis: hook, hold, retention, funnel and diagnosis',
+    description:
+      'Analysis of each ad creative (image or video) over a period, from what the ad platform reports. For video: hook rate (Meta: 3-second plays per impression; TikTok: 2-second views per impression), hold rate (Meta: ThruPlays per 3-second play; TikTok: 6-second views per 2-second view), share of plays reaching 25, 50, 75, 95 and 100 percent, average watch time where reported, and the stage where most viewers leave. For every ad: click rate, funnel (impressions, clicks, landing views, add to cart, checkout, purchases where the platform reports them), result figures labelled as platform-reported, change against the period before, and a plain-language diagnosis (weak hook, watched but not clicking, clicks not reaching the cart, strong across the funnel) with its numbers. Each ad is compared with this account’s own median for the same platform and media type, never an outside benchmark, and the diagnosis stays quiet with too little data or fewer than three comparable ads. Pass adId for one ad. Google Ads video fields are not read yet and show Unknown with the reason. Observed behaviour, not a cause. Read-only: Metrico never edits ads.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        adId: { type: 'string', description: 'A Metrico ad id, for one ad.' },
+        days: { type: 'integer', minimum: 1, maximum: 90, description: 'Window in days ending today. Defaults to 14.' },
+        from: { type: 'string', description: 'YYYY-MM-DD, with to.' },
+        to: { type: 'string', description: 'YYYY-MM-DD, with from.' },
+        provider: { enum: ['META', 'TIKTOK', 'GOOGLE_ADS'] },
+        mediaType: { enum: ['VIDEO', 'IMAGE'] },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many ads to return, biggest spend first. Defaults to 25.' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema,
+    annotations,
+  },
 ] as const;
 
 const input = z.object({ weeksAgo: z.number().int().min(0).max(12).optional(), provider: z.enum(['META', 'TIKTOK', 'GOOGLE_ADS']).optional(), limit: z.number().int().min(1).max(25).optional() }).strict();
+const analysisInput = z
+  .object({
+    adId: z.string().uuid().optional(),
+    days: z.number().int().min(1).max(90).optional(),
+    from: z.string().optional(),
+    to: z.string().optional(),
+    provider: z.enum(['META', 'TIKTOK', 'GOOGLE_ADS']).optional(),
+    mediaType: z.enum(['VIDEO', 'IMAGE']).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  })
+  .strict();
 const names = new Set(CREATIVES_MCP_TOOLS.map((t) => t.name));
 
 export class CreativesMcpToolExecutor {
-  constructor(private readonly creatives: Pick<CreativesService, 'topCreatives'> = creativesService) {}
+  constructor(private readonly creatives: Pick<CreativesService, 'topCreatives' | 'analysis' | 'analysisDetail'> = creativesService) {}
 
   has(name: string) {
     return names.has(name);
   }
 
   async call(storeId: string, name: string, raw: unknown) {
+    if (name === 'stride_get_creative_analysis') {
+      const { adId, ...query } = analysisInput.parse(raw ?? {});
+      return adId ? this.creatives.analysisDetail(storeId, adId, query) : this.creatives.analysis(storeId, query);
+    }
     if (name !== 'stride_get_top_creatives') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     // The same parsing as the REST route, so both return the same numbers.
     return this.creatives.topCreatives(storeId, topCreativesQuerySchema.parse(input.parse(raw ?? {})));
