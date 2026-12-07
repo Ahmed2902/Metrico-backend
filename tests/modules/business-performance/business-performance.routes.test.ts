@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   requireActive: vi.fn(),
   storeSettings: vi.fn(),
   orders: vi.fn(),
+  courierConnection: vi.fn(),
 }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
@@ -18,6 +19,7 @@ vi.mock('../../../src/modules/business-performance/business-performance.reposito
   BusinessPerformanceRepository: class {
     storeSettings = mocks.storeSettings;
     orders = mocks.orders;
+    courierConnection = mocks.courierConnection;
   },
 }));
 
@@ -33,6 +35,7 @@ beforeEach(() => {
   mocks.requireActive.mockResolvedValue({ accessActive: true });
   mocks.storeSettings.mockResolvedValue({ currencyCode: 'USD', ianaTimezone: 'Africa/Cairo' });
   mocks.orders.mockResolvedValue([]);
+  mocks.courierConnection.mockResolvedValue(null);
 });
 
 describe('Business Performance HTTP boundaries (AHM-115)', () => {
