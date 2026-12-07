@@ -1,0 +1,38 @@
+/// Shipping cost source of truth per store (AHM-180). One setting is active at any moment; a change closes the previous
+/// row and adds the next, so orders before the switch keep the source they had. A store with no row uses the default
+/// (`SHOPIFY_SHIPPING_CHARGE`) and shows a setup prompt until the merchant confirms.
+enum ShippingCostSource {
+  COURIER
+  SHOPIFY_SHIPPING_CHARGE
+  MERCHANT_RULE
+}
+
+model ShippingCostSetting {
+  id              String             @id @default(uuid()) @db.Uuid
+  storeId         String             @db.Uuid
+  source          ShippingCostSource
+  /// MERCHANT_RULE only: the flat cost per order, or the fallback for a region without its own rate.
+  defaultAmount   Decimal?           @db.Decimal(20, 6)
+  currencyCode    String?
+  effectiveFrom   DateTime
+  effectiveUntil  DateTime?
+  createdByUserId String?
+  createdAt       DateTime           @default(now())
+
+  store Store                   @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  rates ShippingCostRegionRate[]
+
+  @@index([storeId, effectiveFrom])
+}
+
+/// MERCHANT_RULE per-region cost, keyed by the AHM-192 region key (`EG-C` for Cairo).
+model ShippingCostRegionRate {
+  id        String  @id @default(uuid()) @db.Uuid
+  settingId String  @db.Uuid
+  regionKey String
+  amount    Decimal @db.Decimal(20, 6)
+
+  setting ShippingCostSetting @relation(fields: [settingId], references: [id], onDelete: Cascade)
+
+  @@unique([settingId, regionKey])
+}

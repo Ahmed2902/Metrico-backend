@@ -14,6 +14,11 @@ export interface TimelineOrder {
   amount: number | null;
   /** Instant the current revenue state took effect; defaults to facts.assumedAt. */
   eventAt?: Date | null;
+  /**
+   * When revenue was first recognised, for an order a courier outcome has since reversed (REV-05). The event
+   * series then shows it as Delivered on that date and as Excluded on `eventAt`; the cohort series never moves.
+   */
+  recognisedAt?: Date | null;
 }
 
 export interface TimelineBucket {
@@ -67,6 +72,8 @@ export function buildRevenueTimelines(
     addTo(bucketFor(cohorts, order.facts.cohortDate), state, order.amount);
     const eventAt = order.eventAt ?? order.facts.assumedAt;
     if (eventAt) addTo(bucketFor(events, eventDateOf(eventAt)), state, order.amount);
+    if (order.recognisedAt && state === 'EXCLUDED')
+      addTo(bucketFor(events, eventDateOf(order.recognisedAt)), 'DELIVERED', order.amount);
   }
   return { eventSeries: toBuckets(events), cohortSeries: toBuckets(cohorts) };
 }
