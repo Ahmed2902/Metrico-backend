@@ -83,11 +83,11 @@ costRouter.get('/returns/orders/:orderId', async (req, res) => {
   const { orderId } = orderIdParamsSchema.parse(req.params);
   res.json(await returnsService.orderReturn(req.context.storeId!, orderId));
 });
-costRouter.put('/returns/orders/:orderId/inspection', ownerOrAdmin, async (req, res) => {
+costRouter.put('/returns/orders/:orderId/inspection', requireCapability('editCosts'), async (req, res) => {
   const { orderId } = orderIdParamsSchema.parse(req.params);
   res.json(await returnsService.setInspection(req.context.storeId!, req.context.userId ?? null, orderId, inspectionInputSchema.parse(req.body)));
 });
-costRouter.post('/returns/orders/:orderId/costs', ownerOrAdmin, async (req, res) => {
+costRouter.post('/returns/orders/:orderId/costs', requireCapability('editCosts'), async (req, res) => {
   const { orderId } = orderIdParamsSchema.parse(req.params);
   const result = await returnsService.addCost(req.context.storeId!, req.context.userId ?? null, orderId, returnCostInputSchema.parse(req.body));
   res.status(result.created ? 201 : 200).json(result);
@@ -138,28 +138,28 @@ costRouter.get('/payment-fees/orders/:orderId', async (req, res) => {
 costRouter.get('/fixed', async (req, res) => {
   res.json({ costs: await operatingCostService.listFixed(req.context.storeId!) });
 });
-costRouter.post('/fixed', ownerOrAdmin, async (req, res) => {
+costRouter.post('/fixed', requireCapability('editCosts'), async (req, res) => {
   res.status(201).json(await operatingCostService.createFixed(req.context.storeId!, req.context.userId ?? null, fixedCostCreateSchema.parse(req.body)));
 });
 costRouter.get('/fixed/:costKey/history', async (req, res) => {
   const { costKey } = costKeyParamsSchema.parse(req.params);
   res.json({ versions: await operatingCostService.fixedHistory(req.context.storeId!, costKey) });
 });
-costRouter.put('/fixed/:costKey', ownerOrAdmin, async (req, res) => {
+costRouter.put('/fixed/:costKey', requireCapability('editCosts'), async (req, res) => {
   const { costKey } = costKeyParamsSchema.parse(req.params);
   res.json(await operatingCostService.changeFixed(req.context.storeId!, req.context.userId ?? null, costKey, fixedCostChangeSchema.parse(req.body)));
 });
-costRouter.post('/fixed/:costKey/end', ownerOrAdmin, async (req, res) => {
+costRouter.post('/fixed/:costKey/end', requireCapability('editCosts'), async (req, res) => {
   const { costKey } = costKeyParamsSchema.parse(req.params);
   res.json(await operatingCostService.endFixed(req.context.storeId!, costKey, fixedCostEndSchema.parse(req.body).lastMonth));
 });
 costRouter.get('/one-offs', async (req, res) => {
   res.json(await operatingCostService.listOneOffs(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
 });
-costRouter.post('/one-offs', ownerOrAdmin, async (req, res) => {
+costRouter.post('/one-offs', requireCapability('editCosts'), async (req, res) => {
   res.status(201).json(await operatingCostService.createOneOff(req.context.storeId!, req.context.userId ?? null, oneOffCreateSchema.parse(req.body)));
 });
-costRouter.delete('/one-offs/:id', ownerOrAdmin, async (req, res) => {
+costRouter.delete('/one-offs/:id', requireCapability('editCosts'), async (req, res) => {
   const { id } = expenseIdParamsSchema.parse(req.params);
   res.json(await operatingCostService.voidOneOff(req.context.storeId!, req.context.userId ?? null, id));
 });

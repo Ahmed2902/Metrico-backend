@@ -89,7 +89,7 @@ describe('Brain MCP tools', () => {
   it('lists open findings and reports that more exist', async () => {
     const { reads, feed } = brainReads();
     feed.feed.mockResolvedValue({ items: [finding('fnd_' + 'a'.repeat(32), 'inventory_low_stock')], total: 4, counts: {}, courierMode: 'OFF', context: { goals: null } });
-    const out = await new BrainMcpToolExecutor(reads).call(storeId, 'stride_list_findings', { limit: 1 });
+    const out = await new BrainMcpToolExecutor(reads).call(storeId, 'metrico_list_findings', { limit: 1 });
     expect(out).toMatchObject({ total: 4, returned: 1, goalsSet: false, more: { nextPage: 2 } });
     expect(out.items[0]).toMatchObject({ ruleId: 'inventory_low_stock', impact: { amount: null } });
     expect(feed.feed).toHaveBeenCalledWith(storeId, expect.objectContaining({ status: 'OPEN', pageSize: 1, page: 1 }));
@@ -97,7 +97,7 @@ describe('Brain MCP tools', () => {
 
   it('links the merchant restock settings into the Brain context (AHM-198)', async () => {
     const { reads, planning } = brainReads();
-    const out = (await new BrainMcpToolExecutor(reads).call(storeId, 'stride_get_brain_context', {})) as { inventoryPlanning: { leadTimeDays: number; defaultSupplier: string }; brandVoice: unknown };
+    const out = (await new BrainMcpToolExecutor(reads).call(storeId, 'metrico_get_brain_context', {})) as { inventoryPlanning: { leadTimeDays: number; defaultSupplier: string }; brandVoice: unknown };
     expect(planning.brainSection).toHaveBeenCalledWith(storeId);
     expect(out.inventoryPlanning).toMatchObject({ leadTimeDays: 21, defaultSupplier: 'Acme Textiles' });
     expect(out.brandVoice).toBeDefined();
@@ -105,14 +105,14 @@ describe('Brain MCP tools', () => {
 
   it('rejects bad input and unknown fields', async () => {
     const exec = new BrainMcpToolExecutor(brainReads().reads);
-    expect(() => exec.call(storeId, 'stride_list_findings', { limit: 100 })).toThrow();
-    expect(() => exec.call(storeId, 'stride_list_findings', { write: true })).toThrow();
-    expect(() => exec.call(storeId, 'stride_get_finding', { findingId: 'nope' })).toThrow();
-    expect(() => exec.call(storeId, 'stride_get_brain_context', { x: 1 })).toThrow();
+    expect(() => exec.call(storeId, 'metrico_list_findings', { limit: 100 })).toThrow();
+    expect(() => exec.call(storeId, 'metrico_list_findings', { write: true })).toThrow();
+    expect(() => exec.call(storeId, 'metrico_get_finding', { findingId: 'nope' })).toThrow();
+    expect(() => exec.call(storeId, 'metrico_get_brain_context', { x: 1 })).toThrow();
   });
 
   it('returns one finding with only the seasons that overlap it', async () => {
-    const out = await new BrainMcpToolExecutor(brainReads().reads).call(storeId, 'stride_get_finding', { findingId: 'fnd_' + 'b'.repeat(32) });
+    const out = await new BrainMcpToolExecutor(brainReads().reads).call(storeId, 'metrico_get_finding', { findingId: 'fnd_' + 'b'.repeat(32) });
     expect(out.seasons).toEqual([{ id: 's1' }]);
   });
 
@@ -147,7 +147,7 @@ describe('Brain MCP resources and prompts over the protocol', () => {
     const discover = await value.handle(storeId, { jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: modernMeta } }, { protocolVersion: MCP_MODERN_VERSION, method: 'server/discover' });
     expect(discover.body).toMatchObject({ result: { capabilities: { prompts: {}, tools: {}, resources: {} } } });
     const resources = await value.handle(storeId, { jsonrpc: '2.0', id: 2, method: 'resources/list', params: { _meta: modernMeta } }, { protocolVersion: MCP_MODERN_VERSION, method: 'resources/list' });
-    expect(resources.body).toMatchObject({ result: { resources: expect.arrayContaining([expect.objectContaining({ uri: 'stride://brain/context' }), expect.objectContaining({ uri: 'stride://brain/findings' })]) } });
+    expect(resources.body).toMatchObject({ result: { resources: expect.arrayContaining([expect.objectContaining({ uri: 'metrico://brain/context' }), expect.objectContaining({ uri: 'metrico://brain/findings' })]) } });
     const prompts = await value.handle(storeId, { jsonrpc: '2.0', id: 3, method: 'prompts/list', params: { _meta: modernMeta } }, { protocolVersion: MCP_MODERN_VERSION, method: 'prompts/list' });
     expect(prompts.body).toMatchObject({ result: { resultType: 'complete', ttlMs: 3_600_000 } });
     const names = ((prompts.body as { result: { prompts: Array<{ name: string }> } }).result.prompts).map((p) => p.name);
@@ -159,7 +159,7 @@ describe('Brain MCP resources and prompts over the protocol', () => {
     const init = await value.handle(storeId, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: version } }, { protocolVersion: version });
     expect(init.body).toMatchObject({ result: { protocolVersion: version, capabilities: { prompts: {} } } });
     const res = await value.handle(storeId, { jsonrpc: '2.0', id: 2, method: 'resources/list', params: {} }, { protocolVersion: version });
-    expect(JSON.stringify(res.body)).toContain('stride://brain/context');
+    expect(JSON.stringify(res.body)).toContain('metrico://brain/context');
     const prompts = await value.handle(storeId, { jsonrpc: '2.0', id: 3, method: 'prompts/list', params: {} }, { protocolVersion: version });
     expect(JSON.stringify(prompts.body)).toContain('weekly_review');
     expect(JSON.stringify(prompts.body)).not.toMatch(/resultType|ttlMs/);
@@ -207,7 +207,7 @@ describe('MCP prompts', () => {
 
   it('weekly review embeds goals and rules and names the tools to call', async () => {
     const out = text((await build().service.get(storeId, 'weekly_review', {})) as never);
-    expect(out).toContain('stride_list_findings');
+    expect(out).toContain('metrico_list_findings');
     expect(out).toContain('Never discount hero products');
     expect(out).toContain('targetRoas');
   });
@@ -245,8 +245,8 @@ describe('MCP prompts', () => {
   it('plan_restock reads the reorder forecast and the slow-moving stock through the tool executor (AHM-201)', async () => {
     const { service, tools } = build();
     const out = text((await service.get(storeId, 'plan_restock', {})) as never);
-    expect(tools.call).toHaveBeenCalledWith(storeId, 'stride_get_inventory', { view: 'forecast', status: 'REORDER_NOW', sort: 'urgency', limit: 15 });
-    expect(tools.call).toHaveBeenCalledWith(storeId, 'stride_get_inventory', { view: 'valuation', groupBy: 'product', onlySlowMoving: true, limit: 10 });
+    expect(tools.call).toHaveBeenCalledWith(storeId, 'metrico_get_inventory', { view: 'forecast', status: 'REORDER_NOW', sort: 'urgency', limit: 15 });
+    expect(tools.call).toHaveBeenCalledWith(storeId, 'metrico_get_inventory', { view: 'valuation', groupBy: 'product', onlySlowMoving: true, limit: 10 });
     expect(out).toContain('at or below their reorder point');
     expect(out).toContain('slow-moving stock');
     expect(out).toMatch(/before a reorder placed today could arrive/);
@@ -265,7 +265,7 @@ describe('MCP prompts', () => {
   it('plan_restock points to the inventory tool when nothing is flagged', async () => {
     const { reads } = brainReads([]);
     const service = new McpPromptService(reads, { call: vi.fn() } as never, { catalog: vi.fn() } as never);
-    expect(text((await service.get(storeId, 'plan_restock', {})) as never)).toContain('stride_get_inventory');
+    expect(text((await service.get(storeId, 'plan_restock', {})) as never)).toContain('metrico_get_inventory');
   });
 
   it('refuses an unknown prompt', async () => {

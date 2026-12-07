@@ -19,7 +19,7 @@ const rangeProps = {
 
 export const MONEY_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: 'stride_get_money_summary',
+    name: 'metrico_get_money_summary',
     title: 'Money in and out for a period',
     description:
       'Gross sales to net profit for a period, from the same statement as the Money screen: gross sales, discounts, refunds, net revenue, shipping charged, product cost, shipping cost, payment fees, return loss, other costs, ad spend, fixed costs, one-off expenses, contribution and net profit. Every line has amount, state (KNOWN, PARTIAL or UNKNOWN), coverage and sources. A missing input makes a line PARTIAL or UNKNOWN with amount null (knownAmount adds only what is known); it is never zero. Includes the previous period and the change per line. Read-only.',
@@ -28,7 +28,7 @@ export const MONEY_MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations,
   },
   {
-    name: 'stride_get_cost_breakdown',
+    name: 'metrico_get_cost_breakdown',
     title: 'Where the money went',
     description:
       'Every cost line for a period with its amount, state, sources, and share of net revenue (null when either is not fully known): product cost (unit and custom), shipping cost, payment fees (actual and estimated), return loss, other costs by category, ad spend by channel, fixed costs and one-off expenses. Read-only.',
@@ -37,7 +37,7 @@ export const MONEY_MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations,
   },
   {
-    name: 'stride_get_cost_coverage',
+    name: 'metrico_get_cost_coverage',
     title: 'How complete the cost data is',
     description:
       'How much of the cost data is known for a period: the share of sold lines with a product cost, the share of payment fees and shipping costs that could be worked out, and the units and orders with a known product cost. Low coverage means profit is partial or unknown. Read-only.',
@@ -87,7 +87,7 @@ export class MoneyMcpToolExecutor {
   async call(storeId: string, name: string, raw: unknown) {
     const args = raw ?? {};
     switch (name) {
-      case 'stride_get_money_summary': {
+      case 'metrico_get_money_summary': {
         const parsed = summaryInput.parse(args) as z.infer<typeof range> & { compare?: boolean };
         const statement = await this.money.read(storeId, this.query(parsed, parsed.compare ?? true));
         return {
@@ -101,7 +101,7 @@ export class MoneyMcpToolExecutor {
           dataQuality: statement.dataQuality,
         };
       }
-      case 'stride_get_cost_breakdown': {
+      case 'metrico_get_cost_breakdown': {
         const parsed = range.parse(args);
         const { total, currency, range: r, dataQuality } = await this.money.read(storeId, this.query(parsed, false));
         const base = total.revenue.netRevenue.amount;
@@ -123,7 +123,7 @@ export class MoneyMcpToolExecutor {
           dataQuality,
         };
       }
-      case 'stride_get_cost_coverage': {
+      case 'metrico_get_cost_coverage': {
         const parsed = range.parse(args);
         const [statement, units] = await Promise.all([this.money.read(storeId, this.query(parsed, false)), this.costs.coverage(storeId, { ...(parsed.from ? { from: parsed.from, to: parsed.to } : {}), days: parsed.days ?? 30 })]);
         const c = statement.total.costs;

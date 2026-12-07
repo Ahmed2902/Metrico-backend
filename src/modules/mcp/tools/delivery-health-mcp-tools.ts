@@ -12,7 +12,7 @@ const outputSchema = { type: 'object', properties: { data: {} }, required: ['dat
 
 export const DELIVERY_HEALTH_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: 'stride_get_event_delivery',
+    name: 'metrico_get_event_delivery',
     title: 'Event delivery health per ad platform',
     description:
       'Check whether the purchase signal reached Meta, TikTok and Google Ads (Beta) before blaming the ads. For a period (default last 7 days, compared with the 7 before), per platform: purchase events accepted, failed (with reason codes), still waiting, skipped and late (more than 24 hours after the event), daily series by event type, the gap between Shopify orders and purchases the platform acknowledged (with failed and never-queued orders separated from ones deliberately excluded), and the share of delivered events that carried each kind of identifier (no identifier values). Platform match quality and duplicate counts are Unknown because Metrico does not read them. Delivery is not attribution: a platform acknowledging a purchase does not prove it credited an ad. Read-only.',
@@ -51,7 +51,7 @@ export class DeliveryHealthMcpToolExecutor {
   }
 
   async call(storeId: string, name: string, raw: unknown) {
-    if (name !== 'stride_get_event_delivery') throw new Error(`Unknown Metrico MCP tool: ${name}`);
+    if (name !== 'metrico_get_event_delivery') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     const { compare, ...rest } = input.parse(raw ?? {});
     // The same query schema as the REST route, so both return the same numbers.
     return this.health.read(storeId, { ...rest, ...(compare === undefined ? {} : { compare: compare ? 'true' : 'false' }) });

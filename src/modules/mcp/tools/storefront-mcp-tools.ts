@@ -13,7 +13,7 @@ const outputSchema = { type: 'object', properties: { data: {} }, required: ['dat
 
 export const STOREFRONT_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: 'stride_get_tracking',
+    name: 'metrico_get_tracking',
     title: 'Storefront funnel, sessions and first-party attribution',
     description:
       'Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only.',
@@ -70,7 +70,7 @@ export class StorefrontMcpToolExecutor {
   }
 
   async call(storeId: string, name: string, raw: unknown) {
-    if (name !== 'stride_get_tracking') throw new Error(`Unknown Metrico MCP tool: ${name}`);
+    if (name !== 'metrico_get_tracking') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     const { view, id, ...rest } = input.parse(raw ?? {});
     const query = asQuery(rest);
     if (view === 'funnel') return this.storefront.funnel(storeId, query);

@@ -135,8 +135,8 @@ describeDatabase('Stock-out and reorder forecast with a real database (AHM-199)'
     const b = await setup();
     await expect(forecast().detail(b.storeId, a.fast.variant.id)).rejects.toMatchObject({ statusCode: 404 });
     const tool = new InventoryMcpToolExecutor(undefined, undefined, undefined, forecast());
-    expect(await tool.call(a.storeId, 'stride_get_inventory', { view: 'forecast', status: 'NO_FORECAST' })).toEqual(await forecast().list(a.storeId, { status: 'NO_FORECAST' }));
-    expect(await tool.call(a.storeId, 'stride_get_inventory', { view: 'forecast', variantId: a.fast.variant.id })).toEqual(await forecast().detail(a.storeId, a.fast.variant.id));
-    await expect(tool.call(a.storeId, 'stride_get_inventory', { view: 'forecast', status: 'SOON' })).rejects.toThrow();
+    expect(await tool.call(a.storeId, 'metrico_get_inventory', { view: 'forecast', status: 'NO_FORECAST' })).toEqual(await forecast().list(a.storeId, { status: 'NO_FORECAST' }));
+    expect(await tool.call(a.storeId, 'metrico_get_inventory', { view: 'forecast', variantId: a.fast.variant.id })).toEqual(await forecast().detail(a.storeId, a.fast.variant.id));
+    await expect(tool.call(a.storeId, 'metrico_get_inventory', { view: 'forecast', status: 'SOON' })).rejects.toThrow();
   });
 });

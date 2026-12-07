@@ -69,9 +69,9 @@ export const COMMERCE_MCP_TOOLS: readonly McpToolDefinition[] = [
     'Reconciled product sales changes and unit versus realized-price/mix contributions. No causal or advertising attribution claim.',
   ),
   tool(
-    'metrico_get_inventory',
+    'metrico_get_inventory_health',
     'Inventory health',
-    'Stock runway and reorder status per variant, most urgent first: days of cover at the pace over the last 28 days the variant could be bought, expected stock-out date, reorder point from the merchant’s lead time and safety buffer, and the confidence of each. The same numbers as stride_get_inventory view=forecast (prefer that tool for filters, demand, valuation and planning). The days input does not apply: the forecast uses the last 28 days. Physical warehouse accuracy is unknown.',
+    'Stock runway and reorder status per variant, most urgent first: days of cover at the pace over the last 28 days the variant could be bought, expected stock-out date, reorder point from the merchant’s lead time and safety buffer, and the confidence of each. The same numbers as metrico_get_inventory view=forecast (prefer that tool for filters, demand, valuation and planning). The days input does not apply: the forecast uses the last 28 days. Physical warehouse accuracy is unknown.',
   ),
   tool(
     'metrico_get_refunds',
@@ -101,7 +101,7 @@ export class CommerceMcpToolExecutor {
   async call(storeId: string, name: string, raw: unknown) {
     const { days } = args.parse(raw ?? {});
     // One source for inventory numbers (AHM-201): the forecast the Inventory screens and findings use, not a second calculation.
-    if (name === 'metrico_get_inventory') return this.forecast.list(storeId, { limit: 25 });
+    if (name === 'metrico_get_inventory_health') return this.forecast.list(storeId, { limit: 25 });
     if (name === 'metrico_get_store_context') return commerceAdvisorReadService.context(storeId);
     if (name === 'metrico_get_commerce_knowledge') return commerceAdvisorReadService.catalog();
     if (name === 'metrico_get_briefs') return commerceService.briefs(storeId);

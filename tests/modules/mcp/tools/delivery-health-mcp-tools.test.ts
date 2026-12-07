@@ -20,26 +20,26 @@ describe('Event delivery MCP tool (AHM-235)', () => {
   it('returns the service read unchanged and passes the same query shape the REST route uses', async () => {
     const read = vi.fn().mockResolvedValue({ same: true });
     const exec = new DeliveryHealthMcpToolExecutor({ read } as never);
-    expect(await exec.call(storeId, 'stride_get_event_delivery', {})).toEqual({ same: true });
+    expect(await exec.call(storeId, 'metrico_get_event_delivery', {})).toEqual({ same: true });
     expect(read).toHaveBeenLastCalledWith(storeId, {});
-    await exec.call(storeId, 'stride_get_event_delivery', { days: 14, provider: 'META', compare: false });
+    await exec.call(storeId, 'metrico_get_event_delivery', { days: 14, provider: 'META', compare: false });
     expect(read).toHaveBeenLastCalledWith(storeId, { days: 14, provider: 'META', compare: 'false' });
-    await exec.call(storeId, 'stride_get_event_delivery', { from: '2026-03-01', to: '2026-03-07' });
+    await exec.call(storeId, 'metrico_get_event_delivery', { from: '2026-03-01', to: '2026-03-07' });
     expect(read).toHaveBeenLastCalledWith(storeId, { from: '2026-03-01', to: '2026-03-07' });
   });
 
   it('rejects bad input', async () => {
     const exec = new DeliveryHealthMcpToolExecutor({ read: vi.fn() } as never);
-    await expect(exec.call(storeId, 'stride_get_event_delivery', { days: 0 })).rejects.toThrow();
-    await expect(exec.call(storeId, 'stride_get_event_delivery', { provider: 'BING' })).rejects.toThrow();
-    await expect(exec.call(storeId, 'stride_get_event_delivery', { surprise: 1 })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_event_delivery', { days: 0 })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_event_delivery', { provider: 'BING' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_event_delivery', { surprise: 1 })).rejects.toThrow();
     await expect(exec.call(storeId, 'stride_other', {})).rejects.toThrow();
   });
 
   it('is dispatched by the main tool executor', async () => {
     const call = vi.spyOn(deliveryHealthMcpToolExecutor, 'call').mockResolvedValue({ same: true } as never);
-    expect(await new McpToolExecutor({} as never).call(storeId, 'stride_get_event_delivery', { days: 7 })).toEqual({ same: true });
-    expect(call).toHaveBeenCalledWith(storeId, 'stride_get_event_delivery', { days: 7 });
+    expect(await new McpToolExecutor({} as never).call(storeId, 'metrico_get_event_delivery', { days: 7 })).toEqual({ same: true });
+    expect(call).toHaveBeenCalledWith(storeId, 'metrico_get_event_delivery', { days: 7 });
     call.mockRestore();
   });
 });

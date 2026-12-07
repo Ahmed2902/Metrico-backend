@@ -14,7 +14,7 @@ const DATE = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
 
 export const CUSTOMERS_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: 'stride_get_customers',
+    name: 'metrico_get_customers',
     title: 'Customers: new vs returning, cohorts and lifetime value',
     description:
       'Customer numbers from the same read as the Customers screen. `overview` (default): new vs returning orders and customers, repeat rate, orders per customer, average order value for new and returning customers, days to a second order, and the previous period. `cohorts`: customers grouped by first-order month with retention and cumulative net revenue and contribution per customer for months 0 to 12. `breakdown`: customers by first-order channel (`channel`) or first product (`firstProduct`) with repeat rate and lifetime value. New vs returning comes from Shopify’s own order count; a cohort needs a verified first order. Lifetime value is what customers have spent so far, not a prediction. An unknown amount is null with a state (never 0). No customer is ever identified. Read-only.',
@@ -58,7 +58,7 @@ export class CustomersMcpToolExecutor {
   }
 
   async call(storeId: string, name: string, raw: unknown) {
-    if (name !== 'stride_get_customers') throw new Error(`Unknown Metrico MCP tool: ${name}`);
+    if (name !== 'metrico_get_customers') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     const args = input.parse(raw ?? {});
     // The same query the REST route parses, so both return the same numbers.
     const read = await this.customers.read(

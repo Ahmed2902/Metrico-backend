@@ -174,11 +174,11 @@ describeDatabase('Customers with a real database (AHM-187)', () => {
     const svc = service();
     const rest = await svc.read(s.storeId, query());
     const mcp = new CustomersMcpToolExecutor(svc);
-    const overview = (await mcp.call(s.storeId, 'stride_get_customers', { from: '2026-03-01', to: '2026-03-20' })) as any;
+    const overview = (await mcp.call(s.storeId, 'metrico_get_customers', { from: '2026-03-01', to: '2026-03-20' })) as any;
     expect(overview.period).toEqual(rest.period);
     expect(overview.previous).toEqual(rest.previous);
     expect(overview.identity).toEqual(rest.identity);
-    expect(((await mcp.call(s.storeId, 'stride_get_customers', { from: '2026-03-01', to: '2026-03-20', view: 'cohorts' })) as any).cohorts).toEqual(rest.cohorts);
-    expect(((await mcp.call(s.storeId, 'stride_get_customers', { from: '2026-03-01', to: '2026-03-20', view: 'breakdown', breakdown: 'channel' })) as any).groups).toEqual(rest.breakdowns.channel);
+    expect(((await mcp.call(s.storeId, 'metrico_get_customers', { from: '2026-03-01', to: '2026-03-20', view: 'cohorts' })) as any).cohorts).toEqual(rest.cohorts);
+    expect(((await mcp.call(s.storeId, 'metrico_get_customers', { from: '2026-03-01', to: '2026-03-20', view: 'breakdown', breakdown: 'channel' })) as any).groups).toEqual(rest.breakdowns.channel);
   });
 });

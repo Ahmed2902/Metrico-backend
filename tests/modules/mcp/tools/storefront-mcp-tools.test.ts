@@ -22,30 +22,30 @@ describe('Storefront MCP tool (AHM-236)', () => {
   it('routes each view to the same service read as the REST route, with booleans as the REST query strings', async () => {
     const f = fake();
     const exec = new StorefrontMcpToolExecutor(f as never);
-    expect(await exec.call(storeId, 'stride_get_tracking', { view: 'funnel', days: 14 })).toEqual({ v: 'funnel' });
+    expect(await exec.call(storeId, 'metrico_get_tracking', { view: 'funnel', days: 14 })).toEqual({ v: 'funnel' });
     expect(f.funnel).toHaveBeenLastCalledWith(storeId, { days: 14 });
-    expect(await exec.call(storeId, 'stride_get_tracking', { view: 'sessions', purchased: false, channel: 'EMAIL' })).toEqual({ v: 'sessions' });
+    expect(await exec.call(storeId, 'metrico_get_tracking', { view: 'sessions', purchased: false, channel: 'EMAIL' })).toEqual({ v: 'sessions' });
     expect(f.sessions).toHaveBeenLastCalledWith(storeId, { purchased: 'false', channel: 'EMAIL' });
-    expect(await exec.call(storeId, 'stride_get_tracking', { view: 'attribution', pathLimit: 5 })).toEqual({ v: 'attribution' });
+    expect(await exec.call(storeId, 'metrico_get_tracking', { view: 'attribution', pathLimit: 5 })).toEqual({ v: 'attribution' });
     expect(f.attribution).toHaveBeenLastCalledWith(storeId, { pathLimit: 5 });
-    expect(await exec.call(storeId, 'stride_get_tracking', { view: 'session', id: sessionId })).toEqual({ v: 'session' });
+    expect(await exec.call(storeId, 'metrico_get_tracking', { view: 'session', id: sessionId })).toEqual({ v: 'session' });
     expect(f.session).toHaveBeenLastCalledWith(storeId, sessionId);
   });
 
   it('rejects bad input', async () => {
     const exec = new StorefrontMcpToolExecutor(fake() as never);
-    await expect(exec.call(storeId, 'stride_get_tracking', {})).rejects.toThrow();
-    await expect(exec.call(storeId, 'stride_get_tracking', { view: 'session' })).rejects.toThrow(/id is required/);
-    await expect(exec.call(storeId, 'stride_get_tracking', { view: 'session', id: 'nope' })).rejects.toThrow();
-    await expect(exec.call(storeId, 'stride_get_tracking', { view: 'funnel', days: 0 })).rejects.toThrow();
-    await expect(exec.call(storeId, 'stride_get_tracking', { view: 'funnel', surprise: 1 })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_tracking', {})).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_tracking', { view: 'session' })).rejects.toThrow(/id is required/);
+    await expect(exec.call(storeId, 'metrico_get_tracking', { view: 'session', id: 'nope' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_tracking', { view: 'funnel', days: 0 })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_tracking', { view: 'funnel', surprise: 1 })).rejects.toThrow();
     await expect(exec.call(storeId, 'stride_other', { view: 'funnel' })).rejects.toThrow();
   });
 
   it('is dispatched by the main tool executor', async () => {
     const call = vi.spyOn(storefrontMcpToolExecutor, 'call').mockResolvedValue({ same: true } as never);
-    expect(await new McpToolExecutor({} as never).call(storeId, 'stride_get_tracking', { view: 'funnel' })).toEqual({ same: true });
-    expect(call).toHaveBeenCalledWith(storeId, 'stride_get_tracking', { view: 'funnel' });
+    expect(await new McpToolExecutor({} as never).call(storeId, 'metrico_get_tracking', { view: 'funnel' })).toEqual({ same: true });
+    expect(call).toHaveBeenCalledWith(storeId, 'metrico_get_tracking', { view: 'funnel' });
     call.mockRestore();
   });
 });

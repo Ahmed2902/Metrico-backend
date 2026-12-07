@@ -133,8 +133,8 @@ describeDatabase('Demand and velocity with a real database (AHM-197)', () => {
     const s = await setup();
     const svc = service();
     const mcp = new InventoryMcpToolExecutor(undefined, svc);
-    expect(await mcp.call(s.storeId, 'stride_get_inventory', { view: 'demand', sort: 'units90_desc' })).toEqual(await svc.list(s.storeId, { sort: 'units90_desc' }));
-    expect(await mcp.call(s.storeId, 'stride_get_inventory', { view: 'demand', variantId: s.tee.variant.id })).toEqual(await svc.detail(s.storeId, s.tee.variant.id));
+    expect(await mcp.call(s.storeId, 'metrico_get_inventory', { view: 'demand', sort: 'units90_desc' })).toEqual(await svc.list(s.storeId, { sort: 'units90_desc' }));
+    expect(await mcp.call(s.storeId, 'metrico_get_inventory', { view: 'demand', variantId: s.tee.variant.id })).toEqual(await svc.detail(s.storeId, s.tee.variant.id));
     const paged = await svc.list(s.storeId, { limit: 1, page: 2 });
     expect(paged.items.map((i) => i.product.title)).toEqual(['Gift card']);
     expect(paged.pagination).toEqual({ page: 2, limit: 1, total: 2 });

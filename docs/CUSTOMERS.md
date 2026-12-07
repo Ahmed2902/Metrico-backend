@@ -59,12 +59,12 @@ The response has the sections listed above: `period`, `previous`, `cohorts`, `br
 
 ## MCP (AHM-188)
 
-`stride_get_customers` (read-only) calls the same service with the same query parsing, so it returns the same numbers as the route.
+`metrico_get_customers` (read-only) calls the same service with the same query parsing, so it returns the same numbers as the route.
 
 - `view`: `overview` (default), `cohorts`, or `breakdown` (also needs `breakdown`: `channel` or `firstProduct`).
 - `days`, `from`, `to`, `compare` as for the route.
 
-The `customers` surface of `stride_get_commerce` now returns the same overview as `stride_get_customers`. The older order-classification read (`/analytics/customers`) still exists for the app and is unchanged; it is not what MCP clients see.
+The `customers` surface of `stride_get_commerce` now returns the same overview as `metrico_get_customers`. The older order-classification read (`/analytics/customers`) still exists for the app and is unchanged; it is not what MCP clients see.
 
 ## Advisor findings (AHM-188)
 

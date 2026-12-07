@@ -13,7 +13,7 @@ const outputSchema = { type: 'object', properties: { data: {} }, required: ['dat
 
 export const CREATIVES_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: 'stride_get_top_creatives',
+    name: 'metrico_get_top_creatives',
     title: 'Top creatives of the week and fatigue signals',
     description:
       'The best-performing ads of the last completed store-local week (Sunday to Saturday) across Meta, TikTok and Google Ads, with each ad’s creative (thumbnail, format, headline and ad copy where the platform returns them), spend, impressions, click-through, frequency and result. Every item states its ranking basis: Shopify purchases where the ad was the last touch (Metrico Pixel), or purchases the platform reports (not Shopify truth). Each item also carries fatigue symptoms versus the week before (frequency up, click-through down, cost per purchase up), Unknown where the platform reports no frequency or there was too little spend. Use this before drafting new ad variants. Read-only: Metrico never edits ads.',
@@ -30,7 +30,7 @@ export const CREATIVES_MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations,
   },
   {
-    name: 'stride_get_creative_analysis',
+    name: 'metrico_get_creative_analysis',
     title: 'Creative analysis: hook, hold, retention, funnel and diagnosis',
     description:
       'Analysis of each ad creative (image or video) over a period, from what the ad platform reports. For video: hook rate (Meta: 3-second plays per impression; TikTok: 2-second views per impression), hold rate (Meta: ThruPlays per 3-second play; TikTok: 6-second views per 2-second view), share of plays reaching 25, 50, 75, 95 and 100 percent, average watch time where reported, and the stage where most viewers leave. For every ad: click rate, funnel (impressions, clicks, landing views, add to cart, checkout, purchases where the platform reports them), result figures labelled as platform-reported, change against the period before, and a plain-language diagnosis (weak hook, watched but not clicking, clicks not reaching the cart, strong across the funnel) with its numbers. Each ad is compared with this account’s own median for the same platform and media type, never an outside benchmark, and the diagnosis stays quiet with too little data or fewer than three comparable ads. Pass adId for one ad. Google Ads video has no 3-second hook: it shows video views, view rate and watch quartiles per impression, and hook and hold are Unknown with the reason. Observed behaviour, not a cause. Read-only: Metrico never edits ads.',
@@ -74,11 +74,11 @@ export class CreativesMcpToolExecutor {
   }
 
   async call(storeId: string, name: string, raw: unknown) {
-    if (name === 'stride_get_creative_analysis') {
+    if (name === 'metrico_get_creative_analysis') {
       const { adId, ...query } = analysisInput.parse(raw ?? {});
       return adId ? this.creatives.analysisDetail(storeId, adId, query) : this.creatives.analysis(storeId, query);
     }
-    if (name !== 'stride_get_top_creatives') throw new Error(`Unknown Metrico MCP tool: ${name}`);
+    if (name !== 'metrico_get_top_creatives') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     // The same parsing as the REST route, so both return the same numbers.
     return this.creatives.topCreatives(storeId, topCreativesQuerySchema.parse(input.parse(raw ?? {})));
   }

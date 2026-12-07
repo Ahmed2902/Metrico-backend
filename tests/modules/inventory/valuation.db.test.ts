@@ -143,8 +143,8 @@ describeDatabase('Inventory valuation with a real database (AHM-200)', () => {
   it('is empty for a store with no stock, and the inventory tool returns the same numbers as the service', async () => {
     const s = await setup();
     const tool = new InventoryMcpToolExecutor(undefined, undefined, undefined, undefined, valuation());
-    expect(await tool.call(s.storeId, 'stride_get_inventory', { view: 'valuation', groupBy: 'product', slowMovingDays: 30, limit: 5 })).toEqual(await valuation().read(s.storeId, { groupBy: 'product', slowMovingDays: 30, limit: 5 }));
-    await expect(tool.call(s.storeId, 'stride_get_inventory', { view: 'valuation', groupBy: 'brand' })).rejects.toThrow();
+    expect(await tool.call(s.storeId, 'metrico_get_inventory', { view: 'valuation', groupBy: 'product', slowMovingDays: 30, limit: 5 })).toEqual(await valuation().read(s.storeId, { groupBy: 'product', slowMovingDays: 30, limit: 5 }));
+    await expect(tool.call(s.storeId, 'metrico_get_inventory', { view: 'valuation', groupBy: 'brand' })).rejects.toThrow();
     const unique = randomUUID();
     const empty = await prisma.store.create({ data: { shopifyShopId: `gid://shopify/Shop/${unique}`, name: 'Empty', myshopifyDomain: `empty-${unique}.myshopify.com`, currencyCode: 'EGP', ianaTimezone: 'UTC' } });
     storeIds.push(empty.id);

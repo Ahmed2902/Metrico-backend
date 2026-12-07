@@ -100,8 +100,8 @@ export class McpPromptService {
       '',
       'Gather the facts first:',
       '1. Call stride_get_snapshot with days=7 for the cross-domain picture.',
-      '2. Call stride_list_findings (open findings, ranked for this merchant) and, for the top ones, stride_get_finding for their evidence.',
-      '3. Call stride_get_brain_context if you need the rules, seasonality or product facts below in full.',
+      '2. Call metrico_list_findings (open findings, ranked for this merchant) and, for the top ones, metrico_get_finding for their evidence.',
+      '3. Call metrico_get_brain_context if you need the rules, seasonality or product facts below in full.',
       '',
       'Then write the review in four parts: what changed, what is working, what needs attention (use the findings in the order given, and say why each ranks where it does), and what to check next week (use each finding\'s next check).',
       'Compare results with the merchant goals. If a goal is not set, say so instead of guessing one. Mention any season that overlapped last week.',
@@ -154,7 +154,7 @@ export class McpPromptService {
       // Through the tool executor so the same plan and channel checks apply as for a direct tool call.
       this.tools.call(storeId, 'stride_get_paid_media', { action: 'detail', provider: input.provider, level: 'AD', entityId: input.adId, days: input.days }),
       // What is working across the account this week, and what is wearing out. Optional: the draft still works without it.
-      this.tools.call(storeId, 'stride_get_top_creatives', { provider: input.provider, limit: 5 }).catch(() => null),
+      this.tools.call(storeId, 'metrico_get_top_creatives', { provider: input.provider, limit: 5 }).catch(() => null),
     ]);
     const policy = brain.adPolicy;
     const text = [
@@ -189,7 +189,7 @@ export class McpPromptService {
     // The forecast and the slow-moving stock go through the tool executor, so the same plan checks apply as for a direct call. Both are optional: the plan still works from the findings.
     const optional = async (input: Record<string, unknown>) => {
       try {
-        return (await this.tools.call(storeId, 'stride_get_inventory', input)) ?? null;
+        return (await this.tools.call(storeId, 'metrico_get_inventory', input)) ?? null;
       } catch {
         return null;
       }
@@ -206,23 +206,23 @@ export class McpPromptService {
       '',
       inventory.length > 0
         ? `Open inventory findings, ranked (${inventory.length}):`
-        : 'There are no open inventory findings right now. Read stock directly with stride_get_inventory (view=forecast) before concluding anything, and say that Metrico has not flagged a restock risk.',
+        : 'There are no open inventory findings right now. Read stock directly with metrico_get_inventory (view=forecast) before concluding anything, and say that Metrico has not flagged a restock risk.',
       ...(inventory.length > 0 ? [json(inventory)] : []),
       '',
       ...(reorder
         ? ['Variants at or below their reorder point, most urgent first (read-only forecast: days of cover at the observed sales pace, stock-out date, reorder point, confidence and the reasons for it; a variant without a forecast says why):', json(reorder, INVENTORY_DATA_CAP), '']
-        : ['The forecast could not be read here. Call stride_get_inventory with view=forecast and status=REORDER_NOW for the days of cover and reorder points.', '']),
+        : ['The forecast could not be read here. Call metrico_get_inventory with view=forecast and status=REORDER_NOW for the days of cover and reorder points.', '']),
       ...(slow
         ? ['Products holding slow-moving stock, by value (the stock value is the known part where a cost is missing, with its coverage; stock without enough sales history is shown separately and is not slow-moving):', json(slow, INVENTORY_DATA_CAP), '']
         : []),
-      'For each product at risk, use stride_get_finding for its evidence, then say: how many days of cover remain at the observed sales rate, whether the stock runs out before a reorder placed today could arrive (the lead time), whether paid ads are pushing it, and what to check first. Order the plan by urgency, and say how sure each number is (the forecast says its confidence). Incoming units Shopify reports have no arrival date, so do not promise they arrive in time.',
+      'For each product at risk, use metrico_get_finding for its evidence, then say: how many days of cover remain at the observed sales rate, whether the stock runs out before a reorder placed today could arrive (the lead time), whether paid ads are pushing it, and what to check first. Order the plan by urgency, and say how sure each number is (the forecast says its confidence). Incoming units Shopify reports have no arrival date, so do not promise they arrive in time.',
       ...(slow ? ['Then say which slow-moving stock to stop reordering or to move, using only the values above.'] : []),
       'The merchant\'s lead time, safety buffer and supplier (store default and per-product overrides) are in the inventoryPlanning section of the Brain context below. If inventoryPlanning.merchantConfirmed is false they are Metrico starting values, not the merchant\'s own: say so and do not present them as supplier terms.',
       'Inventory planning settings:',
       json(brain.inventoryPlanning),
       'Merchant rules (follow them):',
       json(brain.rules),
-      'Merchant notes mentioning products or suppliers may exist in stride_get_brain_context.',
+      'Merchant notes mentioning products or suppliers may exist in metrico_get_brain_context.',
       '',
       READ_ONLY_NOTE,
     ].join('\n');

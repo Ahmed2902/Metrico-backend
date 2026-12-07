@@ -13,7 +13,7 @@ const outputSchema = { type: 'object', properties: { data: {} }, required: ['dat
 
 export const ADS_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
-    name: 'stride_get_ads',
+    name: 'metrico_get_ads',
     title: 'Ads overview, campaigns, ad groups, ads, daily trend and regions',
     description:
       'Read the Ads screen. view=overview: ad spend by channel (the same amounts as the Money screen’s ad-spend line), what each platform reports (clicks, platform-counted purchases and value, ROAS: not Shopify truth) next to the Shopify orders the Metrico Pixel credits to that channel, and per-platform data quality (sync freshness, metrics the platform cannot give, currency handling). view=campaigns, view=groups (ad groups, and Google asset groups, which have no per-ad level) or view=ads: the list, or one item with id. view=trend: daily spend, impressions, clicks, CTR, CPC, CPM, platform-reported conversions, value and ROAS for each connected channel in the same shape, with Google Ads split by campaign type (days with no synced data are null, not zero; delivery by device is Unknown). view=regions: orders and order value by region (Egypt governorates, "Unknown region" never guessed), delivery outcomes by region when a courier is connected ("Connect a courier to see this" otherwise); spend by region is Unknown. Google Ads is always labelled "Google Ads (Beta)". Read-only.',
@@ -63,7 +63,7 @@ export class AdsMcpToolExecutor {
   }
 
   async call(storeId: string, name: string, raw: unknown) {
-    if (name !== 'stride_get_ads') throw new Error(`Unknown Metrico MCP tool: ${name}`);
+    if (name !== 'metrico_get_ads') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     const { view, id, ...rest } = input.parse(raw ?? {});
     // The same schemas as the REST routes, so both return the same numbers.
     if (view === 'overview') return this.ads.overview(storeId, adsRangeSchema.parse(rest));

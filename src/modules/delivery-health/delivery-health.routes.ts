@@ -6,7 +6,7 @@ import { requireActiveSubscription } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
 import { deliveryHealthService } from './delivery-health.service.js';
 
-// Mounted under /v1/stores/:storeId/event-delivery. Read-only. The same read backs the MCP tool `stride_get_event_delivery`.
+// Mounted under /v1/stores/:storeId/event-delivery. Read-only. The same read backs the MCP tool `metrico_get_event_delivery`.
 export const deliveryHealthRouter = Router({ mergeParams: true });
 deliveryHealthRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 

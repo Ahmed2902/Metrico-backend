@@ -110,7 +110,7 @@ describeDatabase('Top creatives with a real database (AHM-190)', () => {
     const meta = await service.topCreatives(s.storeId, query({ provider: 'META' }));
     expect(meta.items.every((i) => i.provider === 'META')).toBe(true);
     const rest = await service.topCreatives(s.storeId, query());
-    const mcp = (await new CreativesMcpToolExecutor(service).call(s.storeId, 'stride_get_top_creatives', {})) as typeof rest;
+    const mcp = (await new CreativesMcpToolExecutor(service).call(s.storeId, 'metrico_get_top_creatives', {})) as typeof rest;
     expect(mcp).toEqual(rest);
   });
 
