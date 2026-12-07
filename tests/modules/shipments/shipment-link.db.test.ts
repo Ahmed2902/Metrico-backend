@@ -135,4 +135,18 @@ describeDatabase('shipment matching and linking (AHM-208)', () => {
     expect(await shipmentLinkService.matchPending(s.storeId)).toMatchObject({ linked: 1 });
     expect((await shipmentLinkService.unmatched(s.storeId, 50)).items).toHaveLength(0);
   });
+
+  it("returns an order's shipments with its delivery outcome", async () => {
+    const s = await store();
+    const o = await order(s.storeId, '#31');
+    const [a, b] = [await shipment(s, null), await shipment(s, null)];
+    await prisma.courierShipment.update({ where: { id: a.id }, data: { kind: 'FORWARD', status: 'DELIVERED' } });
+    await prisma.courierShipment.update({ where: { id: b.id }, data: { kind: 'FORWARD', status: 'IN_TRANSIT' } });
+    await shipmentLinkService.link(s.storeId, a.id, o.id, 'u', 'split 1');
+    await shipmentLinkService.link(s.storeId, b.id, o.id, 'u', 'split 2');
+    const result = await shipmentLinkService.orderShipments(s.storeId, o.id);
+    expect(result).toMatchObject({ outcome: 'PARTIALLY_DELIVERED', customerReturn: 'NONE' });
+    expect(result.shipments).toHaveLength(2);
+    await expect(shipmentLinkService.orderShipments(s.storeId, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ statusCode: 404 });
+  });
 });

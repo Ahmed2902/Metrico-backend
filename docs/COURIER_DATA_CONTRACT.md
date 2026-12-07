@@ -106,8 +106,8 @@ different types. The mapping key is the pair (`rawType`, `rawState`). Bosta list
 | 104 | Archived | all except Cash Collection | `UNKNOWN` (keep the last status) |
 | 105 | On hold | all except Cash Collection | `EXCEPTION` |
 
-These rows are the proposal for AHM-209 (08.7), which owns the final mapping and its tests. Until it
-lands, ingestion stores `rawType` and `rawState` and sets `status` to `UNKNOWN` for every pair it does not
+These rows are the mapping the code uses (`bosta.status.ts`). A test reads this table and checks the code gives
+the same status for every row and every webhook type it applies to, so the two cannot drift. Ingestion stores `rawType` and `rawState` and sets `status` to `UNKNOWN` for every pair it does not
 map. A pair that is not in this table is always `UNKNOWN`. Return-side exception codes (20 to 30) mean
 Bosta could not hand the parcel back to the merchant; they do not reverse a delivery.
 
@@ -133,3 +133,20 @@ Code: `src/modules/shipments`. Rules (SHP-02..SHP-06):
 - A shipment a person has linked or unlinked is never touched by automation again.
 - Automatic matching runs when a shipment changes (webhook or sync), and daily for waiting shipments (an order may sync after its shipment).
 - API under `/v1/stores/:storeId/shipments`: `GET /unmatched` (with why each waits), `GET /:id/links` (history), `POST /:id/link {orderId, reason}`, `POST /:id/unlink {reason}`. The two writes are OWNER/ADMIN; every write appends an audit row with actor and reason; the latest row is the current link, and unlinking is reversible by linking again.
+
+## Order delivery outcome (AHM-209)
+
+`deriveOrderOutcome` (`src/modules/shipments/order-outcome.ts`) turns an order's linked shipments into one outcome:
+`NO_SHIPMENT`, `IN_PROGRESS`, `DELIVERED`, `PARTIALLY_DELIVERED`, `RETURNED`, `FAILED`, `CANCELLED` or `UNKNOWN`,
+plus `customerReturn` (`NONE`, `IN_PROGRESS`, `COMPLETED`). Rules: an order is delivered only when every live delivery
+shipment is delivered (SHP-07); a shipment replaced by a successor is ignored (SHP-08); a shipment the lifecycle cannot
+read is never counted as delivered (SHP-10); a customer return pickup is reported separately and does not change the
+delivery outcome (revenue reversal is AHM-210). `GET /v1/stores/:storeId/shipments/orders/:orderId` returns the outcome and
+the shipments.
+
+Out-of-order events: the current status follows the courier's own event time, older events only add history
+(DB test `bosta-ingestion.db.test.ts`, "keeps the latest status when notifications arrive out of order").
+
+Statuses the issue lists but the data cannot tell apart yet: **picked up** (folded into `IN_TRANSIT`),
+**refused** (Bosta's exception is one state, `47`; the refusal reason is in the NDR exception code whose list is Unconfirmed,
+so it stays `EXCEPTION`), **lost/damaged** (`EXCEPTION`). They are not split until a real account shows the codes (AHM-204).

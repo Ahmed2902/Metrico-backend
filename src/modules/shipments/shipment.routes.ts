@@ -19,6 +19,10 @@ shipmentRouter.get('/unmatched', async (req, res) => {
   const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().uuid().optional() }).parse(req.query);
   res.json(await shipmentLinkService.unmatched(req.context.storeId!, query.limit, query.cursor));
 });
+shipmentRouter.get('/orders/:orderId', async (req, res) => {
+  const { orderId } = z.object({ orderId: z.string().uuid() }).parse(req.params);
+  res.json(await shipmentLinkService.orderShipments(req.context.storeId!, orderId));
+});
 shipmentRouter.get('/:shipmentId/links', async (req, res) => {
   const { shipmentId } = idParam.parse(req.params);
   res.json({ items: await shipmentLinkService.history(req.context.storeId!, shipmentId) });
