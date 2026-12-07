@@ -5,6 +5,7 @@ import { MCP_TOOLS, McpToolExecutor } from '../../../../src/modules/mcp/tools/mc
 
 const storeId = '11111111-1111-4111-8111-111111111111';
 const variantId = '22222222-2222-4222-8222-222222222222';
+const demandFake = () => ({ list: vi.fn().mockResolvedValue({ v: 'demand-list' }), detail: vi.fn().mockResolvedValue({ v: 'demand-detail' }) });
 const fake = () => ({ list: vi.fn().mockResolvedValue({ v: 'list' }), detail: vi.fn().mockResolvedValue({ v: 'detail' }), locations: vi.fn().mockResolvedValue({ v: 'locations' }) });
 
 describe('Inventory MCP tool (AHM-196)', () => {
@@ -27,6 +28,18 @@ describe('Inventory MCP tool (AHM-196)', () => {
     expect(await exec.call(storeId, 'stride_get_inventory', { variantId, days: 14 })).toEqual({ v: 'detail' });
     expect(f.detail).toHaveBeenLastCalledWith(storeId, variantId, { days: 14 });
     expect(await exec.call(storeId, 'stride_get_inventory', { view: 'locations' })).toEqual({ v: 'locations' });
+  });
+
+  it('reads demand and velocity with the same schema as REST, and one variant with its daily series', async () => {
+    const d = demandFake();
+    const exec = new InventoryMcpToolExecutor(fake() as never, d as never);
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'demand', sort: 'units90_desc', includeNoDemand: true, limit: 5 })).toEqual({ v: 'demand-list' });
+    expect(d.list).toHaveBeenLastCalledWith(storeId, { sort: 'units90_desc', limit: 5, includeNoDemand: 'true' });
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'demand', variantId })).toEqual({ v: 'demand-detail' });
+    expect(d.detail).toHaveBeenLastCalledWith(storeId, variantId);
+    await expect(exec.call(storeId, 'stride_get_inventory', { view: 'demand', sort: 'available_asc' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'stride_get_inventory', { view: 'demand', limit: 101 })).rejects.toThrow();
+    expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/out-of-stock days left out/);
   });
 
   it('rejects bad input', async () => {

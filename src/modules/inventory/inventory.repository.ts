@@ -155,4 +155,95 @@ export class InventoryRepository {
       ORDER BY s."observedAt" ASC`);
     return rows.map((r) => ({ locationId: r.location_id, observedAt: r.observed_at, available: r.available, onHand: r.on_hand, committed: r.committed, incoming: r.incoming }));
   }
+
+  async courierConnected(storeId: string): Promise<boolean> {
+    return (await prisma.courierConnection.count({ where: { storeId, status: 'ACTIVE' } })) > 0;
+  }
+
+  /**
+   * Variants ranked by units ordered, with their units over the last 28 and 90 days. A variant with no demand in the
+   * last 90 days is left out unless `includeNoDemand`. Cancelled and test orders are never counted.
+   */
+  async demandPage(input: { storeId: string; timezone: string; from28: Date; from90: Date; to: Date; search?: string; sort: 'units28_desc' | 'units90_desc' | 'title'; includeNoDemand: boolean; page: number; limit: number; variantId?: string }) {
+    const search = input.search?.trim().toLowerCase() ?? '';
+    const searchSql = search
+      ? Prisma.sql`AND (position(${search} in lower(p."title")) > 0 OR position(${search} in lower(v."title")) > 0 OR position(${search} in lower(COALESCE(v."displayName", ''))) > 0 OR position(${search} in lower(COALESCE(ii."sku", v."sku", ''))) > 0)`
+      : Prisma.empty;
+    const variantSql = input.variantId ? Prisma.sql`AND v."id" = ${input.variantId}::uuid` : Prisma.empty;
+    const havingSql = input.includeNoDemand || input.variantId ? Prisma.empty : Prisma.sql`HAVING COALESCE(SUM(d.units), 0) > 0`;
+    const orderSql =
+      input.sort === 'units90_desc' ? Prisma.sql`ORDER BY COALESCE(SUM(d.units), 0) DESC, p."title" ASC, v."id" ASC`
+      : input.sort === 'title' ? Prisma.sql`ORDER BY p."title" ASC, v."position" ASC NULLS LAST, v."id" ASC`
+      : Prisma.sql`ORDER BY COALESCE(SUM(d.units) FILTER (WHERE d.created >= ${input.from28}), 0) DESC, p."title" ASC, v."id" ASC`;
+    const base = Prisma.sql`
+      FROM "ProductVariant" v
+      JOIN "Product" p ON p."id" = v."productId" AND p."deletedAt" IS NULL
+      LEFT JOIN "InventoryItem" ii ON ii."variantId" = v."id" AND ii."deletedAt" IS NULL
+      LEFT JOIN (
+        SELECT li."variantId" AS variant_id, li."quantity" AS units, o."shopifyCreatedAt" AS created
+        FROM "OrderLineItem" li
+        JOIN "Order" o ON o."id" = li."orderId"
+        WHERE o."storeId" = ${input.storeId}::uuid AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
+          AND o."shopifyCreatedAt" >= ${input.from90} AND o."shopifyCreatedAt" <= ${input.to} AND li."variantId" IS NOT NULL
+      ) d ON d.variant_id = v."id"
+      WHERE v."storeId" = ${input.storeId}::uuid AND v."deletedAt" IS NULL ${searchSql} ${variantSql}
+      GROUP BY v."id", p."id", ii."id"
+      ${havingSql}`;
+    const [rows, total] = await Promise.all([
+      prisma.$queryRaw<Array<{ variant_id: string; inventory_item_id: string | null; product_id: string; product_title: string; product_status: string; variant_title: string; display_name: string | null; sku: string | null; tracked: boolean | null; units28: bigint; units90: bigint }>>(Prisma.sql`
+        SELECT v."id" AS variant_id, ii."id" AS inventory_item_id, p."id" AS product_id, p."title" AS product_title, p."status" AS product_status,
+               v."title" AS variant_title, v."displayName" AS display_name, COALESCE(ii."sku", v."sku") AS sku, ii."tracked" AS tracked,
+               COALESCE(SUM(d.units) FILTER (WHERE d.created >= ${input.from28}), 0) AS units28, COALESCE(SUM(d.units), 0) AS units90
+        ${base}
+        ${orderSql}
+        LIMIT ${input.limit} OFFSET ${(input.page - 1) * input.limit}`),
+      prisma.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`SELECT COUNT(*) AS total FROM (SELECT v."id" ${base}) t`),
+    ]);
+    return {
+      total: num(total[0]?.total ?? 0n),
+      items: rows.map((r) => ({
+        variantId: r.variant_id, inventoryItemId: r.inventory_item_id, productId: r.product_id, productTitle: r.product_title, productStatus: r.product_status,
+        variantTitle: r.variant_title, displayName: r.display_name, sku: r.sku, tracked: r.tracked, units28: num(r.units28), units90: num(r.units90),
+      })),
+    };
+  }
+
+  /** Units, refunded units and (where a courier is connected) refused or failed units, per variant and store-local day. */
+  async dailyDemand(input: { storeId: string; timezone: string; variantIds: string[]; from: Date; to: Date }) {
+    if (input.variantIds.length === 0) return [];
+    const rows = await prisma.$queryRaw<Array<{ variant_id: string; date: string; units: bigint; refunded: bigint; refused: bigint }>>(Prisma.sql`
+      SELECT li."variantId" AS variant_id, to_char((o."shopifyCreatedAt" AT TIME ZONE ${input.timezone})::date, 'YYYY-MM-DD') AS date,
+             SUM(li."quantity") AS units,
+             COALESCE(SUM((SELECT COALESCE(SUM(rl."quantity"), 0) FROM "RefundLineItem" rl WHERE rl."orderLineItemId" = li."id")), 0) AS refunded,
+             COALESCE(SUM(li."quantity") FILTER (WHERE EXISTS (
+               SELECT 1 FROM "CourierShipment" s
+               WHERE s."linkedOrderId" = o."id" AND s."storeId" = o."storeId" AND s."kind" = 'FORWARD' AND s."successorShipmentId" IS NULL
+                 AND s."status" IN ('RETURN_IN_PROGRESS', 'RETURNED', 'DELIVERY_FAILED'))), 0) AS refused
+      FROM "OrderLineItem" li
+      JOIN "Order" o ON o."id" = li."orderId"
+      WHERE o."storeId" = ${input.storeId}::uuid AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
+        AND li."variantId" = ANY(${input.variantIds}::uuid[]) AND o."shopifyCreatedAt" >= ${input.from} AND o."shopifyCreatedAt" <= ${input.to}
+      GROUP BY 1, 2`);
+    return rows.map((r) => ({ variantId: r.variant_id, date: r.date, units: num(r.units), refundedUnits: num(r.refunded), refusedUnits: num(r.refused) }));
+  }
+
+  /** Snapshots of several items up to `to`, with the last one before `from` per item and location so a quiet start is known. */
+  async snapshotsBulk(inventoryItemIds: string[], from: Date, to: Date) {
+    if (inventoryItemIds.length === 0) return new Map<string, SnapshotFacts[]>();
+    const rows = await prisma.$queryRaw<Array<{ item_id: string; location_id: string; observed_at: Date; available: number; on_hand: number; committed: number; incoming: number }>>(Prisma.sql`
+      SELECT s."inventoryItemId" AS item_id, s."locationId" AS location_id, s."observedAt" AS observed_at, s."available" AS available, s."onHand" AS on_hand, s."committed" AS committed, s."incoming" AS incoming
+      FROM "InventorySnapshot" s
+      WHERE s."inventoryItemId" = ANY(${inventoryItemIds}::uuid[]) AND s."observedAt" <= ${to} AND (
+        s."observedAt" >= ${from}
+        OR s."observedAt" = (SELECT MAX(x."observedAt") FROM "InventorySnapshot" x WHERE x."inventoryItemId" = s."inventoryItemId" AND x."locationId" = s."locationId" AND x."observedAt" < ${from})
+      )
+      ORDER BY s."observedAt" ASC`);
+    const out = new Map<string, SnapshotFacts[]>();
+    for (const r of rows) {
+      const list = out.get(r.item_id) ?? [];
+      list.push({ locationId: r.location_id, observedAt: r.observed_at, available: r.available, onHand: r.on_hand, committed: r.committed, incoming: r.incoming });
+      out.set(r.item_id, list);
+    }
+    return out;
+  }
 }

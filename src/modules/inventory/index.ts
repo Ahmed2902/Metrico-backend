@@ -3,3 +3,6 @@ export type { InventoryListQuery, InventoryDetailQuery } from './inventory.servi
 export { inventoryRouter } from './inventory.routes.js';
 export { InventoryRepository } from './inventory.repository.js';
 export * from './inventory.model.js';
+export { demandService, DemandService, demandListQuerySchema } from './demand.service.js';
+export type { DemandListQuery } from './demand.service.js';
+export * from './demand.model.js';

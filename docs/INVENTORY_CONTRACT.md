@@ -50,10 +50,23 @@ Snapshots are written when stock changes, and once a day when it does not. `GET 
 | `GET .../inventory/locations` | `view=locations` | Locations and whether each counts, with the reason |
 | `PATCH .../inventory/locations/:id` | not exposed (read-only tool) | Sets the merchant's choice |
 
-## Demand and velocity (frozen here, built in AHM-197)
+## Demand and velocity (AHM-197)
 
 - **Demand** is units ordered, counted at order time, excluding cancelled orders and test orders, by store-local day and variant. With a courier connected, refused COD units still count as demand and are reported as a separate figure.
 - **Velocity** is units per day over 7, 28 and 90 days, **excluding stock-out days** (from the history above) so a stock-out does not look like low demand.
 - **Seasonality** is context from Business Brain calendar entries, attached to a forecast. There is no automatic seasonal model.
 
 Storage: `Location.countsTowardStock` (nullable merchant override). No other schema change.
+
+### Reads
+
+| Route | MCP | Returns |
+| --- | --- | --- |
+| `GET /v1/stores/:storeId/inventory/demand` | `stride_get_inventory` `view=demand` | Variants ranked by units ordered. Query: `page`, `limit`, `search`, `sort` (`units28_desc` default, `units90_desc`, `title`), `includeNoDemand` (variants with no orders in 90 days are left out unless `true`) |
+| `GET .../inventory/demand/:variantId` | `view=demand` + `variantId` | The same item plus `daily[]`: units, refunded, refused, the stock status and available units for each of the 90 days |
+
+Each item has `demand` and `velocity` for the `7`, `28` and `90` day windows. The windows end **yesterday** (the last complete store-local day).
+
+- `demand[w]`: `units` (ordered, cancelled and test orders left out), `refundedUnits` (refund lines on those orders, not subtracted), `refusedUnits` (units on orders whose forward shipment was returned, failed or is returning; `null` with no courier connected, and `courier.mode` says which mode applies). Refused units still count as demand.
+- `velocity[w]`: `unitsPerDay` over the days the variant could be bought. A day is **out of stock** when the available units at the end of that store-local day were at or below zero; those days are left out of both the units and the day count, so a stock-out does not look like low demand. `state` is `KNOWN`; `PARTIAL` (stock was not yet observed on some days, which are counted as in stock, and `reason` says how many); `STOCK_UNKNOWN` (untracked, or no day's stock known, so stock-outs could not be left out); or `NO_DAYS_IN_STOCK` (`unitsPerDay: null`). A real rate of `0` stays `0`.
+- `seasonality`: the merchant's own Business Brain calendar entries that overlap the 90 days or start within 60 days, each `PAST`, `ACTIVE` or `UPCOMING`. Context only; there is no automatic seasonal model.
