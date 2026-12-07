@@ -234,6 +234,7 @@ model Store {
   businessBrainHistory            BusinessBrainHistory[]
   inventoryPlanningOverrides      InventoryPlanningOverride[]
   inventoryPlanningHistory        InventoryPlanningHistory[]
+  inventoryForecastSnapshots      InventoryForecastSnapshot[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]

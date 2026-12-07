@@ -93,3 +93,58 @@ One setting set, three levels. **A variant setting beats its product setting, wh
 **For the forecast (AHM-199).** `PlanningService.resolveMany(storeId, [{ variantId, productId }])` returns the resolved values for many variants in one read. The reorder point is velocity times `coverDays`.
 
 Not changed: the existing low-stock and runway findings (`inventoryRunwayRiskRule`, `inventorySpendConflictRule`) still use the store default lead time; per-product values reach them with the forecast and shared metrics (AHM-199, AHM-201).
+
+## Stock-out and reorder forecast (AHM-199)
+
+For each variant: days of cover, expected stock-out date, reorder point and suggested reorder date, with confidence. It is built on the same facts as demand and velocity (AHM-197) and the lead time and safety buffer that apply to the variant (AHM-198).
+
+| Route | MCP |
+| --- | --- |
+| `GET /v1/stores/:storeId/inventory/forecast` | `stride_get_inventory` `view=forecast` |
+| `GET .../inventory/forecast/:variantId` (adds the stored daily trend) | `view=forecast` + `variantId` |
+
+List query: `page`, `limit` (1 to 100), `search`, `status` (`ALL` default, `REORDER_NOW`, `REORDER_SOON`, `OK`, `OUT_OF_STOCK`, `NOT_ENOUGH_HISTORY`, `NO_DEMAND`, `NO_FORECAST`), `sort` (`urgency` default, `days_of_cover_asc`, `units28_desc`, `title`), `includeNoDemand`. The forecast covers the 1000 best-selling variants and says when it was cut (`truncated`).
+
+### Formulas
+
+With `v` = units per day over the last 28 complete store-local days the variant could be bought (out-of-stock days left out, see Demand and velocity), `available` and `incoming` summed over the counted locations, and `L`, `B` the resolved lead time and safety buffer:
+
+| Number | Formula |
+| --- | --- |
+| `daysOfCover` | `available / v`, one decimal. 0 when out of stock |
+| `stockOutDate` | today + floor(`available / v`): the first store-local day expected with no stock left |
+| `reorderPoint` | ceil(`v * (L + B)`) |
+| `position` | `available + incoming` |
+| `daysUntilReorder` | 0 if `position <= reorderPoint`, else `(position - reorderPoint) / v` |
+| `reorderDate` | today when `position <= reorderPoint`, else today + floor(`daysUntilReorder`) |
+| `status` | `REORDER_NOW` if `position <= reorderPoint`; `REORDER_SOON` if `daysUntilReorder <= 7`; else `OK` |
+| `stockOutBeforeRestock` | floor(`available / v`) < `L`: stock runs out before a reorder placed today could arrive |
+
+**Incoming stock.** Incoming units are the ones Shopify reports. Shopify does not say when they arrive, so `stockOutDate` counts only what is available now; the units are added to `position` for the reorder decision, and `daysOfCoverWithIncoming` / `stockOutDateWithIncoming` show the optimistic case, only when units are incoming.
+
+### When there is no forecast
+
+A number that cannot be worked out is `null` with a reason, never 0.
+
+| `state` | When | Numbers |
+| --- | --- | --- |
+| `FORECAST` | Stock known, at least 14 days the variant could be bought, sales above zero | all |
+| `OUT_OF_STOCK` | Available is 0 or below (oversold) | `daysOfCover` 0, `stockOutDate` today; reorder numbers only with a usable rate |
+| `NO_DEMAND` | No sales in the 28 days | `unitsPerDay` 0, no stock-out date and no reorder point (not infinite cover) |
+| `NOT_ENOUGH_HISTORY` | Fewer than 14 days the variant could be bought in the window | none; `reason` starts with "Not enough history" |
+| `NO_FORECAST` | Untracked inventory, or no counted location holds stock | none; `reason` says which |
+
+### Confidence
+
+`confidence.level` is `HIGH`, `MEDIUM` or `LOW` with `reasons`. It is not a probability. It starts HIGH with a full 28-day history and MEDIUM with 14 to 27 days, then:
+
+- sales variation (coefficient of variation of the weekly rates over the four weeks in the window, weeks with fewer than three in-stock days left out): above 0.75 is LOW, above 0.35 is at most MEDIUM, and with fewer than three usable weeks it is at most MEDIUM;
+- fewer than 5 units sold in the window is LOW, fewer than 15 is at most MEDIUM;
+- a `PARTIAL` or `STOCK_UNKNOWN` velocity (stock history incomplete) lowers it one level;
+- a lead time or safety buffer that is only Metrico's starting value (`merchantConfirmed` false) is at most MEDIUM.
+
+### Stored daily
+
+`InventoryForecastSnapshot` holds one row per variant per store-local day (state, status, available, incoming, units per day, days of cover, reorder point, dates, the lead time and buffer used, confidence), rewritten if the same day is captured again, kept 400 days. It is captured by the daily findings run (03:00 store-local, and after a sync) through a hook registered in the worker; a capture failure is logged and never fails the findings run. The detail read returns the last 90 days, newest first; a day without a row was not captured. Reads never write. Findings that use these numbers (stock-out and reorder findings) come with AHM-201.
+
+Seasonality from the merchant's own calendar is attached for context. There is no automatic seasonal model, so a forecast does not anticipate a calendar event.

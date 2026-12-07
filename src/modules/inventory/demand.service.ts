@@ -32,6 +32,7 @@ export const DEMAND_NOTES = [
   'Seasonality is context from the merchant’s own calendar in the Business Brain. Metrico does not apply an automatic seasonal model.',
 ] as const;
 
+export type DemandFactsQuery = { page: number; limit: number; search?: string | undefined; sort: 'units28_desc' | 'units90_desc' | 'title'; includeNoDemand: boolean };
 type Repository = Pick<InventoryRepository, 'storeSettings' | 'locations' | 'levels' | 'demandPage' | 'dailyDemand' | 'snapshotsBulk' | 'courierConnected'>;
 
 async function brainSeasonality(storeId: string): Promise<SeasonalEntry[]> {
@@ -71,7 +72,11 @@ export class DemandService {
     return { ...res, items: undefined, item };
   }
 
-  private async build(storeId: string, query: { page: number; limit: number; search?: string | undefined; sort: 'units28_desc' | 'units90_desc' | 'title'; includeNoDemand: boolean }, variantId: string | undefined) {
+  /**
+   * Everything known about the variants of one page: orders by day, stock status by day and current stock. The demand
+   * reads and the forecast (AHM-199) both start here, so they agree on every number.
+   */
+  async facts(storeId: string, query: DemandFactsQuery, variantId?: string) {
     const c = await this.context(storeId);
     const tz = c.store.ianaTimezone;
     const [courierConnected, locations, page] = await Promise.all([
@@ -94,14 +99,22 @@ export class DemandService {
       demandByVariant.set(r.variantId, byDate);
     }
     const dayEnds = c.dates90.map((d) => dateWindow(d, d, tz).instantTo);
-    const items = page.items.map((row) => {
+    const rows = page.items.map((row) => {
       const tracked = row.tracked === true;
       const byDate = demandByVariant.get(row.variantId) ?? new Map<string, DayDemand>();
       const series = tracked && row.inventoryItemId ? dailyStockSeries({ dates: c.dates90, dayEnds, snapshots: snapshots.get(row.inventoryItemId) ?? [], rules }) : c.dates90.map((date) => ({ date, onHand: null, available: null, committed: null, incoming: null, locationsObserved: 0 }));
       const statuses = dayStockStatuses(tracked, series);
+      const stock = aggregateVariantStock({ tracked, levels: row.inventoryItemId ? (levels.get(row.inventoryItemId) ?? []) : [], rules });
+      return { row, tracked, byDate, series, statuses, stock };
+    });
+    return { context: c, courierConnected, entries, rows, total: page.total };
+  }
+
+  private async build(storeId: string, query: DemandFactsQuery, variantId: string | undefined) {
+    const { context: c, courierConnected, entries, rows, total } = await this.facts(storeId, query, variantId);
+    const items = rows.map(({ row, tracked, byDate, series, statuses, stock }) => {
       const windows = Object.fromEntries(VELOCITY_WINDOWS.map((w) => [String(w), windowDemand(c.dates90.slice(-w), byDate, courierConnected)]));
       const velocity = Object.fromEntries(VELOCITY_WINDOWS.map((w) => [String(w), velocityFor(c.dates90.slice(-w), byDate, statuses)]));
-      const stock = aggregateVariantStock({ tracked, levels: row.inventoryItemId ? (levels.get(row.inventoryItemId) ?? []) : [], rules });
       return {
         variantId: row.variantId,
         product: { id: row.productId, title: row.productTitle, status: row.productStatus },
@@ -115,7 +128,7 @@ export class DemandService {
     });
     return {
       contractVersion: INVENTORY_CONTRACT_VERSION,
-      range: { from: c.dates90[0]!, to: c.to, timezone: tz, windows: [...VELOCITY_WINDOWS] },
+      range: { from: c.dates90[0]!, to: c.to, timezone: c.store.ianaTimezone, windows: [...VELOCITY_WINDOWS] },
       courier: courierConnected
         ? { connected: true, mode: 'COURIER_CONNECTED' as const, note: 'Refused units are units on orders whose shipment was returned or failed. They still count as demand.' }
         : { connected: false, mode: 'NO_COURIER' as const, note: 'Connect a courier to see refused units. They are Unknown, not zero.' },
@@ -124,7 +137,7 @@ export class DemandService {
         items: seasonalContext(entries, c.dates90[0]!, c.today, LOOKAHEAD_DAYS, addDateDays),
       },
       items,
-      pagination: { page: query.page, limit: query.limit, total: page.total },
+      pagination: { page: query.page, limit: query.limit, total },
       notes: DEMAND_NOTES,
     };
   }

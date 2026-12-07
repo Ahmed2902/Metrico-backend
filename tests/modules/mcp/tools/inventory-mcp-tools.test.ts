@@ -52,6 +52,19 @@ describe('Inventory MCP tool (AHM-196)', () => {
     expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/lead time/);
   });
 
+  it('reads the forecast with the same schema as REST, and one variant with its trend (AHM-199)', async () => {
+    const forecast = { list: vi.fn().mockResolvedValue({ v: 'forecast-list' }), detail: vi.fn().mockResolvedValue({ v: 'forecast-detail' }) };
+    const exec = new InventoryMcpToolExecutor(fake() as never, demandFake() as never, undefined, forecast as never);
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'forecast', status: 'REORDER_NOW', sort: 'days_of_cover_asc', includeNoDemand: true, limit: 5 })).toEqual({ v: 'forecast-list' });
+    expect(forecast.list).toHaveBeenLastCalledWith(storeId, { status: 'REORDER_NOW', sort: 'days_of_cover_asc', limit: 5, includeNoDemand: 'true' });
+    expect(await exec.call(storeId, 'stride_get_inventory', { view: 'forecast', variantId })).toEqual({ v: 'forecast-detail' });
+    expect(forecast.detail).toHaveBeenLastCalledWith(storeId, variantId);
+    await expect(exec.call(storeId, 'stride_get_inventory', { view: 'forecast', status: 'SOON' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'stride_get_inventory', { view: 'forecast', sort: 'available_asc' })).rejects.toThrow();
+    expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/days of cover/);
+    expect(INVENTORY_MCP_TOOLS[0]!.description).toMatch(/never 0/);
+  });
+
   it('rejects bad input', async () => {
     const exec = new InventoryMcpToolExecutor(fake() as never);
     for (const bad of [{ variantId: 'x' }, { limit: 0 }, { limit: 101 }, { state: 'X' }, { surprise: 1 }, { days: 0 }]) await expect(exec.call(storeId, 'stride_get_inventory', bad)).rejects.toThrow();

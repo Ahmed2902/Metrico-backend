@@ -20,6 +20,7 @@ import { customerFindingSource } from './modules/customers/index.js';
 import { deliveryHealthFindingSource } from './modules/delivery-health/index.js';
 import { storefrontFindingSource } from './modules/storefront/index.js';
 import { findingsService } from './modules/intelligence/index.js';
+import { inventoryForecastCaptureSource } from './modules/inventory/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
@@ -34,6 +35,8 @@ findingsService.registerSource(moneyFindingSource);
 findingsService.registerSource(customerFindingSource);
 findingsService.registerSource(deliveryHealthFindingSource);
 findingsService.registerSource(storefrontFindingSource);
+// Stores each day's inventory forecast for the trend (AHM-199); raises no findings until AHM-201.
+findingsService.registerSource(inventoryForecastCaptureSource);
 
 const workers = new WorkSignals(
   {

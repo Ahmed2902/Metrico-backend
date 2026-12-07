@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 import type * as InventoryServiceModule from '../../../src/modules/inventory/inventory.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), list: vi.fn(), detail: vi.fn(), locations: vi.fn(), setLocation: vi.fn(), demandList: vi.fn(), demandDetail: vi.fn(), planSettings: vi.fn(), planResolve: vi.fn(), planSet: vi.fn(), planRemove: vi.fn(), planHistory: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), list: vi.fn(), detail: vi.fn(), locations: vi.fn(), setLocation: vi.fn(), demandList: vi.fn(), demandDetail: vi.fn(), planSettings: vi.fn(), planResolve: vi.fn(), planSet: vi.fn(), planRemove: vi.fn(), planHistory: vi.fn(), forecastList: vi.fn(), forecastDetail: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
@@ -26,6 +26,11 @@ vi.mock('../../../src/modules/inventory/planning.service.js', async (importOrigi
   planningService: { settings: mocks.planSettings, resolve: mocks.planResolve, setOverride: mocks.planSet, removeOverride: mocks.planRemove, history: mocks.planHistory },
 }));
 
+vi.mock('../../../src/modules/inventory/forecast.service.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  forecastService: { list: mocks.forecastList, detail: mocks.forecastDetail },
+}));
+
 import { app } from '../../../src/app.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
@@ -36,7 +41,7 @@ const id = randomUUID();
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
-  for (const fn of [mocks.list, mocks.detail, mocks.locations, mocks.setLocation, mocks.demandList, mocks.demandDetail, mocks.planSettings, mocks.planResolve, mocks.planSet, mocks.planRemove, mocks.planHistory]) fn.mockResolvedValue({ contractVersion: '1' });
+  for (const fn of [mocks.list, mocks.detail, mocks.locations, mocks.setLocation, mocks.demandList, mocks.demandDetail, mocks.planSettings, mocks.planResolve, mocks.planSet, mocks.planRemove, mocks.planHistory, mocks.forecastList, mocks.forecastDetail]) fn.mockResolvedValue({ contractVersion: '1' });
 });
 
 describe('Inventory routes (AHM-196)', () => {
@@ -114,5 +119,18 @@ describe('Planning routes (AHM-198)', () => {
     expect((await request(app).delete(`${base}/overrides/${id}`).set('authorization', admin)).status).toBe(200);
     expect(mocks.planRemove).toHaveBeenCalledWith(store, expect.any(String), id);
     expect((await request(app).delete(`${base}/overrides/nope`).set('authorization', admin)).status).toBe(400);
+  });
+});
+
+describe('Forecast routes (AHM-199)', () => {
+  it('need a session, pass the query on, and are not mistaken for a variant id', async () => {
+    expect((await request(app).get(`/v1/stores/${store}/inventory/forecast`)).status).toBe(401);
+    const auth = `Bearer ${await token(store)}`;
+    expect((await request(app).get(`/v1/stores/${store}/inventory/forecast?status=REORDER_NOW&sort=days_of_cover_asc&limit=5`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.forecastList).toHaveBeenCalledWith(store, expect.objectContaining({ status: 'REORDER_NOW', sort: 'days_of_cover_asc', limit: '5' }));
+    expect(mocks.detail).not.toHaveBeenCalled();
+    expect((await request(app).get(`/v1/stores/${store}/inventory/forecast/${id}`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.forecastDetail).toHaveBeenCalledWith(store, id);
+    expect((await request(app).get(`/v1/stores/${store}/inventory/forecast/not-a-uuid`).set('authorization', auth)).status).toBe(400);
   });
 });

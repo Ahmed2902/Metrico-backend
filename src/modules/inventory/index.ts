@@ -8,3 +8,6 @@ export type { DemandListQuery } from './demand.service.js';
 export * from './demand.model.js';
 export { planningService, PlanningService } from './planning.service.js';
 export * from './planning.model.js';
+export { forecastService, ForecastService, forecastListQuerySchema, inventoryForecastCaptureSource, FORECAST_MAX_VARIANTS } from './forecast.service.js';
+export type { ForecastListQuery } from './forecast.service.js';
+export * from './forecast.model.js';

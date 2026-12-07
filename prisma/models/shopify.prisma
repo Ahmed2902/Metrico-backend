@@ -76,6 +76,7 @@ model ProductVariant {
   orderLineItems        OrderLineItem[]
   restockLines          RestockLine[]
   planningOverrides     InventoryPlanningOverride[]
+  forecastSnapshots     InventoryForecastSnapshot[]
   adMappings            AdProductMapping[]
   catalogMappings       CatalogItemVariantMapping[]
   tiktokAdMappings      TikTokAdProductMapping[]
