@@ -203,6 +203,33 @@ export class UnifiedAdvertisingRepository {
     return rows.flat();
   }
 
+  /**
+   * Daily spend per provider for the selected accounts, read at the same level as `metricRows` (AD for Meta and TikTok,
+   * ACCOUNT for Google) so it matches the Ads API totals. Rows in another currency are counted, not summed.
+   */
+  async dailySpend(accounts: UnifiedAdvertisingAccountRow[], from: Date, to: Date, storeCurrency: string) {
+    const out = new Map<string, { date: string; provider: UnifiedAdvertisingProvider; amount: number; unavailable: number }>();
+    for (const provider of ['META', 'TIKTOK', 'GOOGLE_ADS'] as const) {
+      const accountIds = accounts.filter((account) => account.provider === provider).map((account) => account.id);
+      if (accountIds.length === 0) continue;
+      const level = provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD';
+      const grouped = await prisma.advertisingDailyMetric.groupBy({
+        by: ['accountId', 'currency', 'date'],
+        where: { accountId: { in: accountIds }, level, date: { gte: from, lte: to } },
+        _sum: { spend: true },
+      });
+      for (const row of grouped) {
+        const date = row.date.toISOString().slice(0, 10);
+        const key = `${provider}|${date}`;
+        const entry = out.get(key) ?? { date, provider, amount: 0, unavailable: 0 };
+        if (row.currency === storeCurrency) entry.amount += decimal(row._sum.spend) ?? 0;
+        else entry.unavailable += 1;
+        out.set(key, entry);
+      }
+    }
+    return [...out.values()];
+  }
+
   async entityCounts(accountIds: string[]) {
     if (accountIds.length === 0) {
       return { campaigns: 0, groups: 0, ads: 0, creatives: 0 };

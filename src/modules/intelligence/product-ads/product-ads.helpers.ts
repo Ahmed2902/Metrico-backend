@@ -1,11 +1,11 @@
 import { type UnifiedAdvertisingAccountRow, type UnifiedAdvertisingProvider } from '../../advertising/index.js';
 import type { IntelligenceStorefrontReadRepository } from '../read/intelligence-storefront.read.repository.js';
-import type { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
+import { REQUIRED_COST_COVERAGE, type CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { type UnifiedMappingResolutionRow, type UnifiedProductAdMetricRow } from './product-ads.repository.js';
 
 
 export const MIN_AUTOMATIC_MAPPING_CONFIDENCE = 0.7;
-export const MIN_COST_COVERAGE = 0.8;
+export const MIN_COST_COVERAGE = REQUIRED_COST_COVERAGE;
 
 export type Confidence = 'LOW' | 'MEDIUM' | 'HIGH';
 export type MappingResolution = UnifiedMappingResolutionRow;

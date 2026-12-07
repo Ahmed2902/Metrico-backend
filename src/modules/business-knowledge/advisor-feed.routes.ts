@@ -1,0 +1,26 @@
+import { Router } from 'express';
+
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
+import { statusChangeSchema } from '../intelligence/index.js';
+import { advisorFeedService, feedQuerySchema, findingParamsSchema } from './advisor-feed.service.js';
+
+// Mounted under /v1/stores/:storeId/findings. Any member reads and triages; only owners and admins close the courier prompt.
+export const advisorFeedRouter = Router({ mergeParams: true });
+advisorFeedRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+
+advisorFeedRouter.get('/', async (req, res) => {
+  res.json(await advisorFeedService.feed(req.context.storeId!, feedQuerySchema.parse(req.query)));
+});
+advisorFeedRouter.post('/courier-prompt/dismiss', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+  res.json(await advisorFeedService.dismissCourierPrompt(req.context.storeId!, req.context.userId ?? null));
+});
+advisorFeedRouter.get('/:findingId', async (req, res) => {
+  const { findingId } = findingParamsSchema.parse(req.params);
+  res.json(await advisorFeedService.detail(req.context.storeId!, findingId));
+});
+advisorFeedRouter.post('/:findingId/status', async (req, res) => {
+  const { findingId } = findingParamsSchema.parse(req.params);
+  res.json(await advisorFeedService.changeStatus(req.context.storeId!, findingId, statusChangeSchema.parse(req.body), req.context.userId ?? null));
+});

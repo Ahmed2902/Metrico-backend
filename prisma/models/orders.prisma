@@ -14,6 +14,7 @@ enum RestockStatus {
 
 model Order {
   signalCustomerLink               StorefrontCustomerLink?
+  attributionEvidence              OrderAttributionEvidence[]
   courierShipments                 CourierShipment[]                @relation("CourierShipmentCurrentOrder")
   courierShipmentLinks             CourierShipmentOrderLink[]       @relation("CourierShipmentLinkOrder")
   id                               String                  @id @default(uuid()) @db.Uuid
@@ -47,6 +48,8 @@ model Order {
   customerOrderIndex               Int?
   daysToConversion                 Int?
   customerJourneyReady             Boolean?
+  /// Store-scoped SHA-256 of the Shopify customer id (AHM-187). Never the id itself. Null: guest order, or customer sync is off.
+  customerKey                      String?                 @db.VarChar(64)
   rawJson                          Json?
   createdAt                        DateTime                @default(now())
   updatedAt                        DateTime                @updatedAt
@@ -54,6 +57,8 @@ model Order {
   store     Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
   lineItems OrderLineItem[]
   refunds   Refund[]
+  returnInspection ReturnInspection?
+  returnLossCosts  ReturnLossCost[]
   region    OrderRegion?
   paymentGateways   OrderPaymentGateway[]
   paymentFeesActual PaymentFeeActual[]
@@ -65,6 +70,7 @@ model Order {
   @@index([storeId, isTest, processedAt])
   @@index([storeId, sourceName, shopifyCreatedAt])
   @@index([storeId, customerOrderIndex, shopifyCreatedAt])
+  @@index([storeId, customerKey, shopifyCreatedAt])
   @@index([storeId, cancelledAt])
   @@index([matchEvidenceExpiresAt])
 }

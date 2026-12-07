@@ -480,3 +480,44 @@ model StorefrontAttributionRollupState {
 
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
+
+/// Why an order was attributed the way it was, one row per version (AHM-193). First-party evidence only: the touches
+/// the Metrico Pixel saw for the order's visitor inside the lookback window, the model that picked a winner, and the
+/// result. Provider-reported attribution is never stored here. Rows are append-only: a late touch writes a new
+/// version and marks the one before it superseded. Click IDs are never stored here, only which kinds were present.
+model OrderAttributionEvidence {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  orderId         String    @db.Uuid
+  version         Int
+  /// Always METRICO_FIRST_PARTY. Kept as a column so a reader can never mistake it for provider attribution.
+  source          String    @default("METRICO_FIRST_PARTY") @db.VarChar(24)
+  model           String    @db.VarChar(40)
+  modelVersion    Int
+  lookbackDays    Int
+  /// INITIAL, LATE_TOUCH or CHANGED_INPUT.
+  reason          String    @db.VarChar(20)
+  /// The moment the order was placed. Only touches before it (plus a small clock grace) count.
+  orderPlacedAt   DateTime
+  computedAt      DateTime  @default(now())
+  /// ATTRIBUTED, DIRECT_ONLY or NO_TOUCHES.
+  state           String    @db.VarChar(16)
+  channel         String?   @db.VarChar(32)
+  provider        String?   @db.VarChar(32)
+  paid            Boolean?
+  basis           String?   @db.VarChar(32)
+  touchCount      Int
+  /// Index of the winning touch inside `touches`, or null.
+  winningIndex    Int?
+  touches         Json
+  /// Hash of everything the result depends on. An unchanged hash writes no new version.
+  inputHash       String    @db.VarChar(64)
+  supersededAt    DateTime?
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, version])
+  @@index([storeId, orderId, supersededAt])
+  @@index([storeId, channel, computedAt])
+}
