@@ -1,0 +1,160 @@
+import { z } from 'zod';
+
+import { AppError } from '../../errors/app-error.js';
+import { storeDate, addDateDays } from '../../lib/store-dates.js';
+import {
+  DISMISS_REASONS,
+  EFFECTIVE_STATUSES,
+  FINDING_AREAS,
+  effectiveStatus,
+  findingRegistry,
+  findingStatusService,
+  findingsService,
+  type EffectiveStatus,
+  type FindingArea,
+  type StatusChange,
+  type StoredFinding,
+} from '../intelligence/index.js';
+import { rankFindings, type Rank, type RankGoals } from './advisor-feed.ranking.js';
+import { brainService, type BrainService } from './brain.service.js';
+
+const UPCOMING_SEASON_DAYS = 14;
+export const FINDING_ID = /^fnd_[0-9a-f]{32}$/;
+export const findingParamsSchema = z.object({ findingId: z.string().regex(FINDING_ID, 'Not a finding id') });
+export const feedQuerySchema = z.object({
+  area: z.enum(FINDING_AREAS as [FindingArea, ...FindingArea[]]).optional(),
+  /** OPEN is New and Seen together. ALL is every status including Resolved. */
+  status: z.enum(['OPEN', 'ALL', ...EFFECTIVE_STATUSES] as [string, ...string[]]).default('OPEN'),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type FeedQuery = z.infer<typeof feedQuerySchema>;
+
+type Season = { id: string; name: string; startDate: string; endDate: string; expectedEffect: string };
+type Goals = RankGoals;
+
+const COURIER_PROMPT = {
+  kind: 'COURIER_PROMPT' as const,
+  id: 'courier-prompt',
+  title: 'Connect a courier to see delivery findings',
+  why: 'Delivery findings need your courier shipment data. Connect a courier to see them here.',
+  dismissible: true,
+};
+
+function sectionValue<T>(read: Awaited<ReturnType<BrainService['read']>>, key: string): T {
+  return (read.sections as Record<string, { value: unknown }>)[key]!.value as T;
+}
+
+/** The Advisor feed (AHM-176): Findings ranked for this merchant, with their status, goals and context. */
+export class AdvisorFeedService {
+  constructor(
+    private readonly brain: Pick<BrainService, 'read'> = brainService,
+    private readonly now: () => Date = () => new Date(),
+    private readonly statuses: Pick<typeof findingStatusService, 'change' | 'events' | 'dismissCourierPrompt' | 'courierPromptDismissed'> = findingStatusService,
+    private readonly registry: Pick<typeof findingRegistry, 'describe'> = findingRegistry,
+  ) {}
+
+  private async context(storeId: string) {
+    const brain = await this.brain.read(storeId);
+    const goals = sectionValue<Goals>(brain, 'GOALS');
+    const hasGoals = Object.values(goals).some((v) => v !== null);
+    const rules = sectionValue<{ items: Array<{ id: string; text: string }> }>(brain, 'RULES').items;
+    const seasons = sectionValue<{ items: Season[] }>(brain, 'SEASONALITY').items;
+    const today = storeDate(this.now(), brain.timeZone);
+    const horizon = addDateDays(today, UPCOMING_SEASON_DAYS);
+    return {
+      currencyCode: brain.currencyCode,
+      goals: hasGoals ? goals : null,
+      rules: rules.map((r) => ({ id: r.id, text: r.text })),
+      // Running now, or starting within two weeks.
+      seasons: seasons.filter((s) => s.endDate >= today && s.startDate <= horizon),
+      allSeasons: seasons,
+    };
+  }
+
+  private seasonIdsFor(finding: StoredFinding, seasons: Season[]): string[] {
+    const from = finding.freshness.observationStart.slice(0, 10);
+    const to = finding.freshness.observationEnd.slice(0, 10);
+    return seasons.filter((s) => s.startDate <= to && s.endDate >= from).map((s) => s.id);
+  }
+
+  private async visibleFindings(storeId: string) {
+    const [all, courierMode] = await Promise.all([findingsService.list(storeId, { status: 'ALL' }), findingsService.courierMode(storeId)]);
+    // Courier-only rules never run without a courier, and findings they made earlier are hidden once it is disconnected.
+    return { courierMode, findings: all.filter((f) => courierMode !== 'none' || !this.registry.describe(f.ruleId)?.requiresCourier) };
+  }
+
+  async feed(storeId: string, query: FeedQuery) {
+    const now = this.now();
+    const [ctx, { courierMode, findings }, promptDismissed] = await Promise.all([this.context(storeId), this.visibleFindings(storeId), this.statuses.courierPromptDismissed(storeId)]);
+    const inArea = findings.filter((f) => !query.area || f.area === query.area);
+    const withStatus = inArea.map((finding) => ({ finding, status: effectiveStatus(finding, now) }));
+    const counts = Object.fromEntries(EFFECTIVE_STATUSES.map((s) => [s, withStatus.filter((x) => x.status === s).length])) as Record<EffectiveStatus, number>;
+    const wanted = withStatus.filter((x) => (query.status === 'ALL' ? true : query.status === 'OPEN' ? x.status === 'NEW' || x.status === 'SEEN' : x.status === query.status));
+    const ranked = rankFindings(wanted.map((x) => x.finding), ctx.goals, ctx.currencyCode);
+    const statusById = new Map(withStatus.map((x) => [x.finding.id, x.status]));
+
+    const showPrompt = courierMode === 'none' && !promptDismissed && (!query.area || query.area === 'DELIVERY') && (query.status === 'OPEN' || query.status === 'ALL' || query.status === 'NEW');
+    const total = ranked.length + (showPrompt ? 1 : 0);
+    const start = (query.page - 1) * query.pageSize;
+    const pageItems: unknown[] = ranked.slice(start, start + query.pageSize).map(({ finding, rank }) => this.summary(finding, rank, statusById.get(finding.id)!, ctx.allSeasons));
+    // One prompt, always last, so it never pushes a real finding off the first page.
+    if (showPrompt && start + query.pageSize >= ranked.length && start <= ranked.length) pageItems.push(COURIER_PROMPT);
+
+    return {
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      items: pageItems,
+      counts,
+      courierMode,
+      context: { goals: ctx.goals, rules: ctx.rules, seasons: ctx.seasons },
+    };
+  }
+
+  private summary(finding: StoredFinding, rank: Rank, status: EffectiveStatus, seasons: Season[]) {
+    const { evidence, userStatus: _userStatus, status: _stored, ...rest } = finding;
+    return {
+      kind: 'FINDING' as const,
+      ...rest,
+      status,
+      resolvedAt: status === 'RESOLVED' ? finding.clearedAt : null,
+      evidenceCount: evidence.length,
+      rank,
+      seasonIds: this.seasonIdsFor(finding, seasons),
+    };
+  }
+
+  /** One finding with all its evidence, the people-and-times history of its status, and the context it was ranked in. */
+  async detail(storeId: string, findingId: string) {
+    const now = this.now();
+    const [ctx, { findings }] = await Promise.all([this.context(storeId), this.visibleFindings(storeId)]);
+    const finding = findings.find((f) => f.id === findingId);
+    if (!finding) throw new AppError('Finding not found', 404, 'FINDING_NOT_FOUND');
+    const status = effectiveStatus(finding, now);
+    const rank = rankFindings([finding], ctx.goals, ctx.currencyCode)[0]!.rank;
+    const { userStatus: _userStatus, status: _stored, ...rest } = finding;
+    return {
+      ...rest,
+      status,
+      resolvedAt: status === 'RESOLVED' ? finding.clearedAt : null,
+      rank,
+      seasonIds: this.seasonIdsFor(finding, ctx.allSeasons),
+      history: await this.statuses.events(storeId, findingId),
+      context: { goals: ctx.goals, rules: ctx.rules, seasons: ctx.seasons },
+    };
+  }
+
+  async changeStatus(storeId: string, findingId: string, change: StatusChange, userId: string | null) {
+    await this.statuses.change(storeId, findingId, change, userId);
+    return this.detail(storeId, findingId);
+  }
+
+  async dismissCourierPrompt(storeId: string, userId: string | null) {
+    await this.statuses.dismissCourierPrompt(storeId, userId);
+    return { dismissed: true };
+  }
+}
+
+export const advisorFeedService = new AdvisorFeedService();
+export { DISMISS_REASONS };

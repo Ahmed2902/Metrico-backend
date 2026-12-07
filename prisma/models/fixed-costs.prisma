@@ -1,0 +1,48 @@
+/// Costs that are not tied to an order (AHM-182, 04.4): monthly fixed costs (salaries, rent, apps, agency fees) and
+/// one-off expenses. Months are store-local `YYYY-MM`, dates are store-local `YYYY-MM-DD`; neither moves with the
+/// timezone. A change to a fixed cost is a new version from a month on, never an edit, so earlier months keep their amount.
+
+model FixedCost {
+  id              String       @id @default(uuid()) @db.Uuid
+  storeId         String       @db.Uuid
+  /// One cost over time; each change is a new `version` row.
+  costKey         String       @db.Uuid
+  version         Int
+  name            String
+  category        CostCategory
+  amount          Decimal      @db.Decimal(20, 6)
+  currencyCode    String
+  /// First month charged, `YYYY-MM`.
+  startMonth      String
+  /// Last month charged (inclusive), `YYYY-MM`; null while it continues.
+  endMonth        String?
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, costKey, version])
+  @@index([storeId, startMonth])
+}
+
+model OneOffExpense {
+  id              String       @id @default(uuid()) @db.Uuid
+  storeId         String       @db.Uuid
+  name            String
+  category        CostCategory
+  amount          Decimal      @db.Decimal(20, 6)
+  currencyCode    String
+  /// Store-local date, `YYYY-MM-DD`.
+  expenseDate     String
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+  /// Set when the merchant removes it. The row stays as history and is excluded from every total.
+  voidedAt        DateTime?
+  voidedByUserId  String?
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, expenseDate])
+}

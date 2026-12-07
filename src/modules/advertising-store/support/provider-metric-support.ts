@@ -65,7 +65,8 @@ export const PROVIDER_METRIC_SUPPORT: Record<AdvertisingPlatform, Record<PaidMed
     },
     videoRetention: {
       supported: false,
-      reason: 'Metrico does not ingest Google Ads video retention.',
+      reason:
+        'Google Ads reports video views and watch quartiles per impression, not per play, and has no 3-second hook or hold rate. They are shown for ad-level video, not as Meta-style retention.',
     },
     conversionValue: AVAILABLE,
     conversionActionBreakdown: {

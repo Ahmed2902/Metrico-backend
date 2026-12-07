@@ -1,0 +1,62 @@
+/// Return-loss inputs (AHM-183, REV-19..REV-21). The product's own cost is never stored here (it stays in COGS or is reversed
+/// by the restock rules); these rows are the merchant-borne extras and the inspection that decides what happened to the goods.
+
+enum ReturnCondition {
+  RECOVERABLE
+  LOST
+}
+
+enum ReturnLossSource {
+  MERCHANT_ENTERED
+  BOSTA_CHARGE
+}
+
+/// What the merchant found when the returned goods came back. No row means not inspected (Unknown).
+model ReturnInspection {
+  id              String          @id @default(uuid()) @db.Uuid
+  storeId         String          @db.Uuid
+  orderId         String          @unique @db.Uuid
+  condition       ReturnCondition
+  note            String?
+  createdByUserId String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+/// One return-loss cost event. Append-only: a reversal or correction is another row that points at the first, so the whole
+/// history stays visible. `eventId` makes a replayed event count once.
+model ReturnLossCost {
+  id              String           @id @default(uuid()) @db.Uuid
+  storeId         String           @db.Uuid
+  orderId         String           @db.Uuid
+  eventId         String
+  /// OUTBOUND_SHIPPING_RETAINED, RETURN_SHIPPING, HANDLING, RESTOCKING, INSPECTION or PACKAGING.
+  component       String
+  /// Signed: a reversal is negative.
+  amount          Decimal          @db.Decimal(20, 6)
+  currencyCode    String
+  source          ReturnLossSource
+  /// A Bosta charge, or a merchant-entered record with a reference.
+  reference       String?
+  evidenced       Boolean
+  /// Recognised on the day it is confirmed. Unconfirmed costs stay pending.
+  confirmedAt     DateTime?
+  incurredAt      DateTime?
+  reversesEventId String?
+  correctsEventId String?
+  /// The shipment (or other record) the charge belongs to.
+  attachedTo      String?
+  /// Per order line, only when the source gives the split.
+  allocation      Json?
+  createdByUserId String?
+  createdAt       DateTime         @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, eventId])
+  @@index([orderId])
+}

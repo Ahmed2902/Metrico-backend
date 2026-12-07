@@ -1,3 +1,4 @@
+import { costCoverageIsComplete } from '../../analytics-core/index.js';
 import type {
   IntelligenceCommerceEvidenceRow,
   IntelligenceInventoryEvidenceRow,
@@ -437,7 +438,7 @@ function finishProductEvidence(
           ? Math.max(...confidenceValues)
           : 0;
     const costCoverage = product.cogsUnits > 0 ? product.costCoveredUnits / product.cogsUnits : 0;
-    const contributionBeforeAds = costCoverage >= 0.8 ? netRevenue - product.cogs : null;
+    const contributionBeforeAds = costCoverageIsComplete(costCoverage) ? netRevenue - product.cogs : null;
     const contributionAfterAds =
       contributionBeforeAds === null ? null : contributionBeforeAds - paid.spend;
     const stockAvailable = stockByProduct.get(product.entityId) ?? null;

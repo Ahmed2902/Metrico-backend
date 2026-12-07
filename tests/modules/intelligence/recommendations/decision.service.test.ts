@@ -117,6 +117,20 @@ describe('UnifiedDecisionService guardrails', () => {
     expect(result.dataQuality).not.toHaveProperty('confidence');
   });
 
+  it('flags a profitable product with little mapped spend, but not one that is already well supported', async () => {
+    const little = product({ advertising: { spend: 10, byProvider: [] } });
+    const { value } = service({ products: [little] });
+    const result = await value.read('store-1', { provider: 'ALL', days: 30 }, now);
+    const finding = result.recommendations.find((item) => item.ruleId === 'unified_profitable_product_low_paid_support');
+    expect(finding).toBeTruthy();
+    expect((finding as { evidence: { spendShareOfContribution: number } }).evidence.spendShareOfContribution).toBeCloseTo(0.04);
+
+    const supported = product({ advertising: { spend: 100, byProvider: [] } });
+    const second = service({ products: [supported] });
+    const supportedResult = await second.value.read('store-1', { provider: 'ALL', days: 30 }, now);
+    expect(supportedResult.recommendations.map((item) => item.ruleId)).not.toContain('unified_profitable_product_low_paid_support');
+  });
+
   it('does not call a weak product page a paid-media correlation when mapped spend is zero', async () => {
     const { value } = service({ products: [product()] });
     const result = await value.read('store-1', { provider: 'ALL', days: 30 }, now);

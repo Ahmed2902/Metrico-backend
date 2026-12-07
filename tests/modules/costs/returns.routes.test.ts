@@ -1,0 +1,101 @@
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
+
+const mocks = vi.hoisted(() => ({
+  requireActive: vi.fn(),
+  orderReturn: vi.fn(),
+  setInspection: vi.fn(),
+  addCost: vi.fn(),
+  productSummary: vi.fn(),
+}));
+
+vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof BillingServiceModule>()),
+  billingService: { requireActive: mocks.requireActive },
+}));
+vi.mock('../../../src/modules/costs/cost.service.js', () => ({ costService: {} }));
+vi.mock('../../../src/modules/costs/returns.service.js', () => ({
+  returnsService: { orderReturn: mocks.orderReturn, setInspection: mocks.setInspection, addCost: mocks.addCost, productSummary: mocks.productSummary },
+}));
+
+import { app } from '../../../src/app.js';
+import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
+
+const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'MEMBER') => issueAccessToken(randomUUID(), [{ storeId, role }]);
+const store = randomUUID();
+const orderId = randomUUID();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.requireActive.mockResolvedValue({ accessActive: true });
+  mocks.orderReturn.mockResolvedValue({ orderId });
+  mocks.setInspection.mockResolvedValue({ orderId });
+  mocks.addCost.mockResolvedValue({ created: true, orderId });
+  mocks.productSummary.mockResolvedValue({ products: [] });
+});
+
+describe('returns routes (AHM-183)', () => {
+  it.each([
+    ['get', 'returns/products'],
+    ['get', `returns/orders/${orderId}`],
+    ['put', `returns/orders/${orderId}/inspection`],
+    ['post', `returns/orders/${orderId}/costs`],
+  ] as const)('%s /costs/%s needs a session', async (method, path) => {
+    expect((await request(app)[method](`/v1/stores/${store}/costs/${path}`)).status).toBe(401);
+  });
+
+  it('lets a member read but not record anything', async () => {
+    const auth = `Bearer ${await token(store, 'MEMBER')}`;
+    expect((await request(app).get(`/v1/stores/${store}/costs/returns/orders/${orderId}`).set('authorization', auth)).status).toBe(200);
+    expect((await request(app).get(`/v1/stores/${store}/costs/returns/products?days=7`).set('authorization', auth)).status).toBe(200);
+    const inspection = await request(app).put(`/v1/stores/${store}/costs/returns/orders/${orderId}/inspection`).set('authorization', auth).send({ condition: 'LOST' });
+    expect(inspection.status).toBe(403);
+    const cost = await request(app).post(`/v1/stores/${store}/costs/returns/orders/${orderId}/costs`).set('authorization', auth).send({ component: 'HANDLING', amount: 5, reference: 'INV-1' });
+    expect(cost.status).toBe(403);
+    expect(mocks.setInspection).not.toHaveBeenCalled();
+    expect(mocks.addCost).not.toHaveBeenCalled();
+  });
+
+  it('records an inspection and a cost for an admin, 201 when new and 200 on a replay', async () => {
+    const auth = `Bearer ${await token(store, 'ADMIN')}`;
+    const inspection = await request(app).put(`/v1/stores/${store}/costs/returns/orders/${orderId}/inspection`).set('authorization', auth).send({ condition: 'RECOVERABLE', note: 'ok' });
+    expect(inspection.status).toBe(200);
+    expect(mocks.setInspection).toHaveBeenCalledWith(store, expect.any(String), orderId, { condition: 'RECOVERABLE', note: 'ok' });
+    const body = { component: 'RETURN_SHIPPING', amount: 40, currencyCode: 'egp', reference: 'INV-9', eventId: 'e-1' };
+    expect((await request(app).post(`/v1/stores/${store}/costs/returns/orders/${orderId}/costs`).set('authorization', auth).send(body)).status).toBe(201);
+    expect(mocks.addCost).toHaveBeenCalledWith(store, expect.any(String), orderId, expect.objectContaining({ currencyCode: 'EGP', confirmed: true }));
+    mocks.addCost.mockResolvedValueOnce({ created: false, orderId });
+    expect((await request(app).post(`/v1/stores/${store}/costs/returns/orders/${orderId}/costs`).set('authorization', auth).send(body)).status).toBe(200);
+  });
+
+  it('rejects bad input before it reaches the service', async () => {
+    const auth = `Bearer ${await token(store, 'OWNER')}`;
+    const url = `/v1/stores/${store}/costs/returns/orders/${orderId}/costs`;
+    const bad = [
+      { component: 'HANDLING', amount: 5 }, // no reference
+      { component: 'HANDLING', amount: 5, reference: '  ' },
+      { component: 'NOPE', amount: 5, reference: 'x' },
+      { component: 'HANDLING', amount: -5, reference: 'x' }, // negative without a reversal target
+      { component: 'HANDLING', amount: 5, reference: 'x', currencyCode: 'EGPP' },
+    ];
+    for (const body of bad) expect((await request(app).post(url).set('authorization', auth).send(body)).status).toBe(400);
+    expect((await request(app).put(`/v1/stores/${store}/costs/returns/orders/${orderId}/inspection`).set('authorization', auth).send({ condition: 'BROKEN' })).status).toBe(400);
+    expect((await request(app).get(`/v1/stores/${store}/costs/returns/orders/not-a-uuid`).set('authorization', auth)).status).toBe(400);
+    expect(mocks.addCost).not.toHaveBeenCalled();
+    expect(mocks.setInspection).not.toHaveBeenCalled();
+  });
+
+  it('accepts a negative amount that says which event it reverses', async () => {
+    const auth = `Bearer ${await token(store, 'OWNER')}`;
+    const res = await request(app).post(`/v1/stores/${store}/costs/returns/orders/${orderId}/costs`).set('authorization', auth).send({ component: 'HANDLING', amount: -5, reference: 'credit note', reverses: 'e-1' });
+    expect(res.status).toBe(201);
+  });
+
+  it("hides another store's returns", async () => {
+    const res = await request(app).get(`/v1/stores/${randomUUID()}/costs/returns/products`).set('authorization', `Bearer ${await token(store, 'OWNER')}`);
+    expect(res.status).toBe(404);
+  });
+});

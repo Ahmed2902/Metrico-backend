@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../../../errors/app-error.js';
 import { commerceService } from '../../commerce/index.js';
 import { commerceAdvisorReadService } from '../../commerce/index.js';
+import { forecastService, type ForecastService } from '../../inventory/index.js';
 
 export type McpToolDefinition = {
   name: string;
@@ -70,7 +71,7 @@ export const COMMERCE_MCP_TOOLS: readonly McpToolDefinition[] = [
   tool(
     'metrico_get_inventory',
     'Inventory health',
-    'Variant availability, stock runway at observed sales rates, slow movement and coverage. Supplier lead times and physical warehouse accuracy are unknown.',
+    'Stock runway and reorder status per variant, most urgent first: days of cover at the pace over the last 28 days the variant could be bought, expected stock-out date, reorder point from the merchant’s lead time and safety buffer, and the confidence of each. The same numbers as stride_get_inventory view=forecast (prefer that tool for filters, demand, valuation and planning). The days input does not apply: the forecast uses the last 28 days. Physical warehouse accuracy is unknown.',
   ),
   tool(
     'metrico_get_refunds',
@@ -95,8 +96,12 @@ export const COMMERCE_MCP_TOOLS: readonly McpToolDefinition[] = [
 ];
 const args = z.object({ days: z.union([z.literal(7), z.literal(28)]).default(7) }).strict();
 export class CommerceMcpToolExecutor {
+  constructor(private readonly forecast: Pick<ForecastService, 'list'> = forecastService) {}
+
   async call(storeId: string, name: string, raw: unknown) {
     const { days } = args.parse(raw ?? {});
+    // One source for inventory numbers (AHM-201): the forecast the Inventory screens and findings use, not a second calculation.
+    if (name === 'metrico_get_inventory') return this.forecast.list(storeId, { limit: 25 });
     if (name === 'metrico_get_store_context') return commerceAdvisorReadService.context(storeId);
     if (name === 'metrico_get_commerce_knowledge') return commerceAdvisorReadService.catalog();
     if (name === 'metrico_get_briefs') return commerceService.briefs(storeId);
@@ -125,8 +130,6 @@ export class CommerceMcpToolExecutor {
           change: snapshot.change,
           products: snapshot.products,
         };
-      case 'metrico_get_inventory':
-        return { ...context, variants: snapshot.variants };
       case 'metrico_get_refunds':
         return { ...context, cohorts: snapshot.refundCohorts };
       case 'metrico_get_discounts':

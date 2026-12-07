@@ -1,3 +1,5 @@
+export { orderAttributionService } from './attribution/order-attribution.service.js';
+export type { OrderAttributionService } from './attribution/order-attribution.service.js';
 export { pixelAttributionService } from './attribution/pixel-attribution.service.js';
 export type { PixelAttributionService } from './attribution/pixel-attribution.service.js';
 export { derivePixelBehaviorInsights } from './behavior/pixel-behavior-insights.js';

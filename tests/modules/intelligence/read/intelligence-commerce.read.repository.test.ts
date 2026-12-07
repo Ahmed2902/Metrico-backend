@@ -331,8 +331,9 @@ describeDatabase('IntelligenceCommerceReadRepository', () => {
       netRevenue: 400,
       units: 4,
       costCoverage: 0.8,
-      contributionBeforeAds: 220,
-      contributionAfterAds: 220,
+      // 4 of 5 cost-relevant units have a cost. Profit needs every cost, so it is Unknown, not a guess (AHM-185).
+      contributionBeforeAds: null,
+      contributionAfterAds: null,
     });
   });
 });

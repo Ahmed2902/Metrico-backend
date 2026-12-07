@@ -86,7 +86,7 @@ function product(overrides: Partial<ProductEvidence> = {}): ProductEvidence {
     mappingCoverage: 0.8,
     contributionBeforeAds: 3_000,
     contributionAfterAds: 2_400,
-    costCoverage: 0.95,
+    costCoverage: 1,
     inventoryTrusted: false,
     stockAvailable: null,
     recentUnitsPerDay: null,
@@ -234,6 +234,8 @@ describe('V1 deterministic intelligence rules', () => {
       attributionPrecision: 'EXACT_PRODUCT',
     });
     expect(marginTrapRule({ ...trap, costCoverage: 0.6 }, { start, end })).toBeNull();
+    // Not even a nearly complete cost set is enough: profit with one unit uncosted is Unknown (AHM-185).
+    expect(marginTrapRule({ ...trap, costCoverage: 0.95 }, { start, end })).toBeNull();
   });
 
   it('never emits stock-cover guidance unless the merchant marked inventory trusted', () => {

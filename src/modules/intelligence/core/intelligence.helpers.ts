@@ -1,3 +1,4 @@
+import { REQUIRED_COST_COVERAGE } from '../../analytics-core/index.js';
 import type { CommerceHealthEvidence, RecommendationDraft, RecommendationLimitation } from '../intelligence.types.js';
 
 
@@ -5,7 +6,8 @@ export const DECISION_WINDOW_DAYS = 7;
 export const PRODUCT_WINDOW_DAYS = 28;
 export const STALE_SYNC_HOURS = 48;
 export const MIN_MAPPING_COVERAGE = 0.6;
-export const MIN_COST_COVERAGE = 0.8;
+/** Same rule as product contribution: a profit needs every cost (see analytics-core product-contribution). */
+export const MIN_COST_COVERAGE = REQUIRED_COST_COVERAGE;
 
 export function ageHours(value: Date | null | undefined, now: Date): number | null {
   if (!value) return null;
