@@ -473,6 +473,10 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.oneOffExpense.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.returnInspection.findUnique({ where: { id: returnInspection.id } })).toBeNull();
     expect(await prisma.returnLossCost.findUnique({ where: { id: returnLossCost.id } })).toBeNull();
+    expect(await prisma.finding.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.findingGeneration.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.businessBrainSection.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.businessBrainHistory.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.storefrontEvent.findFirst({ where: { storeId: store.id } })).toBeNull();
     expect(await prisma.externalPayload.findUnique({ where: { id: externalPayload.id } })).toBeNull();
     expect(await prisma.webhookDelivery.findUnique({ where: { id: oldDelivery.id } })).toBeNull();

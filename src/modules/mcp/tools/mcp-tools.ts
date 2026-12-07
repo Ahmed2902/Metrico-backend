@@ -1,5 +1,6 @@
 import { BRAIN_MCP_TOOLS, brainMcpToolExecutor } from './brain-mcp-tools.js';
 import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tools.js';
+import { MONEY_MCP_TOOLS, moneyMcpToolExecutor } from './money-mcp-tools.js';
 import { z } from 'zod';
 import { AppError } from '../../../errors/app-error.js';
 import {
@@ -96,6 +97,7 @@ function providerAccessBlock(error: unknown): error is AppError {
 export const MCP_TOOLS: readonly McpToolDefinition[] = [
   ...COMMERCE_MCP_TOOLS,
   ...BRAIN_MCP_TOOLS,
+  ...MONEY_MCP_TOOLS,
   {
     name: 'stride_get_context',
     title: 'Get Metrico business context',
@@ -383,6 +385,7 @@ export class McpToolExecutor {
     if (COMMERCE_MCP_TOOLS.some((tool) => tool.name === name))
       return commerceMcpToolExecutor.call(storeId, name, rawArguments);
     if (BRAIN_MCP_TOOLS.some((tool) => tool.name === name)) return brainMcpToolExecutor.call(storeId, name, rawArguments);
+    if (moneyMcpToolExecutor.has(name)) return moneyMcpToolExecutor.call(storeId, name, rawArguments);
     const args = rawArguments ?? {};
     switch (name) {
       case 'stride_get_context':

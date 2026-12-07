@@ -151,12 +151,12 @@ export class ShopifyPrivacyPurgeRepository {
         // the store and follow the canonical cascade policy.
         await tx.googleAdsCustomer.deleteMany({ where: { storeId } });
 
-        // Business Brain context references the store with a restrictive FK, so it is removed explicitly.
-        await tx.businessBrainHistory.deleteMany({ where: { storeId } });
-        await tx.businessBrainSection.deleteMany({ where: { storeId } });
         // Return-loss rows reference the store (Restrict) and the order (Cascade); remove them explicitly so the store delete cannot be blocked.
         await tx.returnLossCost.deleteMany({ where: { storeId } });
         await tx.returnInspection.deleteMany({ where: { storeId } });
+        // Business Brain context references the store with a restrictive FK, so it is removed explicitly.
+        await tx.businessBrainHistory.deleteMany({ where: { storeId } });
+        await tx.businessBrainSection.deleteMany({ where: { storeId } });
 
         const orders = await tx.order.findMany({ where: { storeId }, select: { id: true } });
         const orderIds = orders.map((order) => order.id);

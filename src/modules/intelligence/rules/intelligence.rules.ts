@@ -1,3 +1,4 @@
+import { costCoverageIsComplete } from '../../analytics-core/index.js';
 import type {
   CampaignEvidence,
   CreativeEvidence,
@@ -406,7 +407,7 @@ export function marginTrapRule(
   window: { start: Date; end: Date },
 ): RecommendationDraft | null {
   if (
-    evidence.costCoverage < 0.8 ||
+    !costCoverageIsComplete(evidence.costCoverage) ||
     evidence.providerRoas === null ||
     evidence.providerRoas < 1.5 ||
     evidence.contributionAfterAds === null ||
