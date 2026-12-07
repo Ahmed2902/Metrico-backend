@@ -2,6 +2,7 @@ import { costCoverageIsComplete } from '../../analytics-core/index.js';
 import type {
   CampaignEvidence,
   CreativeEvidence,
+  HistoricalMetrics,
   ProductEvidence,
   RecommendationAttributionPrecision,
   RecommendationDraft,
@@ -204,35 +205,70 @@ export function campaignEfficiencyRule(evidence: CampaignEvidence): Recommendati
   };
 }
 
+/**
+ * Creative fatigue thresholds (AHM-190). A creative shows fatigue symptoms only when all three legs hold against
+ * the comparison period: repeat exposure up, click-through down, and efficiency down. It needs enough impressions
+ * and enough spend in both periods, so a creative that barely ran is never flagged. A provider that does not report
+ * frequency has an Unknown frequency, so the rule does not run for it; a missing value is never read as 0.
+ */
+export const CREATIVE_FATIGUE_THRESHOLDS = {
+  /** Impressions needed in each period. */
+  minImpressions: 2_000,
+  /** The creative's share of the account's paid spend needed in the current period. */
+  minSpendShare: 0.02,
+  /** Frequency rose by at least this much (a fraction of the earlier value). */
+  frequencyRise: 0.2,
+  /** Click-through fell by at least this much. */
+  ctrFall: 0.2,
+  /** Cost per purchase rose by at least this much, or ROAS fell by at least roasFall. */
+  cpaRise: 0.15,
+  roasFall: 0.2,
+} as const;
+
+export type CreativeFatigueState = 'SIGNALS' | 'NONE' | 'UNKNOWN';
+export type CreativeFatigueUnknownReason = 'NOT_ENOUGH_IMPRESSIONS' | 'LOW_SPEND' | 'NO_FREQUENCY';
+
+export interface CreativeFatigueSignals {
+  state: CreativeFatigueState;
+  /** Why the state is UNKNOWN. Null otherwise. */
+  reason: CreativeFatigueUnknownReason | null;
+  changes: { frequency: number | null; ctr: number | null; cpa: number | null; roas: number | null };
+  /** The largest of the changes that mattered. Only meaningful when state is SIGNALS. */
+  magnitude: number;
+}
+
+/** The pure fatigue check, shared by the finding rule and the top-creatives read so they cannot disagree. */
+export function creativeFatigueSignals(
+  current: Pick<HistoricalMetrics, 'impressions' | 'spend' | 'frequency' | 'ctr' | 'cpa' | 'roas'>,
+  comparison: Pick<HistoricalMetrics, 'impressions' | 'spend' | 'frequency' | 'ctr' | 'cpa' | 'roas'>,
+  spendShare: number,
+): CreativeFatigueSignals {
+  const none = { frequency: null, ctr: null, cpa: null, roas: null };
+  const T = CREATIVE_FATIGUE_THRESHOLDS;
+  if (current.impressions < T.minImpressions || comparison.impressions < T.minImpressions) return { state: 'UNKNOWN', reason: 'NOT_ENOUGH_IMPRESSIONS', changes: none, magnitude: 0 };
+  if (current.spend <= 0 || comparison.spend <= 0 || spendShare < T.minSpendShare) return { state: 'UNKNOWN', reason: 'LOW_SPEND', changes: none, magnitude: 0 };
+  if (current.frequency === null || comparison.frequency === null) return { state: 'UNKNOWN', reason: 'NO_FREQUENCY', changes: none, magnitude: 0 };
+
+  const frequencyChange = change(current.frequency, comparison.frequency);
+  const ctrChange = change(current.ctr, comparison.ctr);
+  const cpaChange = change(current.cpa, comparison.cpa);
+  const roasChange = change(current.roas, comparison.roas);
+  const repeatExposureUp = frequencyChange !== null && frequencyChange >= T.frequencyRise;
+  const engagementDown = ctrChange !== null && ctrChange <= -T.ctrFall;
+  const efficiencyDown = (cpaChange !== null && cpaChange >= T.cpaRise) || (roasChange !== null && roasChange <= -T.roasFall);
+  const magnitude = Math.max(frequencyChange ?? 0, Math.abs(ctrChange ?? 0), cpaChange ?? Math.abs(roasChange ?? 0));
+  return {
+    state: repeatExposureUp && engagementDown && efficiencyDown ? 'SIGNALS' : 'NONE',
+    reason: null,
+    changes: { frequency: frequencyChange, ctr: ctrChange, cpa: cpaChange, roas: roasChange },
+    magnitude,
+  };
+}
+
 export function creativeFatigueRule(evidence: CreativeEvidence): RecommendationDraft | null {
-  if (
-    evidence.current.impressions < MIN_PERIOD_IMPRESSIONS ||
-    evidence.comparison.impressions < MIN_PERIOD_IMPRESSIONS
-  ) {
-    return null;
-  }
-
-  // Fatigue needs repeat exposure. A provider that does not report frequency (Google Ads) has an
-  // Unknown frequency, so the rule does not run for it; a missing value is never read as 0.
-  if (evidence.current.frequency === null || evidence.comparison.frequency === null) return null;
-
-  const frequencyChange = change(evidence.current.frequency, evidence.comparison.frequency);
-  const ctrChange = change(evidence.current.ctr, evidence.comparison.ctr);
-  const cpaChange = change(evidence.current.cpa, evidence.comparison.cpa);
-  const roasChange = change(evidence.current.roas, evidence.comparison.roas);
-
-  const repeatExposureUp = frequencyChange !== null && frequencyChange >= 0.2;
-  const engagementDown = ctrChange !== null && ctrChange <= -0.2;
-  const efficiencyDown =
-    (cpaChange !== null && cpaChange >= 0.15) ||
-    (roasChange !== null && roasChange <= -0.2);
-  if (!repeatExposureUp || !engagementDown || !efficiencyDown) return null;
-
-  const magnitude = Math.max(
-    frequencyChange ?? 0,
-    Math.abs(ctrChange ?? 0),
-    cpaChange ?? Math.abs(roasChange ?? 0),
-  );
+  const signals = creativeFatigueSignals(evidence.current, evidence.comparison, evidence.spendShare);
+  if (signals.state !== 'SIGNALS') return null;
+  const magnitude = signals.magnitude;
   const support = clamp01(
     Math.min(evidence.current.impressions, evidence.comparison.impressions) / 15_000,
   );
@@ -270,10 +306,10 @@ export function creativeFatigueRule(evidence: CreativeEvidence): RecommendationD
       current: evidence.current,
       comparison: evidence.comparison,
       changes: {
-        frequency: round(frequencyChange),
-        ctr: round(ctrChange),
-        cpa: round(cpaChange),
-        roas: round(roasChange),
+        frequency: round(signals.changes.frequency),
+        ctr: round(signals.changes.ctr),
+        cpa: round(signals.changes.cpa),
+        roas: round(signals.changes.roas),
       },
       interpretation: 'OBSERVATIONAL_SYMPTOMS_NOT_PREDICTION',
     },

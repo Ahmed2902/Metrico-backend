@@ -148,10 +148,12 @@ export class McpPromptService {
   }
 
   private async draftAdVariants(storeId: string, input: z.infer<typeof adArgs>) {
-    const [brain, performance] = await Promise.all([
+    const [brain, performance, topCreatives] = await Promise.all([
       this.brain.context(storeId),
       // Through the tool executor so the same plan and channel checks apply as for a direct tool call.
       this.tools.call(storeId, 'stride_get_paid_media', { action: 'detail', provider: input.provider, level: 'AD', entityId: input.adId, days: input.days }),
+      // What is working across the account this week, and what is wearing out. Optional: the draft still works without it.
+      this.tools.call(storeId, 'stride_get_top_creatives', { provider: input.provider, limit: 5 }).catch(() => null),
     ]);
     const policy = brain.adPolicy;
     const text = [
@@ -160,6 +162,9 @@ export class McpPromptService {
       `Ad performance over the last ${input.days} days (read-only, ${input.provider}):`,
       json(performance, AD_DATA_CAP),
       '',
+      ...(topCreatives
+        ? ['The best-performing ads of the last completed week on this platform, with their copy and fatigue symptoms (read-only; each says whether it was ranked by Shopify purchases or by platform-reported purchases):', json(topCreatives, AD_DATA_CAP), '']
+        : []),
       'Brand voice and tone:',
       json(brain.brandVoice),
       'Approved claims (you may use these; do not invent others):',
@@ -172,7 +177,7 @@ export class McpPromptService {
       json(brain.personas),
       ...(brain.notYetWritten.length > 0 ? ['', `The merchant has not yet written: ${brain.notYetWritten.join(', ')}. Say so if that limits you, and do not guess.`] : []),
       '',
-      'Task: look at what the performance says about this ad (strengths and weaknesses, using only the numbers above, and say when a number is unknown). Then draft 3 to 5 variants, each with a headline, primary text and a one-line reason tied to that evidence. Keep to the brand voice, use only approved claims, and avoid every banned word. Flag anything that needs the merchant\'s approval.',
+      'Task: look at what the performance says about this ad (strengths and weaknesses, using only the numbers above, and say when a number is unknown). If the top ads above show what is working, say what they have in common, and do not copy their text. If this ad shows fatigue symptoms, say that a fresh angle matters more than a small rewording. Then draft 3 to 5 variants, each with a headline, primary text and a one-line reason tied to that evidence. Keep to the brand voice, use only approved claims, and avoid every banned word. Flag anything that needs the merchant\'s approval.',
       '',
       READ_ONLY_NOTE,
     ].join('\n');
