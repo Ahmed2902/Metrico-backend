@@ -7,3 +7,4 @@ export type { CourierRevenueEvidence, CourierRevenueReason, RevenueShipment, Ver
 export { courierHealthService, CourierHealthService } from './courier-health.service.js';
 export { courierHealthItems, COURIER_HEALTH_THRESHOLDS } from './courier-health.js';
 export type { CourierHealthItem, CourierHealthCode, HealthLink } from './courier-health.js';
+export { shipmentDetailService, ShipmentDetailService } from './shipment-detail.service.js';
