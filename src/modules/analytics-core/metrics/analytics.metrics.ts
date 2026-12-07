@@ -1,4 +1,5 @@
 import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
+import { costCoverageIsComplete } from './product-contribution.js';
 import { lineAdjustment } from '../../shopify/index.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];
@@ -18,7 +19,6 @@ const PURCHASE_ACTION_PRIORITY = [
   'omni_purchase',
   'purchase',
 ];
-const MIN_COST_COVERAGE = 0.8;
 
 export interface MetaMetrics {
   sourceRows: number;
@@ -354,7 +354,7 @@ export function aggregateProducts(
       const netProductRevenue = Math.max(0, value.productRevenue - value.refunds);
       const costCoverage =
         value.costRelevantUnits > 0 ? value.costCoveredUnits / value.costRelevantUnits : 0;
-      const cogs = costCoverage >= MIN_COST_COVERAGE ? value.cogs : null;
+      const cogs = costCoverageIsComplete(costCoverage) ? value.cogs : null;
       return [
         productId,
         {
@@ -427,7 +427,7 @@ export function totalProductMetrics(products: Iterable<ProductMetrics>): Product
 
   const netProductRevenue = Math.max(0, productRevenue - refunds);
   const costCoverage = revenueWeight > 0 ? coveredRevenueWeight / revenueWeight : 0;
-  const usableCogs = hasCogs && costCoverage >= MIN_COST_COVERAGE ? cogs : null;
+  const usableCogs = hasCogs && costCoverageIsComplete(costCoverage) ? cogs : null;
   return {
     orderCount,
     soldUnits,

@@ -341,6 +341,21 @@ describeDatabase('ShopifyPrivacyRepository', () => {
         currencyCode: 'USD',
       },
     });
+    await prisma.paymentFeeRule.create({
+      data: { storeId: store.id, gatewayKey: 'paymob', displayName: 'Paymob', version: 1, percent: 2, fixedAmount: 1, currencyCode: 'USD', effectiveFrom: now },
+    });
+    await prisma.orderPaymentGateway.create({ data: { storeId: store.id, orderId: order.id, gatewayKey: 'paymob', gatewayName: 'Paymob' } });
+    await prisma.paymentFeeActual.create({
+      data: { storeId: store.id, orderId: order.id, sourceId: 'bt-1', feeAmount: 3, currencyCode: 'USD', occurredAt: now },
+    });
+    await prisma.fixedCost.create({
+      data: { storeId: store.id, costKey: randomUUID(), version: 1, name: 'Rent', category: 'OPERATIONS', amount: 100, currencyCode: 'USD', startMonth: '2026-01' },
+    });
+    await prisma.oneOffExpense.create({ data: { storeId: store.id, name: 'Shoot', category: 'MARKETING', amount: 50, currencyCode: 'USD', expenseDate: '2026-01-15' } });
+    const returnInspection = await prisma.returnInspection.create({ data: { storeId: store.id, orderId: order.id, condition: 'LOST' } });
+    const returnLossCost = await prisma.returnLossCost.create({
+      data: { storeId: store.id, orderId: order.id, eventId: `ret-${randomUUID()}`, component: 'HANDLING', amount: 5, currencyCode: 'USD', source: 'MERCHANT_ENTERED', reference: 'INV', evidenced: true },
+    });
     await prisma.storefrontEvent.create({
       data: {
         storeId: store.id,
@@ -351,6 +366,11 @@ describeDatabase('ShopifyPrivacyRepository', () => {
         retentionExpiresAt: new Date('2026-12-05T12:00:00.000Z'),
       },
     });
+
+    await prisma.finding.create({ data: { storeId: store.id, key: 'fnd_purge', ruleId: 'creative_fatigue_symptoms', area: 'ADS', subjectType: 'CREATIVE', payload: {}, firstSeenAt: new Date(), lastSeenAt: new Date() } });
+    await prisma.findingGeneration.create({ data: { storeId: store.id } });
+    await prisma.businessBrainSection.create({ data: { storeId: store.id, section: 'GOALS', value: { targetRoas: 3 }, version: 1 } });
+    await prisma.businessBrainHistory.create({ data: { storeId: store.id, section: 'GOALS', version: 1, value: { targetRoas: 3 } } });
 
     const syncRun = await prisma.syncRun.create({
       data: {
@@ -410,8 +430,12 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       data: { storeId: store.id, orderId: order.id, sourceId: 'bt-1', feeAmount: 3, currencyCode: 'USD', occurredAt: now },
     });
 
+
     expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
 
+    expect(await prisma.paymentFeeRule.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.orderPaymentGateway.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.paymentFeeActual.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.shippingCostSetting.findUnique({ where: { id: shippingSetting.id } })).toBeNull();
     expect(await prisma.shippingCostRegionRate.count({ where: { settingId: shippingSetting.id } })).toBe(0);
     expect(await prisma.orderRegion.count({ where: { storeId: store.id } })).toBe(0);
@@ -434,6 +458,12 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.adConnection.findUnique({ where: { id: metaConnection.id } })).toBeNull();
     expect(await prisma.adConnection.findUnique({ where: { id: tiktokConnection.id } })).toBeNull();
     expect(await prisma.order.findUnique({ where: { id: order.id } })).toBeNull();
+    expect(await prisma.finding.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.findingGeneration.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.businessBrainSection.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.businessBrainHistory.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.returnInspection.findUnique({ where: { id: returnInspection.id } })).toBeNull();
+    expect(await prisma.returnLossCost.findUnique({ where: { id: returnLossCost.id } })).toBeNull();
     expect(await prisma.storefrontEvent.findFirst({ where: { storeId: store.id } })).toBeNull();
     expect(await prisma.externalPayload.findUnique({ where: { id: externalPayload.id } })).toBeNull();
     expect(await prisma.webhookDelivery.findUnique({ where: { id: oldDelivery.id } })).toBeNull();
@@ -443,5 +473,41 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(audit?.payload).toEqual({ complianceTopic: 'shop/redact', processed: true });
 
     await prisma.webhookDelivery.delete({ where: { id: redactDelivery.id } });
+  });
+
+  it('purges courier connections, shipments, history and webhook inbox rows with the store (shop/redact)', async () => {
+    const store = await createBaseStore('Courier');
+    const repository = new ShopifyPrivacyRepository();
+    const order = await prisma.order.create({
+      data: { storeId: store.id, shopifyOrderId: `gid://shopify/Order/${randomUUID()}`, name: '#1', shopifyCreatedAt: new Date(), currencyCode: 'EGP' },
+    });
+    const connection = await prisma.courierConnection.create({
+      data: { storeId: store.id, provider: 'BOSTA', credentialCiphertext: 'x', webhookToken: randomUUID() },
+    });
+    const shipment = await prisma.courierShipment.create({
+      data: { storeId: store.id, courierConnectionId: connection.id, provider: 'BOSTA', providerShipmentId: randomUUID(), linkedOrderId: order.id },
+    });
+    await prisma.courierShipmentEvent.create({
+      data: { storeId: store.id, shipmentId: shipment.id, occurredAt: new Date(), status: 'DELIVERED', source: 'WEBHOOK', rawType: 'SEND', rawState: '45' },
+    });
+    await prisma.courierShipmentOrderLink.create({
+      data: { storeId: store.id, shipmentId: shipment.id, orderId: order.id, action: 'LINKED', method: 'AUTO_EXACT' },
+    });
+    const inbox = await prisma.webhookDelivery.create({
+      data: { provider: 'BOSTA', externalDeliveryId: randomUUID(), topic: 'delivery.state', payload: {}, courierConnectionId: connection.id },
+    });
+    const redact = await prisma.webhookDelivery.create({
+      data: { provider: 'SHOPIFY', externalDeliveryId: randomUUID(), topic: 'shop/redact', payload: { shop: 'x' }, shopifyConnectionId: store.shopifyConnection!.id },
+    });
+
+    expect(await repository.purgeStore(store.id, redact.id)).toBe(true);
+
+    expect(await prisma.courierConnection.findUnique({ where: { id: connection.id } })).toBeNull();
+    expect(await prisma.courierShipment.findUnique({ where: { id: shipment.id } })).toBeNull();
+    expect(await prisma.courierShipmentEvent.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.courierShipmentOrderLink.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.webhookDelivery.findUnique({ where: { id: inbox.id } })).toBeNull();
+    expect(await prisma.store.findUnique({ where: { id: store.id } })).toBeNull();
+    await prisma.webhookDelivery.delete({ where: { id: redact.id } });
   });
 });
