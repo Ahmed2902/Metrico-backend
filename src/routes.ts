@@ -28,6 +28,7 @@ import { integrationRouter } from './modules/integrations/integration.routes.js'
 import { metaBetaAccessStoreRouter } from './modules/meta-beta-access/meta-beta-access.routes.js';
 import { mcpOAuthRouter } from './modules/mcp/oauth/mcp-oauth.routes.js';
 import { mcpRouter } from './modules/mcp/mcp.routes.js';
+import { aiConnectionsRouter } from './modules/mcp/index.js';
 import { pixelPublicRouter, pixelStoreRouter } from './modules/pixel/pixel.routes.js';
 import { shopifyRouter, shopifyStoreRouter } from './modules/shopify/shopify.routes.js';
 import { advisorFeedRouter, brainRouter } from './modules/business-knowledge/index.js';
@@ -82,6 +83,7 @@ router.use('/v1/public/reports', publicReportRouter);
 router.use('/v1/stores/:storeId/report-schedules', reportScheduleRouter);
 router.use('/v1/public/report-schedules', reportUnsubscribeRouter);
 router.use('/v1/stores/:storeId/saved-views', savedViewRouter);
+router.use('/v1/stores/:storeId/ai-connections', aiConnectionsRouter);
 router.use('/v1/stores/:storeId/geo', geoRouter);
 router.use('/v1/stores/:storeId/costs', costRouter);
 router.use('/v1/stores/:storeId/regions', regionRouter);
