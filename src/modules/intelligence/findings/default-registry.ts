@@ -4,6 +4,7 @@ import { dataQualityFindingRules } from './domains/data-quality.findings.js';
 import { deliveryHealthFindingRules } from './domains/delivery-health.findings.js';
 import { moneyFindingRules } from './domains/money.findings.js';
 import { productFindingRules } from './domains/products.findings.js';
+import { storefrontFindingRules } from './domains/storefront.findings.js';
 import { FindingRegistry } from './finding-registry.js';
 
 /** Every domain registers here. A new domain adds one line; nothing else about generation changes. */
@@ -15,6 +16,7 @@ export function buildDefaultFindingRegistry(): FindingRegistry {
     ...customerFindingRules,
     ...dataQualityFindingRules,
     ...deliveryHealthFindingRules,
+    ...storefrontFindingRules,
   ]);
 }
 
