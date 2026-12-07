@@ -181,3 +181,27 @@ rules a verified outcome (`deriveCourierRevenueEvidence`, `src/modules/shipments
 - **After disconnecting**, stored shipments still back past outcomes; new orders are Assumed again.
 - Evidence labels: the status-to-outcome rules are Implemented and tested; whether Bosta's real `45`, `46`, `48` events carry
   these dates in production is Needs real-account verification (AHM-204).
+
+## Courier reconciliation and data quality (AHM-212)
+
+`GET /v1/stores/:storeId/shipments/health` (any store member) compares Shopify orders with courier shipments and
+returns the drift a merchant can act on. It is computed on read from existing rows; nothing is stored and no
+migration is involved.
+
+Response: `{ courierConnected, coverage, items[] }`. Without a courier connection `courierConnected` is `false` and
+`items` is empty (nothing to compare, never a false alarm). Orders are only checked from the day the courier was
+connected, so history before that is never reported as missing.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `FULFILLED_ORDER_NO_SHIPMENT` | WARNING | Fulfilled, not cancelled order with no courier shipment after 3 days |
+| `SHIPMENT_NO_ORDER` | WARNING | Shipment with no linked order after 2 days (cash collections and cancelled shipments excluded) |
+| `SHIPMENT_STUCK` | WARNING | Open shipment sitting in one status longer than that status allows |
+| `SHIPMENT_FEE_MISSING` | INFO | Finished forward/exchange/return shipment whose fee the courier did not report |
+| `COD_AMOUNT_MISMATCH` | WARNING | Delivery-leg COD differs from the order total by more than max(1, 1%), same known currency |
+
+Each item has `count`, a short `summary`, and up to 20 `links` (`{ type: 'ORDER' | 'SHIPMENT', id, label, detail }`) so
+the page can open the order or shipment; `truncated` says more exist. A missing value is never treated as zero.
+
+Advisor findings and the daily run hook are deferred until the findings framework is in the stack (AHM-213 covers the
+Advisor side); the checks are pure functions in `courier-health.ts` so a finding source can reuse them.
