@@ -170,6 +170,7 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.inventoryItem.deleteMany({ where: { storeId } });
         await tx.cogsOverride.deleteMany({ where: { storeId } });
         await tx.costItem.deleteMany({ where: { storeId } });
+        await tx.paymentFeeRule.deleteMany({ where: { storeId } });
         await tx.shippingCostSetting.deleteMany({ where: { storeId } });
         await tx.variantCost.deleteMany({ where: { variant: { storeId } } });
         await tx.productVariant.deleteMany({ where: { storeId } });
