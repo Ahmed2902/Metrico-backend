@@ -341,6 +341,10 @@ describeDatabase('ShopifyPrivacyRepository', () => {
         currencyCode: 'USD',
       },
     });
+    const returnInspection = await prisma.returnInspection.create({ data: { storeId: store.id, orderId: order.id, condition: 'LOST' } });
+    const returnLossCost = await prisma.returnLossCost.create({
+      data: { storeId: store.id, orderId: order.id, eventId: `ret-${randomUUID()}`, component: 'HANDLING', amount: 5, currencyCode: 'USD', source: 'MERCHANT_ENTERED', reference: 'INV', evidenced: true },
+    });
     await prisma.storefrontEvent.create({
       data: {
         storeId: store.id,
@@ -437,6 +441,8 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.adConnection.findUnique({ where: { id: metaConnection.id } })).toBeNull();
     expect(await prisma.adConnection.findUnique({ where: { id: tiktokConnection.id } })).toBeNull();
     expect(await prisma.order.findUnique({ where: { id: order.id } })).toBeNull();
+    expect(await prisma.returnInspection.findUnique({ where: { id: returnInspection.id } })).toBeNull();
+    expect(await prisma.returnLossCost.findUnique({ where: { id: returnLossCost.id } })).toBeNull();
     expect(await prisma.storefrontEvent.findFirst({ where: { storeId: store.id } })).toBeNull();
     expect(await prisma.externalPayload.findUnique({ where: { id: externalPayload.id } })).toBeNull();
     expect(await prisma.webhookDelivery.findUnique({ where: { id: oldDelivery.id } })).toBeNull();

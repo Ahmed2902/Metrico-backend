@@ -15,6 +15,8 @@ import {
   orderParamsSchema,
 } from './cost.schema.js';
 import { costService } from './cost.service.js';
+import { inspectionInputSchema, orderIdParamsSchema, returnCostInputSchema } from './returns.schema.js';
+import { returnsService } from './returns.service.js';
 import {
   costKeyParamsSchema,
   expenseIdParamsSchema,
@@ -73,35 +75,43 @@ costRouter.get('/orders/:orderId', async (req, res) => {
   res.json(await costService.orderCosts(req.context.storeId!, orderId));
 });
 
+// Net revenue, COGS reversals and return loss (04.5). Members read; only owners and admins record an inspection or a cost.
+costRouter.get('/returns/products', async (req, res) => {
+  res.json(await returnsService.productSummary(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
+});
+costRouter.get('/returns/orders/:orderId', async (req, res) => {
+  const { orderId } = orderIdParamsSchema.parse(req.params);
+  res.json(await returnsService.orderReturn(req.context.storeId!, orderId));
+});
+costRouter.put('/returns/orders/:orderId/inspection', ownerOrAdmin, async (req, res) => {
+  const { orderId } = orderIdParamsSchema.parse(req.params);
+  res.json(await returnsService.setInspection(req.context.storeId!, req.context.userId ?? null, orderId, inspectionInputSchema.parse(req.body)));
+});
+costRouter.post('/returns/orders/:orderId/costs', ownerOrAdmin, async (req, res) => {
+  const { orderId } = orderIdParamsSchema.parse(req.params);
+  const result = await returnsService.addCost(req.context.storeId!, req.context.userId ?? null, orderId, returnCostInputSchema.parse(req.body));
+  res.status(result.created ? 201 : 200).json(result);
 // Fixed monthly costs and one-off expenses (04.4).
 costRouter.get('/fixed', async (req, res) => {
   res.json({ costs: await operatingCostService.listFixed(req.context.storeId!) });
-});
 costRouter.post('/fixed', ownerOrAdmin, async (req, res) => {
   res.status(201).json(await operatingCostService.createFixed(req.context.storeId!, req.context.userId ?? null, fixedCostCreateSchema.parse(req.body)));
-});
 costRouter.get('/fixed/:costKey/history', async (req, res) => {
   const { costKey } = costKeyParamsSchema.parse(req.params);
   res.json({ versions: await operatingCostService.fixedHistory(req.context.storeId!, costKey) });
-});
 costRouter.put('/fixed/:costKey', ownerOrAdmin, async (req, res) => {
   const { costKey } = costKeyParamsSchema.parse(req.params);
   res.json(await operatingCostService.changeFixed(req.context.storeId!, req.context.userId ?? null, costKey, fixedCostChangeSchema.parse(req.body)));
-});
 costRouter.post('/fixed/:costKey/end', ownerOrAdmin, async (req, res) => {
   const { costKey } = costKeyParamsSchema.parse(req.params);
   res.json(await operatingCostService.endFixed(req.context.storeId!, costKey, fixedCostEndSchema.parse(req.body).lastMonth));
-});
 costRouter.get('/one-offs', async (req, res) => {
   res.json(await operatingCostService.listOneOffs(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
-});
 costRouter.post('/one-offs', ownerOrAdmin, async (req, res) => {
   res.status(201).json(await operatingCostService.createOneOff(req.context.storeId!, req.context.userId ?? null, oneOffCreateSchema.parse(req.body)));
-});
 costRouter.delete('/one-offs/:id', ownerOrAdmin, async (req, res) => {
   const { id } = expenseIdParamsSchema.parse(req.params);
   res.json(await operatingCostService.voidOneOff(req.context.storeId!, req.context.userId ?? null, id));
-});
 costRouter.get('/operating', async (req, res) => {
   res.json(await operatingCostService.operating(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
 // Payment fees (04.3). Actual Shopify Payments fees and merchant rules for other gateways.

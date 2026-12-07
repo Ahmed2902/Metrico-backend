@@ -218,6 +218,8 @@ model Store {
   courierShipments                CourierShipment[]
   cogsOverrides                   CogsOverride[]
   costItems                       CostItem[]
+  returnInspections               ReturnInspection[]
+  returnLossCosts                 ReturnLossCost[]
   fixedCosts                      FixedCost[]
   oneOffExpenses                  OneOffExpense[]
   paymentFeeRules                 PaymentFeeRule[]

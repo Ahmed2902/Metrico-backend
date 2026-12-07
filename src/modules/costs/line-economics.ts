@@ -1,0 +1,242 @@
+/**
+ * Product-level net revenue and COGS reversals per order (AHM-183). Pure: no database, no clock.
+ *
+ * Rules, by id:
+ *  - REV-07: product revenue is the line after discounts, without customer-paid shipping. Shopify's discounted line total
+ *    excludes tax and the line's tax is not stored, so `tax` is Unknown here (not zero) and revenue is labelled ex-tax.
+ *  - REV-08: a return adjusts product revenue only by exact, confirmed quantities and values (a refund line with a
+ *    quantity and a subtotal). A refund line with no subtotal leaves the line's net revenue Unknown.
+ *  - REV-09: a refund with money but no refund lines cannot be attributed to a product. It stays Unknown at product level
+ *    and is listed as an unallocated refund, never spread.
+ *  - REV-11: refund transactions are evidence only; this module never reads them, so a value is not deducted twice.
+ *  - REV-12/13: an exchange's replacement value comes only from a Shopify transaction. Without one it is flagged and the
+ *    revenue stays Unknown, never invented. The replacement's COGS counts, and it adds no revenue of its own, so there
+ *    is no double revenue.
+ *  - REV-14: COGS reverses only for returned units Shopify confirms restocked, or for units cancelled before fulfilment.
+ *  - REV-15: a missing unit cost is Unknown, never zero.
+ *  - COM-11: the sold quantity is the original `quantity`; refund rows are counted once. `currentQuantity` is only
+ *    cross-checked, never subtracted again.
+ * Courier returns (project 08) feed this through `courierReturns`, the same reversal path as a Shopify restock.
+ */
+
+export interface RefundLineInput {
+  refundId: string;
+  quantity: number;
+  /** Exact refunded value of the line, without tax. Null when Shopify did not give it. */
+  subtotal: number | null;
+  tax: number | null;
+  restocked: boolean;
+  restockType: string | null;
+}
+
+export interface LineInput {
+  lineId: string;
+  productId: string | null;
+  variantId: string | null;
+  title: string;
+  sku: string | null;
+  /** Units sold originally. */
+  quantity: number;
+  /** Shopify's current quantity (after removals and refunds); a cross-check only. */
+  currentQuantity: number;
+  originalTotal: number | null;
+  /** After line and allocated order discounts, without tax. */
+  discountedTotal: number | null;
+  unitCost: number | null;
+  costSource: string | null;
+  costVersionId: string | null;
+  refunds: RefundLineInput[];
+}
+
+/** A returned unit a courier confirmed (project 08). Feeds the same COGS reversal as a Shopify restock. */
+export interface CourierReturnInput {
+  lineId: string;
+  quantity: number;
+  /** True only when the unit is confirmed back in stock. */
+  restocked: boolean;
+}
+
+export interface ExchangeInput {
+  returnedLineId: string | null;
+  replacementVariantId: string | null;
+  title: string | null;
+  quantity: number;
+  unitCost: number | null;
+  replacementValue: number | null;
+  valueSource: 'SHOPIFY_TRANSACTION' | null;
+}
+
+export interface OrderEconomicsInput {
+  orderId: string;
+  currency: string;
+  cancelledAt: Date | null;
+  fulfillmentStatus: string | null;
+  lines: LineInput[];
+  /** Refunds that carry money but no refund line rows. */
+  refundsWithoutLines: Array<{ refundId: string; amount: number | null }>;
+  exchanges?: ExchangeInput[];
+  courierReturns?: CourierReturnInput[];
+}
+
+const RESTOCK_TYPES_THAT_RESTOCK = new Set(['RETURN', 'CANCEL', 'LEGACY_RESTOCK']);
+const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
+
+export interface LineEconomics {
+  lineId: string;
+  productId: string | null;
+  variantId: string | null;
+  title: string;
+  sku: string | null;
+  units: { sold: number; refunded: number; restocked: number; cancelledBeforeFulfilment: number; courierReturned: number; net: number };
+  revenue: {
+    status: 'KNOWN' | 'UNKNOWN';
+    basis: 'DISCOUNTED_TOTAL_EX_TAX';
+    gross: number | null;
+    discounts: number | null;
+    afterDiscounts: number | null;
+    refunded: number | null;
+    net: number | null;
+    /** Not stored per line: Unknown, not zero (REV-07). */
+    tax: null;
+    reason?: 'NO_LINE_TOTAL' | 'REFUND_VALUE_UNKNOWN' | 'ORDER_CANCELLED';
+  };
+  cogs: {
+    status: 'KNOWN' | 'UNKNOWN';
+    unitCost: number | null;
+    sold: number | null;
+    reversed: number | null;
+    net: number | null;
+    reversedUnits: number;
+    source: string | null;
+    versionId: string | null;
+    reason?: 'NO_COST';
+  };
+  flags: string[];
+  rules: string[];
+}
+
+export interface ExchangeEconomics {
+  returnedLineId: string | null;
+  replacementVariantId: string | null;
+  title: string | null;
+  quantity: number;
+  revenue: { status: 'KNOWN' | 'UNKNOWN'; amount: number | null; source: 'SHOPIFY_TRANSACTION' | null };
+  cogs: { status: 'KNOWN' | 'UNKNOWN'; amount: number | null };
+  flags: string[];
+  rules: string[];
+}
+
+export function resolveLineEconomics(order: OrderEconomicsInput): {
+  orderId: string;
+  currency: string;
+  lines: LineEconomics[];
+  exchanges: ExchangeEconomics[];
+  unallocatedRefunds: Array<{ refundId: string; amount: number | null }>;
+  totals: {
+    revenue: { status: 'KNOWN' | 'INCOMPLETE'; net: number | null; knownSubtotal: number; unknownLines: number };
+    cogs: { status: 'KNOWN' | 'INCOMPLETE'; net: number | null; knownSubtotal: number; unknownLines: number };
+  };
+  flags: string[];
+} {
+  const cancelledBeforeFulfilment = order.cancelledAt !== null && (order.fulfillmentStatus ?? 'UNFULFILLED') === 'UNFULFILLED';
+  const orderFlags: string[] = [];
+  if (order.cancelledAt) orderFlags.push('ORDER_CANCELLED');
+  const courierByLine = new Map<string, number>();
+  for (const r of order.courierReturns ?? []) if (r.restocked) courierByLine.set(r.lineId, (courierByLine.get(r.lineId) ?? 0) + r.quantity);
+
+  const lines: LineEconomics[] = order.lines.map((line) => {
+    const flags: string[] = [];
+    const refundedUnits = line.refunds.reduce((s, r) => s + r.quantity, 0);
+    const restockedUnits = line.refunds.filter((r) => r.restocked && (r.restockType === null || RESTOCK_TYPES_THAT_RESTOCK.has(r.restockType))).reduce((s, r) => s + r.quantity, 0);
+    const courierReturned = courierByLine.get(line.lineId) ?? 0;
+    if (refundedUnits > line.quantity) flags.push('REFUND_EXCEEDS_SOLD');
+    if (line.quantity - refundedUnits !== line.currentQuantity && !order.cancelledAt) flags.push('CURRENT_QUANTITY_MISMATCH');
+
+    // Units cancelled before fulfilment reverse in full: whatever has not already reversed through a restock.
+    const alreadyReversed = Math.min(line.quantity, restockedUnits + courierReturned);
+    const cancelledUnits = cancelledBeforeFulfilment ? Math.max(0, line.quantity - alreadyReversed) : 0;
+    const reversedUnits = Math.min(line.quantity, alreadyReversed + cancelledUnits);
+
+    // Revenue.
+    let revenue: LineEconomics['revenue'];
+    const gross = line.originalTotal;
+    const after = line.discountedTotal;
+    const discounts = gross !== null && after !== null ? round(gross - after) : null;
+    const refundValueUnknown = line.refunds.some((r) => r.subtotal === null);
+    if (order.cancelledAt) {
+      revenue = { status: 'KNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded: null, net: 0, tax: null, reason: 'ORDER_CANCELLED' };
+    } else if (after === null) {
+      revenue = { status: 'UNKNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: null, refunded: null, net: null, tax: null, reason: 'NO_LINE_TOTAL' };
+    } else if (refundValueUnknown) {
+      revenue = { status: 'UNKNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded: null, net: null, tax: null, reason: 'REFUND_VALUE_UNKNOWN' };
+    } else {
+      const refunded = round(line.refunds.reduce((s, r) => s + (r.subtotal ?? 0), 0));
+      revenue = { status: 'KNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded, net: round(after - refunded), tax: null };
+    }
+
+    // COGS.
+    let cogs: LineEconomics['cogs'];
+    if (line.unitCost === null) {
+      cogs = { status: 'UNKNOWN', unitCost: null, sold: null, reversed: null, net: null, reversedUnits, source: line.costSource, versionId: line.costVersionId, reason: 'NO_COST' };
+    } else {
+      const sold = round(line.unitCost * line.quantity);
+      const reversed = round(line.unitCost * reversedUnits);
+      cogs = { status: 'KNOWN', unitCost: line.unitCost, sold, reversed, net: round(sold - reversed), reversedUnits, source: line.costSource, versionId: line.costVersionId };
+    }
+    const unitsNet = line.quantity - reversedUnits;
+    return {
+      lineId: line.lineId,
+      productId: line.productId,
+      variantId: line.variantId,
+      title: line.title,
+      sku: line.sku,
+      units: { sold: line.quantity, refunded: refundedUnits, restocked: restockedUnits, cancelledBeforeFulfilment: cancelledUnits, courierReturned, net: unitsNet },
+      revenue,
+      cogs,
+      flags,
+      rules: ['REV-07', 'REV-08', 'REV-14', 'COM-11'],
+    };
+  });
+
+  // Exchanges.
+  const exchanges: ExchangeEconomics[] = (order.exchanges ?? []).map((x) => {
+    const flags: string[] = [];
+    const valueOk = x.replacementValue !== null && x.valueSource === 'SHOPIFY_TRANSACTION';
+    if (!valueOk) flags.push('REPLACEMENT_VALUE_MISSING');
+    if (x.unitCost === null) flags.push('REPLACEMENT_COST_UNKNOWN');
+    return {
+      returnedLineId: x.returnedLineId,
+      replacementVariantId: x.replacementVariantId,
+      title: x.title,
+      quantity: x.quantity,
+      revenue: valueOk ? { status: 'KNOWN', amount: round(x.replacementValue!), source: 'SHOPIFY_TRANSACTION' } : { status: 'UNKNOWN', amount: null, source: null },
+      cogs: x.unitCost === null ? { status: 'UNKNOWN', amount: null } : { status: 'KNOWN', amount: round(x.unitCost * x.quantity) },
+      flags,
+      rules: ['REV-12', 'REV-13'],
+    };
+  });
+
+  // REV-09: refunds with money and no refund lines cannot be placed on a product.
+  const unallocatedRefunds = order.refundsWithoutLines.filter((r) => r.amount === null || r.amount !== 0);
+  if (unallocatedRefunds.length > 0) orderFlags.push('UNALLOCATED_REFUND');
+
+  const revKnown = [...lines.map((l) => l.revenue), ...exchanges.map((x) => ({ status: x.revenue.status, net: x.revenue.amount }))];
+  const revUnknownLines = revKnown.filter((r) => r.status === 'UNKNOWN').length + unallocatedRefunds.length;
+  const revSubtotal = round(revKnown.reduce((s, r) => s + (r.status === 'KNOWN' ? ((r as { net: number | null }).net ?? 0) : 0), 0));
+  const cogsParts = [...lines.map((l) => l.cogs), ...exchanges.map((x) => ({ status: x.cogs.status, net: x.cogs.amount }))];
+  const cogsUnknown = cogsParts.filter((c) => c.status === 'UNKNOWN').length;
+  const cogsSubtotal = round(cogsParts.reduce((s, c) => s + (c.status === 'KNOWN' ? ((c as { net: number | null }).net ?? 0) : 0), 0));
+
+  return {
+    orderId: order.orderId,
+    currency: order.currency,
+    lines,
+    exchanges,
+    unallocatedRefunds,
+    totals: {
+      revenue: { status: revUnknownLines === 0 ? 'KNOWN' : 'INCOMPLETE', net: revUnknownLines === 0 ? revSubtotal : null, knownSubtotal: revSubtotal, unknownLines: revUnknownLines },
+      cogs: { status: cogsUnknown === 0 ? 'KNOWN' : 'INCOMPLETE', net: cogsUnknown === 0 ? cogsSubtotal : null, knownSubtotal: cogsSubtotal, unknownLines: cogsUnknown },
+    },
+    flags: orderFlags,
+  };
+}
