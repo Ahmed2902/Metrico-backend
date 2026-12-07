@@ -6,7 +6,8 @@
  * merchant-paid return shipping 40, handling 15, restocking 10, inspection 5.
  * Cost evidence comes from a `BOSTA_CHARGE` when Bosta is connected and from a
  * `MERCHANT_ENTERED` record (with a reference) when no courier is connected.
- * Engine: AHM-183 (product-level net revenue, COGS reversals, exchanges and return-loss costs).
+ * Engine: `resolveReturnLoss` in src/modules/costs/return-loss.ts (AHM-183), asserted in
+ * tests/modules/costs/return-loss.test.ts.
  */
 import { inBothModes, type CatalogueEntry, type ModeCase } from './catalogue.js';
 
@@ -250,5 +251,5 @@ export const FXT_REV_003: CatalogueEntry[] = inBothModes(
   'FXT-REV-003',
   ['tests/modules/fixtures/fixture-catalogue.test.ts'],
   cases,
-  { status: 'CONTRACT_ONLY', engineIssue: 'AHM-183' },
+  { status: 'ENGINE_TESTED' },
 );

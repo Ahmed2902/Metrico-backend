@@ -69,9 +69,10 @@ if (scopes.has('read_customers')) {
   fail('SHOPIFY_SCOPES includes read_customers, but current Metrico order analytics do not require the Customer resource');
 }
 
-const [privacySchema, orderQueries, apiService, authMiddleware, billingClient] = await Promise.all([
+const [privacySchema, orderQueries, orderRegionFields, apiService, authMiddleware, billingClient] = await Promise.all([
   readFile(new URL('../src/modules/shopify/privacy/shopify-privacy.schema.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/modules/shopify/order/shopify-order.queries.ts', import.meta.url), 'utf8'),
+  readFile(new URL('../src/modules/shopify/order/shopify-order.region-fields.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/modules/shopify/shared/shopify-api.service.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/middleware/auth.middleware.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/modules/billing/shopify-app-pricing.client.ts', import.meta.url), 'utf8'),
@@ -96,6 +97,18 @@ const levelTwoFields = [
 for (const pattern of levelTwoFields) {
   if (pattern.test(orderQueries)) fail(`Order queries request a level-2 customer field matching ${pattern}`);
 }
+
+// Opt-in region capture (AHM-192): the only address field Metrico may request is the region subset,
+// and only behind SHOPIFY_ORDER_REGION_SYNC (default off). Anything wider fails the gate.
+const regionFieldsLine = orderRegionFields.match(/ORDER_REGION_FIELDS\s*=\s*'([^']*)'/)?.[1];
+if (regionFieldsLine !== 'shippingAddress { countryCode province provinceCode city }') {
+  fail('Order region fields must be exactly the region subset of shippingAddress (countryCode, province, provinceCode, city)');
+}
+const envSchema = await readFile(new URL('../src/config/env.ts', import.meta.url), 'utf8');
+if (!/SHOPIFY_ORDER_REGION_SYNC[\s\S]{0,120}default\('false'\)/.test(envSchema)) {
+  fail('SHOPIFY_ORDER_REGION_SYNC must default to off');
+}
+warn('Order region capture requests shippingAddress (country, province, city only) when SHOPIFY_ORDER_REGION_SYNC is on. That is level-2 protected customer data: leave it off until Shopify approves it for this app.');
 
 if (scopes.has('write_products')) {
   warn('write_products is enabled. Confirm collection-write functionality is included in the App Store listing and review instructions.');

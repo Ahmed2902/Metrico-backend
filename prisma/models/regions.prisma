@@ -1,0 +1,29 @@
+/// Normalised delivery region of an order (AHM-192). Region-level only: country, province, city. The street address, name
+/// and phone are never stored here or anywhere in Metrico's order tables. The raw province and city are kept for audit.
+enum OrderRegionStatus {
+  MATCHED
+  COUNTRY_ONLY
+  UNKNOWN
+}
+
+model OrderRegion {
+  id              String            @id @default(uuid()) @db.Uuid
+  storeId         String            @db.Uuid
+  orderId         String            @unique @db.Uuid
+  status          OrderRegionStatus
+  /// How it matched: PROVINCE_CODE, PROVINCE_NAME, CITY or NONE.
+  method          String
+  countryCode     String?
+  /// `EG-C` style governorate key when matched.
+  regionKey       String?
+  rawProvince     String?
+  rawProvinceCode String?
+  rawCity         String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, regionKey])
+}
