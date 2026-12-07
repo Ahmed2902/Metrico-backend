@@ -153,3 +153,32 @@ export function numberValue(value: unknown): number | null {
 
 export const GOOGLE_ADS_OAUTH_SCOPE = GOOGLE_ADS_SCOPE;
 export const GOOGLE_DATA_MANAGER_OAUTH_SCOPE = GOOGLE_DATA_MANAGER_SCOPE;
+
+/**
+ * GAQL fields for video delivery, read at ad and campaign level only (ad group, asset group and account rows carry no
+ * creative). Google counts a view as 30 seconds (or the whole video if shorter) or an interaction, and reports watch
+ * quartiles per impression, not per view. Campaigns that do not run video return zeros, which `googleVideoMetrics`
+ * treats as "no video" rather than as a measurement.
+ */
+export const GOOGLE_VIDEO_FIELDS =
+  'metrics.video_views, metrics.video_view_rate, metrics.video_quartile_p25_rate, metrics.video_quartile_p50_rate, metrics.video_quartile_p75_rate, metrics.video_quartile_p100_rate';
+
+const finiteNumber = (value: unknown): number | null => {
+  if (value === undefined || value === null || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+};
+
+/** The stored shape of Google's video fields, or null when the row has none (or every value is zero). */
+export function googleVideoMetrics(metrics: Record<string, unknown>) {
+  const video = {
+    views: finiteNumber(metrics.videoViews),
+    viewRate: finiteNumber(metrics.videoViewRate),
+    p25Rate: finiteNumber(metrics.videoQuartileP25Rate),
+    p50Rate: finiteNumber(metrics.videoQuartileP50Rate),
+    p75Rate: finiteNumber(metrics.videoQuartileP75Rate),
+    p100Rate: finiteNumber(metrics.videoQuartileP100Rate),
+  };
+  const anyReported = Object.values(video).some((v) => v !== null && v > 0);
+  return anyReported ? video : null;
+}

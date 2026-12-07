@@ -109,6 +109,15 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  /**
+   * Fetch only the id of an order's customer, stored as a store-scoped hash, to build customer cohorts and LTV (AHM-187).
+   * Shopify gates the customer object behind the read_customers scope and protected customer data approval, so this
+   * stays off until the app has both.
+   */
+  SHOPIFY_ORDER_CUSTOMER_SYNC: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   SHOPIFY_ENHANCED_MATCHING_APPROVED: z
     .enum(['true', 'false'])
     .default('false')
