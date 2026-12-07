@@ -16,6 +16,7 @@ import {
 } from './cost.schema.js';
 import { costService } from './cost.service.js';
 import { inspectionInputSchema, orderIdParamsSchema, returnCostInputSchema } from './returns.schema.js';
+import { returnsService } from './returns.service.js';
 import {
   costKeyParamsSchema,
   expenseIdParamsSchema,
