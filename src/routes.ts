@@ -1,3 +1,4 @@
+import { setupStatusRouter } from './modules/setup-status/index.js';
 import { demoRouter } from './modules/demo/demo.routes.js';
 import { rejectDemoMutations } from './modules/demo/demo.middleware.js';
 import { advertisingReconciliationRouter } from './modules/advertising/reconciliation/advertising-reconciliation.routes.js';
@@ -67,6 +68,7 @@ router.use('/v1/pixel', pixelPublicRouter);
 router.use('/v1/integrations/shopify', shopifyRouter);
 router.use('/v1/stores/:storeId/demo', demoRouter);
 router.use('/v1/stores/:storeId/billing', billingRouter);
+router.use('/v1/stores/:storeId/setup', setupStatusRouter);
 router.use('/v1/stores/:storeId/integrations/shopify', shopifyStoreRouter);
 router.use('/v1/stores/:storeId/integrations', integrationRouter);
 router.use('/v1/stores/:storeId/analytics', analyticsRouter);
