@@ -392,10 +392,19 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       },
     });
 
+    // Fixed costs and one-off expenses (AHM-182) hold restrictive store FKs and must go with the store.
+    await prisma.fixedCost.create({
+      data: { storeId: store.id, costKey: randomUUID(), version: 1, name: 'Rent', category: 'OPERATIONS', amount: 100, currencyCode: 'USD', startMonth: '2026-01' },
+    });
+    await prisma.oneOffExpense.create({ data: { storeId: store.id, name: 'Shoot', category: 'MARKETING', amount: 50, currencyCode: 'USD', expenseDate: '2026-01-15' } });
+
+    expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
+
+    expect(await prisma.fixedCost.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.oneOffExpense.count({ where: { storeId: store.id } })).toBe(0);
     // Payment fee rows (AHM-181) hold restrictive store FKs and must go with the store.
     await prisma.paymentFeeRule.create({
       data: { storeId: store.id, gatewayKey: 'paymob', displayName: 'Paymob', version: 1, percent: 2, fixedAmount: 1, currencyCode: 'USD', effectiveFrom: now },
-    });
     await prisma.orderPaymentGateway.create({ data: { storeId: store.id, orderId: order.id, gatewayKey: 'paymob', gatewayName: 'Paymob' } });
     await prisma.paymentFeeActual.create({
       data: { storeId: store.id, orderId: order.id, sourceId: 'bt-1', feeAmount: 3, currencyCode: 'USD', occurredAt: now },
@@ -406,10 +415,6 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       data: { storeId: store.id, itemKey: randomUUID(), version: 1, name: 'Box', category: 'OTHER', basis: 'PER_ORDER', amount: 5, currencyCode: 'USD', effectiveFrom: now },
     const shippingSetting = await prisma.shippingCostSetting.create({
       data: { storeId: store.id, source: 'MERCHANT_RULE', defaultAmount: 40, currencyCode: 'USD', effectiveFrom: now, rates: { create: [{ regionKey: 'EG-C', amount: 30 }] } },
-    });
-
-    expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
-
     expect(await prisma.paymentFeeRule.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.orderPaymentGateway.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.paymentFeeActual.count({ where: { storeId: store.id } })).toBe(0);
