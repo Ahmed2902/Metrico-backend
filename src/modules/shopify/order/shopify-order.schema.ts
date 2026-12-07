@@ -143,6 +143,8 @@ export const shopifyOrderHeaderSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** Id only. z.object drops any other key, so a name, email or phone could not get through even if Shopify sent one. */
+  customer: z.object({ id: z.string().min(1).max(128) }).nullable().optional(),
   test: z.boolean(),
   currencyCode: z.string().min(1),
   presentmentCurrencyCode: z.string().min(1).nullable().optional(),

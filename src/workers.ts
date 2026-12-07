@@ -15,6 +15,12 @@ import { pixelService } from './modules/pixel/pixel.service.js';
 import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.service.js';
 import { fxService } from './modules/fx/fx.service.js';
+import { moneyFindingSource } from './modules/business-performance/index.js';
+import { customerFindingSource } from './modules/customers/index.js';
+import { deliveryHealthFindingSource } from './modules/delivery-health/index.js';
+import { storefrontFindingSource } from './modules/storefront/index.js';
+import { findingsService } from './modules/intelligence/index.js';
+import { inventoryFindingSource } from './modules/inventory/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
@@ -24,6 +30,14 @@ import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.se
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
 // durable signal; failed deliveries retain their explicit retry deadline. Reporting reconciliation
 // and retention maintenance are the only daily schedules.
+// Money findings read the Money in & out statement, which lives above the intelligence layer, so they plug in here.
+findingsService.registerSource(moneyFindingSource);
+findingsService.registerSource(customerFindingSource);
+findingsService.registerSource(deliveryHealthFindingSource);
+findingsService.registerSource(storefrontFindingSource);
+// Stock-risk and slow-moving findings from the forecast and valuation (AHM-201); also stores each day's forecast for the trend (AHM-199).
+findingsService.registerSource(inventoryFindingSource);
+
 const workers = new WorkSignals(
   {
     shopifySync: async () => (await shopifyService.processManualSyncQueue(2)).claimed > 0,
@@ -68,6 +82,8 @@ const workers = new WorkSignals(
       if (result.failed) throw new Error('Storefront rollup needs retry');
       return result.hasMore || result.storesRolled >= 10 || repaired >= 10;
     },
+    // Advisor findings: each store's next 03:00 store-local, or a debounced request after a sync.
+    findings: async () => (await findingsService.processDue(2)).claimed > 0,
     // Rates are global, so the earliest store-local 03:00 triggers the refresh (idempotent).
     fxRefresh: async () => {
       await fxService.refresh();
@@ -94,7 +110,7 @@ const workers = new WorkSignals(
       logger.debug('Completed daily retention maintenance');
     },
   },
-  ['billing', 'reconciliation', 'advertising', 'retention'],
+  ['billing', 'reconciliation', 'advertising', 'retention', 'findings'],
 );
 
 export function startWorkers(): void {

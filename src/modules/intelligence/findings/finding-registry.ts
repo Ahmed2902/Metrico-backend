@@ -1,0 +1,77 @@
+import type { RecommendationDraft } from '../intelligence.types.js';
+import { evidenceItems } from './evidence-items.js';
+import { findingId, subjectKey } from './finding-id.js';
+import type { Finding, FindingArea, FindingContext, FindingRuleDescriptor } from './finding.types.js';
+
+/**
+ * Each domain registers the rules it owns. The rule functions themselves are not touched: they still
+ * return a RecommendationDraft, and the registry turns that into a Finding.
+ */
+export class FindingRegistry {
+  private readonly exact = new Map<string, FindingRuleDescriptor>();
+  private readonly prefixes: FindingRuleDescriptor[] = [];
+
+  register(descriptors: readonly FindingRuleDescriptor[]): this {
+    for (const descriptor of descriptors) {
+      if (descriptor.ruleId.endsWith('*')) {
+        if (this.prefixes.some((p) => p.ruleId === descriptor.ruleId)) throw new Error(`Finding rule already registered: ${descriptor.ruleId}`);
+        this.prefixes.push(descriptor);
+        this.prefixes.sort((a, b) => b.ruleId.length - a.ruleId.length);
+      } else {
+        if (this.exact.has(descriptor.ruleId)) throw new Error(`Finding rule already registered: ${descriptor.ruleId}`);
+        this.exact.set(descriptor.ruleId, descriptor);
+      }
+    }
+    return this;
+  }
+
+  describe(ruleId: string): FindingRuleDescriptor | null {
+    const exact = this.exact.get(ruleId);
+    if (exact) return exact;
+    return this.prefixes.find((p) => ruleId.startsWith(p.ruleId.slice(0, -1))) ?? null;
+  }
+
+  list(): FindingRuleDescriptor[] {
+    return [...this.exact.values(), ...this.prefixes];
+  }
+
+  byArea(area: FindingArea): FindingRuleDescriptor[] {
+    return this.list().filter((d) => d.area === area);
+  }
+
+  /** Null when no domain registered the rule. The caller reports it instead of guessing an area. */
+  toFinding(draft: RecommendationDraft, context: FindingContext): Finding | null {
+    const descriptor = this.describe(draft.ruleId);
+    if (!descriptor) return null;
+    const currency = typeof draft.evidence?.currency === 'string' ? draft.evidence.currency : null;
+    const subjectId = draft.entityId ?? draft.externalEntityId;
+    const name = draft.entityName ?? (subjectId ? context.names?.get(`${draft.entityType}:${subjectId}`) ?? null : null);
+    const evaluatedAt = context.now.toISOString();
+    return {
+      id: findingId(context.storeId, draft),
+      area: descriptor.area,
+      ruleId: draft.ruleId,
+      ruleVersion: draft.ruleVersion,
+      category: draft.category,
+      severity: draft.severity,
+      subject: { type: draft.entityType, id: subjectId ?? (subjectKey(draft) || null), name },
+      title: draft.title,
+      why: draft.summary,
+      // No rule computes money at stake yet. It stays Unknown rather than being estimated or set to 0.
+      impact: { amount: null, currency, state: 'UNKNOWN', score: draft.impactScore },
+      confidence: { level: draft.evidenceQuality, score: draft.confidenceScore, limitations: draft.limitations.map((l) => ({ code: l.code, message: l.message })) },
+      evidence: evidenceItems(draft),
+      nextCheck: descriptor.nextCheck,
+      freshness: {
+        observationStart: draft.observationStart.toISOString(),
+        observationEnd: draft.observationEnd.toISOString(),
+        comparisonStart: draft.comparisonStart ? draft.comparisonStart.toISOString() : null,
+        comparisonEnd: draft.comparisonEnd ? draft.comparisonEnd.toISOString() : null,
+        evaluatedAt,
+      },
+      courierMode: context.courierMode,
+      firstSeenAt: evaluatedAt,
+      lastSeenAt: evaluatedAt,
+    };
+  }
+}

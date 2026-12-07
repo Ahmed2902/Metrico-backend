@@ -77,7 +77,7 @@ function entityKey(type: RecommendationDraft['entityType'], id: string) {
   return `${type}:${id}`;
 }
 
-async function loadEntityNames(
+export async function loadEntityNames(
   repository: RecommendationLifecycleRepository,
   storeId: string,
   recommendations: RankedRecommendation[],

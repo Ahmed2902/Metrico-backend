@@ -15,8 +15,10 @@ import type {
   GoogleAdsSyncStats,
 } from './google-ads.types.js';
 import {
+  GOOGLE_VIDEO_FIELDS,
   deterministicUuid,
   googleDate,
+  googleVideoMetrics,
   microsToDecimal,
   normalizeCustomerId,
   numberValue,
@@ -688,7 +690,7 @@ export class GoogleAdsService {
         },
         {
           level: 'CAMPAIGN' as const,
-          q: `SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost, metrics.all_conversions, metrics.all_conversions_value FROM campaign WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
+          q: `SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost, metrics.all_conversions, metrics.all_conversions_value, ${GOOGLE_VIDEO_FIELDS} FROM campaign WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
         },
         {
           level: 'GROUP' as const,
@@ -700,7 +702,7 @@ export class GoogleAdsService {
         },
         {
           level: 'AD' as const,
-          q: `SELECT campaign.id, ad_group.id, ad_group_ad.ad.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost FROM ad_group_ad WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
+          q: `SELECT campaign.id, ad_group.id, ad_group_ad.ad.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost, ${GOOGLE_VIDEO_FIELDS} FROM ad_group_ad WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
         },
       ];
       const windowStart = googleDate(chunk.from)!;
@@ -778,6 +780,7 @@ export class GoogleAdsService {
               allConversionsValue: metrics.allConversionsValue ?? null,
               attribution: 'GOOGLE_PROVIDER_REPORTED',
               primaryConversions: 'metrics.conversions',
+              ...(query.level === 'AD' || query.level === 'CAMPAIGN' ? { video: googleVideoMetrics(metrics) } : {}),
               reach: 'UNAVAILABLE_NON_ADDITIVE',
             },
             rawJson: row,
