@@ -15,6 +15,8 @@ Actual numbers where Shopify has them, clearly labelled estimates elsewhere, Unk
 4. **No rule** → `UNKNOWN` (`NO_RULE`). A rule of 0% and 0 is a real zero the merchant chose (for example cash on delivery).
 5. Rule currency differs from the order currency → Unknown (`CURRENCY_MISMATCH`). No conversion.
 
+6. **Cash on delivery (AHM-211).** For an order paid by a COD gateway (`cash_on_delivery_cod`, `cod`, ...), the courier's own COD collection fee on the order's delivery shipments is used when it reported one: source `COURIER` (`basis.courier` names it, for example Bosta), preferred over a merchant estimate because it is the real charge. Without a courier fee (no linked shipment, a fee not reported, an unknown or different currency) the merchant rule applies as before. Totals add `courier`.
+
 Totals: `total` is `null` while any order is Unknown; use `knownSubtotal` with the counts.
 
 ## Data quality items (in `GET /payment-fees/summary`)

@@ -80,8 +80,8 @@ describeDatabase('shipping cost source with a real database (AHM-180)', () => {
       if (hasCourier) {
         await service().setSetting(storeId, null, { source: 'COURIER', effectiveFrom: d('2026-03-08') });
         const later = await order(storeId, '2026-03-09', 60, 'EG-C');
-        // Courier fees arrive with project 08: until then the cost is Unknown, not the customer's charge.
-        expect(await service().orderShipping(storeId, later.id)).toMatchObject({ source: 'COURIER', cost: null, status: 'UNKNOWN' });
+        // No shipment linked yet, so the cost is Unknown, not the customer's charge.
+        expect(await service().orderShipping(storeId, later.id)).toMatchObject({ source: 'COURIER', cost: null, status: 'UNKNOWN', reason: 'NO_LINKED_SHIPMENT' });
         expect(await service().orderShipping(storeId, o.id)).toMatchObject({ source: 'MERCHANT_RULE', cost: 50 });
       }
     });

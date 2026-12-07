@@ -83,7 +83,7 @@ describe('shipping cost resolver (AHM-180)', () => {
   describe('courier', () => {
     it('is Unknown until courier fees exist: never zero and never the customer charge', () => {
       const r = resolveOrderShipping(order(), [setting({ source: 'COURIER', defaultAmount: null, currencyCode: null })]);
-      expect(r).toMatchObject({ source: 'COURIER', cost: null, profitLoss: null, status: 'UNKNOWN', reason: 'COURIER_FEES_NOT_AVAILABLE' });
+      expect(r).toMatchObject({ source: 'COURIER', cost: null, profitLoss: null, status: 'UNKNOWN', reason: 'NO_LINKED_SHIPMENT' });
     });
   });
 

@@ -7,9 +7,13 @@
  *   effective on the order date. Source ESTIMATED.
  * - A Shopify Payments order with no actual fee yet (the payouts scope is not approved, or not synced) falls back to a
  *   rule for `shopify_payments` if the merchant set one, flagged so Data quality can ask them to approve the scope.
+ * - Cash on delivery: the courier's own COD fee (source COURIER, label with the courier's name) when it reported one for
+ *   the order's delivery shipments (AHM-211). It is the real charge, so it beats a merchant estimate. Without it the rule
+ *   applies as before.
  * - No rule: Unknown, never zero. No currency conversion.
  */
 import { activeAt } from './cost-resolver.js';
+import { courierLabel, isCodGateway, type CourierFeeResult } from './courier-fee-resolver.js';
 
 export const SHOPIFY_PAYMENTS_KEY = 'shopify_payments';
 
@@ -21,7 +25,7 @@ export const gatewayKeyOf = (name: string): string =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-export type FeeSource = 'ACTUAL' | 'ESTIMATED' | 'UNKNOWN';
+export type FeeSource = 'ACTUAL' | 'ESTIMATED' | 'COURIER' | 'UNKNOWN';
 export type FeeUnknownReason = 'NO_RULE' | 'NO_AMOUNT' | 'CURRENCY_MISMATCH' | 'NO_GATEWAY_DATA';
 
 export interface FeeRuleRow {
@@ -54,6 +58,8 @@ export interface PaymentFeeOrderInput {
   chargedTotal: number | null;
   gateways: GatewayInput[];
   actualFees: ActualFeeRow[];
+  /** The courier's cash-on-delivery fee for the order (AHM-211). Read only for orders paid by a COD gateway. */
+  courierCodFee?: CourierFeeResult | null;
 }
 
 export interface FeeLine {
@@ -64,7 +70,7 @@ export interface FeeLine {
   currencyCode: string;
   reason: FeeUnknownReason | null;
   /** ACTUAL: how many Shopify records the amount sums. ESTIMATED: the rule version used. */
-  basis: { actualRecords?: number; ruleVersion?: number; percent?: number; fixedAmount?: number; base?: number };
+  basis: { actualRecords?: number; ruleVersion?: number; percent?: number; fixedAmount?: number; base?: number; courier?: string; courierShipments?: number };
   /** True when Shopify Payments had no actual fee and a rule stood in. */
   fallbackFromActual: boolean;
 }
@@ -130,6 +136,20 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
       continue;
     }
 
+    if (order.courierCodFee?.status === 'KNOWN' && order.courierCodFee.amount !== null && isCodGateway(g.gatewayKey)) {
+      lines.push({
+        gatewayKey: g.gatewayKey,
+        gatewayName: g.gatewayName,
+        source: 'COURIER',
+        amount: order.courierCodFee.amount,
+        currencyCode: order.currencyCode,
+        reason: null,
+        basis: { courier: courierLabel(order.courierCodFee.provider), courierShipments: order.courierCodFee.shipments },
+        fallbackFromActual: false,
+      });
+      continue;
+    }
+
     const fallback = g.gatewayKey === SHOPIFY_PAYMENTS_KEY;
     const rule = ruleAt(rules, g.gatewayKey, order.createdAt);
     if (!rule) {
@@ -168,6 +188,7 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
 export function summarisePaymentFees(orders: ResolvedPaymentFees[]) {
   let actual = 0;
   let estimated = 0;
+  let courier = 0;
   let knownOrders = 0;
   let fallbackOrders = 0;
   const unknownByGateway = new Map<string, { gatewayKey: string; gatewayName: string; orders: number; reason: FeeUnknownReason }>();
@@ -178,6 +199,7 @@ export function summarisePaymentFees(orders: ResolvedPaymentFees[]) {
     for (const line of order.lines) {
       if (line.source === 'ACTUAL') actual += line.amount ?? 0;
       else if (line.source === 'ESTIMATED') estimated += line.amount ?? 0;
+      else if (line.source === 'COURIER') courier += line.amount ?? 0;
       else if (line.reason === 'NO_GATEWAY_DATA') noGatewayData += 1;
       else {
         const key = `${line.gatewayKey}|${line.reason}`;
@@ -195,9 +217,11 @@ export function summarisePaymentFees(orders: ResolvedPaymentFees[]) {
     unknownOrders: orders.length - knownOrders,
     actual: round(actual),
     estimated: round(estimated),
-    knownSubtotal: round(actual + estimated),
+    /** COD fees the courier reported (real charges, like Actual, but from the courier). */
+    courier: round(courier),
+    knownSubtotal: round(actual + estimated + courier),
     /** Null when any order's fee is unknown: the total would understate. Use knownSubtotal with the counts. */
-    total: knownOrders === orders.length ? round(actual + estimated) : null,
+    total: knownOrders === orders.length ? round(actual + estimated + courier) : null,
     fallbackOrders,
     noGatewayData,
     unknownByGateway: [...unknownByGateway.values()].sort((a, b) => b.orders - a.orders),
