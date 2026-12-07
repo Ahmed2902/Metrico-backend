@@ -207,6 +207,9 @@ model Store {
   inventoryReviewedAt          DateTime?
   inventoryRestockLeadTimeDays Int                          @default(14)
   inventoryLowStockThreshold   Int                          @default(5)
+  inventorySafetyBufferDays    Int                          @default(7)
+  inventoryDefaultSupplier     String?
+  inventorySlowMovingDays      Int                          @default(90)
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
 
@@ -219,12 +222,21 @@ model Store {
   courierShipments                CourierShipment[]
   cogsOverrides                   CogsOverride[]
   costItems                       CostItem[]
+  returnInspections               ReturnInspection[]
+  returnLossCosts                 ReturnLossCost[]
   shippingCostSettings            ShippingCostSetting[]
   orderRegions                    OrderRegion[]
   paymentFeeRules                 PaymentFeeRule[]
   orderPaymentGateways            OrderPaymentGateway[]
   paymentFeesActual               PaymentFeeActual[]
+  fixedCosts                      FixedCost[]
+  oneOffExpenses                  OneOffExpense[]
   courierShipmentEvents           CourierShipmentEvent[]
+  businessBrainSections           BusinessBrainSection[]
+  businessBrainHistory            BusinessBrainHistory[]
+  inventoryPlanningOverrides      InventoryPlanningOverride[]
+  inventoryPlanningHistory        InventoryPlanningHistory[]
+  inventoryForecastSnapshots      InventoryForecastSnapshot[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]
@@ -248,6 +260,7 @@ model Store {
   storefrontEvents                StorefrontEvent[]
   storefrontConsentWithdrawals    StorefrontConsentWithdrawal[]
   storefrontSessionRepairs        StorefrontSessionRepair[]
+  orderAttributionEvidence        OrderAttributionEvidence[]
   storefrontSessions              StorefrontSession[]
   storefrontBehaviorDaily         StorefrontBehaviorDaily[]
   storefrontBehaviorRollup        StorefrontBehaviorRollupState?
@@ -259,5 +272,7 @@ model Store {
   reportSnapshots                 ReportSnapshot[]
   reportPublicLinks               ReportPublicLink[]
   savedViews                      SavedView[]
+  findings                        Finding[]
+  findingGeneration               FindingGeneration?
 }
 

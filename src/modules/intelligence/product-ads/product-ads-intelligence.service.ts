@@ -10,6 +10,7 @@ import {
   unifiedProductAdsService,
   type UnifiedProductAdsService,
 } from './product-ads.service.js';
+import { reconcileSpend } from './product-ads.reconciliation.js';
 
 function sanitizeSummaryForUnknownCurrency<T extends {
   current: Record<string, unknown>;
@@ -23,6 +24,7 @@ function sanitizeSummaryForUnknownCurrency<T extends {
     compatiblePaidSpend: null,
     unmappedSpend: null,
     mappingCoverage: null,
+    reconciliation: reconcileSpend({ totalSpend: null, exactSpend: 0, sharedSpend: 0, ambiguousSpend: 0 }),
     unknownCurrencyAccountIds,
   });
   return {
