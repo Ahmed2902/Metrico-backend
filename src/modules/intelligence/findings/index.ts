@@ -4,3 +4,7 @@ export { findingId } from './finding-id.js';
 export { findingsService, FindingsService } from './findings.service.js';
 export { FINDING_AREAS } from './finding.types.js';
 export type { CourierMode, EvidenceItem, EvidenceUnit, Finding, FindingArea, FindingConfidence, FindingContext, FindingImpact, FindingRuleDescriptor, FindingSubject, ValueState } from './finding.types.js';
+export { findingStatusService, FindingStatusService } from './finding-status.service.js';
+export { effectiveStatus, statusChangeSchema, EFFECTIVE_STATUSES, DISMISS_REASONS } from './finding-status.js';
+export type { EffectiveStatus, UserStatus, DismissReason, StatusChange } from './finding-status.js';
+export type { StoredFinding, StatusEvent } from './findings.repository.js';

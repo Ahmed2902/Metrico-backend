@@ -79,4 +79,6 @@ export interface FindingRuleDescriptor {
   /** What the rule does, one line, for the registry listing and docs. */
   description: string;
   nextCheck: string;
+  /** A courier-only rule. It never runs, and its findings are hidden, for a store without a courier. */
+  requiresCourier?: boolean;
 }

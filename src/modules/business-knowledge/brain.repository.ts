@@ -24,7 +24,7 @@ export class BrainConflictError extends Error {
 
 export class BrainRepository {
   storeInfo(storeId: string) {
-    return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true } });
+    return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
   }
 
   async list(storeId: string): Promise<SectionRow[]> {

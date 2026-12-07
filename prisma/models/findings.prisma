@@ -14,6 +14,22 @@ enum FindingStatus {
   CLEARED
 }
 
+/// What a person did with a finding. Resolved is not stored: it is derived when the finding clears by itself.
+enum FindingUserStatus {
+  NEW
+  SEEN
+  DONE
+  DISMISSED
+  SNOOZED
+}
+
+enum FindingDismissReason {
+  NOT_RELEVANT
+  ALREADY_HANDLED
+  DISAGREE
+  OTHER
+}
+
 model Finding {
   id          String        @id @default(uuid()) @db.Uuid
   storeId     String        @db.Uuid
@@ -30,10 +46,18 @@ model Finding {
   firstSeenAt DateTime
   lastSeenAt  DateTime
   clearedAt   DateTime?
+  userStatus  FindingUserStatus @default(NEW)
+  dismissReason FindingDismissReason?
+  statusNote  String?       @db.VarChar(300)
+  snoozedUntil DateTime?
+  statusChangedAt DateTime?
+  /// Null when the system changed it (for example a done finding that came back).
+  statusChangedByUserId String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store  Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  events FindingStatusEvent[]
 
   @@unique([storeId, key])
   @@index([storeId, status, area])
@@ -56,6 +80,9 @@ model FindingGeneration {
   lastSucceededAt     DateTime?
   lastFindingCount    Int       @default(0)
   lastUnregisteredRules Json @default("[]")
+  /// The merchant closed the "connect a courier" prompt for good.
+  courierPromptDismissedAt DateTime?
+  courierPromptDismissedByUserId String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -63,4 +90,23 @@ model FindingGeneration {
 
   @@index([nextDailyAt])
   @@index([requestedAt])
+}
+
+/// Every status change: who, when, from and to. Kept as long as the finding exists.
+model FindingStatusEvent {
+  id           String                @id @default(uuid()) @db.Uuid
+  storeId      String                @db.Uuid
+  findingId    String                @db.Uuid
+  fromStatus   FindingUserStatus
+  toStatus     FindingUserStatus
+  reason       FindingDismissReason?
+  note         String?               @db.VarChar(300)
+  snoozedUntil DateTime?
+  /// Null for a change made by the system.
+  actorUserId  String?
+  createdAt    DateTime              @default(now())
+
+  finding Finding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, findingId, createdAt])
 }

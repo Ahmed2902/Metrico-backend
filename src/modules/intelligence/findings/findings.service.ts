@@ -36,6 +36,8 @@ export class FindingsService {
     const unregistered = new Set<string>();
     // Drafts arrive highest priority first, so when two collide on one id the more important one wins.
     for (const draft of drafts) {
+      // Courier-only rules do not run without a courier.
+      if (courierMode === 'none' && this.registry.describe(draft.ruleId)?.requiresCourier) continue;
       const finding = this.registry.toFinding(draft, { storeId, now, courierMode, names });
       if (!finding) unregistered.add(draft.ruleId);
       else if (!findings.has(finding.id)) findings.set(finding.id, finding);
@@ -48,6 +50,14 @@ export class FindingsService {
     if (unregisteredRules.length > 0) logger.warn({ storeId, unregisteredRules }, 'Advisor rules produced results with no Finding registration');
     const counts = await this.repository.sync(storeId, findings, now);
     return { ...counts, total: findings.length, unregisteredRules };
+  }
+
+  courierMode(storeId: string) {
+    return this.repository.courierMode(storeId);
+  }
+
+  get(storeId: string, findingId: string) {
+    return this.repository.get(storeId, findingId);
   }
 
   list(storeId: string, filter: { area?: FindingArea; status?: 'ACTIVE' | 'CLEARED' | 'ALL' } = {}) {

@@ -3,9 +3,36 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { nextDailySyncInstant } from '../../../lib/store-dates.js';
 import { prisma } from '../../../lib/prisma.js';
+import type { DismissReason, UserStatus } from './finding-status.js';
 import type { CourierMode, Finding, FindingArea } from './finding.types.js';
 
-export type StoredFinding = Finding & { status: 'ACTIVE' | 'CLEARED'; clearedAt: string | null };
+export type StoredFinding = Finding & {
+  status: 'ACTIVE' | 'CLEARED';
+  clearedAt: string | null;
+  userStatus: UserStatus;
+  dismissReason: DismissReason | null;
+  statusNote: string | null;
+  snoozedUntil: string | null;
+  statusChangedAt: string | null;
+  statusChangedByUserId: string | null;
+};
+export type StatusEvent = { id: string; fromStatus: UserStatus; toStatus: UserStatus; reason: DismissReason | null; note: string | null; snoozedUntil: string | null; actorUserId: string | null; createdAt: string };
+
+function toStored(row: Prisma.FindingGetPayload<object>): StoredFinding {
+  return {
+    ...(row.payload as unknown as Finding),
+    firstSeenAt: row.firstSeenAt.toISOString(),
+    lastSeenAt: row.lastSeenAt.toISOString(),
+    status: row.status,
+    clearedAt: row.clearedAt ? row.clearedAt.toISOString() : null,
+    userStatus: row.userStatus,
+    dismissReason: row.dismissReason,
+    statusNote: row.statusNote,
+    snoozedUntil: row.snoozedUntil ? row.snoozedUntil.toISOString() : null,
+    statusChangedAt: row.statusChangedAt ? row.statusChangedAt.toISOString() : null,
+    statusChangedByUserId: row.statusChangedByUserId,
+  };
+}
 
 const asInput = (value: unknown) => value as Prisma.InputJsonValue;
 
@@ -22,15 +49,19 @@ export class FindingsRepository {
   async sync(storeId: string, findings: Finding[], now: Date): Promise<{ created: number; updated: number; cleared: number }> {
     return prisma.$transaction(async (tx) => {
       const keys = findings.map((f) => f.id);
-      const existing = new Map((await tx.finding.findMany({ where: { storeId, key: { in: keys } }, select: { key: true, firstSeenAt: true } })).map((r) => [r.key, r.firstSeenAt]));
+      const existing = new Map((await tx.finding.findMany({ where: { storeId, key: { in: keys } }, select: { id: true, key: true, firstSeenAt: true, status: true, userStatus: true } })).map((r) => [r.key, r]));
       let created = 0;
       let updated = 0;
       for (const finding of findings) {
-        const firstSeenAt = existing.get(finding.id) ?? now;
+        const previous = existing.get(finding.id);
+        const firstSeenAt = previous?.firstSeenAt ?? now;
         const payload = { ...finding, firstSeenAt: firstSeenAt.toISOString(), lastSeenAt: now.toISOString() };
         const row = { ruleId: finding.ruleId, area: finding.area as FindingArea, subjectType: finding.subject.type, subjectId: finding.subject.id ?? '', payload: asInput(payload), lastSeenAt: now, status: 'ACTIVE' as const, clearedAt: null };
-        if (existing.has(finding.id)) {
-          await tx.finding.update({ where: { storeId_key: { storeId, key: finding.id } }, data: row });
+        if (previous) {
+          // A done finding that comes back is a new problem again. A dismissed or snoozed one stays as the person left it.
+          const reopen = previous.status === 'CLEARED' && previous.userStatus === 'DONE';
+          await tx.finding.update({ where: { storeId_key: { storeId, key: finding.id } }, data: { ...row, ...(reopen ? { userStatus: 'NEW' as const, statusChangedAt: now, statusChangedByUserId: null, statusNote: null } : {}) } });
+          if (reopen) await tx.findingStatusEvent.create({ data: { storeId, findingId: previous.id, fromStatus: 'DONE', toStatus: 'NEW', actorUserId: null, note: 'The condition came back.', createdAt: now } });
           updated++;
         } else {
           await tx.finding.create({ data: { storeId, key: finding.id, firstSeenAt: now, ...row } });
@@ -48,7 +79,41 @@ export class FindingsRepository {
       where: { storeId, ...(filter.area ? { area: filter.area } : {}), ...(status === 'ALL' ? {} : { status }) },
       orderBy: [{ lastSeenAt: 'desc' }, { key: 'asc' }],
     });
-    return rows.map((row) => ({ ...(row.payload as unknown as Finding), firstSeenAt: row.firstSeenAt.toISOString(), lastSeenAt: row.lastSeenAt.toISOString(), status: row.status, clearedAt: row.clearedAt ? row.clearedAt.toISOString() : null }));
+    return rows.map(toStored);
+  }
+
+  async get(storeId: string, key: string): Promise<StoredFinding | null> {
+    const row = await prisma.finding.findUnique({ where: { storeId_key: { storeId, key } } });
+    return row ? toStored(row) : null;
+  }
+
+  async events(storeId: string, key: string, limit = 50): Promise<StatusEvent[]> {
+    const finding = await prisma.finding.findUnique({ where: { storeId_key: { storeId, key } }, select: { id: true } });
+    if (!finding) return [];
+    const rows = await prisma.findingStatusEvent.findMany({ where: { storeId, findingId: finding.id }, orderBy: { createdAt: 'desc' }, take: limit });
+    return rows.map((r) => ({ id: r.id, fromStatus: r.fromStatus, toStatus: r.toStatus, reason: r.reason, note: r.note, snoozedUntil: r.snoozedUntil ? r.snoozedUntil.toISOString() : null, actorUserId: r.actorUserId, createdAt: r.createdAt.toISOString() }));
+  }
+
+  /** Sets the status and writes the audit row in one transaction. Returns null when the finding is not in this store. */
+  async setStatus(storeId: string, key: string, change: { status: UserStatus; reason?: DismissReason; note?: string; snoozedUntil?: Date }, actorUserId: string | null, now: Date): Promise<{ before: UserStatus; after: StoredFinding } | null> {
+    return prisma.$transaction(async (tx) => {
+      const current = await tx.finding.findUnique({ where: { storeId_key: { storeId, key } } });
+      if (!current) return null;
+      const updated = await tx.finding.update({
+        where: { id: current.id },
+        data: { userStatus: change.status, dismissReason: change.status === 'DISMISSED' ? (change.reason ?? null) : null, statusNote: change.note ?? null, snoozedUntil: change.status === 'SNOOZED' ? (change.snoozedUntil ?? null) : null, statusChangedAt: now, statusChangedByUserId: actorUserId },
+      });
+      await tx.findingStatusEvent.create({ data: { storeId, findingId: current.id, fromStatus: current.userStatus, toStatus: change.status, reason: change.status === 'DISMISSED' ? (change.reason ?? null) : null, note: change.note ?? null, snoozedUntil: change.status === 'SNOOZED' ? (change.snoozedUntil ?? null) : null, actorUserId, createdAt: now } });
+      return { before: current.userStatus, after: toStored(updated) };
+    });
+  }
+
+  async courierPromptDismissed(storeId: string): Promise<boolean> {
+    return Boolean((await prisma.findingGeneration.findUnique({ where: { storeId }, select: { courierPromptDismissedAt: true } }))?.courierPromptDismissedAt);
+  }
+
+  async dismissCourierPrompt(storeId: string, userId: string | null, now: Date): Promise<void> {
+    await prisma.findingGeneration.upsert({ where: { storeId }, create: { storeId, courierPromptDismissedAt: now, courierPromptDismissedByUserId: userId }, update: { courierPromptDismissedAt: now, courierPromptDismissedByUserId: userId } });
   }
 
   /**
