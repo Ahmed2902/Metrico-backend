@@ -78,6 +78,9 @@ export class ShopifyPrivacyPurgeRepository {
           },
         });
 
+        // The audit history and the team's invitations belong to the store and go with it (append-only otherwise).
+        await tx.auditEntry.deleteMany({ where: { storeId } });
+        await tx.storeInvitation.deleteMany({ where: { storeId } });
         await tx.shopifyDataRequest.deleteMany({ where: { storeId } });
         // Advisor findings and their schedule hold store-derived evidence. They cascade with the store; deleted here explicitly for clarity.
         await tx.finding.deleteMany({ where: { storeId } });

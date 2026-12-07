@@ -12,7 +12,7 @@ import {
 import { CAPABILITIES_DOC_PATH, renderCapabilitiesDoc } from '../../../src/modules/stores/capabilities-doc.js';
 import { STORE_ROLES } from '../../../src/types/auth.js';
 
-const ADMIN_CAPABILITIES = ['viewStore', 'viewMoney', 'exportData', 'createReports', 'shareReports', 'shareViews', 'manageSharedViews', 'editCosts', 'editSettings', 'manageConnections', 'manageBilling', 'manageTeam', 'manageAiConnections', 'manageFeatureFlags'];
+const ADMIN_CAPABILITIES = ['viewStore', 'viewMoney', 'exportData', 'createReports', 'shareReports', 'shareViews', 'manageSharedViews', 'editCosts', 'editSettings', 'manageConnections', 'manageBilling', 'manageTeam', 'viewAudit', 'manageAiConnections', 'manageFeatureFlags'];
 /** Only the Owner makes or removes Admins and chooses who keeps a seat after a downgrade. */
 const ALL = [...ADMIN_CAPABILITIES, 'manageAdmins', 'manageSeats'];
 /** What each role may do. Written out in full on purpose: a change to the matrix must be a change here too. */

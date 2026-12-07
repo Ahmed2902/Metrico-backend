@@ -22,6 +22,7 @@ beforeEach(() => mocks.requireActive.mockResolvedValue({ accessActive: true, ent
 
 /** One real route for each capability that guards routes. A role without the capability must be refused before any handler runs. */
 const ROUTES: Array<[Capability, 'get' | 'post' | 'put' | 'patch' | 'delete', string]> = [
+  ['viewAudit', 'get', `/v1/stores/${store}/audit`],
   ['manageFeatureFlags', 'put', `/v1/stores/${store}/feature-flags/some-flag`],
   ['manageConnections', 'post', `/v1/stores/${store}/integrations/bosta/connect`],
   ['manageConnections', 'post', `/v1/stores/${store}/integrations/shopify/sync`],
