@@ -179,6 +179,8 @@ export class ShopifyPrivacyPurgeRepository {
 
         // Report snapshots are immutable; only a privacy purge may delete them (see the ReportSnapshot trigger).
         await tx.$executeRaw`SELECT set_config('metrico.privacy_purge', 'on', true)`;
+        // Public links and their access logs go first, so no link outlives the snapshot it points at.
+        await tx.reportPublicLink.deleteMany({ where: { storeId } });
         await tx.reportSnapshot.deleteMany({ where: { storeId } });
 
         await tx.restock.deleteMany({ where: { storeId } });

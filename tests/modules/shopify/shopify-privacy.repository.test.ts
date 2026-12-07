@@ -434,10 +434,15 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     const report = { storeId: store.id, type: 'MONEY_SUMMARY', periodFrom: new Date('2026-03-02'), periodTo: new Date('2026-03-08'), timezone: 'UTC', completeness: 'COMPLETE' as const, missing: [], sources: [], content: {}, courierMode: 'none', versions: {}, contractVersion: 1 };
     const firstReport = await prisma.reportSnapshot.create({ data: { ...report, version: 1 } });
     await prisma.reportSnapshot.create({ data: { ...report, version: 2, supersedesId: firstReport.id, correctionReason: 'fix' } });
+    // A public link and its access log (AHM-218) must not outlive the snapshot they point at.
+    const publicLink = await prisma.reportPublicLink.create({ data: { storeId: store.id, reportId: firstReport.id, tokenHash: `h-${firstReport.id}` } });
+    await prisma.reportLinkAccess.create({ data: { linkId: publicLink.id, event: 'VIEWED', country: 'EG' } });
 
     expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
 
     expect(await prisma.reportSnapshot.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.reportPublicLink.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.reportLinkAccess.count({ where: { linkId: publicLink.id } })).toBe(0);
     expect(await prisma.paymentFeeRule.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.orderPaymentGateway.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.paymentFeeActual.count({ where: { storeId: store.id } })).toBe(0);

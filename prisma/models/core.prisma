@@ -270,6 +270,7 @@ model Store {
   storefrontAttributionRollup     StorefrontAttributionRollupState?
   recommendationLifecycles        RecommendationLifecycle[]
   reportSnapshots                 ReportSnapshot[]
+  reportPublicLinks               ReportPublicLink[]
   savedViews                      SavedView[]
   findings                        Finding[]
   findingGeneration               FindingGeneration?

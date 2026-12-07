@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { app } from '../../../src/app.js';
 import { AppError } from '../../../src/errors/app-error.js';
 import { bostaWebhookService } from '../../../src/modules/bosta/index.js';
+import { reportLinkService } from '../../../src/modules/report-links/index.js';
 
 const storeId = 'e3a4529d-c72f-42c0-af41-e758cdda0ffd';
 
@@ -25,6 +26,10 @@ describe('Bosta routes are mounted', () => {
     ['get', `/v1/stores/${storeId}/exports/orders`],
     ['get', `/v1/stores/${storeId}/exports/products?format=xlsx`],
     ['get', `/v1/stores/${storeId}/exports/reports/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
+    ['get', `/v1/stores/${storeId}/report-links`],
+    ['post', `/v1/stores/${storeId}/report-links`],
+    ['post', `/v1/stores/${storeId}/report-links/e3a4529d-c72f-42c0-af41-e758cdda0ffd/revoke`],
+    ['get', `/v1/stores/${storeId}/report-links/e3a4529d-c72f-42c0-af41-e758cdda0ffd/access`],
     ['get', `/v1/stores/${storeId}/saved-views`],
     ['post', `/v1/stores/${storeId}/saved-views`],
     ['get', `/v1/stores/${storeId}/saved-views/e3a4529d-c72f-42c0-af41-e758cdda0ffd`],
@@ -56,6 +61,19 @@ describe('Bosta routes are mounted', () => {
       secret: 'the-secret',
       body: { _id: 'a', state: 45, timeStamp: 1 },
     });
+  });
+
+  it('the public report link needs no session, hides every reason for a 404, and is never cached or indexed', async () => {
+    vi.spyOn(reportLinkService, 'publicRead').mockRejectedValue(new AppError('This link is not available', 404, 'REPORT_LINK_NOT_FOUND'));
+    const missing = await request(app).get('/v1/public/reports/' + 'a'.repeat(43)).set('cf-ipcountry', 'EG');
+    expect(missing.status).toBe(404);
+    expect(reportLinkService.publicRead).toHaveBeenCalledWith('a'.repeat(43), 'EG');
+    vi.spyOn(reportLinkService, 'publicRead').mockResolvedValue({ report: { title: 'x' } } as never);
+    const ok = await request(app).get('/v1/public/reports/' + 'b'.repeat(43));
+    expect(ok.status).toBe(200);
+    expect(ok.headers['cache-control']).toBe('private, no-store');
+    expect(ok.headers['x-robots-tag']).toContain('noindex');
+    expect(ok.headers['referrer-policy']).toBe('no-referrer');
   });
 
   it('maps a rejected webhook to its status code', async () => {
