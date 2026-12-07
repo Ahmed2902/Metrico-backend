@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { BusinessPerformanceRepository } from '../../../src/modules/business-performance/business-performance.repository.js';
 import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
+import { CustomersMcpToolExecutor } from '../../../src/modules/mcp/tools/customers-mcp-tools.js';
 import { CustomersService, customersQuerySchema } from '../../../src/modules/customers/customers.service.js';
 import { CostService } from '../../../src/modules/costs/cost.service.js';
 import { OperatingCostService } from '../../../src/modules/costs/operating-cost.service.js';
@@ -116,7 +117,8 @@ describeDatabase('Customers with a real database (AHM-187)', () => {
     expect(text).not.toMatch(/key-[abcz]/);
     expect(text).not.toMatch(/customerKey/);
     expect(text).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i);
-    expect(text).not.toMatch(/\+?\d{9,}/);
+    // Product ids (UUIDs) are legitimate group keys and a random one can hold nine digits in a row, so look for phone-like numbers outside them.
+    expect(text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')).not.toMatch(/\+?\d{9,}/);
   });
 
   it('drops a customer from every aggregate after a Shopify customers/redact', async () => {
@@ -165,5 +167,18 @@ describeDatabase('Customers with a real database (AHM-187)', () => {
     // A guest order is recorded as no customer.
     await repo.upsertOrderWithLineItems(s.storeId, imported(null));
     expect((await prisma.order.findUniqueOrThrow({ where: { id: saved!.id } })).customerKey).toBeNull();
+  });
+
+  it('returns identical numbers through the REST read and the MCP tool', async () => {
+    const s = await setup();
+    const svc = service();
+    const rest = await svc.read(s.storeId, query());
+    const mcp = new CustomersMcpToolExecutor(svc);
+    const overview = (await mcp.call(s.storeId, 'stride_get_customers', { from: '2026-03-01', to: '2026-03-20' })) as any;
+    expect(overview.period).toEqual(rest.period);
+    expect(overview.previous).toEqual(rest.previous);
+    expect(overview.identity).toEqual(rest.identity);
+    expect(((await mcp.call(s.storeId, 'stride_get_customers', { from: '2026-03-01', to: '2026-03-20', view: 'cohorts' })) as any).cohorts).toEqual(rest.cohorts);
+    expect(((await mcp.call(s.storeId, 'stride_get_customers', { from: '2026-03-01', to: '2026-03-20', view: 'breakdown', breakdown: 'channel' })) as any).groups).toEqual(rest.breakdowns.channel);
   });
 });

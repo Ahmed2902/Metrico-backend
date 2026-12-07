@@ -1,5 +1,6 @@
 import { BRAIN_MCP_TOOLS, brainMcpToolExecutor } from './brain-mcp-tools.js';
 import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tools.js';
+import { CUSTOMERS_MCP_TOOLS, customersMcpToolExecutor } from './customers-mcp-tools.js';
 import { MONEY_MCP_TOOLS, moneyMcpToolExecutor } from './money-mcp-tools.js';
 import { z } from 'zod';
 import { AppError } from '../../../errors/app-error.js';
@@ -98,6 +99,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   ...COMMERCE_MCP_TOOLS,
   ...BRAIN_MCP_TOOLS,
   ...MONEY_MCP_TOOLS,
+  ...CUSTOMERS_MCP_TOOLS,
   {
     name: 'stride_get_context',
     title: 'Get Metrico business context',
@@ -153,7 +155,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'stride_get_commerce',
     title: 'Read Shopify commerce intelligence',
     description:
-      'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` and `inventory` expose their analytical read models. Shopify remains the commerce source of truth.',
+      'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` returns the same overview as `stride_get_customers` (new vs returning, repeat rate); use that tool for cohorts and breakdowns. `inventory` exposes its analytical read model. Shopify remains the commerce source of truth.',
     inputSchema: schema(
       {
         surface: {
@@ -386,6 +388,7 @@ export class McpToolExecutor {
       return commerceMcpToolExecutor.call(storeId, name, rawArguments);
     if (BRAIN_MCP_TOOLS.some((tool) => tool.name === name)) return brainMcpToolExecutor.call(storeId, name, rawArguments);
     if (moneyMcpToolExecutor.has(name)) return moneyMcpToolExecutor.call(storeId, name, rawArguments);
+    if (customersMcpToolExecutor.has(name)) return customersMcpToolExecutor.call(storeId, name, rawArguments);
     const args = rawArguments ?? {};
     switch (name) {
       case 'stride_get_context':
@@ -480,7 +483,8 @@ export class McpToolExecutor {
             input,
           );
         }
-        if (input.surface === 'customers') return this.reads.customers(storeId, input.days);
+        // The same read as stride_get_customers and the Customers screen, so the numbers are identical.
+        if (input.surface === 'customers') return customersMcpToolExecutor.call(storeId, 'stride_get_customers', { view: 'overview', days: input.days });
         return this.reads.inventory(storeId, input);
       }
       case 'stride_get_paid_media': {
