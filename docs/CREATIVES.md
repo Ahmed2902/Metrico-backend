@@ -62,7 +62,7 @@ Every item carries: delivery, click rate, **video** (hook, hold, 25/50/75/95/100
 |---|---|---|
 | Meta | 3-second plays ÷ impressions | ThruPlays ÷ 3-second plays |
 | TikTok | 2-second views ÷ impressions | 6-second views ÷ 2-second views |
-| Google Ads | Unknown (video fields are not read yet) | Unknown |
+| Google Ads (Beta) | Unknown (Google has no 3-second view count) | Unknown |
 
 The `definitions` on each item state this in words so the UI never has to hard-code it.
 
@@ -71,3 +71,5 @@ The `definitions` on each item state this in words so the UI never has to hard-c
 Each ad is compared with the **account's own median** for the same platform and media type, never an outside benchmark. Flags (`WEAK_HOOK`, watched but not clicking, clicks not reaching the cart, strong across the funnel) carry the numbers behind them. The diagnosis state is `READY`, `NEEDS_PEERS` (fewer than 3 comparable ads) or `INSUFFICIENT_SAMPLE` (under 1,000 impressions, 100 video plays, or 100 clicks for landing-page rates). Thresholds are exported as `ANALYSIS_THRESHOLDS`.
 
 Missing numbers are `null`, never 0. Results are labelled platform-reported and are not mixed with Shopify numbers. Observed behaviour, not a cause.
+
+Google Ads video (AHM-243) is read for ads and campaigns that run video: `plays` is Google's video views (30 seconds, or the whole video if shorter, or an interaction), `viewRate` is views ÷ impressions, and `retention` / `completionRate` are the share of **impressions** that reached 25, 50, 75 and 100 percent (`retentionBase: "IMPRESSIONS"`; Meta and TikTok use `"PLAYS"`). The drop from impressions to the first quarter is not called a drop-off. A row that returns all zeros is treated as no video, never as a measurement.

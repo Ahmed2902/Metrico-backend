@@ -36,7 +36,16 @@ export const adsEntityQuerySchema = z.object({
 });
 export type AdsEntityQuery = z.infer<typeof adsEntityQuerySchema>;
 
+export const adsTrendQuerySchema = z
+  .object({ from: date.optional(), to: date.optional(), days: z.coerce.number().int().min(1).max(365).default(30), provider: z.enum(['ALL', 'META', 'TIKTOK', 'GOOGLE_ADS']).default('ALL') })
+  .refine((value) => Boolean(value.from) === Boolean(value.to), { message: 'from and to must be provided together' });
+export type AdsTrendQuery = z.infer<typeof adsTrendQuerySchema>;
+
 export const ADS_CONTRACT_VERSION = '1';
+/** What no connected platform gives Metrico by day, said once so a screen never invents a split. */
+const TREND_UNAVAILABLE = {
+  device: { state: 'UNKNOWN' as const, reason: 'Delivery by device is not collected from any ad platform yet, so it is never split by guess.' },
+};
 const STALE_SYNC_HOURS = 48;
 /** A region's delivery rate is shown as a rate only with at least this many finished shipments behind it. */
 export const MIN_DELIVERY_SAMPLE = 10;
@@ -44,9 +53,31 @@ const REGION_BY_KEY = new Map(EGYPT_GOVERNORATES.map((g) => [`EG-${g.code}`, g])
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
 const rate = (part: number, whole: number) => (whole > 0 ? round(part / whole) : null);
 
+interface Totals { spend: number; impressions: number; clicks: number; conversions: number | null; conversionValue: number | null }
+const figures = (r: Totals) => ({
+  spend: round(r.spend, 2),
+  impressions: r.impressions,
+  clicks: r.clicks,
+  ctr: rate(r.clicks, r.impressions),
+  cpc: r.clicks > 0 ? round(r.spend / r.clicks, 2) : null,
+  cpm: r.impressions > 0 ? round((r.spend / r.impressions) * 1000, 2) : null,
+  conversions: r.conversions === null ? null : round(r.conversions, 2),
+  conversionValue: r.conversionValue === null ? null : round(r.conversionValue, 2),
+  costPerConversion: r.conversions !== null && r.conversions > 0 ? round(r.spend / r.conversions, 2) : null,
+  roas: r.conversionValue !== null && r.spend > 0 ? round(r.conversionValue / r.spend) : null,
+});
+/** Sums rows; a figure no row reports stays null instead of becoming 0. */
+const sum = (rows: Totals[]): Totals => ({
+  spend: rows.reduce((t, r) => t + r.spend, 0),
+  impressions: rows.reduce((t, r) => t + r.impressions, 0),
+  clicks: rows.reduce((t, r) => t + r.clicks, 0),
+  conversions: rows.some((r) => r.conversions !== null) ? rows.reduce((t, r) => t + (r.conversions ?? 0), 0) : null,
+  conversionValue: rows.some((r) => r.conversionValue !== null) ? rows.reduce((t, r) => t + (r.conversionValue ?? 0), 0) : null,
+});
+
 export class AdsService {
   constructor(
-    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'firstPartyResults' | 'ordersByRegion' | 'courierConnected' | 'courierOutcomesByRegion'> = new AdsRepository(),
+    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'firstPartyResults' | 'ordersByRegion' | 'courierConnected' | 'courierOutcomesByRegion' | 'dailyTrend' | 'campaignTypeTotals'> = new AdsRepository(),
     private readonly advertising: Pick<UnifiedAdvertisingService, 'read' | 'dailySpend'> = unifiedAdvertisingService,
     private readonly entities: Pick<UnifiedPaidEntityService, 'list'> = unifiedPaidEntityService,
     private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
@@ -162,8 +193,74 @@ export class AdsService {
     };
   }
 
+  /**
+   * Daily delivery and platform-reported results for each connected channel, in the same shape for Meta, TikTok and
+   * Google Ads (Beta): spend, impressions, clicks, CTR, CPC, CPM, conversions, conversion value, ROAS. Conversions are
+   * the platform's own count, never Shopify orders. A day with no synced row is null, not zero; a currency other than the
+   * store's is left out and counted, never converted. Google also gets a split by campaign type.
+   */
+  async trend(storeId: string, rawQuery: AdsTrendQuery) {
+    const query = adsTrendQuerySchema.parse(rawQuery);
+    const { store, from, to } = await this.window(storeId, query);
+    const dates: string[] = [];
+    for (let d = from; d <= to; d = addDateDays(d, 1)) dates.push(d);
+    if (dates.length > 366) throw new AppError('The range can be at most 366 days', 400, 'ADS_BAD_RANGE');
+    const base = { contractVersion: ADS_CONTRACT_VERSION, range: { from, to, timezone: store.ianaTimezone, days: dates.length }, currency: store.currencyCode, labels: { googleAds: providerLabel('GOOGLE_ADS').displayLabel } };
+    let accounts: Awaited<ReturnType<UnifiedAdvertisingScopeService['resolve']>>['accounts'];
+    try {
+      accounts = (await this.scope.resolve({ storeId, provider: query.provider })).accounts;
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'PLAN_CHANNEL_SELECTION_REQUIRED') return { ...base, state: 'BLOCKED' as const, blocked: error.code, channels: [], googleCampaignTypes: null, unavailable: TREND_UNAVAILABLE };
+      throw error;
+    }
+    if (accounts.length === 0) return { ...base, state: 'NO_AD_ACCOUNT' as const, blocked: null, channels: [], googleCampaignTypes: null, unavailable: TREND_UNAVAILABLE };
+
+    const fromDate = new Date(`${from}T00:00:00.000Z`);
+    const toDate = new Date(`${to}T00:00:00.000Z`);
+    const channels = [];
+    let googleCampaignTypes: Awaited<ReturnType<AdsService['googleCampaignTypes']>> | null = null;
+    for (const provider of ADS_PROVIDERS) {
+      const providerAccounts = accounts.filter((a) => a.provider === provider);
+      if (providerAccounts.length === 0) continue;
+      const accountIds = providerAccounts.map((a) => a.id);
+      const rows = await this.repository.dailyTrend(accountIds, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', fromDate, toDate);
+      const inStoreCurrency = rows.filter((r) => r.currency === store.currencyCode);
+      const otherCurrencyDays = new Set(rows.filter((r) => r.currency !== store.currencyCode).map((r) => r.date)).size;
+      const byDay = new Map<string, typeof inStoreCurrency>();
+      for (const r of inStoreCurrency) byDay.set(r.date, [...(byDay.get(r.date) ?? []), r]);
+      channels.push({
+        ...providerLabel(provider),
+        reportedBy: 'PLATFORM' as const,
+        note: 'Conversions and values are the platform’s own counting. They are not Shopify orders or revenue and can overlap across platforms.',
+        totals: inStoreCurrency.length > 0 ? figures(sum(inStoreCurrency)) : null,
+        daysWithData: byDay.size,
+        daysInOtherCurrency: otherCurrencyDays,
+        days: dates.map((date) => {
+          const day = byDay.get(date);
+          return { date, ...(day ? figures(sum(day)) : null) , hasData: Boolean(day) };
+        }),
+        gaps: unsupportedMetrics(provider).map((g) => ({ metric: g.metric, reason: g.reason })),
+      });
+      if (provider === 'GOOGLE_ADS') googleCampaignTypes = await this.googleCampaignTypes(accountIds, fromDate, toDate, store.currencyCode);
+    }
+    return { ...base, state: 'OK' as const, blocked: null, channels, googleCampaignTypes, unavailable: TREND_UNAVAILABLE };
+  }
+
+  private async googleCampaignTypes(accountIds: string[], from: Date, to: Date, currency: string) {
+    const rows = (await this.repository.campaignTypeTotals(accountIds, from, to)).filter((r) => r.currency === currency);
+    const byType = new Map<string, typeof rows>();
+    for (const r of rows) byType.set(r.campaignType ?? 'UNKNOWN', [...(byType.get(r.campaignType ?? 'UNKNOWN') ?? []), r]);
+    return {
+      label: 'Google Ads (Beta) by campaign type',
+      note: 'Performance Max reports at asset-group level, not per ad. Search and Shopping campaigns have no creative of their own.',
+      items: [...byType.entries()]
+        .map(([campaignType, items]) => ({ campaignType, campaigns: items.reduce((t, r) => t + r.campaigns, 0), ...figures(sum(items)) }))
+        .sort((a, b) => (b.spend as number) - (a.spend as number) || a.campaignType.localeCompare(b.campaignType)),
+    };
+  }
+
   /** Campaign or ad list with the same provider labels as the overview. Detail is the same list filtered to one id. */
-  async entityList(storeId: string, kind: Extract<UnifiedPaidEntityKind, 'CAMPAIGN' | 'AD'>, rawQuery: AdsEntityQuery, entityId?: string) {
+  async entityList(storeId: string, kind: Extract<UnifiedPaidEntityKind, 'CAMPAIGN' | 'GROUP' | 'AD'>, rawQuery: AdsEntityQuery, entityId?: string) {
     const query = adsEntityQuerySchema.parse(rawQuery);
     const result = await this.entities.list(
       storeId,
@@ -172,7 +269,7 @@ export class AdsService {
       this.now(),
     );
     const items = result.items.map((entry) => ({ ...entry, channel: providerLabel(entry.entity.account.provider as AdsProvider) }));
-    if (entityId && items.length === 0) throw new AppError(`${kind === 'AD' ? 'Ad' : 'Campaign'} not found`, 404, 'ADS_ENTITY_NOT_FOUND');
+    if (entityId && items.length === 0) throw new AppError(`${kind === 'AD' ? 'Ad' : kind === 'GROUP' ? 'Ad group' : 'Campaign'} not found`, 404, 'ADS_ENTITY_NOT_FOUND');
     return { contractVersion: ADS_CONTRACT_VERSION, ...result, items };
   }
 

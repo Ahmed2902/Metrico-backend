@@ -90,9 +90,27 @@ describe('creative analysis', () => {
     expect(items[0]!.funnel.find((s) => s.key === 'addToCart')!.count).toBeNull();
   });
 
+  it('reads Google video as views and watch quartiles per impression, with hook and hold Unknown (AHM-243)', () => {
+    const day = (date: string, impressions: number, views: number): AdDayRow => ({
+      adId: 'g', date, spend: 100, impressions, clicks: 200, frequency: null, conversions: 3, conversionValue: 600,
+      providerMetrics: { video: { views, viewRate: views / impressions, p25Rate: 0.2, p50Rate: 0.1, p75Rate: 0.05, p100Rate: 0.02 } },
+    });
+    const { items } = analyseCreatives([input('g1', 'GOOGLE_ADS', [day('2026-03-10', 10_000, 1500), day('2026-03-11', 30_000, 3000)], { format: 'VIDEO' })]);
+    const v = items[0]!.video!;
+    expect(v).toMatchObject({ state: 'KNOWN', retentionBase: 'IMPRESSIONS', plays: 4500, viewRate: 0.1125, completionRate: 0.02 });
+    expect(v.hook).toMatchObject({ seconds: null, views: null, rate: null });
+    expect(v.hold).toMatchObject({ label: null, rate: null });
+    expect(v.reason).toMatch(/does not report a 3-second view count/);
+    expect(v.retention).toEqual({ p25: 0.2, p50: 0.1, p75: 0.05, p95: null, p100: 0.02 });
+    // The drop from impressions to the first quarter is not called a drop-off; the biggest later step is.
+    expect(v.largestDrop).toEqual({ stage: 'P25_TO_50', rate: 0.5 });
+    expect(v.definitions).toMatchObject({ hook: null, hold: null, views: expect.stringMatching(/30 seconds/), retention: expect.stringMatching(/per impression/) });
+    expect(items[0]!.diagnosis.items.map((d) => d.code)).not.toContain('WEAK_HOOK');
+  });
+
   it('leaves video Unknown with a reason: Google, no data, too few plays; and image ads have none', () => {
     const g = analyseCreatives([input('g1', 'GOOGLE_ADS', [ttRow()], { format: 'VIDEO' })]).items[0]!;
-    expect(g.video).toMatchObject({ state: 'NO_VIDEO_DATA', reason: expect.stringMatching(/does not read video/), definitions: null });
+    expect(g.video).toMatchObject({ state: 'NO_VIDEO_DATA', reason: expect.stringMatching(/no video metrics/) });
     const none = analyseCreatives([input('m1', 'META', [metaRow({ actions: [], video: {} })])]).items[0]!;
     expect(none.video).toMatchObject({ state: 'NO_VIDEO_DATA' });
     expect(none.video!.hook.rate).toBeNull();

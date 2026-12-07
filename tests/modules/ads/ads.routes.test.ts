@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 import type * as AdsServiceModule from '../../../src/modules/ads/ads.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), overview: vi.fn(), entityList: vi.fn(), regions: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), overview: vi.fn(), entityList: vi.fn(), regions: vi.fn(), trend: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
@@ -13,7 +13,7 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
 }));
 vi.mock('../../../src/modules/ads/ads.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof AdsServiceModule>()),
-  adsService: { overview: mocks.overview, entityList: mocks.entityList, regions: mocks.regions },
+  adsService: { overview: mocks.overview, entityList: mocks.entityList, regions: mocks.regions, trend: mocks.trend },
 }));
 
 import { app } from '../../../src/app.js';
@@ -26,7 +26,7 @@ const entity = randomUUID();
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
-  for (const fn of [mocks.overview, mocks.entityList, mocks.regions]) fn.mockResolvedValue({ contractVersion: '1' });
+  for (const fn of [mocks.overview, mocks.entityList, mocks.regions, mocks.trend]) fn.mockResolvedValue({ contractVersion: '1' });
 });
 
 describe('Ads routes (AHM-194)', () => {
@@ -47,6 +47,19 @@ describe('Ads routes (AHM-194)', () => {
     expect(mocks.entityList).toHaveBeenLastCalledWith(store, 'CAMPAIGN', expect.objectContaining({ provider: 'META', limit: 5 }));
     expect((await request(app).get(`/v1/stores/${store}/ads/ads/${entity}`).set('authorization', auth)).status).toBe(200);
     expect(mocks.entityList).toHaveBeenLastCalledWith(store, 'AD', expect.anything(), entity);
+  });
+
+  it('serve ad groups, one group and the daily trend (AHM-243)', async () => {
+    const auth = `Bearer ${await token(store)}`;
+    expect((await request(app).get(`/v1/stores/${store}/ads/groups?provider=GOOGLE_ADS&campaignId=${entity}`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.entityList).toHaveBeenLastCalledWith(store, 'GROUP', expect.objectContaining({ provider: 'GOOGLE_ADS', campaignId: entity }));
+    expect((await request(app).get(`/v1/stores/${store}/ads/groups/${entity}`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.entityList).toHaveBeenLastCalledWith(store, 'GROUP', expect.anything(), entity);
+    expect((await request(app).get(`/v1/stores/${store}/ads/trend?days=14&provider=GOOGLE_ADS`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.trend).toHaveBeenCalledWith(store, expect.objectContaining({ days: 14, provider: 'GOOGLE_ADS' }));
+    for (const path of ['groups/not-a-uuid', 'trend?days=0', 'trend?from=2026-03-01', 'trend?provider=BING']) {
+      expect((await request(app).get(`/v1/stores/${store}/ads/${path}`).set('authorization', auth)).status, path).toBe(400);
+    }
   });
 
   it('reject bad input and write methods', async () => {

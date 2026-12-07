@@ -241,3 +241,59 @@ describe('Ads regions (AHM-194)', () => {
     expect(keys.filter((k) => /address|phone|email|customer|name$/i.test(k) && !['name', 'nameAr'].includes(k))).toEqual([]);
   });
 });
+
+describe('Ads daily trend (AHM-243)', () => {
+  const account = (provider: 'META' | 'TIKTOK' | 'GOOGLE_ADS') => ({ id: `${provider}-1`, provider, currency: 'EGP' });
+  const row = (date: string, over: Record<string, unknown> = {}) => ({ date, currency: 'EGP', spend: 100, impressions: 10_000, clicks: 200, conversions: 4 as number | null, conversionValue: 800 as number | null, ...over });
+  const make = (accounts: unknown[], trendRows: Record<string, unknown[]>, types: unknown[] = []) => {
+    const repository = repo({
+      dailyTrend: vi.fn(async (ids: string[]) => trendRows[ids[0]!.split('-')[0]!] ?? []),
+      campaignTypeTotals: vi.fn().mockResolvedValue(types),
+    });
+    const scope = { resolve: vi.fn().mockResolvedValue({ accounts }) };
+    return { service: new AdsService(repository as never, {} as never, {} as never, scope as never, () => NOW), repository, scope };
+  };
+
+  it('gives every channel the same figures, with Google labelled Beta and platform-reported', async () => {
+    const { service } = make([account('META'), account('GOOGLE_ADS')], { META: [row('2026-03-01')], GOOGLE_ADS: [row('2026-03-01', { spend: 50, impressions: 5000, clicks: 100, conversions: 2, conversionValue: 300 })] });
+    const res = await service.trend(storeId, { from: '2026-03-01', to: '2026-03-03', days: 30, provider: 'ALL' });
+    expect(res.state).toBe('OK');
+    expect(res.channels.map((c) => c.displayLabel)).toEqual(['Meta', 'Google Ads (Beta)']);
+    const google = res.channels[1]!;
+    expect(google.reportedBy).toBe('PLATFORM');
+    expect(google.totals).toMatchObject({ spend: 50, ctr: 0.02, cpc: 0.5, cpm: 10, conversions: 2, conversionValue: 300, costPerConversion: 25, roas: 6 });
+    expect(Object.keys(google.totals!)).toEqual(Object.keys(res.channels[0]!.totals!));
+  });
+
+  it('leaves days without a synced row null instead of zero, and keeps unreported conversions null', async () => {
+    const { service } = make([account('GOOGLE_ADS')], { GOOGLE_ADS: [row('2026-03-02', { conversions: null, conversionValue: null })] });
+    const res = await service.trend(storeId, { from: '2026-03-01', to: '2026-03-03', days: 30, provider: 'GOOGLE_ADS' });
+    const days = res.channels[0]!.days;
+    expect(days.map((d) => [d.date, d.hasData])).toEqual([['2026-03-01', false], ['2026-03-02', true], ['2026-03-03', false]]);
+    expect(days[0]).toEqual({ date: '2026-03-01', hasData: false });
+    expect(days[1]).toMatchObject({ spend: 100, conversions: null, conversionValue: null, roas: null, costPerConversion: null });
+    expect(res.channels[0]!.daysWithData).toBe(1);
+  });
+
+  it('leaves out another currency and counts it, and has no totals when nothing is in the store currency', async () => {
+    const { service } = make([account('TIKTOK')], { TIKTOK: [row('2026-03-01', { currency: 'USD' })] });
+    const res = await service.trend(storeId, { from: '2026-03-01', to: '2026-03-02', days: 30, provider: 'ALL' });
+    expect(res.channels[0]).toMatchObject({ totals: null, daysWithData: 0, daysInOtherCurrency: 1 });
+  });
+
+  it('splits Google by campaign type, biggest spend first, and states that device is Unknown', async () => {
+    const type = (campaignType: string | null, spend: number, campaigns = 1) => ({ campaignType, currency: 'EGP', spend, impressions: 1000, clicks: 10, conversions: null, conversionValue: null, campaigns });
+    const { service } = make([account('GOOGLE_ADS')], { GOOGLE_ADS: [row('2026-03-01')] }, [type('SEARCH', 20), type('PERFORMANCE_MAX', 80, 2), type(null, 5)]);
+    const res = await service.trend(storeId, { days: 3, provider: 'ALL' });
+    expect(res.googleCampaignTypes!.items.map((i) => [i.campaignType, i.spend, i.campaigns])).toEqual([['PERFORMANCE_MAX', 80, 2], ['SEARCH', 20, 1], ['UNKNOWN', 5, 1]]);
+    expect(res.googleCampaignTypes!.items[0]!.conversions).toBeNull();
+    expect(res.unavailable.device.state).toBe('UNKNOWN');
+  });
+
+  it('says so when the plan needs a channel picked or no ad account is connected, and rejects a bad range', async () => {
+    const blocked = new AdsService(repo() as never, {} as never, {} as never, { resolve: vi.fn().mockRejectedValue(new AppError('Pick', 409, 'PLAN_CHANNEL_SELECTION_REQUIRED')) } as never, () => NOW);
+    expect(await blocked.trend(storeId, { days: 7, provider: 'ALL' })).toMatchObject({ state: 'BLOCKED', blocked: 'PLAN_CHANNEL_SELECTION_REQUIRED', channels: [] });
+    expect(await make([], {}).service.trend(storeId, { days: 7, provider: 'ALL' })).toMatchObject({ state: 'NO_AD_ACCOUNT', channels: [] });
+    await expect(make([], {}).service.trend(storeId, { from: '2026-03-05', to: '2026-03-01', days: 7, provider: 'ALL' })).resolves.toMatchObject({ channels: [] });
+  });
+});

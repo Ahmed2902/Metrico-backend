@@ -9,6 +9,7 @@ const service = () => ({
   overview: vi.fn().mockResolvedValue({ view: 'overview' }),
   regions: vi.fn().mockResolvedValue({ view: 'regions' }),
   entityList: vi.fn().mockResolvedValue({ view: 'list' }),
+  trend: vi.fn().mockResolvedValue({ view: 'trend' }),
 });
 
 describe('Ads MCP tool (AHM-194)', () => {
@@ -33,6 +34,17 @@ describe('Ads MCP tool (AHM-194)', () => {
     expect(s.entityList).toHaveBeenLastCalledWith(storeId, 'CAMPAIGN', expect.objectContaining({ provider: 'GOOGLE_ADS', limit: 5, page: 1 }), undefined);
     await exec.call(storeId, 'stride_get_ads', { view: 'ads', id });
     expect(s.entityList).toHaveBeenLastCalledWith(storeId, 'AD', expect.objectContaining({ provider: 'ALL' }), id);
+  });
+
+  it('reads ad groups and the daily trend with the same schemas as REST (AHM-243)', async () => {
+    const s = service();
+    const exec = new AdsMcpToolExecutor(s as never);
+    await exec.call(storeId, 'stride_get_ads', { view: 'groups', provider: 'GOOGLE_ADS' });
+    expect(s.entityList).toHaveBeenLastCalledWith(storeId, 'GROUP', expect.objectContaining({ provider: 'GOOGLE_ADS' }), undefined);
+    expect(await exec.call(storeId, 'stride_get_ads', { view: 'trend', days: 7, provider: 'GOOGLE_ADS' })).toEqual({ view: 'trend' });
+    expect(s.trend).toHaveBeenCalledWith(storeId, expect.objectContaining({ days: 7, provider: 'GOOGLE_ADS' }));
+    await expect(exec.call(storeId, 'stride_get_ads', { view: 'trend', from: '2026-03-01' })).rejects.toThrow();
+    expect(ADS_MCP_TOOLS[0]!.description).toMatch(/asset groups/);
   });
 
   it('rejects bad input', async () => {

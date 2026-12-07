@@ -5,7 +5,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
-import { adsEntityQuerySchema, adsRangeSchema, adsService } from './ads.service.js';
+import { adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema } from './ads.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -21,6 +21,15 @@ adsRouter.get('/campaigns', async (req, res) => {
 });
 adsRouter.get('/campaigns/:id', async (req, res) => {
   res.json(await adsService.entityList(req.context.storeId!, 'CAMPAIGN', adsEntityQuerySchema.parse(req.query), idParams.parse(req.params).id));
+});
+adsRouter.get('/groups', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'GROUP', adsEntityQuerySchema.parse(req.query)));
+});
+adsRouter.get('/groups/:id', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'GROUP', adsEntityQuerySchema.parse(req.query), idParams.parse(req.params).id));
+});
+adsRouter.get('/trend', async (req, res) => {
+  res.json(await adsService.trend(req.context.storeId!, adsTrendQuerySchema.parse(req.query)));
 });
 adsRouter.get('/ads', async (req, res) => {
   res.json(await adsService.entityList(req.context.storeId!, 'AD', adsEntityQuerySchema.parse(req.query)));

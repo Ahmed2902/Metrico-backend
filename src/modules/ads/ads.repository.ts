@@ -23,6 +23,28 @@ export interface CourierRegionRow {
   failed: number;
 }
 
+export interface TrendRow {
+  date: string;
+  currency: string | null;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  /** Null when no row of the day reports conversions, so "not reported" is never read as 0. */
+  conversions: number | null;
+  conversionValue: number | null;
+}
+
+export interface CampaignTypeRow {
+  campaignType: string | null;
+  currency: string | null;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  conversions: number | null;
+  conversionValue: number | null;
+  campaigns: number;
+}
+
 /** Read-only queries for the Ads screen (AHM-194). Orders are genuine ones: no test, no cancelled, store currency. */
 export class AdsRepository {
   storeSettings(storeId: string) {
@@ -85,5 +107,55 @@ export class AdsRepository {
         AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE
       GROUP BY r."regionKey"`);
     return rows.map((r) => ({ regionKey: r.region_key, shipments: num(r.shipments), delivered: num(r.delivered), returned: num(r.returned), failed: num(r.failed) }));
+  }
+
+  /**
+   * One row per day and currency for one platform's accounts, at the level that carries the whole account's delivery
+   * without double counting (Google keeps an ACCOUNT level; Meta and TikTok are summed from their ads, the same as the
+   * Money screen's ad-spend line).
+   */
+  async dailyTrend(accountIds: string[], level: 'ACCOUNT' | 'AD', from: Date, to: Date): Promise<TrendRow[]> {
+    if (accountIds.length === 0) return [];
+    const rows = await prisma.advertisingDailyMetric.groupBy({
+      by: ['date', 'currency'],
+      where: { accountId: { in: accountIds }, level, date: { gte: from, lte: to } },
+      _sum: { spend: true, impressions: true, clicks: true, conversions: true, conversionValue: true },
+      orderBy: { date: 'asc' },
+    });
+    return rows.map((r) => ({
+      date: r.date.toISOString().slice(0, 10),
+      currency: r.currency,
+      spend: num(r._sum.spend),
+      impressions: num(r._sum.impressions),
+      clicks: num(r._sum.clicks),
+      conversions: r._sum.conversions === null ? null : num(r._sum.conversions),
+      conversionValue: r._sum.conversionValue === null ? null : num(r._sum.conversionValue),
+    }));
+  }
+
+  /** Campaign-level totals grouped by the platform's campaign type (Google: Search, Shopping, Performance Max, Video...). */
+  async campaignTypeTotals(accountIds: string[], from: Date, to: Date): Promise<CampaignTypeRow[]> {
+    if (accountIds.length === 0) return [];
+    const rows = await prisma.$queryRaw<
+      Array<{ campaign_type: string | null; currency: string | null; spend: Prisma.Decimal | null; impressions: bigint | null; clicks: bigint | null; conversions: Prisma.Decimal | null; conversion_value: Prisma.Decimal | null; campaigns: bigint }>
+    >(Prisma.sql`
+      SELECT c."campaignType" AS campaign_type, m."currency" AS currency,
+             SUM(m."spend") AS spend, SUM(m."impressions") AS impressions, SUM(m."clicks") AS clicks,
+             SUM(m."conversions") AS conversions, SUM(m."conversionValue") AS conversion_value,
+             COUNT(DISTINCT m."campaignId") AS campaigns
+      FROM "AdvertisingDailyMetric" m
+      LEFT JOIN "AdvertisingCampaign" c ON c."id" = m."campaignId"
+      WHERE m."accountId" = ANY(${accountIds}::uuid[]) AND m."level" = 'CAMPAIGN' AND m."date" BETWEEN ${from} AND ${to}
+      GROUP BY c."campaignType", m."currency"`);
+    return rows.map((r) => ({
+      campaignType: r.campaign_type,
+      currency: r.currency,
+      spend: num(r.spend),
+      impressions: num(r.impressions),
+      clicks: num(r.clicks),
+      conversions: r.conversions === null ? null : num(r.conversions),
+      conversionValue: r.conversion_value === null ? null : num(r.conversion_value),
+      campaigns: num(r.campaigns),
+    }));
   }
 }
