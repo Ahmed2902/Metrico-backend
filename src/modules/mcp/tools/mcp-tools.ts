@@ -18,6 +18,7 @@ import {
   advisorReadService,
   type AdvisorReadService,
 } from '../../business-knowledge/index.js';
+import { deliveryService } from '../../delivery/index.js';
 import { recommendationLifecycleService, type RecommendationLifecycleService } from '../../intelligence/index.js';
 
 const days = z.number().int().min(1).max(365).optional();
@@ -273,6 +274,15 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: readAnnotations,
   },
   {
+    name: 'stride_get_delivery',
+    title: 'Read delivery outcomes',
+    description:
+      'Read how orders were fulfilled and, with a connected courier (Bosta), what happened to them: status funnel, delivery rate, return-to-origin and post-delivery return rates over orders with a final outcome, average delivery days, outcomes by region and by product (small samples are labelled), cash on delivery still with the courier per currency, and shipments not yet matched to an order. Without a courier the courier fields say a courier is needed; they are never zero. Rates are fractions from 0 to 1 and every rate states how many orders it is of. The courier does not report refusals separately from other returns, so there is no refusal rate. Read-only.',
+    inputSchema: schema({ days: paginationProperties.days }, []),
+    outputSchema: objectOutputSchema,
+    annotations: readAnnotations,
+  },
+  {
     name: 'stride_get_recommendations',
     title: 'Read Metrico recommendations',
     description:
@@ -305,6 +315,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 ] as const;
 
 const contextInput = z.object({}).strict();
+const deliveryInput = z.object({ days }).strict();
 const snapshotInput = z.object({ days, fresh }).strict();
 const searchInput = z
   .object({
@@ -579,6 +590,10 @@ export class McpToolExecutor {
           input.days,
           input.provider ?? 'ALL',
         );
+      }
+      case 'stride_get_delivery': {
+        const input = deliveryInput.parse(args);
+        return deliveryService.overview(storeId, { days: input.days ?? 30 });
       }
       case 'stride_get_recommendations':
         return this.reads.recommendations(storeId, recommendationInput.parse(args));

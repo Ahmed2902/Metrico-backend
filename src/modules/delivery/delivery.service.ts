@@ -1,5 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { courierModeService, type CourierMode, type CourierModeService } from './courier-mode.js';
 import { DeliveryRepository } from './delivery.repository.js';
 
@@ -17,7 +18,7 @@ export interface DeliveryRange {
  *  - COURIER_DATA_PENDING: a courier is connected but its outcomes are not yet turned into this metric.
  */
 export type MetricValue =
-  | { state: 'AVAILABLE'; value: number }
+  | { state: 'AVAILABLE'; value: number; sample?: number }
   | { state: 'NEEDS_COURIER'; message: 'Connect a courier to see this' }
   | { state: 'DATA_NOT_SYNCED'; message: string }
   | { state: 'COURIER_DATA_PENDING'; message: string };
@@ -56,6 +57,7 @@ export class DeliveryService {
     private readonly repository: DeliveryRepository = new DeliveryRepository(),
     private readonly mode: Pick<CourierModeService, 'get'> = courierModeService,
     private readonly now: () => Date = () => new Date(),
+    private readonly outcomes: Pick<CourierOutcomesService, 'read'> = courierOutcomesService,
   ) {}
 
   /** The Delivery view from Shopify alone, plus courier-only metrics that say what they need. */
@@ -72,6 +74,8 @@ export class DeliveryService {
       this.mode.get(storeId),
       this.repository.shopifyOrderCounts(storeId, window.instantFrom, window.instantTo),
     ]);
+    // The Bosta view is the same numbers Money, Customers and Ads regions use: one outcome function (AHM-213).
+    const outcomes = mode === 'bosta' ? await this.outcomes.read(storeId, { from, to, days: range.days }) : null;
     const fulfilment = groupFulfilment(counts.fulfilment);
     const { refunded, partiallyRefunded } = groupRefunds(counts.financial);
     const orders = counts.fulfilment.reduce((sum, r) => sum + r.orders, 0) + counts.cancelled;
@@ -88,16 +92,28 @@ export class DeliveryService {
         // Shopify fulfilment timestamps are not synced yet, so this cannot be computed; it is never shown as 0.
         timeToFulfil: { state: 'DATA_NOT_SYNCED', message: 'Shopify fulfilment times are not collected yet' } satisfies MetricValue,
       },
-      courier: this.courierMetrics(mode),
+      courier: { ...this.courierMetrics(mode, outcomes), outcomes },
     };
   }
 
-  private courierMetrics(mode: CourierMode): Record<(typeof COURIER_ONLY_METRICS)[number], MetricValue> {
-    const value: MetricValue =
-      mode === 'none'
-        ? NEEDS_COURIER
-        : { state: 'COURIER_DATA_PENDING', message: 'Bosta is connected; delivery outcomes are not yet counted for this metric' };
-    return { deliveryRate: value, refusalRate: value, returnToOriginRate: value, averageDeliveryDays: value };
+  private courierMetrics(mode: CourierMode, outcomes: Awaited<ReturnType<CourierOutcomesService['read']>> | null): Record<(typeof COURIER_ONLY_METRICS)[number], MetricValue> {
+    if (mode === 'none' || outcomes === null) {
+      return { deliveryRate: NEEDS_COURIER, refusalRate: NEEDS_COURIER, returnToOriginRate: NEEDS_COURIER, averageDeliveryDays: NEEDS_COURIER };
+    }
+    const noFinal: MetricValue = { state: 'COURIER_DATA_PENDING', message: 'No orders in this range have a final courier outcome yet' };
+    const rate = (r: { state: string; value: number | null; of: number }): MetricValue =>
+      r.state === 'AVAILABLE' && r.value !== null ? { state: 'AVAILABLE', value: r.value, sample: r.of } : noFinal;
+    const days = outcomes.averageDeliveryDays;
+    return {
+      deliveryRate: rate(outcomes.deliveryRate),
+      // Bosta does not say a parcel was refused as opposed to any other failed delivery, so no refusal rate is invented.
+      refusalRate: { state: 'DATA_NOT_SYNCED', message: 'Bosta does not report refusals separately from other returns, so returns to origin are shown instead' },
+      returnToOriginRate: rate(outcomes.returnToOriginRate),
+      averageDeliveryDays:
+        days.state === 'AVAILABLE' && days.value !== null
+          ? { state: 'AVAILABLE', value: days.value, sample: days.sample }
+          : { state: 'COURIER_DATA_PENDING', message: 'No delivered orders with a delivery date in this range yet' },
+    };
   }
 }
 

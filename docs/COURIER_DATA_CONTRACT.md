@@ -205,3 +205,28 @@ the page can open the order or shipment; `truncated` says more exist. A missing 
 
 Advisor findings and the daily run hook are deferred until the findings framework is in the stack (AHM-213 covers the
 Advisor side); the checks are pure functions in `courier-health.ts` so a finding source can reuse them.
+
+## Courier outcomes in Delivery and MCP (AHM-213)
+
+With `courierMode = bosta`, `GET /v1/stores/:storeId/delivery/overview` fills the courier metrics and adds
+`courier.outcomes` (the same object `stride_get_delivery` returns). Without a courier the metrics stay
+`NEEDS_COURIER` and `outcomes` is `null`.
+
+- One source of truth: the order outcome and verified outcome come from `deriveOrderOutcome` and
+  `deriveCourierRevenueEvidence`, the same functions Money uses, so the numbers agree for the same store.
+- `funnel`: orders by outcome (NO_SHIPMENT, IN_PROGRESS, DELIVERED, PARTIALLY_DELIVERED, RETURNED, FAILED, CANCELLED,
+  UNKNOWN). Orders from before the courier was connected are not counted as NO_SHIPMENT.
+- Rates are fractions (0 to 1) of orders with a final outcome and carry `of` (how many). `deliveryRate`,
+  `returnToOriginRate` (came back never delivered), `postDeliveryReturnRate` (delivered then returned by the
+  customer). No final orders gives `NO_FINAL_ORDERS` and a null value, never 0. There is no refusal rate: the courier
+  does not report refusals apart from other returns.
+- `averageDeliveryDays`: Shopify order date to the courier's delivery date, delivered orders with both dates;
+  `sample` and `withoutDates` say how many were used and how many were skipped.
+- `byRegion` / `byProduct`: top 25 groups, `lowSample` when fewer than 5 final orders. Unknown region is its own group.
+- `cashAtRisk`: cash on delivery on live, undelivered outbound shipments per currency, with counts of shipments
+  that had no amount or no currency (they are not added in as 0).
+- `unmatchedShipments`: live shipments in the range with no linked order.
+
+Money, Customers and Ads regions pick up the courier lines through the same outcome functions (Money already does);
+the Advisor findings (refusal spike, ads into high-return regions, slow areas, COD cash at risk) wait for the findings
+framework to be in the stack.
