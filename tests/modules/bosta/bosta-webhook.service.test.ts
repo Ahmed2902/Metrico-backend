@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { encryptSecret } from '../../../src/modules/integrations/index.js';
+import { encryptSecret, registerShipmentObserver } from '../../../src/modules/integrations/index.js';
 import { BostaWebhookService } from '../../../src/modules/bosta/webhook/bosta-webhook.service.js';
 
 const SECRET = 'webhook-secret-value';
@@ -120,6 +120,21 @@ describe('BostaWebhookService.receive', () => {
     });
     await service.receive({ token: 'tok', secret: SECRET, body: untyped });
     expect(repository.applyUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: null, kind: 'UNKNOWN' }));
+  });
+});
+
+describe('shipment observers', () => {
+  it('tells observers which shipment changed, and an observer that throws does not fail the webhook', async () => {
+    const seen: string[] = [];
+    registerShipmentObserver(async (storeId, shipmentId) => {
+      seen.push(`${storeId}:${shipmentId}`);
+      throw new Error('observer broke');
+    });
+    const { service, repository } = setup();
+    const result = await service.receive({ token: 'tok', secret: SECRET, body });
+    expect(result.accepted).toBe(true);
+    expect(seen).toContain('store-1:s1');
+    expect(repository.markProcessed).toHaveBeenCalledWith('d1');
   });
 });
 

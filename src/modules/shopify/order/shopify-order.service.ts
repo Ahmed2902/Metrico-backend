@@ -1,3 +1,4 @@
+import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import type { ShopifyBulkService } from '../bulk/shopify-bulk.service.js';
 import type { ShopifyApiService } from '../shared/shopify-api.service.js';
@@ -10,6 +11,8 @@ import {
   REFUND_TRANSACTIONS_QUERY,
   UPDATED_ORDERS_QUERY,
 } from './shopify-order.queries.js';
+import { withOrderRegionFields, withoutOrderRegionFields } from './shopify-order.region-fields.js';
+
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
 import {
   shopifyBulkOrderLineItemSchema,
@@ -32,6 +35,9 @@ import type {
   ShopifyUpdatedOrdersQueryData,
 } from './shopify-order.types.js';
 
+/** The detail query, with the region fields only when the owner has switched region sync on. */
+const regionQuery = (query: string) => (env.SHOPIFY_ORDER_REGION_SYNC ? withOrderRegionFields(query) : query);
+
 const DETAIL_PAGE_SIZE = 250;
 const UPDATED_ORDER_PAGE_SIZE = 100;
 const RECONCILIATION_OVERLAP_MS = 5 * 60_000;
@@ -44,7 +50,10 @@ export class ShopifyOrderService {
   ) {}
 
   startBulkBackfill(input: ShopifySyncContext) {
-    return this.bulkService.startQuery(input, ORDER_HISTORY_BULK_QUERY);
+    return this.bulkService.startQuery(
+      input,
+      env.SHOPIFY_ORDER_REGION_SYNC ? withOrderRegionFields(ORDER_HISTORY_BULK_QUERY) : ORDER_HISTORY_BULK_QUERY,
+    );
   }
 
   async inspectBulkBackfill(
@@ -172,10 +181,11 @@ export class ShopifyOrderService {
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
         storeId: input.storeId,
-        query:
+        query: regionQuery(
           input.apiVersion >= '2026-07'
             ? ORDER_DETAILS_QUERY
             : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
+        ),
         variables: { id: orderId, first: DETAIL_PAGE_SIZE, after: cursor },
       };
       let data: ShopifyOrderQueryData;
@@ -188,7 +198,10 @@ export class ShopifyOrderService {
         const purchasingEntityDenied = /Access denied for purchasingEntity field/i.test(
           error.message,
         );
-        const fallbackQuery = purchasingEntityDenied
+        const addressDenied = /Access denied for shippingAddress field/i.test(error.message);
+        const fallbackQuery = addressDenied
+          ? withoutOrderRegionFields(request.query)
+          : purchasingEntityDenied
           ? request.query.replace(/\s*purchasingEntity\s*\{\s*__typename\s*\}/g, '')
           : request.query.replace(/\s*(?:firstVisit|lastVisit)\s*\{[^}]+\{[^}]+\}\s*\}/g, '');
         data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>({

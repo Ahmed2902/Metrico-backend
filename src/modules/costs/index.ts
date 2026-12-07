@@ -4,3 +4,9 @@ export { activeAt, resolveOrderCosts, summariseCoverage } from './cost-resolver.
 export type { CostLine, ItemRow, OverrideRow, ResolvedItem, ResolvedLine, ResolvedOrderCosts, ShopifyCostRow } from './cost-resolver.js';
 export { operatingCostService } from './operating-cost.service.js';
 export { allocateEvenly, spreadCharges } from './operating-costs.js';
+export { paymentFeeService, SHOPIFY_PAYMENTS_SCOPE } from './payment-fee.service.js';
+export { gatewayKeyOf, resolveOrderPaymentFees, summarisePaymentFees } from './payment-fee-resolver.js';
+export type { FeeLine, ResolvedPaymentFees } from './payment-fee-resolver.js';
+export { shippingCostService } from './shipping.service.js';
+export { resolveOrderShipping, settingAt, summariseShipping } from './shipping-resolver.js';
+export type { ResolvedShipping, ShippingSettingRow, ShippingSource } from './shipping-resolver.js';
