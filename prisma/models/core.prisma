@@ -221,6 +221,8 @@ model Store {
   paymentFeeRules                 PaymentFeeRule[]
   orderPaymentGateways            OrderPaymentGateway[]
   paymentFeesActual               PaymentFeeActual[]
+  shippingCostSettings            ShippingCostSetting[]
+  orderRegions                    OrderRegion[]
   courierShipmentEvents           CourierShipmentEvent[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]

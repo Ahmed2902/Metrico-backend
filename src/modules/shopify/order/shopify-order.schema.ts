@@ -133,6 +133,16 @@ export const shopifyOrderHeaderSchema = z.object({
   cancelledAt: z.string().datetime().nullable().optional(),
   cancelReason: z.string().nullable().optional(),
   sourceName: z.string().nullable().optional(),
+  /** Region only. z.object drops any other key, so a street address could not get through even if Shopify sent one. */
+  shippingAddress: z
+    .object({
+      countryCode: z.string().max(8).nullable().optional(),
+      province: z.string().max(120).nullable().optional(),
+      provinceCode: z.string().max(16).nullable().optional(),
+      city: z.string().max(120).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
   test: z.boolean(),
   currencyCode: z.string().min(1),
   presentmentCurrencyCode: z.string().min(1).nullable().optional(),
