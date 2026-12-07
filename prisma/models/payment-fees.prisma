@@ -1,0 +1,66 @@
+/// Payment fees (AHM-181, 04.3). Actual fees come from Shopify Payments balance transactions; every other gateway uses a
+/// merchant rule (percent of the charged amount plus a fixed fee), labelled Estimated. A gateway with no rule is Unknown,
+/// never zero. Rules are effective-dated: a change closes the previous version and adds the next.
+
+/// Merchant fee rule for one gateway, keyed by the normalised gateway name seen on Shopify transactions.
+model PaymentFeeRule {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  /// Lowercase, `a-z0-9_` form of the gateway name (for example `paymob`, `cash_on_delivery`).
+  gatewayKey      String
+  displayName     String
+  version         Int
+  /// Percentage of the charged amount, 0 to 100.
+  percent         Decimal   @db.Decimal(9, 4)
+  fixedAmount     Decimal   @db.Decimal(20, 6)
+  currencyCode    String
+  effectiveFrom   DateTime
+  effectiveUntil  DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, gatewayKey, version])
+  @@index([storeId, gatewayKey, effectiveFrom])
+}
+
+/// A payment gateway used by an order, as Shopify names it. `amount` is what that gateway processed when known; with
+/// several gateways and no amounts the split is not guessed.
+model OrderPaymentGateway {
+  id          String   @id @default(uuid()) @db.Uuid
+  storeId     String   @db.Uuid
+  orderId     String   @db.Uuid
+  gatewayKey  String
+  gatewayName String
+  amount      Decimal? @db.Decimal(20, 6)
+  createdAt   DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, gatewayKey])
+  @@index([storeId, gatewayKey])
+}
+
+/// A fee Shopify actually charged (or refunded: negative) for an order. Written once per Shopify source record, so a
+/// repeated sync never double counts.
+model PaymentFeeActual {
+  id                 String   @id @default(uuid()) @db.Uuid
+  storeId            String   @db.Uuid
+  orderId            String   @db.Uuid
+  /// Shopify's id of the balance transaction (or other source record) the fee comes from.
+  sourceId           String
+  source             String   @default("SHOPIFY_PAYMENTS")
+  /// Positive is a fee charged, negative a fee returned, exactly as Shopify reports it.
+  feeAmount          Decimal  @db.Decimal(20, 6)
+  currencyCode       String
+  occurredAt         DateTime
+  createdAt          DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, source, sourceId])
+  @@index([orderId])
+}

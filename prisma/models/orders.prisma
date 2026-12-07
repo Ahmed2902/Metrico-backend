@@ -54,6 +54,11 @@ model Order {
   store     Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
   lineItems OrderLineItem[]
   refunds   Refund[]
+  returnInspection ReturnInspection?
+  returnLossCosts  ReturnLossCost[]
+  region    OrderRegion?
+  paymentGateways   OrderPaymentGateway[]
+  paymentFeesActual PaymentFeeActual[]
 
   @@unique([id, storeId])
   @@unique([storeId, shopifyOrderId])

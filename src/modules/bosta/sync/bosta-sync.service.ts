@@ -1,7 +1,7 @@
 import { AppError } from '../../../errors/app-error.js';
 import { logger } from '../../../lib/logger.js';
 import { featureFlagService } from '../../feature-flags/index.js';
-import { decryptSecret } from '../../integrations/index.js';
+import { decryptSecret, notifyShipmentChanged } from '../../integrations/index.js';
 import { apiKeyAuth } from '../bosta.auth.js';
 import { BostaApiError, bostaClient, type BostaClient } from '../bosta.client.js';
 import { bostaKind, mapBostaState } from '../bosta.status.js';
@@ -72,7 +72,7 @@ export class BostaSyncService {
           continue;
         }
         const mapped = mapBostaState(type, delivery.state);
-        await this.shipments.applyUpdate({
+        const applied = await this.shipments.applyUpdate({
           storeId: connection.storeId,
           connectionId: connection.id,
           providerShipmentId: shipment.providerShipmentId,
@@ -96,6 +96,7 @@ export class BostaSyncService {
             ...(delivery.cod !== undefined ? { cod: delivery.cod } : {}),
           },
         });
+        await notifyShipmentChanged(connection.storeId, applied.shipmentId);
         result.updated += 1;
       } catch (error) {
         const kind = error instanceof BostaApiError ? error.kind : 'UNEXPECTED';

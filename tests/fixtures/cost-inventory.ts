@@ -48,9 +48,8 @@ const costCases: CatalogueEntry[] = [
     decisionIds: ['REV-15'],
     sourceLabel: 'synthetic three-line order, one variant without a cost',
     courierMode: 'INDEPENDENT',
-    status: 'CONTRACT_ONLY',
-    engineIssue: 'AHM-179',
-    consumedBy,
+    status: 'ENGINE_TESTED',
+    consumedBy: [...consumedBy, 'tests/modules/costs/cost-fixtures.test.ts'],
     facts: {
       lines: [
         { sku: 'A', quantity: 1, unitCost: 100 },
@@ -74,9 +73,8 @@ const costCases: CatalogueEntry[] = [
     decisionIds: ['REV-15'],
     sourceLabel: 'synthetic two-line order, every variant has a cost',
     courierMode: 'INDEPENDENT',
-    status: 'CONTRACT_ONLY',
-    engineIssue: 'AHM-179',
-    consumedBy,
+    status: 'ENGINE_TESTED',
+    consumedBy: [...consumedBy, 'tests/modules/costs/cost-fixtures.test.ts'],
     facts: {
       lines: [
         { sku: 'A', quantity: 1, unitCost: 100 },
