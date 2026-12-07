@@ -1,0 +1,131 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import { prisma } from '../../lib/prisma.js';
+import { orderLookupForms } from './shipment-matching.js';
+
+const shipmentSelect = {
+  id: true,
+  storeId: true,
+  providerShipmentId: true,
+  trackingNumber: true,
+  merchantReference: true,
+  kind: true,
+  status: true,
+  statusOccurredAt: true,
+  linkedOrderId: true,
+  successorShipmentId: true,
+} as const;
+
+export class ShipmentLinkRepository {
+  findShipment(storeId: string, shipmentId: string) {
+    return prisma.courierShipment.findFirst({ where: { id: shipmentId, storeId }, select: shipmentSelect });
+  }
+
+  findOrder(storeId: string, orderId: string) {
+    return prisma.order.findFirst({ where: { id: orderId, storeId }, select: { id: true, name: true } });
+  }
+
+  /** A person has touched this shipment's link, so automation must leave it alone. */
+  async hasManualHistory(shipmentId: string) {
+    return (await prisma.courierShipmentOrderLink.count({ where: { shipmentId, method: 'MANUAL' } })) > 0;
+  }
+
+  async ordersByReference(storeId: string, reference: string) {
+    const forms = orderLookupForms(reference);
+    const rows = await prisma.order.findMany({
+      where: {
+        storeId,
+        OR: [{ name: { in: forms.names } }, ...(forms.shopifyOrderId ? [{ shopifyOrderId: forms.shopifyOrderId }] : [])],
+      },
+      select: { id: true, name: true, shopifyOrderId: true },
+      take: 5,
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      field: forms.names.includes(row.name) ? ('name' as const) : ('shopifyOrderId' as const),
+    }));
+  }
+
+  /** Other shipments of the store, not replaced by a successor, whose reference is the same. */
+  otherShipmentsWithReference(storeId: string, shipmentId: string, reference: string) {
+    const forms = orderLookupForms(reference);
+    return prisma.courierShipment.count({
+      where: { storeId, id: { not: shipmentId }, successorShipmentId: null, merchantReference: { in: forms.names } },
+    });
+  }
+
+  /** Unlinked shipments that carry a reference, newest first, that nobody has handled by hand. */
+  pendingForMatching(storeId: string, limit: number) {
+    return prisma.courierShipment.findMany({
+      where: { storeId, linkedOrderId: null, successorShipmentId: null, merchantReference: { not: null }, orderLinks: { none: { method: 'MANUAL' } } },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { id: true },
+      take: limit,
+    });
+  }
+
+  async listUnmatched(storeId: string, limit: number, cursor?: string) {
+    const rows = await prisma.courierShipment.findMany({
+      where: { storeId, linkedOrderId: null, successorShipmentId: null },
+      orderBy: [{ statusOccurredAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+      select: shipmentSelect,
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    return { rows: rows.slice(0, limit), nextCursor: rows.length > limit ? rows[limit]!.id : null };
+  }
+
+  /** Every shipment linked to the order, newest first, with the fields the outcome needs. */
+  shipmentsForOrder(storeId: string, orderId: string) {
+    return prisma.courierShipment.findMany({
+      where: { storeId, linkedOrderId: orderId },
+      orderBy: [{ statusOccurredAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
+      select: { ...shipmentSelect, rawType: true, rawState: true, codAmount: true },
+    });
+  }
+
+  history(storeId: string, shipmentId: string) {
+    return prisma.courierShipmentOrderLink.findMany({
+      where: { storeId, shipmentId },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, orderId: true, action: true, method: true, actorUserId: true, reason: true, evidence: true, createdAt: true },
+    });
+  }
+
+  /**
+   * Appends one history row and moves `linkedOrderId` in the same transaction. `expectCurrent` makes the change
+   * conditional on the link being what the caller saw, so two writers cannot both win silently.
+   */
+  async writeLink(input: {
+    storeId: string;
+    shipmentId: string;
+    expectCurrent: string | null;
+    orderId: string | null;
+    method: 'AUTO_EXACT' | 'MANUAL';
+    actorUserId: string | null;
+    reason: string | null;
+    evidence: Prisma.InputJsonObject;
+  }): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      const moved = await tx.courierShipment.updateMany({
+        where: { id: input.shipmentId, storeId: input.storeId, linkedOrderId: input.expectCurrent },
+        data: { linkedOrderId: input.orderId },
+      });
+      if (moved.count !== 1) return false;
+      await tx.courierShipmentOrderLink.create({
+        data: {
+          storeId: input.storeId,
+          shipmentId: input.shipmentId,
+          orderId: input.orderId,
+          action: input.orderId ? 'LINKED' : 'UNLINKED',
+          method: input.method,
+          actorUserId: input.actorUserId,
+          reason: input.reason,
+          evidence: input.evidence,
+        },
+      });
+      return true;
+    });
+  }
+}
+
+export const shipmentLinkRepository = new ShipmentLinkRepository();
