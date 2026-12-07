@@ -11,6 +11,7 @@ import {
   REFUND_TRANSACTIONS_QUERY,
   UPDATED_ORDERS_QUERY,
 } from './shopify-order.queries.js';
+import { withOrderCustomerFields, withoutOrderCustomerFields } from './shopify-order.customer-fields.js';
 import { withOrderRegionFields, withoutOrderRegionFields } from './shopify-order.region-fields.js';
 
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
@@ -36,7 +37,10 @@ import type {
 } from './shopify-order.types.js';
 
 /** The detail query, with the region fields only when the owner has switched region sync on. */
-const regionQuery = (query: string) => (env.SHOPIFY_ORDER_REGION_SYNC ? withOrderRegionFields(query) : query);
+const regionQuery = (query: string) => {
+  const withRegion = env.SHOPIFY_ORDER_REGION_SYNC ? withOrderRegionFields(query) : query;
+  return env.SHOPIFY_ORDER_CUSTOMER_SYNC ? withOrderCustomerFields(withRegion) : withRegion;
+};
 
 const DETAIL_PAGE_SIZE = 250;
 const UPDATED_ORDER_PAGE_SIZE = 100;
@@ -52,7 +56,7 @@ export class ShopifyOrderService {
   startBulkBackfill(input: ShopifySyncContext) {
     return this.bulkService.startQuery(
       input,
-      env.SHOPIFY_ORDER_REGION_SYNC ? withOrderRegionFields(ORDER_HISTORY_BULK_QUERY) : ORDER_HISTORY_BULK_QUERY,
+      regionQuery(ORDER_HISTORY_BULK_QUERY),
     );
   }
 
@@ -199,7 +203,10 @@ export class ShopifyOrderService {
           error.message,
         );
         const addressDenied = /Access denied for shippingAddress field/i.test(error.message);
-        const fallbackQuery = addressDenied
+        const customerDenied = /Access denied for customer field/i.test(error.message);
+        const fallbackQuery = customerDenied
+          ? withoutOrderCustomerFields(request.query)
+          : addressDenied
           ? withoutOrderRegionFields(request.query)
           : purchasingEntityDenied
           ? request.query.replace(/\s*purchasingEntity\s*\{\s*__typename\s*\}/g, '')

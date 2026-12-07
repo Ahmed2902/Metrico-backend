@@ -1,0 +1,42 @@
+import { Router } from 'express';
+import { z } from 'zod';
+
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
+import { adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema } from './ads.service.js';
+
+const idParams = z.object({ id: z.string().uuid() });
+
+// Mounted under /v1/stores/:storeId/ads. Read-only. The same reads back the MCP tool `stride_get_ads`.
+export const adsRouter = Router({ mergeParams: true });
+adsRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
+
+adsRouter.get('/overview', async (req, res) => {
+  res.json(await adsService.overview(req.context.storeId!, adsRangeSchema.parse(req.query)));
+});
+adsRouter.get('/campaigns', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'CAMPAIGN', adsEntityQuerySchema.parse(req.query)));
+});
+adsRouter.get('/campaigns/:id', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'CAMPAIGN', adsEntityQuerySchema.parse(req.query), idParams.parse(req.params).id));
+});
+adsRouter.get('/groups', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'GROUP', adsEntityQuerySchema.parse(req.query)));
+});
+adsRouter.get('/groups/:id', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'GROUP', adsEntityQuerySchema.parse(req.query), idParams.parse(req.params).id));
+});
+adsRouter.get('/trend', async (req, res) => {
+  res.json(await adsService.trend(req.context.storeId!, adsTrendQuerySchema.parse(req.query)));
+});
+adsRouter.get('/ads', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'AD', adsEntityQuerySchema.parse(req.query)));
+});
+adsRouter.get('/ads/:id', async (req, res) => {
+  res.json(await adsService.entityList(req.context.storeId!, 'AD', adsEntityQuerySchema.parse(req.query), idParams.parse(req.params).id));
+});
+adsRouter.get('/regions', async (req, res) => {
+  res.json(await adsService.regions(req.context.storeId!, adsRangeSchema.parse(req.query)));
+});

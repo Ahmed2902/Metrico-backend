@@ -1,4 +1,4 @@
-import { checkoutProofHash } from '../../tracking-core/index.js';
+import { checkoutProofHash, customerProofHash } from '../../tracking-core/index.js';
 import { canonicalPurchaseFacts } from '../../tracking-core/index.js';
 import { verifyCartReceipt } from '../../tracking-core/index.js';
 import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../tracking-core/index.js';
@@ -296,6 +296,8 @@ export class ShopifyOrderRepository {
       currentTotalTaxAmount: moneyAmount(order.currentTotalTaxSet),
       currentTotalAmount: moneyAmount(order.currentTotalPriceSet),
       discountCodes: order.discountCodes,
+      // Only when the sync asked for it: an order synced without the field leaves any earlier key alone. A guest order has null.
+      ...(order.customer !== undefined ? { customerKey: order.customer ? customerProofHash(storeId, order.customer.id) : null } : {}),
       customerOrderIndex: journey?.customerOrderIndex ?? null,
       daysToConversion: journey?.daysToConversion ?? null,
       customerJourneyReady: journey?.ready ?? null,
@@ -309,7 +311,7 @@ export class ShopifyOrderRepository {
           utmCampaign: sanitizeAttributionValue(u?.campaign) ?? landing.utmCampaign, utmContent: sanitizeAttributionValue(u?.content) ?? landing.utmContent,
           landingPageUrl: sanitizeStorefrontUrl(v.landingPage), referrerUrl: sanitizeStorefrontUrl(v.referrerUrl) }];
       })) } : {}),
-      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary', 'shippingAddress'].includes(key)))),
+      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary', 'shippingAddress', 'customer'].includes(key)))),
     };
   }
 

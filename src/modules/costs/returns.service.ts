@@ -1,0 +1,330 @@
+import { randomUUID } from 'node:crypto';
+
+import { AppError } from '../../errors/app-error.js';
+import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import type { ResolvedOrderCosts } from './cost-resolver.js';
+import { costService, type CostService } from './cost.service.js';
+import { resolveLineEconomics, type LineInput } from './line-economics.js';
+import { resolveReturnLoss, type ReturnCondition } from './return-loss.js';
+import { ReturnsRepository, type ReturnsOrderRow } from './returns.repository.js';
+import type { CourierReturnChargeInput, InspectionInput, ReturnCostInput } from './returns.schema.js';
+
+const PAGE = 500;
+const MAX_ORDERS = 20_000;
+
+const toNum = (value: { toString(): string } | null | undefined): number | null => (value === null || value === undefined ? null : Number(value.toString()));
+const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
+
+type Costs = Awaited<ReturnType<ReturnsRepository['costs']>>;
+type Inspections = Awaited<ReturnType<ReturnsRepository['inspections']>>;
+
+/** Net revenue, COGS reversals and return loss per order and per product (AHM-183). Reads only; the numbers come from the pure engines. */
+export class ReturnsService {
+  constructor(
+    private readonly repository: ReturnsRepository = new ReturnsRepository(),
+    private readonly costs: CostService = costService,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  private async store(storeId: string) {
+    const store = await this.repository.storeInfo(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    return store;
+  }
+
+  private async assembled(storeId: string, currency: string, orders: ReturnsOrderRow[]) {
+    return (await this.assembledWithCosts(storeId, currency, orders)).map((r) => r.view);
+  }
+
+  private async assembledWithCosts(storeId: string, currency: string, orders: ReturnsOrderRow[]) {
+    if (orders.length === 0) return [];
+    const ids = orders.map((o) => o.id);
+    const [resolved, inspections, costs] = await Promise.all([
+      this.costs.resolveBatch(storeId, currency, orders),
+      this.repository.inspections(ids),
+      this.repository.costs(ids),
+    ]);
+    const byOrder = new Map(resolved.map((r) => [r.orderId, r.costs]));
+    return orders.map((order) => {
+      const resolvedCosts = byOrder.get(order.id)!;
+      return { view: this.one(order, currency, resolvedCosts, inspections, costs), resolvedCosts };
+    });
+  }
+
+  /** Every order in a window with its line economics, resolved costs and return loss, dated in the store timezone. */
+  async rangeOrders(storeId: string, from: string, to: string) {
+    const store = await this.store(storeId);
+    const window = dateWindow(from, to, store.ianaTimezone);
+    const out: Array<{ view: Awaited<ReturnType<ReturnsService['assembled']>>[number]; resolvedCosts: ResolvedOrderCosts; orderDate: string; cancelled: boolean }> = [];
+    let cursor: string | undefined;
+    let truncated = false;
+    for (;;) {
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      if (page.length === 0) break;
+      const batch = await this.assembledWithCosts(storeId, store.currencyCode, page);
+      batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null }));
+      cursor = page[page.length - 1]!.id;
+      if (out.length >= MAX_ORDERS) {
+        truncated = true;
+        break;
+      }
+      if (page.length < PAGE) break;
+    }
+    return { store, rows: out, truncated };
+  }
+
+  /** Return-loss costs recognised (confirmed) in a window, by store-local day. Pending ones are listed separately, never summed in. */
+  async returnLossByDay(storeId: string, from: string, to: string) {
+    const store = await this.store(storeId);
+    const window = dateWindow(from, to, store.ianaTimezone);
+    const rows = await this.repository.costsConfirmedBetween(storeId, window.instantFrom, window.instantTo);
+    const days = new Map<string, { confirmed: number; foreignCurrency: number }>();
+    for (const r of rows) {
+      const date = storeDate(r.confirmedAt!, store.ianaTimezone);
+      const day = days.get(date) ?? { confirmed: 0, foreignCurrency: 0 };
+      if (r.currency === store.currencyCode) day.confirmed = round(day.confirmed + r.amount);
+      else day.foreignCurrency += 1;
+      days.set(date, day);
+    }
+    const pending = await this.repository.pendingCostTotal(storeId, store.currencyCode);
+    return { days, pending };
+  }
+
+  private one(order: ReturnsOrderRow, storeCurrency: string, resolved: ResolvedOrderCosts, inspections: Inspections, costs: Costs) {
+    const currency = order.currencyCode ?? storeCurrency;
+    const resolvedLines = new Map(resolved.lines.map((l) => [l.lineId, l]));
+    const lines: LineInput[] = order.lineItems.map((line) => {
+      const cogs = resolvedLines.get(line.id)?.cogs;
+      return {
+        lineId: line.id,
+        productId: line.productId,
+        variantId: line.variantId,
+        title: line.title,
+        sku: line.sku,
+        quantity: line.quantity,
+        currentQuantity: line.currentQuantity,
+        originalTotal: toNum(line.originalTotal),
+        discountedTotal: toNum(line.discountedTotal),
+        unitCost: cogs?.unitCost ?? null,
+        costSource: cogs?.source ?? null,
+        costVersionId: cogs?.versionId ?? null,
+        refunds: line.refundLines.map((r) => ({
+          refundId: r.refund.id,
+          quantity: r.quantity,
+          subtotal: toNum(r.subtotal),
+          tax: toNum(r.tax),
+          restocked: r.restocked,
+          restockType: r.restockType,
+        })),
+      };
+    });
+    const economics = resolveLineEconomics({
+      orderId: order.id,
+      currency,
+      cancelledAt: order.cancelledAt,
+      fulfillmentStatus: order.displayFulfillmentStatus,
+      lines,
+      refundsWithoutLines: order.refunds.filter((r) => r._count.lineItems === 0).map((r) => ({ refundId: r.id, amount: toNum(r.totalRefunded) })),
+    });
+
+    // Return loss: only for orders that had a return, an inspection or a recorded cost.
+    const inspection = inspections.get(order.id) ?? null;
+    const entries = costs.get(order.id) ?? [];
+    const returned = lines.filter((l) => l.refunds.length > 0);
+    const returnedUnits = returned.reduce((s, l) => s + l.refunds.reduce((u, r) => u + r.quantity, 0), 0);
+    const restockedUnits = returned.reduce((s, l) => s + l.refunds.filter((r) => r.restocked).reduce((u, r) => u + r.quantity, 0), 0);
+    const returnedCost = returned.some((l) => l.unitCost === null) ? null : round(returned.reduce((s, l) => s + (l.unitCost ?? 0) * l.refunds.reduce((u, r) => u + r.quantity, 0), 0));
+    const hasReturn = returnedUnits > 0 || inspection !== null || entries.length > 0;
+    const returnLoss = hasReturn
+      ? resolveReturnLoss({
+          unitCost: returnedCost,
+          quantity: 1,
+          currency,
+          condition: (inspection?.condition ?? 'UNINSPECTED') as ReturnCondition,
+          restocked: returnedUnits > 0 && restockedUnits === returnedUnits,
+          packagingConfigured: null,
+          costs: entries,
+        })
+      : null;
+    return {
+      orderId: order.id,
+      name: order.name,
+      orderDate: order.shopifyCreatedAt,
+      currency,
+      economics,
+      returnLoss,
+      returnedUnits,
+      restockedUnits,
+      inspection: inspection ? { condition: inspection.condition, note: inspection.note, updatedAt: inspection.updatedAt } : null,
+      costs: entries,
+    };
+  }
+
+  async orderReturn(storeId: string, orderId: string) {
+    const store = await this.store(storeId);
+    const order = await this.repository.order(storeId, orderId);
+    if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    const [result] = await this.assembled(storeId, store.currencyCode, [order]);
+    return result!;
+  }
+
+  async setInspection(storeId: string, userId: string | null, orderId: string, input: InspectionInput) {
+    if (!(await this.repository.orderBelongsToStore(storeId, orderId))) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    await this.repository.upsertInspection(storeId, orderId, userId, input.condition, input.note ?? null);
+    return this.orderReturn(storeId, orderId);
+  }
+
+  /** A cost the merchant entered by hand. Needs a reference; replaying the same event id changes nothing. */
+  async addCost(storeId: string, userId: string | null, orderId: string, input: ReturnCostInput) {
+    const store = await this.store(storeId);
+    const order = await this.repository.order(storeId, orderId);
+    if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    for (const [label, target] of [['reverses', input.reverses], ['corrects', input.corrects]] as const) {
+      if (target && !(await this.repository.eventExists(storeId, orderId, target)))
+        throw new AppError(`The event this ${label} is not on this order`, 404, 'RETURN_COST_EVENT_NOT_FOUND');
+    }
+    const eventId = input.eventId ?? `manual:${randomUUID()}`;
+    const confirmedAt = input.confirmed ? (input.confirmedAt ?? this.now()) : null;
+    const { row, created } = await this.repository.createCostOnce({
+      storeId,
+      orderId,
+      eventId,
+      component: input.component,
+      amount: input.amount,
+      currencyCode: input.currencyCode ?? order.currencyCode ?? store.currencyCode,
+      source: 'MERCHANT_ENTERED',
+      reference: input.reference,
+      evidenced: true,
+      confirmedAt,
+      incurredAt: input.incurredAt ?? null,
+      reversesEventId: input.reverses ?? null,
+      correctsEventId: input.corrects ?? null,
+      attachedTo: input.attachedTo ?? null,
+      allocation: input.allocation ?? undefined,
+      createdByUserId: userId,
+    });
+    if (!created && row.orderId !== orderId) throw new AppError('That event id belongs to another order', 409, 'RETURN_COST_EVENT_CONFLICT');
+    return { created, ...(await this.orderReturn(storeId, orderId)) };
+  }
+
+  /** Called by the courier sync (project 08). Idempotent by event id. Not exposed over HTTP. */
+  async recordCourierCharge(storeId: string, input: CourierReturnChargeInput) {
+    if (!(await this.repository.orderBelongsToStore(storeId, input.orderId))) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    const { row, created } = await this.repository.createCostOnce({
+      storeId,
+      orderId: input.orderId,
+      eventId: input.eventId,
+      component: input.component,
+      amount: input.amount,
+      currencyCode: input.currencyCode,
+      source: 'BOSTA_CHARGE',
+      reference: input.reference,
+      evidenced: true,
+      confirmedAt: input.confirmedAt ?? null,
+      incurredAt: input.incurredAt ?? null,
+      reversesEventId: input.reverses ?? null,
+      correctsEventId: input.corrects ?? null,
+      attachedTo: input.attachedTo ?? null,
+      allocation: input.allocation ?? undefined,
+    });
+    if (!created && row.orderId !== input.orderId) throw new AppError('That event id belongs to another order', 409, 'RETURN_COST_EVENT_CONFLICT');
+    return { created };
+  }
+
+  /** Net revenue and COGS per product, and return loss per order, over a date range. */
+  async productSummary(storeId: string, range: { from?: string; to?: string; days: number }) {
+    const store = await this.store(storeId);
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const from = range.from ?? addDateDays(today, -(range.days - 1));
+    const to = range.to ?? today;
+    const window = dateWindow(from, to, store.ianaTimezone);
+
+    const results: Awaited<ReturnType<ReturnsService['assembled']>> = [];
+    let cursor: string | undefined;
+    let truncated = false;
+    for (;;) {
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      if (page.length === 0) break;
+      results.push(...(await this.assembled(storeId, store.currencyCode, page)));
+      cursor = page[page.length - 1]!.id;
+      if (results.length >= MAX_ORDERS) {
+        truncated = true;
+        break;
+      }
+      if (page.length < PAGE) break;
+    }
+
+    type Row = {
+      productId: string | null;
+      title: string;
+      unitsSold: number;
+      unitsRefunded: number;
+      unitsRestocked: number;
+      revenueNet: number;
+      revenueUnknownLines: number;
+      cogsNet: number;
+      cogsUnknownLines: number;
+      currencies: Set<string>;
+    };
+    const products = new Map<string, Row>();
+    let unallocatedRefunds = 0;
+    const loss = { orders: 0, recognised: 0, pending: 0, incomplete: 0, unknown: 0, currencies: new Set<string>() };
+    for (const r of results) {
+      unallocatedRefunds += r.economics.unallocatedRefunds.length;
+      for (const l of r.economics.lines) {
+        const key = l.productId ?? `line:${l.lineId}`;
+        const row = products.get(key) ?? { productId: l.productId, title: l.title, unitsSold: 0, unitsRefunded: 0, unitsRestocked: 0, revenueNet: 0, revenueUnknownLines: 0, cogsNet: 0, cogsUnknownLines: 0, currencies: new Set<string>() };
+        row.currencies.add(r.currency);
+        row.unitsSold += l.units.sold;
+        row.unitsRefunded += l.units.refunded;
+        row.unitsRestocked += l.units.restocked + l.units.courierReturned;
+        if (l.revenue.status === 'KNOWN') row.revenueNet = round(row.revenueNet + (l.revenue.net ?? 0));
+        else row.revenueUnknownLines += 1;
+        if (l.cogs.status === 'KNOWN') row.cogsNet = round(row.cogsNet + (l.cogs.net ?? 0));
+        else row.cogsUnknownLines += 1;
+        products.set(key, row);
+      }
+      if (r.returnLoss) {
+        loss.orders += 1;
+        loss.currencies.add(r.currency);
+        loss.recognised = round(loss.recognised + r.returnLoss.returnLoss.recognisedTotal);
+        loss.pending = round(loss.pending + r.returnLoss.returnLoss.pendingTotal);
+        if (r.returnLoss.returnLoss.status === 'INCOMPLETE') loss.incomplete += 1;
+        if (r.returnLoss.returnLoss.status === 'UNKNOWN') loss.unknown += 1;
+      }
+    }
+    const rows = [...products.values()].map((p) => ({
+      productId: p.productId,
+      title: p.title,
+      unitsSold: p.unitsSold,
+      unitsRefunded: p.unitsRefunded,
+      unitsRestocked: p.unitsRestocked,
+      netRevenue: p.revenueUnknownLines === 0 ? p.revenueNet : null,
+      netRevenueKnownSubtotal: p.revenueNet,
+      revenueStatus: p.revenueUnknownLines === 0 ? ('KNOWN' as const) : ('INCOMPLETE' as const),
+      netCogs: p.cogsUnknownLines === 0 ? p.cogsNet : null,
+      netCogsKnownSubtotal: p.cogsNet,
+      cogsStatus: p.cogsUnknownLines === 0 ? ('KNOWN' as const) : ('INCOMPLETE' as const),
+      mixedCurrencies: p.currencies.size > 1,
+    }));
+    rows.sort((a, b) => b.netRevenueKnownSubtotal - a.netRevenueKnownSubtotal);
+    return {
+      range: { from, to, timezone: store.ianaTimezone },
+      basis: 'DISCOUNTED_TOTAL_EX_TAX',
+      orders: results.length,
+      products: rows,
+      returnLoss: {
+        orders: loss.orders,
+        recognisedTotal: loss.currencies.size > 1 ? null : loss.recognised,
+        pendingTotal: loss.currencies.size > 1 ? null : loss.pending,
+        ordersIncomplete: loss.incomplete,
+        ordersNotInspected: loss.unknown,
+        converted: false as const,
+      },
+      unallocatedRefunds,
+      truncated,
+    };
+  }
+}
+
+export const returnsService = new ReturnsService();

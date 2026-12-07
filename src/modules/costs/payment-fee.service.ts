@@ -146,6 +146,29 @@ export class PaymentFeeService {
     return this.resolveRow(order, await this.repository.rules(storeId), store.currencyCode, shipments.get(order.id));
   }
 
+  /** Every order's resolved fees in a window, dated in the store timezone. Feeds the Money in & out statement. */
+  async rangeRows(storeId: string, from: string, to: string) {
+    const store = await this.store(storeId);
+    const window = dateWindow(from, to, store.ianaTimezone);
+    const rules = await this.repository.rules(storeId);
+    const rows: Array<ResolvedPaymentFees & { orderDate: string; orderCurrency: string }> = [];
+    let cursor: string | undefined;
+    let truncated = false;
+    for (;;) {
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      if (page.length === 0) break;
+      for (const order of page)
+        rows.push({ ...this.resolveRow(order, rules, store.currencyCode), orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone), orderCurrency: order.currencyCode ?? store.currencyCode });
+      cursor = page[page.length - 1]!.id;
+      if (rows.length >= MAX_ORDERS) {
+        truncated = true;
+        break;
+      }
+      if (page.length < PAGE) break;
+    }
+    return { rows, truncated };
+  }
+
   /** Fees for a period, split Actual and Estimated, with Data quality items for what is Unknown or estimated by fallback. */
   async summary(storeId: string, range: { from?: string; to?: string; days: number }) {
     const store = await this.store(storeId);

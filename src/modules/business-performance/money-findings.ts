@@ -1,0 +1,205 @@
+/**
+ * Money findings (AHM-185, 04.7). Pure: the Money in & out statement and the merchant goals go in, rule drafts come out.
+ *
+ * Every rule reads the canonical statement lines and nothing else, so a finding can never disagree with the Money screen.
+ * A rule fires only on numbers that are KNOWN. A missing number never becomes a guessed profit: it leaves the margin and
+ * growth rules silent and is raised instead by the cost-coverage and payment-fee rules.
+ *
+ * Margin means net profit margin: net profit divided by (net revenue + shipping charged). That is the statement's own
+ * revenue base, so the percentage can be checked against the Money screen by hand.
+ */
+import type { RecommendationDraft, RecommendationLimitation } from '../intelligence/index.js';
+import type { Line, Statement } from './money-statement.js';
+
+export const MONEY_RULE_VERSION = '1';
+export const MIN_ORDERS = 10;
+const MIN_LOSS_SHARE = 0.01;
+const SHIPPING_LOSS_RISE = 0.2;
+const COST_GROWTH_GAP = 0.15;
+const COST_GROWTH_MIN = 0.1;
+const FEES_UNKNOWN_SHARE = 0.1;
+const COGS_COVERAGE_MIN = 0.8;
+
+export type MoneyCourierMode = 'NO_COURIER' | 'COURIER_CONNECTED_OUTCOMES_PENDING';
+
+export interface MoneyFindingInput {
+  currency: string;
+  range: { from: string; to: string };
+  total: Statement;
+  /** The previous period of the same length. Null when it was not read. */
+  comparison: { range: { from: string; to: string }; total: Statement } | null;
+  courierMode: MoneyCourierMode;
+  /** Orders counted in the period (excluded orders are not in it). */
+  orders: number;
+  goals: { targetMarginPercent: number | null };
+}
+
+const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+const day = (date: string, end = false) => new Date(`${date}T${end ? '23:59:59.999' : '00:00:00.000'}Z`);
+const known = (line: Line) => (line.state === 'KNOWN' && line.amount !== null ? line.amount : null);
+const revenueBase = (s: Statement) => {
+  const net = known(s.revenue.netRevenue);
+  const shipping = known(s.revenue.shippingCharged);
+  return net === null || shipping === null ? null : net + shipping;
+};
+const ratioKnown = (line: Line) => (line.coverage && line.coverage.total > 0 ? line.coverage.known / line.coverage.total : null);
+
+const COST_CATEGORIES: Array<{ key: string; label: string; pick: (s: Statement) => Line }> = [
+  { key: 'cogs', label: 'Product cost (COGS)', pick: (s) => s.costs.cogs },
+  { key: 'shippingCost', label: 'Shipping cost', pick: (s) => s.costs.shippingCost },
+  { key: 'paymentFees', label: 'Payment fees', pick: (s) => s.costs.paymentFees },
+  { key: 'adSpend', label: 'Ad spend', pick: (s) => s.adSpend },
+];
+
+export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraft[] {
+  if (input.orders < MIN_ORDERS) return [];
+  const drafts: RecommendationDraft[] = [];
+  const limitations: RecommendationLimitation[] =
+    input.courierMode === 'COURIER_CONNECTED_OUTCOMES_PENDING'
+      ? [{ code: 'COURIER_OUTCOMES_PENDING', message: 'Courier-confirmed outcomes do not feed these numbers yet, so revenue is assumed at order creation.' }]
+      : [];
+  const base = {
+    ruleVersion: MONEY_RULE_VERSION,
+    category: 'COMMERCE_HEALTH' as const,
+    entityType: 'STORE' as const,
+    entityId: null,
+    attributionPrecision: 'STORE' as const,
+    observationStart: day(input.range.from),
+    observationEnd: day(input.range.to, true),
+    comparisonStart: input.comparison ? day(input.comparison.range.from) : null,
+    comparisonEnd: input.comparison ? day(input.comparison.range.to, true) : null,
+  };
+  const s = input.total;
+  const revBase = revenueBase(s);
+
+  // 1. Net margin below the merchant's target.
+  const target = input.goals.targetMarginPercent;
+  const profit = known(s.netProfit);
+  if (target !== null && profit !== null && revBase !== null && revBase > 0) {
+    const margin = (profit / revBase) * 100;
+    if (margin < target) {
+      const gap = target - margin;
+      drafts.push({
+        ...base,
+        ruleId: 'money_margin_below_target',
+        externalEntityId: null,
+        severity: margin < 0 || gap >= 20 ? 'HIGH' : gap >= 10 ? 'MEDIUM' : 'LOW',
+        title: 'Net margin is below your target',
+        summary: `Net margin is ${round(margin, 1)}% against your target of ${target}%.`,
+        suggestedAction: 'Open the Money screen and look at which cost line moved most.',
+        impactScore: clamp01(gap / Math.max(target, 10)),
+        confidenceScore: 0.9,
+        urgencyScore: margin < 0 ? 0.9 : 0.5,
+        evidenceQuality: 'HIGH',
+        limitations,
+        evidence: { currency: input.currency, source: 'MONEY_STATEMENT', marginPercent: round(margin, 2), targetMarginPercent: target, gapPoints: round(gap, 2), netProfit: round(profit, 2), revenueBase: round(revBase, 2), orders: input.orders },
+      });
+    }
+  }
+
+  // 2. A shipping loss that is rising.
+  if (input.comparison) {
+    const now = known(s.shippingProfitLoss);
+    const before = known(input.comparison.total.shippingProfitLoss);
+    if (now !== null && before !== null && revBase !== null && revBase > 0 && now < 0) {
+      const loss = -now;
+      const previousLoss = Math.max(0, -before);
+      const rose = previousLoss === 0 ? loss : loss / previousLoss - 1;
+      if (rose >= SHIPPING_LOSS_RISE && loss >= revBase * MIN_LOSS_SHARE) {
+        drafts.push({
+          ...base,
+          ruleId: 'money_shipping_loss_rising',
+          externalEntityId: null,
+          severity: loss >= revBase * 0.05 ? 'HIGH' : 'MEDIUM',
+          title: 'You are losing more on shipping',
+          summary: previousLoss === 0 ? 'Shipping now costs you more than customers pay for it. Last period it did not.' : `The shipping loss grew ${Math.round(rose * 100)}% against the previous period.`,
+          suggestedAction: 'Compare what customers pay for shipping with what it costs you, by region.',
+          impactScore: clamp01(loss / revBase / 0.05),
+          confidenceScore: 0.8,
+          urgencyScore: 0.5,
+          evidenceQuality: 'HIGH',
+          limitations,
+          evidence: { currency: input.currency, source: 'MONEY_STATEMENT', shippingLoss: round(loss, 2), previousShippingLoss: round(previousLoss, 2), shippingCharged: round(known(s.revenue.shippingCharged) ?? 0, 2), shippingCost: round(known(s.costs.shippingCost) ?? 0, 2), changes: { shippingLoss: previousLoss === 0 ? null : round(rose, 4) } },
+        });
+      }
+    }
+  }
+
+  // 3. Payment fees that are not known for part of the orders.
+  const feeShare = ratioKnown(s.costs.paymentFees);
+  if (s.costs.paymentFees.state !== 'KNOWN' && feeShare !== null && 1 - feeShare >= FEES_UNKNOWN_SHARE) {
+    const unknownShare = 1 - feeShare;
+    drafts.push({
+      ...base,
+      ruleId: 'money_payment_fees_unknown',
+      externalEntityId: null,
+      severity: unknownShare >= 0.5 ? 'HIGH' : 'MEDIUM',
+      title: 'Payment fees are unknown for some orders',
+      summary: `${Math.round(unknownShare * 100)}% of the payment fees in this period could not be worked out, so profit is shown as unknown.`,
+      suggestedAction: 'Add a fee rule for each payment gateway your orders use.',
+      impactScore: clamp01(unknownShare),
+      confidenceScore: 0.9,
+      urgencyScore: 0.4,
+      evidenceQuality: 'HIGH',
+      limitations,
+      evidence: { currency: input.currency, source: 'MONEY_STATEMENT', unknownShare: round(unknownShare, 4), costCoverage: round(feeShare, 4), knownFeeCost: round(s.costs.paymentFees.knownAmount, 2), feeLines: s.costs.paymentFees.coverage?.total ?? 0, feeLinesKnown: s.costs.paymentFees.coverage?.known ?? 0 },
+    });
+  }
+
+  // 4. Low product-cost coverage.
+  const cogsCoverage = ratioKnown(s.costs.cogs);
+  if (s.costs.cogs.state !== 'KNOWN' && cogsCoverage !== null && cogsCoverage < COGS_COVERAGE_MIN) {
+    drafts.push({
+      ...base,
+      ruleId: 'money_cost_coverage_low',
+      externalEntityId: null,
+      severity: cogsCoverage < 0.5 ? 'HIGH' : 'MEDIUM',
+      title: 'Many products have no cost, so profit is unknown',
+      summary: `Only ${Math.round(cogsCoverage * 100)}% of the sold lines have a product cost. Metrico does not guess the rest.`,
+      suggestedAction: 'Add costs for your best-selling products first.',
+      impactScore: clamp01(1 - cogsCoverage),
+      confidenceScore: 0.95,
+      urgencyScore: 0.5,
+      evidenceQuality: 'HIGH',
+      limitations,
+      evidence: { currency: input.currency, source: 'MONEY_STATEMENT', costCoverage: round(cogsCoverage, 4), lines: s.costs.cogs.coverage?.total ?? 0, linesWithCost: s.costs.cogs.coverage?.known ?? 0, knownProductCost: round(s.costs.cogs.knownAmount, 2) },
+    });
+  }
+
+  // 5. A cost that grows faster than revenue. One finding per cost line.
+  if (input.comparison) {
+    const prev = input.comparison.total;
+    const revNow = known(s.revenue.netRevenue);
+    const revBefore = known(prev.revenue.netRevenue);
+    if (revNow !== null && revBefore !== null && revBefore > 0 && revBase !== null && revBase > 0) {
+      const revenueGrowth = revNow / revBefore - 1;
+      for (const category of COST_CATEGORIES) {
+        const cost = known(category.pick(s));
+        const before = known(category.pick(prev));
+        if (cost === null || before === null || before <= 0) continue;
+        const growth = cost / before - 1;
+        const gap = growth - revenueGrowth;
+        if (growth >= COST_GROWTH_MIN && gap >= COST_GROWTH_GAP && cost - before >= revBase * MIN_LOSS_SHARE) {
+          drafts.push({
+            ...base,
+            ruleId: 'money_cost_outgrowing_revenue',
+            externalEntityId: category.key,
+            entityName: category.label,
+            severity: gap >= 0.4 ? 'HIGH' : 'MEDIUM',
+            title: `${category.label} is growing faster than revenue`,
+            summary: `${category.label} grew ${Math.round(growth * 100)}% while net revenue ${revenueGrowth >= 0 ? `grew ${Math.round(revenueGrowth * 100)}%` : `fell ${Math.round(-revenueGrowth * 100)}%`}.`,
+            suggestedAction: `Check what changed in ${category.label.toLowerCase()} this period.`,
+            impactScore: clamp01(gap / 0.5),
+            confidenceScore: 0.8,
+            urgencyScore: 0.4,
+            evidenceQuality: 'HIGH',
+            limitations,
+            evidence: { currency: input.currency, source: 'MONEY_STATEMENT', category: category.key, cost: round(cost, 2), previousCost: round(before, 2), netRevenue: round(revNow, 2), previousNetRevenue: round(revBefore, 2), changes: { cost: round(growth, 4), netRevenue: round(revenueGrowth, 4), gap: round(gap, 4) } },
+          });
+        }
+      }
+    }
+  }
+  return drafts;
+}

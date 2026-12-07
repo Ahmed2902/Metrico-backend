@@ -2,11 +2,15 @@ import { AppError } from '../../../errors/app-error.js';
 import {
   inventoryPlanningRepository,
   type InventoryPlanningRepository,
+  type InventoryPlanningUpdate,
 } from './inventory-planning.repository.js';
 
 export type InventoryPlanningSettings = {
   inventoryRestockLeadTimeDays: number;
   inventoryLowStockThreshold: number;
+  inventorySafetyBufferDays: number;
+  inventoryDefaultSupplier: string | null;
+  inventorySlowMovingDays: number;
 };
 
 export class InventoryPlanningService {
@@ -22,11 +26,12 @@ export class InventoryPlanningService {
 
   async update(
     storeId: string,
-    input: InventoryPlanningSettings,
+    input: InventoryPlanningUpdate,
+    changedByUserId: string | null = null,
   ): Promise<InventoryPlanningSettings> {
     const existing = await this.repository.storeExists(storeId);
     if (!existing) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    return this.repository.updateSettings(storeId, input);
+    return this.repository.updateSettings(storeId, input, changedByUserId);
   }
 }
 
