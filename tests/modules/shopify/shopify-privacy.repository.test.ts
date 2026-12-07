@@ -418,4 +418,40 @@ describeDatabase('ShopifyPrivacyRepository', () => {
 
     await prisma.webhookDelivery.delete({ where: { id: redactDelivery.id } });
   });
+
+  it('purges courier connections, shipments, history and webhook inbox rows with the store (shop/redact)', async () => {
+    const store = await createBaseStore('Courier');
+    const repository = new ShopifyPrivacyRepository();
+    const order = await prisma.order.create({
+      data: { storeId: store.id, shopifyOrderId: `gid://shopify/Order/${randomUUID()}`, name: '#1', shopifyCreatedAt: new Date(), currencyCode: 'EGP' },
+    });
+    const connection = await prisma.courierConnection.create({
+      data: { storeId: store.id, provider: 'BOSTA', credentialCiphertext: 'x', webhookToken: randomUUID() },
+    });
+    const shipment = await prisma.courierShipment.create({
+      data: { storeId: store.id, courierConnectionId: connection.id, provider: 'BOSTA', providerShipmentId: randomUUID(), linkedOrderId: order.id },
+    });
+    await prisma.courierShipmentEvent.create({
+      data: { storeId: store.id, shipmentId: shipment.id, occurredAt: new Date(), status: 'DELIVERED', source: 'WEBHOOK', rawType: 'SEND', rawState: '45' },
+    });
+    await prisma.courierShipmentOrderLink.create({
+      data: { storeId: store.id, shipmentId: shipment.id, orderId: order.id, action: 'LINKED', method: 'AUTO_EXACT' },
+    });
+    const inbox = await prisma.webhookDelivery.create({
+      data: { provider: 'BOSTA', externalDeliveryId: randomUUID(), topic: 'delivery.state', payload: {}, courierConnectionId: connection.id },
+    });
+    const redact = await prisma.webhookDelivery.create({
+      data: { provider: 'SHOPIFY', externalDeliveryId: randomUUID(), topic: 'shop/redact', payload: { shop: 'x' }, shopifyConnectionId: store.shopifyConnection!.id },
+    });
+
+    expect(await repository.purgeStore(store.id, redact.id)).toBe(true);
+
+    expect(await prisma.courierConnection.findUnique({ where: { id: connection.id } })).toBeNull();
+    expect(await prisma.courierShipment.findUnique({ where: { id: shipment.id } })).toBeNull();
+    expect(await prisma.courierShipmentEvent.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.courierShipmentOrderLink.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.webhookDelivery.findUnique({ where: { id: inbox.id } })).toBeNull();
+    expect(await prisma.store.findUnique({ where: { id: store.id } })).toBeNull();
+    await prisma.webhookDelivery.delete({ where: { id: redact.id } });
+  });
 });

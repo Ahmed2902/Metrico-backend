@@ -86,3 +86,31 @@ describe('revenue timelines (FXT-REV-001, Shopify-only)', () => {
     expect(cohortSeries[0]!.byState.DELIVERED?.orders).toBe(1);
   });
 });
+
+describe('reversed revenue keeps its original recognition (REV-05)', () => {
+  it('shows Delivered on the recognised date and Excluded on the reversal date; the cohort never moves', () => {
+    const facts = deriveOrderFacts({
+      shopifyOrderId: 'o1',
+      shopifyCreatedAt: new Date('2026-12-01T10:00:00Z'),
+      cancelledAt: null,
+      isTest: false,
+      isB2B: false,
+      displayFinancialStatus: 'PAID',
+      displayFulfillmentStatus: null,
+      currencyCode: 'EGP',
+      total: 500,
+      refundedTotal: 0,
+      timezone: 'Africa/Cairo',
+      courier: { connected: true, verifiedOutcome: 'RETURNED' },
+    });
+    const { eventSeries, cohortSeries } = buildRevenueTimelines(
+      [{ facts, amount: 500, eventAt: new Date('2026-12-07T10:00:00Z'), recognisedAt: new Date('2026-12-03T10:00:00Z') }],
+      (instant) => instant.toISOString().slice(0, 10),
+    );
+    expect(eventSeries.map((b) => [b.date, Object.keys(b.byState)])).toEqual([
+      ['2026-12-03', ['DELIVERED']],
+      ['2026-12-07', ['EXCLUDED']],
+    ]);
+    expect(cohortSeries.map((b) => [b.date, Object.keys(b.byState)])).toEqual([['2026-12-01', ['EXCLUDED']]]);
+  });
+});
