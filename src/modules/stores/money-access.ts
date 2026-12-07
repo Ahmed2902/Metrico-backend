@@ -1,0 +1,70 @@
+/**
+ * Who may see money (the product rule, 2026-12-07): a Viewer sees nothing money-related. Revenue, profit, costs, margins, fees,
+ * ad spend, return on ad spend, valuation, refunds and discounts are for roles with the `viewMoney` capability.
+ *
+ * Two layers, because a rule that depends on every new field being remembered will fail:
+ *  1. Routes and AI tools that are money by nature refuse a Viewer outright (`requireCapability('viewMoney')`).
+ *  2. Everything else is scrubbed on the way out: any field whose name says money becomes `null`, never 0 and never an error.
+ *     A reader without the capability gets a missing figure, which the product already shows as "not available".
+ * The scrub errs toward hiding. It cannot read prose, so Advisor findings about money are left out for a Viewer, not rewritten.
+ */
+import type { StoreRoleClaim } from '../../types/auth.js';
+import { can } from './capabilities.js';
+
+export const canViewMoney = (role: StoreRoleClaim | null | undefined) => can(role, 'viewMoney');
+
+const MONEY_WORD =
+  /^(revenues?|sales?|profit(s|ability|able)?|margins?|costs?|cogs|spend(s|ing)?|spent|roas|mer|cpa|cpc|cpm|cpo|cpv|roi|fees?|prices?|priced|amounts?|aov|ltv|refunds?|refunded|discount(s|ed)?|tax(es)?|valuations?|payouts?|budgets?|contribution|shipping|cod|impact|income|earnings?|worth|gmv|turnover|minor)$/;
+
+function words(text: string): string[] {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/[_\-./]+/g, ' ')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/** Does this field name say it holds money? `costCoverage` and `refundedUnits` count: hiding too much is the safe error. */
+export function isMoneyKey(key: string): boolean {
+  return words(key).some((word) => MONEY_WORD.test(word));
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const CURRENCY_UNIT = /^([A-Z]{3}|currency|money|minor)$/i;
+/** Fields that carry the figure when an object names the metric in a sibling field ({ key: 'roas', value: 2.1 }). */
+const FIGURE_FIELDS = ['value', 'values', 'current', 'previous', 'comparison', 'delta', 'change', 'total', 'amount', 'min', 'max', 'avg', 'average', 'sum', 'data', 'points'];
+const NAMING_FIELDS = ['key', 'metric', 'label', 'series', 'measure', 'name'];
+
+const FINDING_MONEY_RULE = /refund|discount|margin|cost|fee|loss|roas|spend|ltv|efficiency|revenue|profit|price|exposure|winner/i;
+
+/** A Finding about money: a Viewer does not get it, since its title and reasons say the figures in words. */
+export function isMoneyFinding(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.ruleId !== 'string') return false;
+  return value.area === 'MONEY' || value.area === 'ADS' || FINDING_MONEY_RULE.test(value.ruleId) || (typeof value.category === 'string' && FINDING_MONEY_RULE.test(value.category));
+}
+
+export interface ScrubOptions {
+  /** Whole sections to remove wherever they appear, for payloads whose money has no telling name (a report's `commerce`). */
+  dropKeys?: ReadonlySet<string>;
+}
+
+/** The value as a Viewer may see it. Pure: nothing is changed in place. */
+export function scrubMoney(value: unknown, options: ScrubOptions = {}): unknown {
+  if (Array.isArray(value)) return value.filter((item) => !isMoneyFinding(item)).map((item) => scrubMoney(item, options));
+  if (!isRecord(value)) return value;
+
+  const namesMoney = NAMING_FIELDS.some((field) => typeof value[field] === 'string' && words(value[field] as string).some((w) => MONEY_WORD.test(w)));
+  const unit = value.unit ?? value.currency ?? value.currencyCode;
+  const inMoney = namesMoney || (typeof unit === 'string' && CURRENCY_UNIT.test(unit) && ('value' in value || 'amount' in value || 'current' in value));
+
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (options.dropKeys?.has(key)) out[key] = null;
+    else if (isMoneyKey(key)) out[key] = null;
+    else if (inMoney && FIGURE_FIELDS.includes(key)) out[key] = null;
+    else out[key] = scrubMoney(item, options);
+  }
+  return out;
+}

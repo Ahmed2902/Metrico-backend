@@ -1,0 +1,157 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import express from 'express';
+import request from 'supertest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { restrictMoneyResponse } from '../../../src/middleware/money-access.middleware.js';
+import { McpProtocolService, MONEY_ONLY_TOOLS } from '../../../src/modules/mcp/protocol/mcp-protocol.service.js';
+import { isMoneyFinding, isMoneyKey, scrubMoney } from '../../../src/modules/stores/money-access.js';
+import { MCP_TOOLS } from '../../../src/modules/mcp/tools/mcp-tools.js';
+
+describe('which field names say money', () => {
+  it.each(['revenue', 'netProductRevenue', 'grossSales', 'profit', 'netProfit', 'contributionAfterAds', 'adSpend', 'metaSpend', 'spendShare', 'roas', 'providerRoas', 'cpa', 'cogs', 'unitCost', 'costCoverage', 'shippingCost', 'paymentFees', 'codFee', 'codAmount', 'price', 'compareAtPrice', 'amount', 'budgetRemainingMinor', 'refunds', 'refundedUnits', 'discounts', 'tax', 'valuation', 'aov', 'ltv', 'revenue_per_customer', 'impact', 'targetMarginPercent', 'monthlyRevenueTarget'])('%s is money', (key) => {
+    expect(isMoneyKey(key)).toBe(true);
+  });
+  it.each(['orders', 'orderCount', 'units', 'sessions', 'status', 'name', 'title', 'currencyCode', 'countryCode', 'reasonCode', 'errorCode', 'code', 'productId', 'sku', 'deliveredRate', 'conversionRate', 'repeatRate', 'lastSyncedAt', 'confidence', 'subject', 'why', 'severity', 'courierMode'])('%s is not money', (key) => {
+    expect(isMoneyKey(key)).toBe(false);
+  });
+});
+
+describe('scrubbing an answer for someone who may not see money', () => {
+  it('turns money fields into null, never 0, and keeps counts, names, statuses and currency codes', () => {
+    const scrubbed = scrubMoney({
+      store: { name: 'Cairo', currencyCode: 'EGP' },
+      orders: 40,
+      revenue: { state: 'KNOWN', value: 1200 },
+      profit: 300,
+      products: [{ name: 'Mug', units: 8, revenue: 400, unitCost: 20, stock: 5, reasonCode: 'OK' }],
+    });
+    expect(scrubbed).toEqual({
+      store: { name: 'Cairo', currencyCode: 'EGP' },
+      orders: 40,
+      revenue: null,
+      profit: null,
+      products: [{ name: 'Mug', units: 8, revenue: null, unitCost: null, stock: 5, reasonCode: 'OK' }],
+    });
+  });
+
+  it('removes a figure that is only named by a sibling: evidence rows, labelled series and values with a currency', () => {
+    const scrubbed = scrubMoney({
+      evidence: [
+        { key: 'roas', label: 'Return', value: 2.1, unit: 'x', state: 'KNOWN' },
+        { key: 'sessions', label: 'Sessions', value: 900, unit: 'count', state: 'KNOWN' },
+        { key: 'x', label: 'Net', value: 55, unit: 'EGP', state: 'KNOWN' },
+      ],
+      series: [{ metric: 'Spend', points: [1, 2, 3] }, { metric: 'Orders', points: [1, 2, 3] }],
+      balance: { value: 10, currency: 'EGP' },
+    }) as { evidence: Array<{ value: unknown }>; series: Array<{ points: unknown }>; balance: { value: unknown } };
+    expect(scrubbed.evidence.map((e) => e.value)).toEqual([null, 900, null]);
+    expect(scrubbed.series.map((s) => s.points)).toEqual([null, [1, 2, 3]]);
+    expect(scrubbed.balance.value).toBeNull();
+  });
+
+  it('leaves findings about money out of a list, and keeps the rest', () => {
+    const list = scrubMoney({ items: [{ ruleId: 'money_margin_below_target', area: 'MONEY' }, { ruleId: 'campaign_efficiency_deterioration', area: 'ADS' }, { ruleId: 'customers_repeat_rate_dropping', area: 'CUSTOMERS', title: 'Repeat rate is dropping' }, { ruleId: 'delivery_events_late', area: 'DELIVERY' }] }) as { items: Array<{ ruleId: string }> };
+    expect(list.items.map((i) => i.ruleId)).toEqual(['customers_repeat_rate_dropping', 'delivery_events_late']);
+    expect(isMoneyFinding({ ruleId: 'refund_rate_deterioration', area: 'PRODUCTS' })).toBe(true);
+    expect(isMoneyFinding({ ruleId: 'inventory_runway_risk', area: 'PRODUCTS' })).toBe(false);
+  });
+
+  it('does not change what it is given', () => {
+    const input = { revenue: 5, nested: { cost: 1 } };
+    scrubMoney(input);
+    expect(input).toEqual({ revenue: 5, nested: { cost: 1 } });
+  });
+
+  it('drops a report’s commerce section when asked', () => {
+    expect(scrubMoney({ content: { commerce: { orders: 3 }, fulfilment: { delivered: 2 } } }, { dropKeys: new Set(['commerce']) })).toEqual({ content: { commerce: null, fulfilment: { delivered: 2 } } });
+  });
+});
+
+describe('the answer a store route sends', () => {
+  const appFor = (role: string | undefined) => {
+    const app = express();
+    app.use((req, _res, next) => {
+      req.context = { role } as never;
+      next();
+    });
+    app.use('/v1/stores/:storeId', restrictMoneyResponse);
+    app.get('/v1/stores/:storeId/something', (_req, res) => res.json({ orders: 3, revenue: 100, rows: [{ profit: 5, name: 'a' }] }));
+    app.get('/v1/stores/:storeId/reports/abc', (_req, res) => res.json({ content: { commerce: { orders: 3 }, dataQuality: { missing: 1 } } }));
+    return app;
+  };
+
+  it.each(['OWNER', 'ADMIN', 'ANALYST'])('%s gets everything', async (role) => {
+    const response = await request(appFor(role)).get('/v1/stores/s/something');
+    expect(response.body).toEqual({ orders: 3, revenue: 100, rows: [{ profit: 5, name: 'a' }] });
+    expect(response.headers['x-metrico-money-restricted']).toBeUndefined();
+  });
+
+  it('a Viewer gets null for money and a header saying so', async () => {
+    const response = await request(appFor('VIEWER')).get('/v1/stores/s/something');
+    expect(response.body).toEqual({ orders: 3, revenue: null, rows: [{ profit: null, name: 'a' }] });
+    expect(response.headers['x-metrico-money-restricted']).toBe('1');
+    expect((await request(appFor('VIEWER')).get('/v1/stores/s/reports/abc')).body).toEqual({ content: { commerce: null, dataQuality: { missing: 1 } } });
+  });
+});
+
+describe('the AI tools for someone who may not see money', () => {
+  const storeId = '11111111-1111-4111-8111-111111111111';
+  const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'c', version: '1' } };
+  const call = (protocol: McpProtocolService, name: string, canViewMoney: boolean) =>
+    protocol.handle(storeId, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {}, _meta: meta } }, { protocolVersion: '2026-07-28', method: 'tools/call', name }, { canViewMoney });
+  const textOf = (response: { body: unknown }) => JSON.stringify(response.body);
+
+  it('every money-only tool name is a real tool', () => {
+    const names = new Set(MCP_TOOLS.map((t) => t.name));
+    for (const name of MONEY_ONLY_TOOLS) expect(names.has(name), name).toBe(true);
+  });
+
+  it('refuses the tools that are money, without reading the data', async () => {
+    const tools = { call: vi.fn().mockResolvedValue({ revenue: 100 }) };
+    const protocol = new McpProtocolService({} as never, tools as never);
+    for (const name of MONEY_ONLY_TOOLS) expect(textOf(await call(protocol, name, false))).toContain('cannot read money');
+    expect(tools.call).not.toHaveBeenCalled();
+    expect(textOf(await call(protocol, 'metrico_get_money_summary', true))).toContain('100');
+  });
+
+  it('answers the other tools with money removed, and a finding about money as refused', async () => {
+    const tools = { call: vi.fn().mockResolvedValue({ orders: 4, revenue: 900, rows: [{ units: 2, cost: 7 }] }) };
+    const protocol = new McpProtocolService({} as never, tools as never);
+    const body = textOf(await call(protocol, 'metrico_get_customers', false));
+    expect(body).toContain('"orders":4');
+    expect(body).not.toContain('900');
+    expect(body).not.toContain(':7');
+    tools.call.mockResolvedValue({ ruleId: 'money_margin_below_target', area: 'MONEY', title: 'Margin is low' });
+    expect(textOf(await call(protocol, 'metrico_get_finding', false))).toContain('cannot read money');
+  });
+});
+
+describe('every store router has an answer to "who may see money here"', () => {
+  const routes = readFileSync('src/routes.ts', 'utf8');
+  const mounted = [...routes.matchAll(/router\.use\('\/v1\/stores\/:storeId\/([a-z\-/]+)', (\w+)\)/g)].map((m) => ({ path: m[1]!, name: m[2]! }));
+
+  /** Money by nature: a Viewer is refused before any data is read. */
+  const REFUSED = new Set(['business-performance', 'ads', 'creatives', 'geo', 'advertising/reconciliation', 'costs']);
+  /** Everything else is scrubbed on the way out by restrictMoneyResponse; listing it here records that someone decided. */
+  const SCRUBBED = new Set(['demo', 'billing', 'integrations/shopify', 'integrations', 'analytics', 'pixel', 'commerce', 'delivery', 'shipments', 'orders', 'data-quality', 'reports', 'exports', 'report-links', 'report-schedules', 'saved-views', 'ai-connections', 'regions', 'integrations/meta/beta-access', 'integrations/meta', 'integrations/tiktok', 'integrations/google-ads', 'integrations/bosta', 'intelligence', 'conversion-delivery', 'attribution', 'feature-flags', 'customers', 'event-delivery', 'tracking', 'inventory', 'business-brain', 'findings', 'sync-health', 'members', 'team']);
+
+  it('lists every router, so a new one forces a decision', () => {
+    expect(mounted.length).toBeGreaterThan(30);
+    for (const { path } of mounted) expect(REFUSED.has(path) || SCRUBBED.has(path), `${path} is not classified in tests/modules/stores/money-access.test.ts`).toBe(true);
+  });
+
+  it('refused routers really ask for the capability', () => {
+    const imports = new Map([...routes.matchAll(/import \{([^}]+)\} from '(\.\/modules\/[^']+)'/g)].flatMap((m) => m[1]!.split(',').map((n) => [n.trim().split(' as ').pop()!, m[2]!] as const)));
+    for (const { path, name } of mounted.filter((m) => REFUSED.has(m.path))) {
+      const from = imports.get(name);
+      expect(from, `${name} import`).toBeTruthy();
+      const dir = `src/modules/${from!.split('/')[2]}`;
+      const body = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+        .filter((f) => /routes\.ts$/.test(f))
+        .map((f) => readFileSync(`${dir}/${f}`, 'utf8'))
+        .join('\n');
+      expect(body, `${path} must use requireCapability('viewMoney')`).toContain("requireCapability('viewMoney')");
+    }
+  });
+});

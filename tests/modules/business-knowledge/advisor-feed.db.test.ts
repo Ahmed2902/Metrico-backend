@@ -62,6 +62,20 @@ describeDatabase('Advisor feed with a real database (AHM-176)', () => {
     expect((result.items[0] as any).evidence).toBeUndefined();
   });
 
+  it('leaves findings about money out of the feed and the detail for someone who may not see money, with the total to match', async () => {
+    const { storeId } = await setup();
+    await generator(() => [draft({ entityId: 'c1' }), draft({ ruleId: 'refund_rate_deterioration', category: 'COMMERCE_HEALTH', entityType: 'STORE', entityId: null, externalEntityId: null }), draft({ ruleId: 'customers_repeat_rate_dropping', category: 'CUSTOMER_HEALTH', entityType: 'STORE', entityId: null, externalEntityId: null, title: 'Repeat rate is dropping' })]).generate(storeId, clock);
+    const all = await feed().feed(storeId, { status: 'OPEN', page: 1, pageSize: 20 }, true);
+    const limited = await feed().feed(storeId, { status: 'OPEN', page: 1, pageSize: 20 }, false);
+    const findings = (r: typeof all) => r.items.filter((i: any) => i.kind === 'FINDING').map((i: any) => i.ruleId);
+    expect(findings(all).sort()).toEqual(['campaign_efficiency_deterioration', 'customers_repeat_rate_dropping', 'refund_rate_deterioration']);
+    expect(findings(limited)).toEqual(['customers_repeat_rate_dropping']);
+    expect(limited.total).toBe(1 + 1); // the finding and the courier prompt
+    const moneyId = (all.items.find((i: any) => i.ruleId === 'refund_rate_deterioration') as { id: string }).id;
+    await expect(feed().detail(storeId, moneyId, true)).resolves.toMatchObject({ id: moneyId });
+    await expect(feed().detail(storeId, moneyId, false)).rejects.toMatchObject({ code: 'FINDING_NOT_FOUND' });
+  });
+
   it('filters by area and leaves the prompt out of other areas', async () => {
     const { storeId } = await setup();
     await generator(() => [draft(), draft({ ruleId: 'refund_rate_deterioration', category: 'COMMERCE_HEALTH', entityType: 'STORE', entityId: null, externalEntityId: null })]).generate(storeId, clock);

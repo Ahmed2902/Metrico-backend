@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
+import { isMoneyFinding } from '../stores/index.js';
 import { storeDate, addDateDays } from '../../lib/store-dates.js';
 import {
   DISMISS_REASONS,
@@ -78,15 +79,16 @@ export class AdvisorFeedService {
     return seasons.filter((s) => s.startDate <= to && s.endDate >= from).map((s) => s.id);
   }
 
-  private async visibleFindings(storeId: string) {
+  private async visibleFindings(storeId: string, includeMoney: boolean) {
     const [all, courierMode] = await Promise.all([findingsService.list(storeId, { status: 'ALL' }), findingsService.courierMode(storeId)]);
     // Courier-only rules never run without a courier, and findings they made earlier are hidden once it is disconnected.
-    return { courierMode, findings: all.filter((f) => courierMode !== 'none' || !this.registry.describe(f.ruleId)?.requiresCourier) };
+    // Someone who may not see money does not get findings about money either: their titles and reasons say the figures in words.
+    return { courierMode, findings: all.filter((f) => (courierMode !== 'none' || !this.registry.describe(f.ruleId)?.requiresCourier) && (includeMoney || !isMoneyFinding(f))) };
   }
 
-  async feed(storeId: string, query: FeedQuery) {
+  async feed(storeId: string, query: FeedQuery, includeMoney = true) {
     const now = this.now();
-    const [ctx, { courierMode, findings }, promptDismissed] = await Promise.all([this.context(storeId), this.visibleFindings(storeId), this.statuses.courierPromptDismissed(storeId)]);
+    const [ctx, { courierMode, findings }, promptDismissed] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney), this.statuses.courierPromptDismissed(storeId)]);
     const inArea = findings.filter((f) => !query.area || f.area === query.area);
     const withStatus = inArea.map((finding) => ({ finding, status: effectiveStatus(finding, now) }));
     const counts = Object.fromEntries(EFFECTIVE_STATUSES.map((s) => [s, withStatus.filter((x) => x.status === s).length])) as Record<EffectiveStatus, number>;
@@ -126,9 +128,9 @@ export class AdvisorFeedService {
   }
 
   /** One finding with all its evidence, the people-and-times history of its status, and the context it was ranked in. */
-  async detail(storeId: string, findingId: string) {
+  async detail(storeId: string, findingId: string, includeMoney = true) {
     const now = this.now();
-    const [ctx, { findings }] = await Promise.all([this.context(storeId), this.visibleFindings(storeId)]);
+    const [ctx, { findings }] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney)]);
     const finding = findings.find((f) => f.id === findingId);
     if (!finding) throw new AppError('Finding not found', 404, 'FINDING_NOT_FOUND');
     const status = effectiveStatus(finding, now);
@@ -145,9 +147,10 @@ export class AdvisorFeedService {
     };
   }
 
-  async changeStatus(storeId: string, findingId: string, change: StatusChange, userId: string | null) {
+  async changeStatus(storeId: string, findingId: string, change: StatusChange, userId: string | null, includeMoney = true) {
+    await this.detail(storeId, findingId, includeMoney);
     await this.statuses.change(storeId, findingId, change, userId);
-    return this.detail(storeId, findingId);
+    return this.detail(storeId, findingId, includeMoney);
   }
 
   async dismissCourierPrompt(storeId: string, userId: string | null) {

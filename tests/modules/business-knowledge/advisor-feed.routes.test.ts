@@ -44,9 +44,9 @@ describe('Advisor feed routes (AHM-176)', () => {
   it('reads the feed with defaults and filters', async () => {
     const auth = `Bearer ${await token(store, 'MEMBER')}`;
     expect((await request(app).get(base).set('authorization', auth)).status).toBe(200);
-    expect(mocks.feed).toHaveBeenLastCalledWith(store, { status: 'OPEN', page: 1, pageSize: 20 });
+    expect(mocks.feed).toHaveBeenLastCalledWith(store, { status: 'OPEN', page: 1, pageSize: 20 }, true);
     await request(app).get(`${base}?area=MONEY&status=SNOOZED&page=2&pageSize=5`).set('authorization', auth);
-    expect(mocks.feed).toHaveBeenLastCalledWith(store, { area: 'MONEY', status: 'SNOOZED', page: 2, pageSize: 5 });
+    expect(mocks.feed).toHaveBeenLastCalledWith(store, { area: 'MONEY', status: 'SNOOZED', page: 2, pageSize: 5 }, true);
     expect((await request(app).get(`${base}?area=NOPE`).set('authorization', auth)).status).toBe(400);
     expect((await request(app).get(`${base}?status=RESOLVEDISH`).set('authorization', auth)).status).toBe(400);
     expect((await request(app).get(`${base}?pageSize=500`).set('authorization', auth)).status).toBe(400);
@@ -55,7 +55,7 @@ describe('Advisor feed routes (AHM-176)', () => {
   it('serves the evidence for one finding and rejects a malformed id', async () => {
     const auth = `Bearer ${await token(store, 'MEMBER')}`;
     expect((await request(app).get(`${base}/${id}`).set('authorization', auth)).status).toBe(200);
-    expect(mocks.detail).toHaveBeenCalledWith(store, id);
+    expect(mocks.detail).toHaveBeenCalledWith(store, id, true);
     expect((await request(app).get(`${base}/not-an-id`).set('authorization', auth)).status).toBe(400);
   });
 
@@ -64,7 +64,7 @@ describe('Advisor feed routes (AHM-176)', () => {
       const res = await request(app).post(`${base}/${id}/status`).set('authorization', `Bearer ${await token(store, role)}`).send({ status: 'DISMISSED', reason: 'NOT_RELEVANT' });
       expect(res.status).toBe(200);
     }
-    expect(mocks.changeStatus).toHaveBeenCalledWith(store, id, { status: 'DISMISSED', reason: 'NOT_RELEVANT' }, expect.any(String));
+    expect(mocks.changeStatus).toHaveBeenCalledWith(store, id, { status: 'DISMISSED', reason: 'NOT_RELEVANT' }, expect.any(String), true);
     const auth = `Bearer ${await token(store, 'MEMBER')}`;
     expect((await request(app).post(`${base}/${id}/status`).set('authorization', auth).send({ status: 'DISMISSED' })).status).toBe(400);
     expect((await request(app).post(`${base}/${id}/status`).set('authorization', auth).send({ status: 'RESOLVED' })).status).toBe(400);
