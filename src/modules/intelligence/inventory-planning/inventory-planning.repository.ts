@@ -5,6 +5,7 @@ const planningSelect = {
   inventoryLowStockThreshold: true,
   inventorySafetyBufferDays: true,
   inventoryDefaultSupplier: true,
+  inventorySlowMovingDays: true,
 } as const;
 
 export type InventoryPlanningUpdate = {
@@ -14,6 +15,8 @@ export type InventoryPlanningUpdate = {
   inventorySafetyBufferDays?: number;
   /** Left out: unchanged. Null: no supplier. */
   inventoryDefaultSupplier?: string | null;
+  /** Left out: unchanged. Stock with more days of cover than this is slow-moving (AHM-200). */
+  inventorySlowMovingDays?: number;
 };
 
 export class InventoryPlanningRepository {
@@ -36,6 +39,7 @@ export class InventoryPlanningRepository {
           inventoryLowStockThreshold: input.inventoryLowStockThreshold,
           ...(input.inventorySafetyBufferDays !== undefined ? { inventorySafetyBufferDays: input.inventorySafetyBufferDays } : {}),
           ...(input.inventoryDefaultSupplier !== undefined ? { inventoryDefaultSupplier: input.inventoryDefaultSupplier } : {}),
+          ...(input.inventorySlowMovingDays !== undefined ? { inventorySlowMovingDays: input.inventorySlowMovingDays } : {}),
           inventoryReviewedAt: new Date(),
         },
         select: planningSelect,

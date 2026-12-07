@@ -75,7 +75,7 @@ Each item has `demand` and `velocity` for the `7`, `28` and `90` day windows. Th
 
 One setting set, three levels. **A variant setting beats its product setting, which beats the store default**, and each field (`leadTimeDays`, `safetyBufferDays`, `supplierName`) is resolved on its own, so a variant can set only its lead time and still follow its product's supplier.
 
-- **Store defaults** are the existing inventory planning settings on the store (`PATCH /v1/stores/:storeId/intelligence/settings/inventory-planning`, Owner/Admin), extended with `safetyBufferDays` (0 to 365, default 7) and `supplierName` (optional, null clears). A save that leaves out the new fields keeps them. Reading `GET .../intelligence/settings/inventory-planning` and `stride_get_decision_settings` return `inventorySafetyBufferDays` and `inventoryDefaultSupplier` next to the lead time and low-stock threshold. There is no second store for defaults.
+- **Store defaults** are the existing inventory planning settings on the store (`PATCH /v1/stores/:storeId/intelligence/settings/inventory-planning`, Owner/Admin), extended with `safetyBufferDays` (0 to 365, default 7), `supplierName` (optional, null clears) and `slowMovingDays` (1 to 730, default 90, used by the valuation). A save that leaves out the new fields keeps them. Reading `GET .../intelligence/settings/inventory-planning` and `stride_get_decision_settings` return `inventorySafetyBufferDays` and `inventoryDefaultSupplier` next to the lead time and low-stock threshold. There is no second store for defaults.
 - **Overrides** are per product or per variant: `InventoryPlanningOverride`, one row per target, each field nullable (null follows the next level up). A row with nothing left is deleted.
 - **History** (`InventoryPlanningHistory`) keeps who changed what and the values before and after, for the store defaults and for every override, and survives the product or variant being deleted.
 - **Not the merchant's yet.** The store default lead time (14 days) and buffer (7 days) are Metrico starting values until the merchant saves the planning settings once. Every resolved field carries `merchantConfirmed`, and the Brain context says so in `inventoryPlanning.note`. Do not present starting values as supplier terms.
@@ -148,3 +148,23 @@ A number that cannot be worked out is `null` with a reason, never 0.
 `InventoryForecastSnapshot` holds one row per variant per store-local day (state, status, available, incoming, units per day, days of cover, reorder point, dates, the lead time and buffer used, confidence), rewritten if the same day is captured again, kept 400 days. It is captured by the daily findings run (03:00 store-local, and after a sync) through a hook registered in the worker; a capture failure is logged and never fails the findings run. The detail read returns the last 90 days, newest first; a day without a row was not captured. Reads never write. Findings that use these numbers (stock-out and reorder findings) come with AHM-201.
 
 Seasonality from the merchant's own calendar is attached for context. There is no automatic seasonal model, so a forecast does not anticipate a calendar event.
+
+## Inventory valuation and cost coverage (AHM-200)
+
+How much money is held in stock, using the same cost as profit.
+
+| Route | MCP |
+| --- | --- |
+| `GET /v1/stores/:storeId/inventory/valuation` | `stride_get_inventory` `view=valuation` |
+
+Query: `groupBy` (`variant` default, `product`, `collection`), `page`, `limit` (1 to 100), `search`, `sort` (`value_desc` default, `units_desc`, `title`), `slowMovingDays` (1 to 730; defaults to the store setting, 90), `onlySlowMoving`, `variantId`. Totals and coverage always cover the whole store; the query only chooses the rows. The valuation covers the 2000 best-selling variants and says when it was cut (`truncated`).
+
+**Value.** `available units x unit cost`. The unit cost comes from the cost model's resolver (`CostService.unitCostsAt`, the same code path as order COGS, AHM-179): a variant override beats a product override, either beats the Shopify cost, then **custom COGS items charged per unit** are added. Custom items charged per order or as a share of revenue are not part of what a unit in stock cost and are left out. Oversold variants (available below zero) hold no units.
+
+**Never 0.** A unit whose cost is missing, in another currency than the store, or whose per-unit custom cost cannot be priced is not valued. A variant with such a cost has `value.amount: null` (`UNKNOWN`, with the `reason`); a total or group that mixes known and unknown costs is `PARTIAL`: the amount is the known part and `coverage` says what it covers. Stock that is untracked, or only at locations that do not count, has no count and is not valued (`variantsStockUnknown`). An empty shelf is a real 0.
+
+**Coverage.** `unitCoverage` is the units with a known cost over the units in stock (`null` with no units, never 100%), with `unitsKnownCost` and `unitsUnknownCost`.
+
+**Slow-moving.** Stock is slow-moving when its days of cover (from the forecast, AHM-199) are more than `slowMovingDays`, or when it had no sales in the last 28 days. `slowMoving.value` and `units` count slow stock with a known cost, `variants` counts slow variants whatever their cost. Stock without enough sales history to say (fewer than 14 days it could be bought) is **not** counted as slow: it is reported apart as `unclassifiedUnits` and `unclassifiedValue`. `shareOfValue` is the slow value over the total known value.
+
+**Groups.** A product in several collections is counted in each, so collection values do not add up to the total.

@@ -52,8 +52,9 @@ export class ForecastService {
     private readonly repository: Pick<ForecastRepository, 'replaceDay' | 'history' | 'latest'> = new ForecastRepository(),
   ) {}
 
-  private async compute(storeId: string, input: { search?: string | undefined; includeNoDemand: boolean; variantId?: string }) {
-    const facts = await this.demand.facts(storeId, { page: 1, limit: input.variantId ? 1 : FORECAST_MAX_VARIANTS, search: input.search, sort: 'units28_desc', includeNoDemand: input.includeNoDemand || input.variantId !== undefined }, input.variantId);
+  /** The forecast of every variant (best sellers first, up to `limit`). Valuation reads the same items, so stock and cover agree. */
+  async compute(storeId: string, input: { search?: string | undefined; includeNoDemand: boolean; variantId?: string; limit?: number }) {
+    const facts = await this.demand.facts(storeId, { page: 1, limit: input.variantId ? 1 : (input.limit ?? FORECAST_MAX_VARIANTS), search: input.search, sort: 'units28_desc', includeNoDemand: input.includeNoDemand || input.variantId !== undefined }, input.variantId);
     const c = facts.context;
     const resolved = await this.planning.resolveMany(storeId, facts.rows.map((r) => ({ variantId: r.row.variantId, productId: r.row.productId })));
     const items = facts.rows.map(({ row, tracked, byDate, statuses, stock }) => {

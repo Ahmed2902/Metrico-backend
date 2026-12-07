@@ -14,6 +14,19 @@ const MAX_ORDERS_FOR_COVERAGE = 50_000;
 const overlaps = (a: { effectiveFrom: Date; effectiveUntil: Date | null }, b: { effectiveFrom: Date; effectiveUntil: Date | null }) =>
   a.effectiveFrom.getTime() < (b.effectiveUntil?.getTime() ?? Infinity) && b.effectiveFrom.getTime() < (a.effectiveUntil?.getTime() ?? Infinity);
 
+export interface UnitCost {
+  status: 'KNOWN' | 'UNKNOWN';
+  /** Unit COGS plus per-unit custom COGS items, in the store currency. Null when Unknown. */
+  unitCost: number | null;
+  baseCost: number | null;
+  customCost: number;
+  customItems: Array<{ itemKey: string; name: string; amount: number }>;
+  currency: string;
+  source: 'SHOPIFY' | 'MANUAL' | null;
+  versionId: string | null;
+  reason: 'NO_COST' | 'CURRENCY_MISMATCH' | 'NO_REVENUE' | 'NO_VARIANT' | 'CUSTOM_COST_UNKNOWN' | null;
+}
+
 export class CostService {
   constructor(
     private readonly repository: CostRepository = new CostRepository(),
@@ -157,6 +170,18 @@ export class CostService {
 
   // --- resolving --------------------------------------------------------------------------------------------------
 
+  /** The cost rows that could apply to these variants and products, loaded once. Orders and stock valuation both resolve from these. */
+  private async resolverInputs(storeId: string, variantIds: string[], productIds: string[]) {
+    const [collections, shopifyCosts, manualVariant, overrides, items] = await Promise.all([
+      this.repository.collectionsByProduct(productIds),
+      this.repository.shopifyCosts(variantIds),
+      this.repository.manualVariantCosts(variantIds),
+      this.repository.overridesFor(storeId, productIds, variantIds),
+      this.repository.allItems(storeId),
+    ]);
+    return { collections, shopifyCosts, overrides: [...overrides, ...manualVariant], items: items as ItemRow[] };
+  }
+
   /** Resolves a batch of orders. The cost rows are loaded once for the whole batch. */
   async resolveBatch(
     storeId: string,
@@ -165,25 +190,49 @@ export class CostService {
   ): Promise<Array<{ orderId: string; costs: ResolvedOrderCosts }>> {
     const variantIds = [...new Set(orders.flatMap((o) => o.lineItems.flatMap((l) => (l.variantId ? [l.variantId] : []))))];
     const productIds = [...new Set(orders.flatMap((o) => o.lineItems.flatMap((l) => (l.productId ? [l.productId] : []))))];
-    const [collections, shopifyCosts, manualVariant, overrides, items] = await Promise.all([
-      this.repository.collectionsByProduct(productIds),
-      this.repository.shopifyCosts(variantIds),
-      this.repository.manualVariantCosts(variantIds),
-      this.repository.overridesFor(storeId, productIds, variantIds),
-      this.repository.allItems(storeId),
-    ]);
-    const allOverrides = [...overrides, ...manualVariant];
+    const inputs = await this.resolverInputs(storeId, variantIds, productIds);
     return orders.map((order) => ({
       orderId: order.id,
       costs: resolveOrderCosts({
         orderDate: order.shopifyCreatedAt,
         currency: order.currencyCode ?? storeCurrency,
-        lines: order.lineItems.map((line) => toCostLine(line, collections)),
-        shopifyCosts,
-        overrides: allOverrides,
-        items: items as ItemRow[],
+        lines: order.lineItems.map((line) => toCostLine(line, inputs.collections)),
+        shopifyCosts: inputs.shopifyCosts,
+        overrides: inputs.overrides,
+        items: inputs.items,
       }),
     }));
+  }
+
+  /**
+   * What one unit of each variant costs today, from the same resolver as order COGS (AHM-200): the unit cost (a variant
+   * override beats a product override, which beats Shopify) plus the custom COGS items charged per unit. A cost that is
+   * missing, in another currency, or has a per-unit custom cost that cannot be priced is Unknown, never 0. Items charged
+   * per order or as a share of revenue are not part of what a unit in stock cost, so they are left out.
+   */
+  async unitCostsAt(storeId: string, variants: ReadonlyArray<{ variantId: string; productId: string }>, at: Date = this.now()): Promise<Map<string, UnitCost>> {
+    const store = await this.store(storeId);
+    const inputs = await this.resolverInputs(storeId, variants.map((v) => v.variantId), [...new Set(variants.map((v) => v.productId))]);
+    return new Map<string, UnitCost>(
+      variants.map((v): [string, UnitCost] => {
+        const resolved = resolveOrderCosts({
+          orderDate: at,
+          currency: store.currencyCode,
+          lines: [{ lineId: v.variantId, variantId: v.variantId, productId: v.productId, collectionIds: inputs.collections.get(v.productId) ?? [], quantity: 1, revenue: null }],
+          shopifyCosts: inputs.shopifyCosts,
+          overrides: inputs.overrides,
+          items: inputs.items,
+        });
+        const line = resolved.lines[0]!;
+        const perUnit = line.items.filter((i) => i.category === 'COGS' && i.basis === 'PER_UNIT');
+        const customItems = perUnit.filter((i) => i.amount !== null).map((i) => ({ itemKey: i.itemKey, name: i.name, amount: i.amount! }));
+        const custom = customItems.reduce((sum, i) => sum + i.amount, 0);
+        const base = { currency: store.currencyCode, customItems, source: line.cogs.source, versionId: line.cogs.versionId };
+        if (line.cogs.status !== 'KNOWN') return [v.variantId, { ...base, status: 'UNKNOWN' as const, unitCost: null, baseCost: null, customCost: custom, reason: line.cogs.reason ?? ('NO_COST' as const) }];
+        if (perUnit.some((i) => i.amount === null)) return [v.variantId, { ...base, status: 'UNKNOWN' as const, unitCost: null, baseCost: line.cogs.unitCost, customCost: custom, reason: 'CUSTOM_COST_UNKNOWN' as const }];
+        return [v.variantId, { ...base, status: 'KNOWN' as const, unitCost: line.cogs.unitCost! + custom, baseCost: line.cogs.unitCost, customCost: custom, reason: null }];
+      }),
+    );
   }
 
   /** Every cost that applies to one order, line by line, with its source and the version used. */

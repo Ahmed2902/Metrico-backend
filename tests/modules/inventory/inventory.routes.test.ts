@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 import type * as InventoryServiceModule from '../../../src/modules/inventory/inventory.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), list: vi.fn(), detail: vi.fn(), locations: vi.fn(), setLocation: vi.fn(), demandList: vi.fn(), demandDetail: vi.fn(), planSettings: vi.fn(), planResolve: vi.fn(), planSet: vi.fn(), planRemove: vi.fn(), planHistory: vi.fn(), forecastList: vi.fn(), forecastDetail: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), list: vi.fn(), detail: vi.fn(), locations: vi.fn(), setLocation: vi.fn(), demandList: vi.fn(), demandDetail: vi.fn(), planSettings: vi.fn(), planResolve: vi.fn(), planSet: vi.fn(), planRemove: vi.fn(), planHistory: vi.fn(), forecastList: vi.fn(), forecastDetail: vi.fn(), valuationRead: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
@@ -31,6 +31,11 @@ vi.mock('../../../src/modules/inventory/forecast.service.js', async (importOrigi
   forecastService: { list: mocks.forecastList, detail: mocks.forecastDetail },
 }));
 
+vi.mock('../../../src/modules/inventory/valuation.service.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  valuationService: { read: mocks.valuationRead },
+}));
+
 import { app } from '../../../src/app.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
@@ -41,7 +46,7 @@ const id = randomUUID();
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
-  for (const fn of [mocks.list, mocks.detail, mocks.locations, mocks.setLocation, mocks.demandList, mocks.demandDetail, mocks.planSettings, mocks.planResolve, mocks.planSet, mocks.planRemove, mocks.planHistory, mocks.forecastList, mocks.forecastDetail]) fn.mockResolvedValue({ contractVersion: '1' });
+  for (const fn of [mocks.list, mocks.detail, mocks.locations, mocks.setLocation, mocks.demandList, mocks.demandDetail, mocks.planSettings, mocks.planResolve, mocks.planSet, mocks.planRemove, mocks.planHistory, mocks.forecastList, mocks.forecastDetail, mocks.valuationRead]) fn.mockResolvedValue({ contractVersion: '1' });
 });
 
 describe('Inventory routes (AHM-196)', () => {
@@ -132,5 +137,15 @@ describe('Forecast routes (AHM-199)', () => {
     expect((await request(app).get(`/v1/stores/${store}/inventory/forecast/${id}`).set('authorization', auth)).status).toBe(200);
     expect(mocks.forecastDetail).toHaveBeenCalledWith(store, id);
     expect((await request(app).get(`/v1/stores/${store}/inventory/forecast/not-a-uuid`).set('authorization', auth)).status).toBe(400);
+  });
+});
+
+describe('Valuation route (AHM-200)', () => {
+  it('needs a session, passes the query on, and is not mistaken for a variant id', async () => {
+    expect((await request(app).get(`/v1/stores/${store}/inventory/valuation`)).status).toBe(401);
+    const auth = `Bearer ${await token(store)}`;
+    expect((await request(app).get(`/v1/stores/${store}/inventory/valuation?groupBy=product&slowMovingDays=60&onlySlowMoving=true`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.valuationRead).toHaveBeenCalledWith(store, expect.objectContaining({ groupBy: 'product', slowMovingDays: '60', onlySlowMoving: 'true' }));
+    expect(mocks.detail).not.toHaveBeenCalled();
   });
 });

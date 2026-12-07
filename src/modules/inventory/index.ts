@@ -11,3 +11,6 @@ export * from './planning.model.js';
 export { forecastService, ForecastService, forecastListQuerySchema, inventoryForecastCaptureSource, FORECAST_MAX_VARIANTS } from './forecast.service.js';
 export type { ForecastListQuery } from './forecast.service.js';
 export * from './forecast.model.js';
+export { valuationService, ValuationService, valuationQuerySchema, VALUATION_MAX_VARIANTS } from './valuation.service.js';
+export type { ValuationQuery } from './valuation.service.js';
+export * from './valuation.model.js';

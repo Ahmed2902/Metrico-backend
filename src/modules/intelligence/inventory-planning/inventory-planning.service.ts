@@ -10,6 +10,7 @@ export type InventoryPlanningSettings = {
   inventoryLowStockThreshold: number;
   inventorySafetyBufferDays: number;
   inventoryDefaultSupplier: string | null;
+  inventorySlowMovingDays: number;
 };
 
 export class InventoryPlanningService {

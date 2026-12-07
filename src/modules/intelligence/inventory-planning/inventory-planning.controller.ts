@@ -9,6 +9,8 @@ const inventoryPlanningUpdateSchema = z.object({
   // AHM-198. Left out: unchanged. supplierName null: no default supplier.
   safetyBufferDays: z.number().int().min(0).max(365).optional(),
   supplierName: z.string().trim().min(1).max(120).nullable().optional(),
+  // AHM-200. Left out: unchanged. Stock with more days of cover than this is slow-moving.
+  slowMovingDays: z.number().int().min(1).max(730).optional(),
 });
 
 export class InventoryPlanningController {
@@ -26,6 +28,7 @@ export class InventoryPlanningController {
         inventoryLowStockThreshold: input.lowStockThreshold,
         inventorySafetyBufferDays: input.safetyBufferDays,
         inventoryDefaultSupplier: input.supplierName,
+        inventorySlowMovingDays: input.slowMovingDays,
       },
       req.context.userId ?? null,
     );
