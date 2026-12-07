@@ -85,3 +85,101 @@ model ReportLinkAccess {
 
   @@index([linkId, occurredAt])
 }
+
+enum ReportScheduleFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum ReportScheduleFormat {
+  /// A short email summary with the PDF attached.
+  EMAIL_PDF
+  /// A short email summary with a 30-day public link to the report.
+  EMAIL_LINK
+}
+
+enum ReportScheduleResult {
+  SENT
+  SENT_PARTIAL
+  FAILED
+  SKIPPED_BLOCKED
+}
+
+enum ReportDeliveryStatus {
+  PENDING
+  PROCESSING
+  DONE
+}
+
+/// A recurring email of one report type (AHM-219, 09.5). Send times are store-local wall-clock times; `nextSendAt` is the UTC instant they resolve to.
+model ReportSchedule {
+  id              String                  @id @default(uuid()) @db.Uuid
+  storeId         String                  @db.Uuid
+  reportType      String
+  frequency       ReportScheduleFrequency
+  /// 1 (Monday) to 7 (Sunday). Only for WEEKLY.
+  weekday         Int?
+  /// 1 to 31, clamped to the month's length. Only for MONTHLY.
+  dayOfMonth      Int?
+  sendHour        Int
+  sendMinute      Int
+  format          ReportScheduleFormat
+  enabled         Boolean                 @default(true)
+  nextSendAt      DateTime
+  lastRunAt       DateTime?
+  lastResult      ReportScheduleResult?
+  lastError       String?
+  lastReportId    String?                 @db.Uuid
+  createdByUserId String?                 @db.Uuid
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  store      Store                     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  recipients ReportScheduleRecipient[]
+  deliveries ReportDelivery[]
+
+  @@index([enabled, nextSendAt])
+  @@index([storeId])
+}
+
+/// Either a store member (userId, address read from the user at send time) or an outside address (email, with an unsubscribe).
+model ReportScheduleRecipient {
+  id             String    @id @default(uuid()) @db.Uuid
+  scheduleId     String    @db.Uuid
+  userId         String?   @db.Uuid
+  email          String?
+  unsubscribedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  schedule ReportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, userId])
+  @@unique([scheduleId, email])
+}
+
+/// One due send of one schedule. Created exactly once per due time (unique), retried with backoff, and kept as the history.
+model ReportDelivery {
+  id                   String               @id @default(uuid()) @db.Uuid
+  scheduleId           String               @db.Uuid
+  dueAt                DateTime
+  status               ReportDeliveryStatus @default(PENDING)
+  attempts             Int                  @default(0)
+  nextAttemptAt        DateTime
+  processingStartedAt  DateTime?
+  result               ReportScheduleResult?
+  lastError            String?
+  reportId             String?              @db.Uuid
+  periodFrom           DateTime?            @db.Date
+  periodTo             DateTime?            @db.Date
+  /// Recipient ids already emailed, so a retry never sends twice to the same person.
+  delivered            Json                 @default("[]")
+  linkId               String?              @db.Uuid
+  finishedAt           DateTime?
+  createdAt            DateTime             @default(now())
+
+  schedule ReportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, dueAt])
+  @@index([status, nextAttemptAt])
+}

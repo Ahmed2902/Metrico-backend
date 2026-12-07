@@ -271,6 +271,7 @@ model Store {
   recommendationLifecycles        RecommendationLifecycle[]
   reportSnapshots                 ReportSnapshot[]
   reportPublicLinks               ReportPublicLink[]
+  reportSchedules                 ReportSchedule[]
   savedViews                      SavedView[]
   findings                        Finding[]
   findingGeneration               FindingGeneration?

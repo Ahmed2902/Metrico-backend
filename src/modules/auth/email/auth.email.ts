@@ -81,6 +81,10 @@ export async function sendEmail(input: {
   text: string;
   html: string;
   idempotencyKey: string;
+  /** Base64 content, as the provider expects. Used for report PDFs. */
+  attachments?: Array<{ filename: string; content: string }>;
+  /** Extra mail headers, e.g. List-Unsubscribe. */
+  headers?: Record<string, string>;
 }): Promise<void> {
   if (!env.RESEND_API_KEY || !env.RESEND_FROM) {
     throw new AppError('Authentication email is not configured', 503, 'AUTH_EMAIL_NOT_CONFIGURED');
@@ -101,6 +105,8 @@ export async function sendEmail(input: {
         subject: input.subject,
         text: input.text,
         html: input.html,
+        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+        ...(input.headers && Object.keys(input.headers).length ? { headers: input.headers } : {}),
       }),
     });
   } catch {

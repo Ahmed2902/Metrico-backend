@@ -25,6 +25,7 @@ import { reconciliationService } from './modules/reconciliation/reconciliation.s
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
 import { bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
+import { reportScheduleService } from './modules/report-schedules/index.js';
 import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
 
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
@@ -47,6 +48,8 @@ const workers = new WorkSignals(
       ),
     tiktokWebhook: () =>
       runAsWebhookReconciliation(async () => (await tiktokWebhookService.processDue()).claimed > 0),
+    // Scheduled report emails: due schedules become deliveries, due deliveries are sent, failed ones retry on their own deadline.
+    reportSchedules: async () => (await reportScheduleService.processDue(10)).more,
     authEmail: async () => (await authEmailDeliveryService.processDue(20)).claimed > 0,
     billing: async () => {
       await billingReconciliationService.processAllDue(10);
