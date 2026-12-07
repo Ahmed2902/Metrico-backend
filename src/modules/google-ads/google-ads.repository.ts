@@ -40,7 +40,7 @@ export class GoogleAdsRepository {
   }
 
   findMembership(userId: string, storeId: string) {
-    return prisma.storeMembership.findUnique({ where: { userId_storeId: { userId, storeId } }, select: { role: true } });
+    return prisma.storeMembership.findUnique({ where: { userId_storeId: { userId, storeId }, disabledAt: null }, select: { role: true } });
   }
 
   upsertConnection(input: {
