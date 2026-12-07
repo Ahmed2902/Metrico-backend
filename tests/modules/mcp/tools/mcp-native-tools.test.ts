@@ -85,7 +85,7 @@ describe('Metrico MCP tools', () => {
     value.collectionDetail.mockResolvedValue({ collection: { id: entityId } });
     const executor = new McpToolExecutor(value as never, billing() as never);
 
-    await executor.call(storeId, 'stride_get_commerce', {
+    await executor.call(storeId, 'metrico_get_commerce', {
       surface: 'collection_detail',
       entityId,
       page: 2,
@@ -104,8 +104,8 @@ describe('Metrico MCP tools', () => {
     const value = reads();
     const executor = new McpToolExecutor(value as never, billing() as never);
 
-    await executor.call(storeId, 'stride_get_commerce', { surface: 'performance', days: 21 });
-    await executor.call(storeId, 'stride_get_commerce', {
+    await executor.call(storeId, 'metrico_get_commerce', { surface: 'performance', days: 21 });
+    await executor.call(storeId, 'metrico_get_commerce', {
       surface: 'product_leaderboard',
       days: 21,
       limit: 8,
@@ -125,7 +125,7 @@ describe('Metrico MCP tools', () => {
     const executor = new McpToolExecutor(value as never, plan as never);
 
     await expect(
-      executor.call(storeId, 'stride_get_paid_media', {
+      executor.call(storeId, 'metrico_get_paid_media', {
         provider: 'TIKTOK',
         action: 'ad_exposure_list',
         days: 30,
@@ -134,7 +134,7 @@ describe('Metrico MCP tools', () => {
     expect(value.adExposureList).not.toHaveBeenCalled();
     expect(plan.requireAdProviderReadOnly).not.toHaveBeenCalled();
 
-    await executor.call(storeId, 'stride_get_paid_media', {
+    await executor.call(storeId, 'metrico_get_paid_media', {
       provider: 'META',
       action: 'ad_exposure_detail',
       entityId,
@@ -153,7 +153,7 @@ describe('Metrico MCP tools', () => {
     const executor = new McpToolExecutor(value as never, plan as never);
 
     await expect(
-      executor.call(storeId, 'stride_get_paid_media', {
+      executor.call(storeId, 'metrico_get_paid_media', {
         provider: 'META',
         action: 'overview',
       }),
@@ -182,7 +182,7 @@ describe('Metrico MCP tools', () => {
     });
     const executor = new McpToolExecutor(value as never, plan as never);
 
-    const result = await executor.call(storeId, 'stride_search', {
+    const result = await executor.call(storeId, 'metrico_search', {
       query: 'prospecting',
       entityTypes: ['CAMPAIGN'],
     });
@@ -219,7 +219,7 @@ describe('Metrico MCP tools', () => {
     const plan = billing();
     const executor = new McpToolExecutor(value as never, plan as never);
 
-    await executor.call(storeId, 'stride_search', {
+    await executor.call(storeId, 'metrico_search', {
       query: 'campaign',
       entityTypes: ['CAMPAIGN', 'AD'],
     });
@@ -252,7 +252,7 @@ describe('Metrico MCP tools', () => {
     });
     const executor = new McpToolExecutor(value as never, plan as never);
 
-    const result = await executor.call(storeId, 'stride_search', {
+    const result = await executor.call(storeId, 'metrico_search', {
       query: 'prospecting',
       entityTypes: ['CAMPAIGN'],
     });
@@ -272,7 +272,7 @@ describe('Metrico MCP tools', () => {
     const plan = billing();
     const executor = new McpToolExecutor(value as never, plan as never);
 
-    await executor.call(storeId, 'stride_get_attribution', {
+    await executor.call(storeId, 'metrico_get_attribution', {
       surface: 'paths',
       days: 30,
       page: 1,
@@ -283,7 +283,7 @@ describe('Metrico MCP tools', () => {
 
     plan.requireEntitlement.mockRejectedValueOnce(new Error('This feature requires the Pro plan.'));
     await expect(
-      executor.call(storeId, 'stride_get_attribution', {
+      executor.call(storeId, 'metrico_get_attribution', {
         surface: 'mappings',
         targetType: 'PRODUCT',
       }),
@@ -297,7 +297,7 @@ describe('Metrico MCP tools', () => {
     const executor = new McpToolExecutor(value as never, plan as never);
 
     await expect(
-      executor.call(storeId, 'stride_get_attribution', { surface: 'mappings' }),
+      executor.call(storeId, 'metrico_get_attribution', { surface: 'mappings' }),
     ).rejects.toThrow('targetType is required');
     expect(plan.requireEntitlement).not.toHaveBeenCalled();
     expect(value.attributionMappings).not.toHaveBeenCalled();
@@ -306,12 +306,12 @@ describe('Metrico MCP tools', () => {
   it('reads delivery outcomes for the authenticated store only, read-only, default 30 days', async () => {
     const overview = vi.spyOn(deliveryService, 'overview').mockResolvedValue({ courierMode: 'none', courier: { outcomes: null } } as never);
     const executor = new McpToolExecutor(reads() as never, billing() as never);
-    expect(await executor.call(storeId, 'stride_get_delivery', {})).toMatchObject({ courierMode: 'none' });
+    expect(await executor.call(storeId, 'metrico_get_delivery', {})).toMatchObject({ courierMode: 'none' });
     expect(overview).toHaveBeenCalledWith(storeId, { days: 30 });
-    await executor.call(storeId, 'stride_get_delivery', { days: 7 });
+    await executor.call(storeId, 'metrico_get_delivery', { days: 7 });
     expect(overview).toHaveBeenLastCalledWith(storeId, { days: 7 });
-    await expect(executor.call(storeId, 'stride_get_delivery', { storeId: 'other' })).rejects.toThrow();
-    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_delivery');
+    await expect(executor.call(storeId, 'metrico_get_delivery', { storeId: 'other' })).rejects.toThrow();
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'metrico_get_delivery');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     overview.mockRestore();
   });
@@ -319,12 +319,12 @@ describe('Metrico MCP tools', () => {
   it('reads data quality for the authenticated store only, read-only, default 30 days', async () => {
     const read = vi.spyOn(dataQualityService, 'read').mockResolvedValue({ overallScore: 100, items: [] } as never);
     const executor = new McpToolExecutor(reads() as never, billing() as never);
-    expect(await executor.call(storeId, 'stride_get_data_quality', {})).toMatchObject({ overallScore: 100 });
+    expect(await executor.call(storeId, 'metrico_get_data_quality', {})).toMatchObject({ overallScore: 100 });
     expect(read).toHaveBeenCalledWith(storeId, 30);
-    await executor.call(storeId, 'stride_get_data_quality', { days: 7 });
+    await executor.call(storeId, 'metrico_get_data_quality', { days: 7 });
     expect(read).toHaveBeenLastCalledWith(storeId, 7);
-    await expect(executor.call(storeId, 'stride_get_data_quality', { storeId: 'other' })).rejects.toThrow();
-    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_data_quality');
+    await expect(executor.call(storeId, 'metrico_get_data_quality', { storeId: 'other' })).rejects.toThrow();
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'metrico_get_data_quality');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     read.mockRestore();
   });
@@ -338,7 +338,7 @@ describe('Metrico MCP tools', () => {
     });
     const executor = new McpToolExecutor(value as never, billing() as never);
 
-    const result = await executor.call(storeId, 'stride_get_decision_settings', {});
+    const result = await executor.call(storeId, 'metrico_get_decision_settings', {});
 
     expect(value.intelligenceSettings).toHaveBeenCalledWith(storeId);
     expect(value.inventoryPlanningSettings).toHaveBeenCalledWith(storeId);
@@ -349,7 +349,7 @@ describe('Metrico MCP tools', () => {
         inventoryLowStockThreshold: 5,
       },
     });
-    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_decision_settings');
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'metrico_get_decision_settings');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
   });
 
@@ -374,7 +374,7 @@ describe('Metrico MCP tools', () => {
     const states = lifecycle();
     const executor = new McpToolExecutor(value as never, plan as never, states as never);
 
-    const result = await executor.call(storeId, 'stride_get_report', { days: 30 });
+    const result = await executor.call(storeId, 'metrico_get_report', { days: 30 });
 
     expect(plan.requireActive).toHaveBeenCalledWith(storeId);
     expect(states.attach).toHaveBeenCalledWith(storeId, recommendations.slice(0, 3));
@@ -395,7 +395,7 @@ describe('Metrico MCP tools', () => {
     const executor = new McpToolExecutor(value as never, billing() as never);
 
     await expect(
-      executor.call(storeId, 'stride_get_storefront', { surface: 'health' }),
+      executor.call(storeId, 'metrico_get_storefront', { surface: 'health' }),
     ).rejects.toBeDefined();
   });
 
@@ -405,10 +405,10 @@ describe('Metrico MCP tools', () => {
     const executor = new McpToolExecutor(value as never, plan as never);
 
     await expect(
-      executor.call(storeId, 'stride_get_commerce', { surface: 'collection_detail' }),
+      executor.call(storeId, 'metrico_get_commerce', { surface: 'collection_detail' }),
     ).rejects.toThrow('entityId is required');
     await expect(
-      executor.call(storeId, 'stride_get_paid_media', {
+      executor.call(storeId, 'metrico_get_paid_media', {
         provider: 'META',
         action: 'detail',
         level: 'AD',
@@ -416,7 +416,7 @@ describe('Metrico MCP tools', () => {
     ).rejects.toThrow('entityId is required');
     expect(plan.requireAdProviderReadOnly).not.toHaveBeenCalled();
     await expect(
-      executor.call(storeId, 'stride_get_storefront', { surface: 'overview', days: 0 }),
+      executor.call(storeId, 'metrico_get_storefront', { surface: 'overview', days: 0 }),
     ).rejects.toBeDefined();
   });
 

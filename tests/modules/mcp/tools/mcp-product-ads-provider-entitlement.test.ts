@@ -46,7 +46,7 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
         .mockResolvedValue({ states: [], allSelectedAccounts: [], accounts: [] });
 
       const result = await invoke(
-        'stride_get_product_ads',
+        'metrico_get_product_ads',
         { action: 'list', provider },
         essentials(provider),
       );
@@ -62,7 +62,7 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
     );
 
     const result = await invoke(
-      'stride_get_product_ads',
+      'metrico_get_product_ads',
       { action: 'list', provider: 'TIKTOK' },
       essentials('META'),
     );
@@ -75,7 +75,7 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
       .spyOn(unifiedAdvertisingScopeService, 'resolve')
       .mockRejectedValue(new AppError('Choose a channel', 409, 'PLAN_CHANNEL_SELECTION_REQUIRED'));
 
-    const result = await invoke('stride_get_product_ads', { action: 'list' }, essentials(null));
+    const result = await invoke('metrico_get_product_ads', { action: 'list' }, essentials(null));
 
     expect(resolve).toHaveBeenCalledWith({ storeId, provider: 'ALL' });
     expect(result.error).toMatchObject({
@@ -89,7 +89,7 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
       .spyOn(unifiedAdvertisingScopeService, 'resolve')
       .mockResolvedValue({ states: [], allSelectedAccounts: [], accounts: [] });
 
-    const result = await invoke('stride_get_product_ads', { action: 'list' }, pro);
+    const result = await invoke('metrico_get_product_ads', { action: 'list' }, pro);
 
     expect(result.error).toBeUndefined();
     expect(resolve).toHaveBeenCalledWith({ storeId, provider: 'ALL' });
@@ -101,7 +101,7 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
       .mockResolvedValue({ effectivePlan: 'ESSENTIALS' } as never);
 
     const result = await invoke(
-      'stride_get_paid_media',
+      'metrico_get_paid_media',
       { provider: 'GOOGLE_ADS', action: 'overview' },
       essentials('GOOGLE_ADS'),
     );
@@ -112,27 +112,27 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
 
   it('treats GROUP as paid-media search vocabulary and no longer treats stale AD_SET as generic public vocabulary', async () => {
     const groupResult = await invoke(
-      'stride_search',
+      'metrico_search',
       { query: 'prospecting', entityTypes: ['GROUP'] },
       essentials('META'),
     );
     expect(groupResult.error).toMatchObject({ code: 'PLAN_AD_CHANNEL_LIMIT' });
 
     const staleResult = await invoke(
-      'stride_search',
+      'metrico_search',
       { query: 'prospecting', entityTypes: ['AD_SET'] },
       essentials('META'),
     );
     expect(staleResult.error).toBeUndefined();
 
-    const searchTool = MCP_TOOLS.find((tool) => tool.name === 'stride_search');
+    const searchTool = MCP_TOOLS.find((tool) => tool.name === 'metrico_search');
     const publicSearchSchema = JSON.stringify(searchTool?.inputSchema);
     expect(publicSearchSchema).toContain('GROUP');
     expect(publicSearchSchema).not.toContain('AD_SET');
   });
 
   it('publishes and forwards Product × Ads provider scope through the MCP tool contract', async () => {
-    const productAdsTool = MCP_TOOLS.find((tool) => tool.name === 'stride_get_product_ads');
+    const productAdsTool = MCP_TOOLS.find((tool) => tool.name === 'metrico_get_product_ads');
     const schema = JSON.stringify(productAdsTool?.inputSchema);
     expect(schema).toContain('META');
     expect(schema).toContain('TIKTOK');
@@ -144,7 +144,7 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
     };
     const executor = new McpToolExecutor(reads as never, {} as never);
 
-    await executor.call(storeId, 'stride_get_product_ads', {
+    await executor.call(storeId, 'metrico_get_product_ads', {
       action: 'list',
       provider: 'TIKTOK',
       days: 14,
@@ -159,7 +159,7 @@ describe('MCP provider-neutral Product × Ads entitlement', () => {
       limit: 10,
     });
 
-    await executor.call(storeId, 'stride_get_product_ads', {
+    await executor.call(storeId, 'metrico_get_product_ads', {
       action: 'detail',
       provider: 'GOOGLE_ADS',
       productId,

@@ -66,7 +66,7 @@ describe('Shopify-only MCP tools', () => {
     expect(reads.findings).toHaveBeenCalledWith(storeId, 7);
   });
   it('rejects retired tools and unsupported parameters before a data read', async () => {
-    await expect(new McpToolExecutor().call(storeId, 'stride_get_paid_media', {})).rejects.toThrow(
+    await expect(new McpToolExecutor().call(storeId, 'metrico_get_paid_media', {})).rejects.toThrow(
       'retired',
     );
     await expect(

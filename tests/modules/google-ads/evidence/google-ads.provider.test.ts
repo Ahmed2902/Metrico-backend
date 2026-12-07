@@ -50,7 +50,7 @@ describe('Google Ads paid-media provider contract', () => {
   });
 
   it('exposes GOOGLE_ADS through the shared read-only MCP paid-media tool', () => {
-    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'stride_get_paid_media');
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === 'metrico_get_paid_media');
     expect(tool).toBeTruthy();
     const schema = tool!.inputSchema as {
       properties?: { provider?: { enum?: string[] }; level?: { enum?: string[] } };

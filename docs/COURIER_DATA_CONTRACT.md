@@ -209,7 +209,7 @@ Advisor side); the checks are pure functions in `courier-health.ts` so a finding
 ## Courier outcomes in Delivery and MCP (AHM-213)
 
 With `courierMode = bosta`, `GET /v1/stores/:storeId/delivery/overview` fills the courier metrics and adds
-`courier.outcomes` (the same object `stride_get_delivery` returns). Without a courier the metrics stay
+`courier.outcomes` (the same object `metrico_get_delivery` returns). Without a courier the metrics stay
 `NEEDS_COURIER` and `outcomes` is `null`.
 
 - One source of truth: the order outcome and verified outcome come from `deriveOrderOutcome` and

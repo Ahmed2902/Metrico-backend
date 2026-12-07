@@ -31,7 +31,7 @@ describe('MCP deterministic recommendation contract', () => {
     const result = response.body && 'result' in response.body ? response.body.result : null;
     const tools = result && typeof result === 'object' && 'tools' in result ? result.tools : [];
     const recommendationTool = Array.isArray(tools)
-      ? tools.find((tool) => tool?.name === 'stride_get_recommendations')
+      ? tools.find((tool) => tool?.name === 'metrico_get_recommendations')
       : null;
 
     expect(recommendationTool?.description).toContain('measured values');
@@ -48,7 +48,7 @@ describe('MCP deterministic recommendation contract', () => {
 
   it('keeps the canonical tool descriptor read-only and confidence-free', () => {
     const recommendationTool = MCP_TOOLS.find(
-      (tool) => tool.name === 'stride_get_recommendations',
+      (tool) => tool.name === 'metrico_get_recommendations',
     );
     expect(recommendationTool?.description).toContain('threshold crossed');
     expect(recommendationTool?.description).not.toContain('evidence quality');
