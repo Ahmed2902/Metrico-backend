@@ -23,3 +23,14 @@ CREATE INDEX "StoreInvitation_storeId_email_idx" ON "StoreInvitation"("storeId",
 CREATE INDEX "StoreInvitation_storeId_acceptedAt_revokedAt_expiresAt_idx" ON "StoreInvitation"("storeId", "acceptedAt", "revokedAt", "expiresAt");
 
 ALTER TABLE "StoreInvitation" ADD CONSTRAINT "StoreInvitation_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES "Store"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Backend-only table: row-level security on, no browser-role grants (CI verifies this for every table).
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['StoreInvitation'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN EXECUTE format('REVOKE ALL ON TABLE %I FROM anon', t); END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN EXECUTE format('REVOKE ALL ON TABLE %I FROM authenticated', t); END IF;
+  END LOOP;
+END $$;
