@@ -34,6 +34,7 @@ model Product {
   store               Store                       @relation(fields: [storeId], references: [id], onDelete: Restrict)
   variants            ProductVariant[]
   collections         ProductCollection[]
+  planningOverrides   InventoryPlanningOverride[]
   orderLineItems      OrderLineItem[]
   adMappings          AdProductMapping[]
   tiktokAdMappings    TikTokAdProductMapping[]
@@ -74,6 +75,8 @@ model ProductVariant {
   costs                 VariantCost[]
   orderLineItems        OrderLineItem[]
   restockLines          RestockLine[]
+  planningOverrides     InventoryPlanningOverride[]
+  forecastSnapshots     InventoryForecastSnapshot[]
   adMappings            AdProductMapping[]
   catalogMappings       CatalogItemVariantMapping[]
   tiktokAdMappings      TikTokAdProductMapping[]
@@ -188,6 +191,8 @@ model Location {
   name                 String
   isActive             Boolean  @default(true)
   fulfillsOnlineOrders Boolean?
+  /// Merchant override of whether this location's stock counts toward what can be sold. Null means follow Shopify.
+  countsTowardStock    Boolean?
   shipsInventory       Boolean?
   hasActiveInventory   Boolean?
   deactivatedAt        DateTime?

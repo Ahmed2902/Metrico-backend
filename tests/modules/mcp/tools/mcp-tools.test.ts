@@ -42,7 +42,6 @@ describe('Shopify-only MCP tools', () => {
   });
   it.each([
     'metrico_get_sales_changes',
-    'metrico_get_inventory',
     'metrico_get_refunds',
     'metrico_get_discounts',
     'metrico_get_baskets',
@@ -50,6 +49,14 @@ describe('Shopify-only MCP tools', () => {
     const payload = await new McpToolExecutor().call(storeId, name, { days: 28 });
     expect(reads.read).toHaveBeenCalledWith(storeId, 28);
     expect(payload).toMatchObject({ currency: 'EGP', readiness: { complete: true } });
+  });
+  it('metrico_get_inventory returns the inventory forecast, not a second calculation (AHM-201)', async () => {
+    const forecast = { list: vi.fn().mockResolvedValue({ items: [{ variantId: 'v1' }], counts: { total: 1 } }) };
+    const out = await new McpToolExecutor(forecast as never).call(storeId, 'metrico_get_inventory', { days: 28 });
+    expect(out).toEqual({ items: [{ variantId: 'v1' }], counts: { total: 1 } });
+    expect(forecast.list).toHaveBeenCalledWith(storeId, { limit: 25 });
+    expect(reads.read).not.toHaveBeenCalled();
+    expect(MCP_TOOLS.find((t) => t.name === 'metrico_get_inventory')!.description).toMatch(/stride_get_inventory view=forecast/);
   });
   it('returns lifecycle-decorated findings through the same commerce service', async () => {
     reads.findings.mockResolvedValue({ findings: [{ state: 'REVIEWED' }] });

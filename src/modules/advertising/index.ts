@@ -15,3 +15,5 @@ export { advertisingReconciliationService } from './reconciliation/advertising-r
 export type { AdvertisingReconciliationService } from './reconciliation/advertising-reconciliation.service.js';
 export { unifiedAdvertisingScopeService } from './scope/advertising-scope.service.js';
 export type { UnifiedAdvertisingScopeService } from './scope/advertising-scope.service.js';
+export { unifiedAdvertisingService } from './read/advertising.service.js';
+export type { UnifiedAdvertisingService } from './read/advertising.service.js';

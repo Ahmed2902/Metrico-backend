@@ -1,4 +1,5 @@
 import { lineAdjustment } from '../../shopify/index.js';
+import { costCoverageIsComplete } from '../metrics/product-contribution.js';
 import { AppError } from '../../../errors/app-error.js';
 import { storeDate } from '../../../lib/store-dates.js';
 import {
@@ -29,7 +30,6 @@ type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStore
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];
 type CommerceRow = Awaited<ReturnType<AnalyticsRepository['getCommerceRows']>>[number];
 
-const MIN_COST_COVERAGE = 0.8;
 
 interface LineMetrics {
   orderCount: number;
@@ -129,7 +129,7 @@ function aggregateOrderFacts(
 function productMetricsFromAggregate(row: CommerceProductEconomicsAggregateRow): ProductMetrics {
   const netProductRevenue = Math.max(0, row.productRevenue - row.refunds);
   const costCoverage = row.costRelevantUnits > 0 ? row.costCoveredUnits / row.costRelevantUnits : 0;
-  const cogs = costCoverage >= MIN_COST_COVERAGE ? row.rawCogs : null;
+  const cogs = costCoverageIsComplete(costCoverage) ? row.rawCogs : null;
 
   return {
     orderCount: row.orderCount,
