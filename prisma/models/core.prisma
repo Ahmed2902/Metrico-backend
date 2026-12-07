@@ -206,6 +206,8 @@ model Store {
   inventoryReviewedAt          DateTime?
   inventoryRestockLeadTimeDays Int                          @default(14)
   inventoryLowStockThreshold   Int                          @default(5)
+  inventorySafetyBufferDays    Int                          @default(7)
+  inventoryDefaultSupplier     String?
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
 
@@ -230,6 +232,8 @@ model Store {
   courierShipmentEvents           CourierShipmentEvent[]
   businessBrainSections           BusinessBrainSection[]
   businessBrainHistory            BusinessBrainHistory[]
+  inventoryPlanningOverrides      InventoryPlanningOverride[]
+  inventoryPlanningHistory        InventoryPlanningHistory[]
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]

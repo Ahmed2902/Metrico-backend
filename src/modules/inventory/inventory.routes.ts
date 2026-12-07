@@ -5,9 +5,12 @@ import { requireRole, requireStoreMembership } from '../../middleware/store.midd
 import { requireActiveSubscription } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
 import { demandService } from './demand.service.js';
+import { planningHistoryQuerySchema } from './planning.model.js';
+import { planningService } from './planning.service.js';
 import { inventoryParamsSchema, inventoryService, locationSettingSchema } from './inventory.service.js';
 
-// Mounted under /v1/stores/:storeId/inventory. Reads, plus one Metrico-side setting (which locations count).
+// Mounted under /v1/stores/:storeId/inventory. Reads, plus Metrico-side settings: which locations count, and lead time,
+// safety buffer and supplier overrides (Owner and Admin).
 export const inventoryRouter = Router({ mergeParams: true });
 inventoryRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 
@@ -26,6 +29,21 @@ inventoryRouter.get('/demand', async (req, res) => {
 });
 inventoryRouter.get('/demand/:id', async (req, res) => {
   res.json(await demandService.detail(req.context.storeId!, inventoryParamsSchema.parse(req.params).id));
+});
+inventoryRouter.get('/planning', async (req, res) => {
+  res.json(await planningService.settings(req.context.storeId!));
+});
+inventoryRouter.get('/planning/history', async (req, res) => {
+  res.json(await planningService.history(req.context.storeId!, planningHistoryQuerySchema.parse(req.query)));
+});
+inventoryRouter.get('/planning/variants/:id', async (req, res) => {
+  res.json(await planningService.resolve(req.context.storeId!, inventoryParamsSchema.parse(req.params).id));
+});
+inventoryRouter.put('/planning/overrides', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+  res.json(await planningService.setOverride(req.context.storeId!, req.context.userId ?? null, req.body));
+});
+inventoryRouter.delete('/planning/overrides/:id', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+  res.json(await planningService.removeOverride(req.context.storeId!, req.context.userId ?? null, inventoryParamsSchema.parse(req.params).id));
 });
 inventoryRouter.get('/:id', async (req, res) => {
   res.json(await inventoryService.detail(req.context.storeId!, inventoryParamsSchema.parse(req.params).id, req.query as never));
