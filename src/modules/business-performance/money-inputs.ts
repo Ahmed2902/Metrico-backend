@@ -1,0 +1,92 @@
+/**
+ * Turns the resolved costs, line economics, shipping and fee rows of one order into the numbers the Money in & out
+ * statement adds up (AHM-184). Pure. An order that is cancelled, a test, or not in the store currency never gets here:
+ * the service counts those and leaves them out of every amount.
+ */
+import type { ResolvedOrderCosts } from '../costs/index.js';
+import type { ResolvedShipping, ResolvedPaymentFees } from '../costs/index.js';
+import { knownValue, measure, unknownValue, type Measure, type OrderMoney } from './money-statement.js';
+
+const add = (a: Measure, b: Measure): Measure => ({ amount: a.amount + b.amount, known: a.known + b.known, total: a.total + b.total });
+const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
+
+export interface EconomicsLine {
+  revenue: { status: 'KNOWN' | 'UNKNOWN'; gross: number | null; afterDiscounts: number | null; refunded: number | null };
+  cogs: { status: 'KNOWN' | 'UNKNOWN'; net: number | null };
+}
+
+export function orderMoney(input: {
+  date: string;
+  lines: EconomicsLine[];
+  unallocatedRefunds: number;
+  costs: ResolvedOrderCosts;
+  shipping: Pick<ResolvedShipping, 'charged' | 'cost' | 'status' | 'source'> | null;
+  fees: Pick<ResolvedPaymentFees, 'lines'> | null;
+}): OrderMoney {
+  let gross = measure();
+  let discounts = measure();
+  let refunds = measure();
+  let cogsUnit = measure();
+  for (const line of input.lines) {
+    const complete = line.revenue.status === 'KNOWN' && line.revenue.gross !== null && line.revenue.afterDiscounts !== null;
+    if (complete) {
+      gross = add(gross, knownValue(line.revenue.gross!));
+      discounts = add(discounts, knownValue(round(line.revenue.gross! - line.revenue.afterDiscounts!)));
+      refunds = add(refunds, knownValue(line.revenue.refunded ?? 0));
+    } else {
+      gross = add(gross, unknownValue());
+      discounts = add(discounts, unknownValue());
+      refunds = add(refunds, unknownValue());
+    }
+    cogsUnit = add(cogsUnit, line.cogs.status === 'KNOWN' && line.cogs.net !== null ? knownValue(line.cogs.net) : unknownValue());
+  }
+  // A refund with money but no refund lines cannot be placed on a product (REV-09): the refund total is incomplete.
+  for (let i = 0; i < input.unallocatedRefunds; i++) refunds = add(refunds, unknownValue());
+
+  let cogsCustom = measure();
+  const other: Record<string, number> = {};
+  let otherUnknown = 0;
+  let otherTotal = 0;
+  const items = [...input.costs.lines.flatMap((l) => l.items), ...input.costs.orderItems];
+  for (const item of items) {
+    if (item.category === 'COGS') {
+      cogsCustom = add(cogsCustom, item.amount === null ? unknownValue() : knownValue(item.amount));
+    } else {
+      otherTotal += 1;
+      if (item.amount === null) otherUnknown += 1;
+      else other[item.category] = round((other[item.category] ?? 0) + item.amount);
+    }
+  }
+
+  const charged = input.shipping?.charged ?? null;
+  const shippingCharged = charged === null ? unknownValue() : knownValue(charged);
+  const shippingCost = input.shipping && input.shipping.status === 'KNOWN' && input.shipping.cost !== null ? knownValue(input.shipping.cost) : unknownValue();
+
+  let feesActual = measure();
+  let feesEstimated = measure();
+  if (!input.fees) feesEstimated = unknownValue();
+  else
+    for (const line of input.fees.lines) {
+      if (line.source === 'ACTUAL' && line.amount !== null) feesActual = add(feesActual, knownValue(line.amount));
+      else if (line.source === 'ESTIMATED' && line.amount !== null) feesEstimated = add(feesEstimated, knownValue(line.amount));
+      else feesEstimated = add(feesEstimated, unknownValue());
+    }
+  if (input.fees && input.fees.lines.length === 0) feesEstimated = unknownValue();
+
+  return {
+    date: input.date,
+    grossSales: gross,
+    discounts,
+    refunds,
+    shippingCharged,
+    shippingCost,
+    shippingSource: input.shipping?.source ?? 'UNKNOWN',
+    cogsUnit,
+    cogsCustom,
+    paymentFeesActual: feesActual,
+    paymentFeesEstimated: feesEstimated,
+    otherCosts: other,
+    otherCostsUnknown: otherUnknown,
+    otherCostsTotal: otherTotal,
+  };
+}

@@ -264,6 +264,30 @@ export class UnifiedAdvertisingService {
     };
   }
 
+  /**
+   * Daily spend by channel for a store-local date range, in the store currency. Uses the same scope, accounts and
+   * facts as `read`, so the totals match the Ads API for the same period. `blocked` is set when the plan needs the merchant
+   * to pick an ad channel first; spend is then Unknown rather than zero.
+   */
+  async dailySpend(storeId: string, from: string, to: string) {
+    const store = await this.analyticsRepository.getStoreContext(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    let scoped;
+    try {
+      scoped = await this.scope.resolve({ storeId, provider: 'ALL' });
+    } catch (error) {
+      if (error instanceof AppError) return { connectedProviders: [] as UnifiedAdvertisingProvider[], accountCount: 0, days: [], blocked: error.code ?? 'ADVERTISING_BLOCKED' };
+      throw error;
+    }
+    const days = await this.repository.dailySpend(scoped.accounts, new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), store.currencyCode);
+    return {
+      connectedProviders: [...new Set(scoped.accounts.map((a) => a.provider))],
+      accountCount: scoped.accounts.length,
+      days,
+      blocked: null as string | null,
+    };
+  }
+
   private providerEvidence(
     accounts: UnifiedAdvertisingAccountRow[],
     rows: UnifiedAdvertisingMetricRow[],
