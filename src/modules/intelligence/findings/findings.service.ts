@@ -90,6 +90,17 @@ export class FindingsService {
     return this.repository.list(storeId, filter);
   }
 
+  /**
+   * A store whose findings were never generated (new store, or the daily run has not come yet) should not show an empty Advisor
+   * while other screens already show advice. Asks for one run, unless one is running or already asked for.
+   */
+  async ensureGenerated(storeId: string): Promise<{ status: string; lastSucceededAt: Date | null }> {
+    const state = await this.repository.generationState(storeId);
+    const never = !state || !state.lastSucceededAt;
+    if (never && state?.status !== 'RUNNING' && !state?.requestedAt) await this.requestRecompute(storeId);
+    return { status: state?.status ?? 'IDLE', lastSucceededAt: state?.lastSucceededAt ?? null };
+  }
+
   /** Called after a sync finishes. Many calls in a short time cause one recompute. */
   async requestRecompute(storeId: string): Promise<void> {
     const at = new Date(this.now().getTime() + RECOMPUTE_DEBOUNCE_MS);
