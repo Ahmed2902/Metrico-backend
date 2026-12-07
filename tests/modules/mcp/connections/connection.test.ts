@@ -35,9 +35,9 @@ describe('who sees and revokes what', () => {
       expect(canSee({ userId: ann, role }, { userId: bob, clientId: claude })).toBe(true);
       expect(canRevoke({ userId: ann, role }, { userId: bob, clientId: claude })).toBe(true);
     }
-    expect(canSee({ userId: ann, role: 'MEMBER' }, { userId: ann, clientId: claude })).toBe(true);
-    expect(canSee({ userId: ann, role: 'MEMBER' }, { userId: bob, clientId: claude })).toBe(false);
-    expect(canRevoke({ userId: ann, role: 'MEMBER' }, { userId: bob, clientId: claude })).toBe(false);
+    expect(canSee({ userId: ann, role: 'ANALYST' }, { userId: ann, clientId: claude })).toBe(true);
+    expect(canSee({ userId: ann, role: 'ANALYST' }, { userId: bob, clientId: claude })).toBe(false);
+    expect(canRevoke({ userId: ann, role: 'ANALYST' }, { userId: bob, clientId: claude })).toBe(false);
   });
 });
 
@@ -56,7 +56,7 @@ describe('toConnections', () => {
     expect(list[0]).toMatchObject({ isYou: false, user: { name: null, email: 'bob@x.test' } });
   });
   it('a member never gets another member’s row', () => {
-    const list = toConnections({ userId: ann, role: 'MEMBER' }, rows, users, names);
+    const list = toConnections({ userId: ann, role: 'ANALYST' }, rows, users, names);
     expect(list).toHaveLength(1);
     expect(list[0]!.isYou).toBe(true);
   });
@@ -88,7 +88,7 @@ describe('ConnectionService', () => {
   it('a member’s list is read for their own user only', async () => {
     const repo = repository();
     const service = new ConnectionService(repo as never, allowed, () => 'u');
-    const result = await service.overview('s1', { userId: ann, role: 'MEMBER' });
+    const result = await service.overview('s1', { userId: ann, role: 'ANALYST' });
     expect(repo.active).toHaveBeenCalledWith('s1', ann);
     expect(result.scope).toBe('OWN');
   });
@@ -119,7 +119,7 @@ describe('ConnectionService', () => {
     const repo = repository();
     const service = new ConnectionService(repo as never, allowed, () => 'u');
     const id = encodeConnectionId({ userId: bob, clientId: claude });
-    await expect(service.revoke('s1', { userId: ann, role: 'MEMBER' }, id)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service.revoke('s1', { userId: ann, role: 'ANALYST' }, id)).rejects.toMatchObject({ statusCode: 404 });
     expect(repo.revoke).not.toHaveBeenCalled();
   });
 

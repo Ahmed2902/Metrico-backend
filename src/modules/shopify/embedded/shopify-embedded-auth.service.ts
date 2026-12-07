@@ -1,3 +1,4 @@
+import type { StoreRoleClaim } from '../../../types/auth.js';
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
@@ -24,8 +25,8 @@ export type ShopifyEmbeddedSession = {
   storeId: string;
   shop: string;
   shopifyUserId: string;
-  role: 'OWNER' | 'ADMIN' | 'MEMBER';
-  storeAccess: Array<{ storeId: string; role: 'OWNER' | 'ADMIN' | 'MEMBER' }>;
+  role: StoreRoleClaim;
+  storeAccess: Array<{ storeId: string; role: StoreRoleClaim }>;
 };
 
 function offlineCredentials(input: {
@@ -149,7 +150,7 @@ export class ShopifyEmbeddedAuthService {
   private session(input: {
     storeId: string;
     userId: string;
-    role: 'OWNER' | 'ADMIN' | 'MEMBER';
+    role: StoreRoleClaim;
     shop: string;
     shopifyUserId: string;
   }): ShopifyEmbeddedSession {

@@ -1,4 +1,5 @@
 import { env } from '../../../config/env.js';
+import { can } from '../../stores/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import { requireTikTokAppCredentials } from '../tiktok.config.js';
@@ -94,7 +95,7 @@ export class TikTokAuthService {
   private async assertCanManageStore(userId: string, storeId: string): Promise<void> {
     const membership = await this.repository.findMembership(userId, storeId);
     if (!membership) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    if (membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
+    if (!can(membership.role, 'manageConnections')) {
       throw new AppError('Insufficient store role', 403, 'FORBIDDEN');
     }
   }

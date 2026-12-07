@@ -2,7 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { errorHandler } from '../../src/middleware/error-handler.js';
-import { requireRole, requireStoreMembership } from '../../src/middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../src/middleware/store.middleware.js';
 import type { StoreAccessClaim } from '../../src/types/auth.js';
 
 const storeA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -43,7 +43,7 @@ describe('store isolation middleware', () => {
     const app = appFor({
       userId: 'user-a',
       stores: [
-        { storeId: storeA, role: 'MEMBER' },
+        { storeId: storeA, role: 'ANALYST' },
         { storeId: storeB, role: 'ADMIN' },
       ],
     });
@@ -57,16 +57,16 @@ describe('store isolation middleware', () => {
       .expect(200, { storeId: storeB, role: 'ADMIN' });
   });
 
-  it('does not let a MEMBER invoke owner/admin mutations after store membership succeeds', async () => {
+  it('does not let an ANALYST invoke owner/admin mutations after store membership succeeds', async () => {
     const app = appFor({
       userId: 'user-a',
-      stores: [{ storeId: storeA, role: 'MEMBER' }],
+      stores: [{ storeId: storeA, role: 'ANALYST' }],
     });
     const mutated = vi.fn();
     app.post(
       '/stores/:storeId/install-pixel',
       requireStoreMembership,
-      requireRole('OWNER', 'ADMIN'),
+      requireCapability('manageConnections'),
       (_req, res) => {
         mutated();
         res.status(204).send();
@@ -88,7 +88,7 @@ describe('store isolation middleware', () => {
     app.post(
       '/stores/:storeId/install-pixel',
       requireStoreMembership,
-      requireRole('OWNER', 'ADMIN'),
+      requireCapability('manageConnections'),
       (req, res) => res.status(200).json({ storeId: req.context.storeId, role: req.context.role }),
     );
     app.use(errorHandler);

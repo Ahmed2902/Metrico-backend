@@ -1,7 +1,8 @@
 enum StoreRole {
   OWNER
   ADMIN
-  MEMBER
+  ANALYST
+  VIEWER
 }
 
 enum AuthTokenType {
@@ -126,7 +127,7 @@ model StoreMembership {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @db.Uuid
   storeId   String    @db.Uuid
-  role      StoreRole @default(MEMBER)
+  role      StoreRole @default(ANALYST)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 

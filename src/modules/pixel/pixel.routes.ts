@@ -1,7 +1,7 @@
 import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import {
   requireActiveSubscription,
   requireBillingEntitlement,
@@ -26,8 +26,8 @@ pixelStoreRouter.use(requireAuth, requireStoreMembership);
 
 // Installation/operational status stays visible for recovery even after a subscription expires.
 pixelStoreRouter.get('/status', pixelController.status);
-pixelStoreRouter.post('/disconnect', requireRole('OWNER', 'ADMIN'), pixelController.disconnect);
-pixelStoreRouter.get('/health', requireRole('OWNER', 'ADMIN'), pixelHealthController.read);
+pixelStoreRouter.post('/disconnect', requireCapability('manageConnections'), pixelController.disconnect);
+pixelStoreRouter.get('/health', requireCapability('manageConnections'), pixelHealthController.read);
 
 pixelStoreRouter.use(requireActiveSubscription, demoDataMiddleware);
 
@@ -73,9 +73,9 @@ pixelStoreRouter.get(
   pixelAttributionController.mappingEvidence,
 );
 
-pixelStoreRouter.post('/install', requireRole('OWNER', 'ADMIN'), pixelController.install);
+pixelStoreRouter.post('/install', requireCapability('manageConnections'), pixelController.install);
 pixelStoreRouter.post(
   '/debug/validate',
-  requireRole('OWNER', 'ADMIN'),
+  requireCapability('manageConnections'),
   pixelController.debugValidate,
 );

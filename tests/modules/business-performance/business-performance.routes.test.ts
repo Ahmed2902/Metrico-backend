@@ -27,7 +27,7 @@ import { app } from '../../../src/app.js';
 import { AppError } from '../../../src/errors/app-error.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
-const token = (storeId: string, role: 'OWNER' | 'MEMBER' = 'OWNER') =>
+const token = (storeId: string, role: 'OWNER' | 'ANALYST' = 'OWNER') =>
   issueAccessToken(randomUUID(), [{ storeId, role }]);
 
 beforeEach(() => {
@@ -67,7 +67,7 @@ describe('Business Performance HTTP boundaries (AHM-115)', () => {
     const store = randomUUID();
     const res = await request(app)
       .get(`/v1/stores/${store}/business-performance?days=28`)
-      .set('authorization', `Bearer ${await token(store, 'MEMBER')}`);
+      .set('authorization', `Bearer ${await token(store, 'ANALYST')}`);
     expect(res.status).toBe(200);
     expect(mocks.orders.mock.calls[0]?.[0]).toBe(store);
     expect(mocks.storeSettings).toHaveBeenCalledWith(store);

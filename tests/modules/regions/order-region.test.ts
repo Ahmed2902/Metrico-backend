@@ -135,7 +135,7 @@ describeDatabase('order region persistence and summary (AHM-192)', () => {
 
   it('serves the hierarchy and summary to a member, and nothing to a stranger or a visitor', async () => {
     const store = await newStore();
-    const member = `Bearer ${await issueAccessToken(randomUUID(), [{ storeId: store.id, role: 'MEMBER' }])}`;
+    const member = `Bearer ${await issueAccessToken(randomUUID(), [{ storeId: store.id, role: 'ANALYST' }])}`;
     expect((await request(app).get(`/v1/stores/${store.id}/regions/hierarchy`)).status).toBe(401);
     const h = await request(app).get(`/v1/stores/${store.id}/regions/hierarchy`).set('authorization', member);
     expect(h.status).toBe(200);

@@ -1,4 +1,5 @@
 import { env } from '../../../config/env.js';
+import { can } from '../../stores/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
 import { encryptSecret } from '../../integrations/index.js';
@@ -147,7 +148,7 @@ export class MetaAuthService {
   private async assertCanManageStore(userId: string, storeId: string): Promise<void> {
     const membership = await this.repository.findMembership(userId, storeId);
     if (!membership) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    if (membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
+    if (!can(membership.role, 'manageConnections')) {
       throw new AppError('Insufficient store role', 403, 'FORBIDDEN');
     }
   }

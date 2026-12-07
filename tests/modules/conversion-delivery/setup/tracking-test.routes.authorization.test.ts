@@ -34,7 +34,7 @@ vi.mock('../../../../src/modules/conversion-delivery/setup/managed-conversion-se
 import { conversionDeliveryRouter } from '../../../../src/modules/conversion-delivery/conversion-delivery.routes.js';
 import { errorHandler } from '../../../../src/middleware/error-handler.js';
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-function app(role: 'OWNER' | 'ADMIN' | 'MEMBER', membership = true) {
+function app(role: 'OWNER' | 'ADMIN' | 'ANALYST', membership = true) {
   const app = express();
   app.use((req, _res, next) => {
     req.context = { userId: 'user', storeAccess: membership ? [{ storeId, role }] : [] };
@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 describe('tracking test route authorization', () => {
   it('blocks a member before invoking the external test', async () => {
-    await request(app('MEMBER'))
+    await request(app('ANALYST'))
       .post(`/stores/${storeId}/conversion-delivery/destinations/d/test`)
       .expect(403);
     expect(testDestination).not.toHaveBeenCalled();

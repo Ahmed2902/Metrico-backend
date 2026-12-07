@@ -1,7 +1,7 @@
 import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import {
   requireActiveSubscription,
   requireBillingEntitlement,
@@ -9,7 +9,7 @@ import {
 import { intelligenceController } from './core/intelligence.controller.js';
 import { inventoryPlanningController } from './inventory-planning/inventory-planning.controller.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('editSettings');
 
 export const intelligenceRouter = Router({ mergeParams: true });
 intelligenceRouter.use(
@@ -27,13 +27,13 @@ intelligenceRouter.get(
 intelligenceRouter.get('/settings', intelligenceController.settings);
 intelligenceRouter.patch(
   '/settings/inventory',
-  ownerOrAdmin,
+  allowed,
   intelligenceController.updateInventoryMode,
 );
 intelligenceRouter.get('/settings/inventory-planning', inventoryPlanningController.read);
 intelligenceRouter.patch(
   '/settings/inventory-planning',
-  ownerOrAdmin,
+  allowed,
   inventoryPlanningController.update,
 );
 intelligenceRouter.patch(

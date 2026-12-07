@@ -24,10 +24,10 @@ function syntheticIdentityEmail(shop: string, shopifyUserId: string): string {
   return `shopify-${digest}@identity.invalid`;
 }
 
-function authoritativeRole(accountOwner: boolean): 'OWNER' | 'MEMBER' {
+function authoritativeRole(accountOwner: boolean): 'OWNER' | 'ANALYST' {
   // The Shopify ID/online token gives us a trustworthy account-owner bit, but it doesn't encode
   // Metrico's ADMIN concept. Never guess elevated permissions for staff/collaborators.
-  return accountOwner ? 'OWNER' : 'MEMBER';
+  return accountOwner ? 'OWNER' : 'ANALYST';
 }
 
 export class ShopifyEmbeddedAuthRepository {

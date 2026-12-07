@@ -35,7 +35,7 @@ vi.mock('../../../src/modules/costs/payment-fee.service.js', () => ({
 import { app } from '../../../src/app.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
-const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'MEMBER') => issueAccessToken(randomUUID(), [{ storeId, role }]);
+const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'ANALYST') => issueAccessToken(randomUUID(), [{ storeId, role }]);
 const store = randomUUID();
 const base = `/v1/stores/${store}/costs/payment-fees`;
 
@@ -52,7 +52,7 @@ describe('payment fee routes (AHM-181)', () => {
   });
 
   it('lets any member read rules, gateways, summary and an order', async () => {
-    const auth = `Bearer ${await token(store, 'MEMBER')}`;
+    const auth = `Bearer ${await token(store, 'ANALYST')}`;
     for (const path of ['/rules', '/gateways?days=28', '/summary?days=28', `/orders/${randomUUID()}`, '/rules/paymob/history']) {
       expect((await request(app).get(`${base}${path}`).set('authorization', auth)).status).toBe(200);
     }
@@ -60,8 +60,8 @@ describe('payment fee routes (AHM-181)', () => {
 
   it('only owners and admins change rules', async () => {
     const body = { gatewayName: 'Paymob', percent: 2.5, fixedAmount: 3 };
-    expect((await request(app).put(`${base}/rules`).set('authorization', `Bearer ${await token(store, 'MEMBER')}`).send(body)).status).toBe(403);
-    expect((await request(app).post(`${base}/rules/paymob/end`).set('authorization', `Bearer ${await token(store, 'MEMBER')}`).send({})).status).toBe(403);
+    expect((await request(app).put(`${base}/rules`).set('authorization', `Bearer ${await token(store, 'ANALYST')}`).send(body)).status).toBe(403);
+    expect((await request(app).post(`${base}/rules/paymob/end`).set('authorization', `Bearer ${await token(store, 'ANALYST')}`).send({})).status).toBe(403);
     expect(mocks.setRule).not.toHaveBeenCalled();
     for (const role of ['OWNER', 'ADMIN'] as const) {
       expect((await request(app).put(`${base}/rules`).set('authorization', `Bearer ${await token(store, role)}`).send(body)).status).toBe(200);

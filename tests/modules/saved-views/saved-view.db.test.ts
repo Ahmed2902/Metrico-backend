@@ -28,7 +28,7 @@ async function store() {
 describeDatabase('saved views with a real database (AHM-216)', () => {
   it('personal views are invisible to other members; team views are shared; params round-trip', async () => {
     const storeId = await store();
-    const ana = { userId: await user('ana'), role: 'MEMBER' as const };
+    const ana = { userId: await user('ana'), role: 'ANALYST' as const };
     const boss = { userId: await user('boss'), role: 'OWNER' as const };
     const service = new SavedViewService();
 
@@ -52,8 +52,8 @@ describeDatabase('saved views with a real database (AHM-216)', () => {
 
   it('names are unique per place, ignoring case, and two people may each have a personal view of the same name', async () => {
     const storeId = await store();
-    const ana = { userId: await user('ana'), role: 'MEMBER' as const };
-    const ben = { userId: await user('ben'), role: 'MEMBER' as const };
+    const ana = { userId: await user('ana'), role: 'ANALYST' as const };
+    const ben = { userId: await user('ben'), role: 'ANALYST' as const };
     const service = new SavedViewService();
     await service.create(storeId, ana, { name: 'Top', area: 'MONEY', visibility: 'PERSONAL', params: {} });
     await expect(service.create(storeId, ana, { name: 'top', area: 'MONEY', visibility: 'PERSONAL', params: {} })).rejects.toMatchObject({ code: 'SAVED_VIEW_NAME_TAKEN' });
@@ -64,7 +64,7 @@ describeDatabase('saved views with a real database (AHM-216)', () => {
 
   it('deleting the store removes its views', async () => {
     const storeId = await store();
-    const ana = { userId: await user('ana'), role: 'MEMBER' as const };
+    const ana = { userId: await user('ana'), role: 'ANALYST' as const };
     await new SavedViewService().create(storeId, ana, { name: 'Gone', area: 'ORDERS', visibility: 'TEAM', params: {} });
     await prisma.store.delete({ where: { id: storeId } });
     storeIds.pop();

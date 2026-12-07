@@ -2,10 +2,10 @@ import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { metaBetaAccessController } from './meta-beta-access.controller.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('manageConnections');
 const submitLimit = rateLimit({
   name: 'meta-beta-submit',
   max: 5,
@@ -18,4 +18,4 @@ const submitLimit = rateLimit({
 export const metaBetaAccessStoreRouter = Router({ mergeParams: true });
 metaBetaAccessStoreRouter.use(requireAuth, requireStoreMembership);
 metaBetaAccessStoreRouter.get('/', metaBetaAccessController.get);
-metaBetaAccessStoreRouter.post('/', ownerOrAdmin, submitLimit, metaBetaAccessController.submit);
+metaBetaAccessStoreRouter.post('/', allowed, submitLimit, metaBetaAccessController.submit);

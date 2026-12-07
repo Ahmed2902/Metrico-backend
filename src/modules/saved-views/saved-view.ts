@@ -1,10 +1,13 @@
 import { z } from 'zod';
 
+import type { StoreRoleClaim } from '../../types/auth.js';
+import { can } from '../stores/index.js';
+
 /**
  * Saved views (AHM-216). A view is a screen's URL query under a name. Pure rules live here.
  *
  *  - Personal views are visible to their owner only; team views to every member of the store.
- *  - Anyone in the store may save a view. A team view is edited or deleted by its creator or an owner/admin.
+ *  - Anyone in the store may save a personal view; sharing one with the team needs the shareViews capability. A team view is edited or deleted by its creator or an owner/admin.
  *    A personal view is edited or deleted by its creator only (an admin cannot even see it).
  *  - Only the creator may change who can see a view.
  */
@@ -26,14 +29,14 @@ export const visibilitySchema = z.enum(['PERSONAL', 'TEAM']);
 
 export interface ViewActor {
   userId: string;
-  role: 'OWNER' | 'ADMIN' | 'MEMBER';
+  role: StoreRoleClaim;
 }
 export interface ViewRow {
   ownerUserId: string;
   visibility: 'PERSONAL' | 'TEAM';
 }
 
-export const isAdmin = (actor: ViewActor) => actor.role === 'OWNER' || actor.role === 'ADMIN';
+export const isAdmin = (actor: ViewActor) => can(actor.role, 'manageSharedViews');
 export function canSee(actor: ViewActor, view: ViewRow): boolean {
   return view.visibility === 'TEAM' || view.ownerUserId === actor.userId;
 }

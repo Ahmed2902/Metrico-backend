@@ -28,7 +28,7 @@ vi.mock('../../../src/modules/costs/shipping.service.js', () => ({
 import { app } from '../../../src/app.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
-const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'MEMBER') => issueAccessToken(randomUUID(), [{ storeId, role }]);
+const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'ANALYST') => issueAccessToken(randomUUID(), [{ storeId, role }]);
 const store = randomUUID();
 const base = `/v1/stores/${store}/costs/shipping`;
 
@@ -47,7 +47,7 @@ describe('shipping cost routes (AHM-180)', () => {
   });
 
   it('lets any member read the setting, summary and an order', async () => {
-    const auth = `Bearer ${await token(store, 'MEMBER')}`;
+    const auth = `Bearer ${await token(store, 'ANALYST')}`;
     expect((await request(app).get(`${base}/setting`).set('authorization', auth)).status).toBe(200);
     expect((await request(app).get(`${base}/summary?days=28`).set('authorization', auth)).status).toBe(200);
     expect((await request(app).get(`${base}/orders/${randomUUID()}`).set('authorization', auth)).status).toBe(200);
@@ -55,7 +55,7 @@ describe('shipping cost routes (AHM-180)', () => {
 
   it('only owners and admins change the setting', async () => {
     const body = { source: 'SHOPIFY_SHIPPING_CHARGE' };
-    const member = await request(app).put(`${base}/setting`).set('authorization', `Bearer ${await token(store, 'MEMBER')}`).send(body);
+    const member = await request(app).put(`${base}/setting`).set('authorization', `Bearer ${await token(store, 'ANALYST')}`).send(body);
     expect(member.status).toBe(403);
     expect(mocks.setSetting).not.toHaveBeenCalled();
     for (const role of ['OWNER', 'ADMIN'] as const) {

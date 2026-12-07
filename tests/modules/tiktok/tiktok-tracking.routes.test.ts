@@ -21,7 +21,7 @@ vi.mock('../../../src/modules/tiktok/tracking/tiktok-tracking.controller.js', ()
 import { tiktokStoreRouter } from '../../../src/modules/tiktok/tiktok.routes.js';
 import { errorHandler } from '../../../src/middleware/error-handler.js';
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-function app(role: 'OWNER' | 'ADMIN' | 'MEMBER', member = true) {
+function app(role: 'OWNER' | 'ADMIN' | 'ANALYST', member = true) {
   const a = express();
   a.use((req, _res, next) => {
     req.context = { userId: 'user', storeAccess: member ? [{ storeId, role }] : [] };
@@ -43,7 +43,7 @@ it.each(['OWNER', 'ADMIN'] as const)('allows %s to install tracking', async (rol
   expect(apply).toHaveBeenCalledOnce();
 });
 it('blocks members and non-members before tracking reads or writes', async () => {
-  await request(app('MEMBER'))
+  await request(app('ANALYST'))
     .post(`/stores/${storeId}/integrations/tiktok/tracking/apply`)
     .expect(403);
   await request(app('OWNER', false))

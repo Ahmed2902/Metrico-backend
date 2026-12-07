@@ -4,12 +4,12 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { REPORT_TYPE_KEYS } from '../reports/index.js';
 import { MAX_EXTERNAL_RECIPIENTS, reportScheduleService } from './report-schedule.service.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('shareReports');
 const writeLimit = rateLimit({ name: 'report-schedule-write', max: 60, windowMs: 60 * 60_000, key: (req) => `${req.context.storeId}:${req.context.userId}` });
 const runLimit = rateLimit({ name: 'report-schedule-run', max: 10, windowMs: 60 * 60_000, key: (req) => `${req.context.storeId}:${req.context.userId}` });
 const idParam = z.object({ scheduleId: z.string().uuid() });
@@ -33,19 +33,19 @@ reportScheduleRouter.use(requireAuth, requireStoreMembership, requireActiveSubsc
 reportScheduleRouter.get('/', async (req, res) => {
   res.json(await reportScheduleService.list(req.context.storeId!));
 });
-reportScheduleRouter.post('/', ownerOrAdmin, writeLimit, async (req, res) => {
+reportScheduleRouter.post('/', allowed, writeLimit, async (req, res) => {
   res.status(201).json(await reportScheduleService.create(req.context.storeId!, req.context.userId ?? null, createSchema.parse(req.body)));
 });
 reportScheduleRouter.get('/:scheduleId', async (req, res) => {
   res.json(await reportScheduleService.get(req.context.storeId!, idParam.parse(req.params).scheduleId));
 });
-reportScheduleRouter.patch('/:scheduleId', ownerOrAdmin, writeLimit, async (req, res) => {
+reportScheduleRouter.patch('/:scheduleId', allowed, writeLimit, async (req, res) => {
   res.json(await reportScheduleService.update(req.context.storeId!, idParam.parse(req.params).scheduleId, updateSchema.parse(req.body)));
 });
-reportScheduleRouter.delete('/:scheduleId', ownerOrAdmin, writeLimit, async (req, res) => {
+reportScheduleRouter.delete('/:scheduleId', allowed, writeLimit, async (req, res) => {
   res.json(await reportScheduleService.remove(req.context.storeId!, idParam.parse(req.params).scheduleId));
 });
-reportScheduleRouter.post('/:scheduleId/run', ownerOrAdmin, runLimit, async (req, res) => {
+reportScheduleRouter.post('/:scheduleId/run', allowed, runLimit, async (req, res) => {
   res.status(202).json(await reportScheduleService.runNow(req.context.storeId!, idParam.parse(req.params).scheduleId));
 });
 reportScheduleRouter.get('/:scheduleId/deliveries', async (req, res) => {

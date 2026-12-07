@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { canChangeVisibility, canEdit, canSee, paramsSchema, nameSchema, toQueryString } from '../../../src/modules/saved-views/saved-view.js';
 import { SavedViewService } from '../../../src/modules/saved-views/saved-view.service.js';
 
-const member = { userId: 'u-member', role: 'MEMBER' as const };
+const member = { userId: 'u-member', role: 'ANALYST' as const };
 const admin = { userId: 'u-admin', role: 'ADMIN' as const };
 const owner = { userId: 'u-owner', role: 'OWNER' as const };
 
@@ -18,13 +18,13 @@ describe('who can do what', () => {
   });
   it('a team view is visible to everyone', () => {
     expect(canSee(admin, team)).toBe(true);
-    expect(canSee({ userId: 'x', role: 'MEMBER' }, team)).toBe(true);
+    expect(canSee({ userId: 'x', role: 'ANALYST' }, team)).toBe(true);
   });
   it('a team view is edited by its creator or an owner/admin, not another member', () => {
     expect(canEdit(member, team)).toBe(true);
     expect(canEdit(admin, team)).toBe(true);
     expect(canEdit(owner, team)).toBe(true);
-    expect(canEdit({ userId: 'other', role: 'MEMBER' }, team)).toBe(false);
+    expect(canEdit({ userId: 'other', role: 'ANALYST' }, team)).toBe(false);
   });
   it('an admin cannot edit someone else personal view', () => {
     expect(canEdit(admin, personal)).toBe(false);
@@ -87,7 +87,7 @@ describe('SavedViewService', () => {
   });
   it('another plain member cannot edit or delete a team view', async () => {
     const service = new SavedViewService(fakeRepository([row({})]) as never);
-    const other = { userId: 'u-other', role: 'MEMBER' as const };
+    const other = { userId: 'u-other', role: 'ANALYST' as const };
     await expect(service.update('s', other, 'v1', { name: 'x' })).rejects.toMatchObject({ statusCode: 403 });
     await expect(service.remove('s', other, 'v1')).rejects.toMatchObject({ statusCode: 403 });
   });

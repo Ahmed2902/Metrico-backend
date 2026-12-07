@@ -2,7 +2,7 @@ import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import type { RequestHandler } from 'express';
 import { requireAuth, requireShopifyAppAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { shopifyCollectionController } from './collection/shopify-collection.controller.js';
 import { shopifyPrivacyController } from './privacy/shopify-privacy.controller.js';
@@ -11,7 +11,7 @@ import { shopifyController } from './shopify.controller.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('manageConnections');
 
 export const shopifyRouter = Router();
 shopifyRouter.post('/webhooks', shopifyController.webhook);
@@ -32,15 +32,15 @@ shopifyStoreRouter.use(requireAuth, requireStoreMembership);
 
 // Status, disconnect and privacy exports stay reachable after expiry for recovery/compliance.
 shopifyStoreRouter.get('/status', shopifyReadController.status);
-shopifyStoreRouter.post('/disconnect', ownerOrAdmin, shopifyController.disconnect);
+shopifyStoreRouter.post('/disconnect', allowed, shopifyController.disconnect);
 shopifyStoreRouter.get(
   '/privacy/data-requests',
-  ownerOrAdmin,
+  allowed,
   shopifyPrivacyController.listDataRequests,
 );
 shopifyStoreRouter.get(
   '/privacy/data-requests/:requestId',
-  ownerOrAdmin,
+  allowed,
   shopifyPrivacyController.getDataRequest,
 );
 
@@ -54,17 +54,17 @@ shopifyStoreRouter.get('/locations', shopifyReadController.locations);
 shopifyStoreRouter.get('/orders', shopifyReadController.orders);
 shopifyStoreRouter.get('/orders/:orderId', shopifyReadController.order);
 
-shopifyStoreRouter.post('/collections', ownerOrAdmin, shopifyCollectionController.create);
+shopifyStoreRouter.post('/collections', allowed, shopifyCollectionController.create);
 shopifyStoreRouter.post(
   '/collections/:collectionId/products',
-  ownerOrAdmin,
+  allowed,
   shopifyCollectionController.addProducts,
 );
-shopifyStoreRouter.post('/sync', ownerOrAdmin, shopifyController.sync);
-shopifyStoreRouter.get('/sync/:syncRunId', ownerOrAdmin, shopifyController.getSync);
-shopifyStoreRouter.post('/orders/backfill', ownerOrAdmin, shopifyController.startOrderBackfill);
+shopifyStoreRouter.post('/sync', allowed, shopifyController.sync);
+shopifyStoreRouter.get('/sync/:syncRunId', allowed, shopifyController.getSync);
+shopifyStoreRouter.post('/orders/backfill', allowed, shopifyController.startOrderBackfill);
 shopifyStoreRouter.get(
   '/orders/backfill/:syncRunId',
-  ownerOrAdmin,
+  allowed,
   shopifyController.getOrderBackfill,
 );

@@ -23,11 +23,28 @@ describe('auth utilities', () => {
     const userId = 'b3ecf1b1-49bf-4ecf-982a-43db2f481cf0';
     const stores = [
       { storeId: '11111111-1111-4111-8111-111111111111', role: 'OWNER' as const },
-      { storeId: '22222222-2222-4222-8222-222222222222', role: 'MEMBER' as const },
+      { storeId: '22222222-2222-4222-8222-222222222222', role: 'VIEWER' as const },
     ];
 
     const token = await issueAccessToken(userId, stores);
     await expect(verifyAccessToken(token)).resolves.toEqual({ userId, stores });
+  });
+
+  it('reads a role from an older token: MEMBER is now ANALYST', async () => {
+    const userId = 'b3ecf1b1-49bf-4ecf-982a-43db2f481cf0';
+    const stores = [{ storeId: '11111111-1111-4111-8111-111111111111', role: 'MEMBER' as never }];
+    const token = await issueAccessToken(userId, stores);
+    await expect(verifyAccessToken(token)).resolves.toEqual({
+      userId,
+      stores: [{ storeId: '11111111-1111-4111-8111-111111111111', role: 'ANALYST' }],
+    });
+  });
+
+  it('refuses a role that does not exist', async () => {
+    const token = await issueAccessToken('b3ecf1b1-49bf-4ecf-982a-43db2f481cf0', [
+      { storeId: '11111111-1111-4111-8111-111111111111', role: 'SUPERUSER' as never },
+    ]);
+    await expect(verifyAccessToken(token)).rejects.toBeDefined();
   });
 
   it('issues access tokens without Store access for new users', async () => {

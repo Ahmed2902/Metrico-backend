@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { deliveryHealth } from './routing/dispatch-control.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { conversionDeliveryController } from './delivery/conversion-delivery.controller.js';
 import { managedConversionSetupController } from './setup/managed-conversion-setup.controller.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('manageConnections');
 
 export const conversionDeliveryRouter = Router({ mergeParams: true });
 conversionDeliveryRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
@@ -19,7 +19,7 @@ conversionDeliveryRouter.get(
 conversionDeliveryRouter.get('/destinations', conversionDeliveryController.destinations);
 conversionDeliveryRouter.get(
   '/test-orders',
-  ownerOrAdmin,
+  allowed,
   rateLimit({
     name: 'tracking-orders',
     max: 10,
@@ -30,14 +30,14 @@ conversionDeliveryRouter.get(
 );
 conversionDeliveryRouter.get(
   '/tests/:testId',
-  ownerOrAdmin,
+  allowed,
   conversionDeliveryController.testResult,
 );
 // Allow a three-channel review run without connection checks consuming the
 // checkout budget. Bound both repeated destination tests and rotated-ID bursts.
 conversionDeliveryRouter.post(
   '/destinations/:destinationId/test-purchase',
-  ownerOrAdmin,
+  allowed,
   rateLimit({
     name: 'tracking-checkout-test-store',
     max: 9,
@@ -56,7 +56,7 @@ conversionDeliveryRouter.post(
 
 conversionDeliveryRouter.post(
   '/destinations/:destinationId/test',
-  ownerOrAdmin,
+  allowed,
   rateLimit({
     name: 'tracking-connection-test-store',
     max: 9,
@@ -77,29 +77,29 @@ conversionDeliveryRouter.get(
   conversionDeliveryController.customerJourney,
 );
 conversionDeliveryRouter.get('/signal-health', conversionDeliveryController.signalHealth);
-conversionDeliveryRouter.get('/delivery-health', ownerOrAdmin, async (req, res) => {
+conversionDeliveryRouter.get('/delivery-health', allowed, async (req, res) => {
   res.json(await deliveryHealth(req.context.storeId!));
 });
 conversionDeliveryRouter.get('/acquisition', conversionDeliveryController.acquisition);
 conversionDeliveryRouter.patch(
   '/destinations/:destinationId/signals',
-  ownerOrAdmin,
+  allowed,
   conversionDeliveryController.updateSignals,
 );
 conversionDeliveryRouter.get('/deliveries', conversionDeliveryController.deliveries);
 conversionDeliveryRouter.get(
   '/setup-options',
-  ownerOrAdmin,
+  allowed,
   managedConversionSetupController.options,
 );
-conversionDeliveryRouter.put('/destinations', ownerOrAdmin, conversionDeliveryController.configure);
+conversionDeliveryRouter.put('/destinations', allowed, conversionDeliveryController.configure);
 conversionDeliveryRouter.post(
   '/managed-destinations',
-  ownerOrAdmin,
+  allowed,
   managedConversionSetupController.enable,
 );
 conversionDeliveryRouter.post(
   '/destinations/:destinationId/disable',
-  ownerOrAdmin,
+  allowed,
   conversionDeliveryController.disable,
 );
