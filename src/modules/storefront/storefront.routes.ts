@@ -6,7 +6,7 @@ import { requireActiveSubscription } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
 import { sessionParamsSchema, storefrontService } from './storefront.service.js';
 
-// Mounted under /v1/stores/:storeId/tracking. Read-only. The same reads back the MCP tool `stride_get_tracking`.
+// Mounted under /v1/stores/:storeId/tracking. Read-only. The same reads back the MCP tool `metrico_get_tracking`.
 export const storefrontRouter = Router({ mergeParams: true });
 storefrontRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 

@@ -120,8 +120,8 @@ describeDatabase('Inventory with a real database (AHM-196)', () => {
     const s = await setup();
     const svc = new InventoryService(undefined, () => NOW);
     const mcp = new InventoryMcpToolExecutor(svc);
-    expect(await mcp.call(s.storeId, 'stride_get_inventory', { sort: 'available_asc' })).toEqual(await svc.list(s.storeId, { sort: 'available_asc' }));
-    expect(await mcp.call(s.storeId, 'stride_get_inventory', { variantId: s.alpha.variant.id, days: 5 })).toEqual(await svc.detail(s.storeId, s.alpha.variant.id, { days: 5 }));
-    expect(await mcp.call(s.storeId, 'stride_get_inventory', { view: 'locations' })).toEqual(await svc.locations(s.storeId));
+    expect(await mcp.call(s.storeId, 'metrico_get_inventory', { sort: 'available_asc' })).toEqual(await svc.list(s.storeId, { sort: 'available_asc' }));
+    expect(await mcp.call(s.storeId, 'metrico_get_inventory', { variantId: s.alpha.variant.id, days: 5 })).toEqual(await svc.detail(s.storeId, s.alpha.variant.id, { days: 5 }));
+    expect(await mcp.call(s.storeId, 'metrico_get_inventory', { view: 'locations' })).toEqual(await svc.locations(s.storeId));
   });
 });

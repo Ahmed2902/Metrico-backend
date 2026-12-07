@@ -26,9 +26,9 @@ A rule never turns an unknown into a number. When profit is not fully known the 
 
 | Tool | Returns |
 | --- | --- |
-| `stride_get_money_summary` | The statement for a period: every line with amount, state, coverage, sources; the previous period and the change per line; courier mode; data-quality notes. `days` (1 to 90, default 30) or `from` and `to`; `compare` (default true). |
-| `stride_get_cost_breakdown` | Every cost line with its share of net revenue (null unless both are known). |
-| `stride_get_cost_coverage` | Share of lines, fees and shipping costs that are known, plus units and orders with a known product cost. |
+| `metrico_get_money_summary` | The statement for a period: every line with amount, state, coverage, sources; the previous period and the change per line; courier mode; data-quality notes. `days` (1 to 90, default 30) or `from` and `to`; `compare` (default true). |
+| `metrico_get_cost_breakdown` | Every cost line with its share of net revenue (null unless both are known). |
+| `metrico_get_cost_coverage` | Share of lines, fees and shipping costs that are known, plus units and orders with a known product cost. |
 
 They call the Money service directly, so the numbers are the screen's numbers. Listed on every supported protocol version; tests cover modern 2026-07-28 and legacy 2025-11-25, 2025-06-18 and 2025-03-26.
 

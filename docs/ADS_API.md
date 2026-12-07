@@ -1,6 +1,6 @@
 # Ads read APIs (AHM-194)
 
-Read-only. Every route is under `/v1/stores/:storeId/ads` and needs a session, store membership and an active subscription. The same service backs the MCP tool `stride_get_ads`, so the API and the connected AI return the same numbers.
+Read-only. Every route is under `/v1/stores/:storeId/ads` and needs a session, store membership and an active subscription. The same service backs the MCP tool `metrico_get_ads`, so the API and the connected AI return the same numbers.
 
 | Route | MCP `view` | What it returns |
 | --- | --- | --- |

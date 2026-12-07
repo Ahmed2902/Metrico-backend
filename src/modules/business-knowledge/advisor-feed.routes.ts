@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { statusChangeSchema } from '../intelligence/index.js';
 import { advisorFeedService, feedQuerySchema, findingParamsSchema } from './advisor-feed.service.js';
@@ -13,7 +13,7 @@ advisorFeedRouter.use(requireAuth, requireStoreMembership, requireActiveSubscrip
 advisorFeedRouter.get('/', async (req, res) => {
   res.json(await advisorFeedService.feed(req.context.storeId!, feedQuerySchema.parse(req.query)));
 });
-advisorFeedRouter.post('/courier-prompt/dismiss', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+advisorFeedRouter.post('/courier-prompt/dismiss', requireCapability('editSettings'), async (req, res) => {
   res.json(await advisorFeedService.dismissCourierPrompt(req.context.storeId!, req.context.userId ?? null));
 });
 advisorFeedRouter.get('/:findingId', async (req, res) => {

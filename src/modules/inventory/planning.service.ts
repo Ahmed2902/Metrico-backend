@@ -134,7 +134,7 @@ export class PlanningService {
         safetyBufferDays: o.safetyBufferDays,
         supplier: o.supplierName,
       })),
-      ...(overrides.length > PLANNING_BRAIN_OVERRIDES_SHOWN ? { more: { shown: PLANNING_BRAIN_OVERRIDES_SHOWN, total: overrides.length, hint: 'Use stride_get_inventory with view=planning to read the rest.' } } : {}),
+      ...(overrides.length > PLANNING_BRAIN_OVERRIDES_SHOWN ? { more: { shown: PLANNING_BRAIN_OVERRIDES_SHOWN, total: overrides.length, hint: 'Use metrico_get_inventory with view=planning to read the rest.' } } : {}),
       resolutionOrder,
     };
   }

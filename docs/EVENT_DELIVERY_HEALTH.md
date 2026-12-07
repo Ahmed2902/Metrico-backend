@@ -1,6 +1,6 @@
 # Event delivery health (AHM-235)
 
-"Before blaming the ads, check whether the purchase signal arrived." Read-only. `GET /v1/stores/:storeId/event-delivery` and the MCP tool `stride_get_event_delivery` return the same numbers from one service (`src/modules/delivery-health`). It reads the existing `conversion-delivery` records; it sends nothing and changes nothing.
+"Before blaming the ads, check whether the purchase signal arrived." Read-only. `GET /v1/stores/:storeId/event-delivery` and the MCP tool `metrico_get_event_delivery` return the same numbers from one service (`src/modules/delivery-health`). It reads the existing `conversion-delivery` records; it sends nothing and changes nothing.
 
 ## Query
 

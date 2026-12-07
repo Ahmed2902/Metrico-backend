@@ -9,7 +9,7 @@ import { adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema }
 
 const idParams = z.object({ id: z.string().uuid() });
 
-// Mounted under /v1/stores/:storeId/ads. Read-only. The same reads back the MCP tool `stride_get_ads`.
+// Mounted under /v1/stores/:storeId/ads. Read-only. The same reads back the MCP tool `metrico_get_ads`.
 export const adsRouter = Router({ mergeParams: true });
 adsRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 

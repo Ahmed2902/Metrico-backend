@@ -1,6 +1,6 @@
 # Storefront funnel, sessions and first-party attribution (AHM-236)
 
-What the Metrico Pixel observed on the storefront. Read-only. The routes under `/v1/stores/:storeId/tracking` and the MCP tool `stride_get_tracking` return the same numbers from one service (`src/modules/storefront`). Nothing here is provider attribution and nothing is causal: it shows where the funnel changes, not why. `contractVersion` is `"1"`.
+What the Metrico Pixel observed on the storefront. Read-only. The routes under `/v1/stores/:storeId/tracking` and the MCP tool `metrico_get_tracking` return the same numbers from one service (`src/modules/storefront`). Nothing here is provider attribution and nothing is causal: it shows where the funnel changes, not why. `contractVersion` is `"1"`.
 
 All routes need a signed-in member of the store and an active subscription. Dates are the store's local days.
 

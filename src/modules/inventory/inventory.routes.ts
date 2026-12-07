@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
 import { demandService } from './demand.service.js';
@@ -22,7 +22,7 @@ inventoryRouter.get('/', async (req, res) => {
 inventoryRouter.get('/locations', async (req, res) => {
   res.json(await inventoryService.locations(req.context.storeId!));
 });
-inventoryRouter.patch('/locations/:id', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+inventoryRouter.patch('/locations/:id', requireCapability('editSettings'), async (req, res) => {
   const { countsTowardStock } = locationSettingSchema.parse(req.body);
   res.json(await inventoryService.setLocation(req.context.storeId!, inventoryParamsSchema.parse(req.params).id, countsTowardStock));
 });
@@ -50,10 +50,10 @@ inventoryRouter.get('/planning/history', async (req, res) => {
 inventoryRouter.get('/planning/variants/:id', async (req, res) => {
   res.json(await planningService.resolve(req.context.storeId!, inventoryParamsSchema.parse(req.params).id));
 });
-inventoryRouter.put('/planning/overrides', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+inventoryRouter.put('/planning/overrides', requireCapability('editSettings'), async (req, res) => {
   res.json(await planningService.setOverride(req.context.storeId!, req.context.userId ?? null, req.body));
 });
-inventoryRouter.delete('/planning/overrides/:id', requireRole('OWNER', 'ADMIN'), async (req, res) => {
+inventoryRouter.delete('/planning/overrides/:id', requireCapability('editSettings'), async (req, res) => {
   res.json(await planningService.removeOverride(req.context.storeId!, req.context.userId ?? null, inventoryParamsSchema.parse(req.params).id));
 });
 inventoryRouter.get('/:id', async (req, res) => {

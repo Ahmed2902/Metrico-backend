@@ -45,8 +45,8 @@ Snapshots are written when stock changes, and once a day when it does not. `GET 
 
 | Route | MCP | Returns |
 | --- | --- | --- |
-| `GET /v1/stores/:storeId/inventory` | `stride_get_inventory` | Variants with `stock`, `byLocation`, `summary` (counts by state, totals over known stock, oversold count, locations needing review), `locations[]`. Query: `page`, `limit` (max 100), `search` (product, variant, SKU), `state`, `sort` (`title`, `available_asc`, `available_desc`, `onHand_desc`; Unknown stock sorts last) |
-| `GET .../inventory/:variantId` | `stride_get_inventory` + `variantId` | One variant with `history` (`days` 1-365, default 30) |
+| `GET /v1/stores/:storeId/inventory` | `metrico_get_inventory` | Variants with `stock`, `byLocation`, `summary` (counts by state, totals over known stock, oversold count, locations needing review), `locations[]`. Query: `page`, `limit` (max 100), `search` (product, variant, SKU), `state`, `sort` (`title`, `available_asc`, `available_desc`, `onHand_desc`; Unknown stock sorts last) |
+| `GET .../inventory/:variantId` | `metrico_get_inventory` + `variantId` | One variant with `history` (`days` 1-365, default 30) |
 | `GET .../inventory/locations` | `view=locations` | Locations and whether each counts, with the reason |
 | `PATCH .../inventory/locations/:id` | not exposed (read-only tool) | Sets the merchant's choice |
 
@@ -62,7 +62,7 @@ Storage: `Location.countsTowardStock` (nullable merchant override). No other sch
 
 | Route | MCP | Returns |
 | --- | --- | --- |
-| `GET /v1/stores/:storeId/inventory/demand` | `stride_get_inventory` `view=demand` | Variants ranked by units ordered. Query: `page`, `limit`, `search`, `sort` (`units28_desc` default, `units90_desc`, `title`), `includeNoDemand` (variants with no orders in 90 days are left out unless `true`) |
+| `GET /v1/stores/:storeId/inventory/demand` | `metrico_get_inventory` `view=demand` | Variants ranked by units ordered. Query: `page`, `limit`, `search`, `sort` (`units28_desc` default, `units90_desc`, `title`), `includeNoDemand` (variants with no orders in 90 days are left out unless `true`) |
 | `GET .../inventory/demand/:variantId` | `view=demand` + `variantId` | The same item plus `daily[]`: units, refunded, refused, the stock status and available units for each of the 90 days |
 
 Each item has `demand` and `velocity` for the `7`, `28` and `90` day windows. The windows end **yesterday** (the last complete store-local day).
@@ -82,13 +82,13 @@ One setting set, three levels. **A variant setting beats its product setting, wh
 
 | Route | MCP | Notes |
 | --- | --- | --- |
-| `GET /v1/stores/:storeId/inventory/planning` | `stride_get_inventory` `view=planning` | Store defaults and every override |
+| `GET /v1/stores/:storeId/inventory/planning` | `metrico_get_inventory` `view=planning` | Store defaults and every override |
 | `GET .../inventory/planning/variants/:variantId` | `view=planning` + `variantId` | What applies to one variant: each field's `value`, `source` (`VARIANT`, `PRODUCT`, `STORE`, or `NONE` for a missing supplier) and `merchantConfirmed`, plus `coverDays` (lead time plus buffer) |
 | `PUT .../inventory/planning/overrides` | | Owner/Admin. Body: `productId` **or** `variantId`, and any of `leadTimeDays`, `safetyBufferDays` (0 to 365, whole days), `supplierName` (1 to 120 characters). A field left out is unchanged, `null` follows the next level up. Returns the override (`null` and `cleared: true` when nothing is left) and `changed` |
 | `DELETE .../inventory/planning/overrides/:id` | | Owner/Admin |
 | `GET .../inventory/planning/history` | | `limit` (1 to 100), `page`, newest first |
 
-**Brain.** `stride_get_brain_context` and `stride://brain/context` carry an `inventoryPlanning` linked section (default lead time, buffer and supplier, `merchantConfirmed`, up to 30 overrides with product and variant names, and a `more` hint when cut), and the `plan_restock` prompt embeds it. Supplier lead times are inventory settings, not Brain sections, so the REST Brain endpoints are unchanged; the web app reads them from `GET .../inventory/planning`.
+**Brain.** `metrico_get_brain_context` and `stride://brain/context` carry an `inventoryPlanning` linked section (default lead time, buffer and supplier, `merchantConfirmed`, up to 30 overrides with product and variant names, and a `more` hint when cut), and the `plan_restock` prompt embeds it. Supplier lead times are inventory settings, not Brain sections, so the REST Brain endpoints are unchanged; the web app reads them from `GET .../inventory/planning`.
 
 **For the forecast (AHM-199).** `PlanningService.resolveMany(storeId, [{ variantId, productId }])` returns the resolved values for many variants in one read. The reorder point is velocity times `coverDays`.
 
@@ -100,7 +100,7 @@ For each variant: days of cover, expected stock-out date, reorder point and sugg
 
 | Route | MCP |
 | --- | --- |
-| `GET /v1/stores/:storeId/inventory/forecast` | `stride_get_inventory` `view=forecast` |
+| `GET /v1/stores/:storeId/inventory/forecast` | `metrico_get_inventory` `view=forecast` |
 | `GET .../inventory/forecast/:variantId` (adds the stored daily trend) | `view=forecast` + `variantId` |
 
 List query: `page`, `limit` (1 to 100), `search`, `status` (`ALL` default, `REORDER_NOW`, `REORDER_SOON`, `OK`, `OUT_OF_STOCK`, `NOT_ENOUGH_HISTORY`, `NO_DEMAND`, `NO_FORECAST`), `sort` (`urgency` default, `days_of_cover_asc`, `units28_desc`, `title`), `includeNoDemand`. The forecast covers the 1000 best-selling variants and says when it was cut (`truncated`).
@@ -155,7 +155,7 @@ How much money is held in stock, using the same cost as profit.
 
 | Route | MCP |
 | --- | --- |
-| `GET /v1/stores/:storeId/inventory/valuation` | `stride_get_inventory` `view=valuation` |
+| `GET /v1/stores/:storeId/inventory/valuation` | `metrico_get_inventory` `view=valuation` |
 
 Query: `groupBy` (`variant` default, `product`, `collection`), `page`, `limit` (1 to 100), `search`, `sort` (`value_desc` default, `units_desc`, `title`), `slowMovingDays` (1 to 730; defaults to the store setting, 90), `onlySlowMoving`, `variantId`. Totals and coverage always cover the whole store; the query only chooses the rows. The valuation covers the 2000 best-selling variants and says when it was cut (`truncated`).
 
@@ -184,6 +184,6 @@ One source for inventory numbers: the findings, the Inventory screens and the MC
 
 **Retired snapshot rules.** `inventory_runway_risk`, `inventory_spend_conflict`, `unified_inventory_paid_spend_conflict` and `unified_inventory_overstock_weak_demand` are still computed for the recommendations feed but are dropped from Findings (`RETIRED_SNAPSHOT_FINDING_RULES`): they used the store-wide default lead time and an approximate pace. `shared_exposure_inventory_conflict` stays: spend shared across several products has no per-product replacement.
 
-**Commerce MCP.** `metrico_get_inventory` now returns the forecast list (`stride_get_inventory` view=forecast) instead of its own variant runway calculation. The commerce snapshot's internal variant analysis is unchanged for its own findings and is not an inventory number the screens read.
+**Commerce MCP.** `metrico_get_inventory` now returns the forecast list (`metrico_get_inventory` view=forecast) instead of its own variant runway calculation. The commerce snapshot's internal variant analysis is unchanged for its own findings and is not an inventory number the screens read.
 
 **`plan_restock` prompt.** It embeds the open inventory findings, the variants at the reorder point (forecast, most urgent first), the products holding slow-moving stock (valuation), and the merchant's lead time, buffer and supplier. The forecast reads are optional: if they fail the prompt says where to look instead.

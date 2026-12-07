@@ -12,7 +12,7 @@ Shows which ads are working in the last completed week and which are wearing out
 | `provider` | `META`, `TIKTOK` or `GOOGLE_ADS`. Default: every ad channel the plan allows. |
 | `limit` | 1 to 25. Default 10. |
 
-MCP: `stride_get_top_creatives` (read-only), same query, same parsing, same numbers. The `draft_ad_variants` prompt now includes the top five ads of the chosen platform so the draft can learn from what works.
+MCP: `metrico_get_top_creatives` (read-only), same query, same parsing, same numbers. The `draft_ad_variants` prompt now includes the top five ads of the chosen platform so the draft can learn from what works.
 
 The response has `range`, `comparison` (the week before), `basis` (plain-language rules and the fatigue thresholds), `state`, `items`, `ranked`, `mixedBasis` and `excluded`. `state` is `OK`, `NO_RESULTS`, `NO_AD_ACCOUNT`, or `BLOCKED` (the plan needs an ad channel chosen first: `blocked` carries the code, and the list is not an empty list).
 
@@ -52,7 +52,7 @@ Fatigue is one symptom. The analysis read answers the questions a merchant asks 
 
 - `GET /v1/stores/:storeId/creatives/analysis` — `days` (1–90, default 14), or `from` and `to` together, `provider`, `mediaType` (`VIDEO` | `IMAGE`), `limit` (1–100, default 25, biggest spend first).
 - `GET /v1/stores/:storeId/creatives/analysis/:adId` — the same item for one ad (`CREATIVE_ANALYSIS_NOT_FOUND` when the ad has too little delivery or is not in the store).
-- MCP: `stride_get_creative_analysis` (read-only; `adId` for one ad). Same numbers as REST.
+- MCP: `metrico_get_creative_analysis` (read-only; `adId` for one ad). Same numbers as REST.
 
 Every item carries: delivery, click rate, **video** (hook, hold, 25/50/75/95/100 retention, average watch time where reported, the stage where most viewers leave), **funnel** (impressions → clicks → landing views → add to cart → checkout → purchases, each `null` when the platform does not report it), platform-reported results, change against the previous period, and a **diagnosis**.
 

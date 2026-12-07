@@ -129,7 +129,7 @@ describeDatabase('Lead time and safety buffer with a real database (AHM-198)', (
     expect(brain.inventoryPlanning.overrides).toEqual([expect.objectContaining({ scope: 'VARIANT', product: 'Tee', variant: 'Large', leadTimeDays: 60, supplier: 'Slow Co' })]);
 
     const tool = new InventoryMcpToolExecutor(undefined, undefined, service);
-    expect(await tool.call(a.storeId, 'stride_get_inventory', { view: 'planning' })).toEqual(await service.settings(a.storeId));
-    expect(await tool.call(a.storeId, 'stride_get_inventory', { view: 'planning', variantId: a.v2.id })).toMatchObject({ planning: { leadTimeDays: { value: 60, source: 'VARIANT' } } });
+    expect(await tool.call(a.storeId, 'metrico_get_inventory', { view: 'planning' })).toEqual(await service.settings(a.storeId));
+    expect(await tool.call(a.storeId, 'metrico_get_inventory', { view: 'planning', variantId: a.v2.id })).toMatchObject({ planning: { leadTimeDays: { value: 60, source: 'VARIANT' } } });
   });
 });

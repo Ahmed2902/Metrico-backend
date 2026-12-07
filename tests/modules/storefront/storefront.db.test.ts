@@ -166,9 +166,9 @@ describeDatabase('Storefront funnel, sessions and attribution with a real databa
     const s = await fixture();
     const svc = service();
     const mcp = new StorefrontMcpToolExecutor(svc);
-    expect(await mcp.call(s.storeId, 'stride_get_tracking', { view: 'funnel', from: '2026-03-01', to: '2026-03-10' })).toEqual(await svc.funnel(s.storeId, { from: '2026-03-01', to: '2026-03-10' }));
-    expect(await mcp.call(s.storeId, 'stride_get_tracking', { view: 'sessions', from: '2026-03-01', to: '2026-03-10', purchased: true })).toEqual(await svc.sessions(s.storeId, { from: '2026-03-01', to: '2026-03-10', purchased: 'true' }));
-    expect(await mcp.call(s.storeId, 'stride_get_tracking', { view: 'session', id: s.meta.id })).toEqual(await svc.session(s.storeId, s.meta.id));
+    expect(await mcp.call(s.storeId, 'metrico_get_tracking', { view: 'funnel', from: '2026-03-01', to: '2026-03-10' })).toEqual(await svc.funnel(s.storeId, { from: '2026-03-01', to: '2026-03-10' }));
+    expect(await mcp.call(s.storeId, 'metrico_get_tracking', { view: 'sessions', from: '2026-03-01', to: '2026-03-10', purchased: true })).toEqual(await svc.sessions(s.storeId, { from: '2026-03-01', to: '2026-03-10', purchased: 'true' }));
+    expect(await mcp.call(s.storeId, 'metrico_get_tracking', { view: 'session', id: s.meta.id })).toEqual(await svc.session(s.storeId, s.meta.id));
   });
 
   it('is empty, not zero-filled with invented numbers, for a store with no pixel data', async () => {

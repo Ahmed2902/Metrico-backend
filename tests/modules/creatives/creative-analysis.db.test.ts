@@ -120,7 +120,7 @@ describeDatabase('Creative analysis with a real database (AHM-242)', () => {
     await expect(svc.analysis(s.storeId, { from: '2026-03-10' })).rejects.toThrow();
     const rest = await svc.analysis(s.storeId, { days: '14' });
     const mcp = new CreativesMcpToolExecutor(svc);
-    expect(await mcp.call(s.storeId, 'stride_get_creative_analysis', { days: 14 })).toEqual(rest);
-    expect(((await mcp.call(s.storeId, 'stride_get_creative_analysis', { adId: s.weak.id, days: 14 })) as { item: { adId: string } }).item.adId).toBe(s.weak.id);
+    expect(await mcp.call(s.storeId, 'metrico_get_creative_analysis', { days: 14 })).toEqual(rest);
+    expect(((await mcp.call(s.storeId, 'metrico_get_creative_analysis', { adId: s.weak.id, days: 14 })) as { item: { adId: string } }).item.adId).toBe(s.weak.id);
   });
 });

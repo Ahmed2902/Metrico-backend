@@ -179,7 +179,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_get_commerce',
     title: 'Read Shopify commerce intelligence',
     description:
-      'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` returns the same overview as `stride_get_customers` (new vs returning, repeat rate); use that tool for cohorts and breakdowns. `inventory` exposes its analytical read model. Shopify remains the commerce source of truth.',
+      'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` returns the same overview as `metrico_get_customers` (new vs returning, repeat rate); use that tool for cohorts and breakdowns. `inventory` exposes its analytical read model. Shopify remains the commerce source of truth.',
     inputSchema: schema(
       {
         surface: {
@@ -553,8 +553,8 @@ export class McpToolExecutor {
             input,
           );
         }
-        // The same read as stride_get_customers and the Customers screen, so the numbers are identical.
-        if (input.surface === 'customers') return customersMcpToolExecutor.call(storeId, 'stride_get_customers', { view: 'overview', days: input.days });
+        // The same read as metrico_get_customers and the Customers screen, so the numbers are identical.
+        if (input.surface === 'customers') return customersMcpToolExecutor.call(storeId, 'metrico_get_customers', { view: 'overview', days: input.days });
         return this.reads.inventory(storeId, input);
       }
       case 'metrico_get_paid_media': {

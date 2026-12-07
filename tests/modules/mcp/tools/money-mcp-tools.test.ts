@@ -35,7 +35,7 @@ describe('Money MCP tools', () => {
     const protocol = new McpProtocolService({ catalog: vi.fn() } as never, { call: vi.fn() } as never);
     const modernMeta = { 'io.modelcontextprotocol/protocolVersion': MCP_MODERN_VERSION, 'io.modelcontextprotocol/clientCapabilities': {} };
     const modern = await protocol.handle(storeId, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: modernMeta } }, { protocolVersion: MCP_MODERN_VERSION, method: 'tools/list' });
-    expect(JSON.stringify(modern.body)).toContain('stride_get_money_summary');
+    expect(JSON.stringify(modern.body)).toContain('metrico_get_money_summary');
     for (const version of MCP_LEGACY_COMPATIBILITY_VERSIONS) {
       const legacy = await protocol.handle(storeId, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }, { protocolVersion: version });
       for (const tool of MONEY_MCP_TOOLS) expect(JSON.stringify(legacy.body)).toContain(tool.name);
@@ -45,7 +45,7 @@ describe('Money MCP tools', () => {
   it('summary returns the statement lines unchanged, with null (not 0) for what is unknown', async () => {
     const orders = [...Array.from({ length: 10 }, () => order()), ...Array.from({ length: 10 }, () => order({ cogsUnit: unknownValue() }))];
     const money = { read: vi.fn().mockResolvedValue(read(orders)) };
-    const out = (await new MoneyMcpToolExecutor(money as never, {} as never).call(storeId, 'stride_get_money_summary', { days: 7 })) as any;
+    const out = (await new MoneyMcpToolExecutor(money as never, {} as never).call(storeId, 'metrico_get_money_summary', { days: 7 })) as any;
     expect(money.read).toHaveBeenCalledWith(storeId, expect.objectContaining({ days: 7, compare: true }));
     expect(out.total.revenue.netRevenue).toMatchObject({ state: 'KNOWN', amount: 20_000 });
     expect(out.total.costs.cogs).toMatchObject({ state: 'PARTIAL', amount: null, knownAmount: 4000 });
@@ -54,19 +54,19 @@ describe('Money MCP tools', () => {
 
   it('cost breakdown gives the share of net revenue only when both are known', async () => {
     const money = { read: vi.fn().mockResolvedValue(read(Array.from({ length: 10 }, () => order()))) };
-    const out = (await new MoneyMcpToolExecutor(money as never, {} as never).call(storeId, 'stride_get_cost_breakdown', { from: '2026-03-02', to: '2026-03-02' })) as any;
+    const out = (await new MoneyMcpToolExecutor(money as never, {} as never).call(storeId, 'metrico_get_cost_breakdown', { from: '2026-03-02', to: '2026-03-02' })) as any;
     expect(money.read).toHaveBeenCalledWith(storeId, expect.objectContaining({ from: '2026-03-02', to: '2026-03-02', compare: false }));
     expect(out.costs.cogs).toMatchObject({ amount: 4000, shareOfNetRevenue: 0.4 });
     expect(out.costs.paymentFees.estimated.amount).toBe(200);
     const partial = { read: vi.fn().mockResolvedValue(read([order(), order({ cogsUnit: unknownValue() })])) };
-    const p = (await new MoneyMcpToolExecutor(partial as never, {} as never).call(storeId, 'stride_get_cost_breakdown', {})) as any;
+    const p = (await new MoneyMcpToolExecutor(partial as never, {} as never).call(storeId, 'metrico_get_cost_breakdown', {})) as any;
     expect(p.costs.cogs.shareOfNetRevenue).toBeNull();
   });
 
   it('cost coverage reports shares and passes through the unit coverage', async () => {
     const money = { read: vi.fn().mockResolvedValue(read([...Array.from({ length: 3 }, () => order()), order({ cogsUnit: unknownValue() })])) };
     const costs = { coverage: vi.fn().mockResolvedValue({ unitsKnownShare: 0.75 }) };
-    const out = (await new MoneyMcpToolExecutor(money as never, costs as never).call(storeId, 'stride_get_cost_coverage', {})) as any;
+    const out = (await new MoneyMcpToolExecutor(money as never, costs as never).call(storeId, 'metrico_get_cost_coverage', {})) as any;
     expect(out.lines.cogs).toMatchObject({ state: 'PARTIAL', known: 3, total: 4, share: 0.75 });
     expect(out.productCost).toEqual({ unitsKnownShare: 0.75 });
     expect(out.netProfitState).toBe('PARTIAL');
@@ -74,8 +74,8 @@ describe('Money MCP tools', () => {
 
   it('rejects unknown fields, half a range and out-of-range days', async () => {
     const exec = new MoneyMcpToolExecutor({ read: vi.fn() } as never, { coverage: vi.fn() } as never);
-    await expect(exec.call(storeId, 'stride_get_money_summary', { write: 1 })).rejects.toThrow();
-    await expect(exec.call(storeId, 'stride_get_money_summary', { from: '2026-03-01' })).rejects.toThrow();
-    await expect(exec.call(storeId, 'stride_get_cost_breakdown', { days: 500 })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_money_summary', { write: 1 })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_money_summary', { from: '2026-03-01' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_cost_breakdown', { days: 500 })).rejects.toThrow();
   });
 });

@@ -8,9 +8,9 @@ Access uses the existing chain: `requireMcpAuth`, `requireActiveSubscription`, `
 
 | Tool | Purpose |
 | --- | --- |
-| `stride_get_brain_context` | The merchant's brand voice, goals, rules, notes, seasonality, competitors, ad policy, personas and product facts. `notYetWritten` lists empty sections. |
-| `stride_list_findings` | Findings ranked for this merchant. Inputs: `area`, `status` (default `OPEN`), `limit` (1 to 25, default 10), `page`. |
-| `stride_get_finding` | One finding by id (`fnd_` + 32 hex) with evidence, next check, history and the seasons that overlap it. |
+| `metrico_get_brain_context` | The merchant's brand voice, goals, rules, notes, seasonality, competitors, ad policy, personas and product facts. `notYetWritten` lists empty sections. |
+| `metrico_list_findings` | Findings ranked for this merchant. Inputs: `area`, `status` (default `OPEN`), `limit` (1 to 25, default 10), `page`. |
+| `metrico_get_finding` | One finding by id (`fnd_` + 32 hex) with evidence, next check, history and the seasons that overlap it. |
 
 All three carry `readOnlyHint: true`. Unknown input fields are refused.
 
