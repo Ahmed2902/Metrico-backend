@@ -32,7 +32,7 @@ vi.mock('../../../src/modules/costs/cost.service.js', () => ({
 import { app } from '../../../src/app.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
-const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'MEMBER') => issueAccessToken(randomUUID(), [{ storeId, role }]);
+const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'ANALYST') => issueAccessToken(randomUUID(), [{ storeId, role }]);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -59,7 +59,7 @@ describe('cost routes (AHM-179)', () => {
   });
 
   it('lets a member read but not change anything', async () => {
-    const auth = `Bearer ${await token(store, 'MEMBER')}`;
+    const auth = `Bearer ${await token(store, 'ANALYST')}`;
     expect((await request(app).get(`/v1/stores/${store}/costs/cogs-overrides`).set('authorization', auth)).status).toBe(200);
     expect((await request(app).get(`/v1/stores/${store}/costs/coverage?days=7`).set('authorization', auth)).status).toBe(200);
     const write = await request(app).put(`/v1/stores/${store}/costs/cogs-overrides`).set('authorization', auth).send({ scopeType: 'VARIANT', scopeId: variant, amount: 5 });

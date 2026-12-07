@@ -35,7 +35,7 @@ import { conversionDeliveryRouter } from '../../../../src/modules/conversion-del
 import { errorHandler } from '../../../../src/middleware/error-handler.js';
 
 const counters = new Map<string, number>();
-function app(storeId: string, role: 'OWNER' | 'MEMBER' = 'OWNER') {
+function app(storeId: string, role: 'OWNER' | 'ANALYST' = 'OWNER') {
   const instance = express();
   instance.use((req, _res, next) => {
     req.context = { userId: 'user', storeAccess: [{ storeId, role }] };
@@ -140,7 +140,7 @@ describe('tracking test request budgets', () => {
 
   it('rejects members before consuming the test budget or invoking a controller', async () => {
     const storeId = randomUUID();
-    await request(app(storeId, 'MEMBER'))
+    await request(app(storeId, 'ANALYST'))
       .post(path(storeId, 'meta', true))
       .expect(403);
     expect(counters.size).toBe(0);

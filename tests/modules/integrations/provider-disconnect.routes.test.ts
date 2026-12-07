@@ -29,7 +29,7 @@ import { metaStoreRouter } from '../../../src/modules/meta/meta.routes.js';
 import { tiktokStoreRouter } from '../../../src/modules/tiktok/tiktok.routes.js';
 import { errorHandler } from '../../../src/middleware/error-handler.js';
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-function app(role: 'OWNER' | 'ADMIN' | 'MEMBER', member = true) {
+function app(role: 'OWNER' | 'ADMIN' | 'ANALYST', member = true) {
   const result = express();
   result.use((req, _res, next) => {
     req.context = { userId: 'user-a', storeAccess: member ? [{ storeId, role }] : [] };
@@ -60,7 +60,7 @@ for (const provider of ['meta', 'tiktok']) {
     },
   );
   it(`${provider}: rejects members and another store before calling disconnect`, async () => {
-    await request(app('MEMBER'))
+    await request(app('ANALYST'))
       .post(`/stores/${storeId}/integrations/${provider}/disconnect`)
       .expect(403);
     await request(app('OWNER', false))

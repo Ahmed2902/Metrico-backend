@@ -21,7 +21,7 @@ async function setup() {
   const member = await prisma.user.create({ data: { email: `member-${unique}@example.com` } as never });
   userIds.push(owner.id, member.id);
   await prisma.storeMembership.create({ data: { storeId: store.id, userId: owner.id, role: 'OWNER' } });
-  await prisma.storeMembership.create({ data: { storeId: store.id, userId: member.id, role: 'MEMBER' } });
+  await prisma.storeMembership.create({ data: { storeId: store.id, userId: member.id, role: 'ANALYST' } });
   return { storeId: store.id, ownerId: owner.id, memberId: member.id };
 }
 

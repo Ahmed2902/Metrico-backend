@@ -6,11 +6,11 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { MAX_EXPIRY_DAYS, reportLinkService } from './report-link.service.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('shareReports');
 const writeLimit = rateLimit({ name: 'report-link-write', max: 60, windowMs: 60 * 60_000, key: (req) => `${req.context.storeId}:${req.context.userId}` });
 const idParam = z.object({ linkId: z.string().uuid() });
 const createSchema = z
@@ -25,14 +25,14 @@ reportLinkRouter.get('/', async (req, res) => {
   const { reportId } = z.object({ reportId: z.string().uuid().optional() }).parse(req.query);
   res.json(await reportLinkService.list(req.context.storeId!, reportId));
 });
-reportLinkRouter.post('/', ownerOrAdmin, writeLimit, async (req, res) => {
+reportLinkRouter.post('/', allowed, writeLimit, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.status(201).json(await reportLinkService.create(req.context.storeId!, req.context.userId ?? null, createSchema.parse(req.body)));
 });
-reportLinkRouter.post('/:linkId/revoke', ownerOrAdmin, writeLimit, async (req, res) => {
+reportLinkRouter.post('/:linkId/revoke', allowed, writeLimit, async (req, res) => {
   res.json(await reportLinkService.revoke(req.context.storeId!, req.context.userId ?? null, idParam.parse(req.params).linkId));
 });
-reportLinkRouter.get('/:linkId/access', ownerOrAdmin, async (req, res) => {
+reportLinkRouter.get('/:linkId/access', allowed, async (req, res) => {
   const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(req.query);
   res.json(await reportLinkService.accessLog(req.context.storeId!, idParam.parse(req.params).linkId, limit));
 });

@@ -38,7 +38,7 @@ describe('Shopify-only commerce API boundaries', () => {
   });
   it('binds the period and response to the authenticated member store', async () => {
     const store = randomUUID();
-    const token = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'MEMBER' }]);
+    const token = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'ANALYST' }]);
     const res = await request(app)
       .get(`/v1/stores/${store}/commerce/snapshot?days=28`)
       .set('authorization', `Bearer ${token}`);

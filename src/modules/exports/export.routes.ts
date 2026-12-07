@@ -3,16 +3,16 @@ import { z } from 'zod';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
-import { requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { exportService } from './export.service.js';
 
 const exportLimit = rateLimit({ name: 'export', max: 30, windowMs: 60 * 60_000, key: (req) => `${req.context.storeId}:${req.context.userId}` });
 const formatSchema = z.enum(['csv', 'xlsx']).default('csv');
 
-// Mounted under /v1/stores/:storeId/exports. Any member may export what they can already see on screen.
+// Mounted under /v1/stores/:storeId/exports. Whoever may export (not a Viewer) downloads what they can already see on screen.
 export const exportRouter = Router({ mergeParams: true });
-exportRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+exportRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, requireCapability('exportData'));
 
 exportRouter.get('/reports/:reportId', exportLimit, async (req, res) => {
   const { reportId } = z.object({ reportId: z.string().uuid() }).parse(req.params);

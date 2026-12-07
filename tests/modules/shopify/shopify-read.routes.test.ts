@@ -68,9 +68,9 @@ describe('Shopify frontend read routes', () => {
     expect(response.body.error.code).toBe('STORE_NOT_FOUND');
   });
 
-  it('allows MEMBER store access to read endpoints without requiring an admin role', async () => {
+  it('allows ANALYST store access to read endpoints without requiring an admin role', async () => {
     const storeId = randomUUID();
-    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'MEMBER' }]);
+    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'ANALYST' }]);
 
     const response = await request(app)
       .get(`/v1/stores/${storeId}/integrations/shopify/products`)
@@ -82,7 +82,7 @@ describe('Shopify frontend read routes', () => {
 
   it('keeps write/sync operations owner-or-admin only after shared read middleware', async () => {
     const storeId = randomUUID();
-    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'MEMBER' }]);
+    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'ANALYST' }]);
 
     const response = await request(app)
       .post(`/v1/stores/${storeId}/integrations/shopify/sync`)
@@ -94,7 +94,7 @@ describe('Shopify frontend read routes', () => {
 
   it('keeps disconnect owner-or-admin only', async () => {
     const storeId = randomUUID();
-    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'MEMBER' }]);
+    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'ANALYST' }]);
 
     const response = await request(app)
       .post(`/v1/stores/${storeId}/integrations/shopify/disconnect`)

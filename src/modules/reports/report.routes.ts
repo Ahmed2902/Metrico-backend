@@ -3,12 +3,12 @@ import { z } from 'zod';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { REPORT_TYPE_KEYS } from './report-readiness.js';
 import { reportService } from './report.service.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('createReports');
 const writeLimit = rateLimit({ name: 'report-write', max: 60, windowMs: 60 * 60_000, key: (req) => `${req.context.storeId}:${req.context.userId}` });
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-03-01');
 const requestSchema = z.object({ type: z.enum(REPORT_TYPE_KEYS), from: date, to: date }).strict();
@@ -32,14 +32,14 @@ reportRouter.get('/', async (req, res) => {
 reportRouter.get('/readiness', async (req, res) => {
   res.json(await reportService.readiness(req.context.storeId!, requestSchema.parse(req.query)));
 });
-reportRouter.post('/', ownerOrAdmin, writeLimit, async (req, res) => {
+reportRouter.post('/', allowed, writeLimit, async (req, res) => {
   res.status(201).json(await reportService.create(req.context.storeId!, req.context.userId ?? null, requestSchema.parse(req.body)));
 });
 reportRouter.get('/:reportId', async (req, res) => {
   const { reportId } = idParam.parse(req.params);
   res.json(await reportService.get(req.context.storeId!, reportId));
 });
-reportRouter.post('/:reportId/corrections', ownerOrAdmin, writeLimit, async (req, res) => {
+reportRouter.post('/:reportId/corrections', allowed, writeLimit, async (req, res) => {
   const { reportId } = idParam.parse(req.params);
   const body = z.object({ reason: z.string().trim().min(3, 'Say why, in a few words').max(500) }).strict().parse(req.body);
   res.status(201).json(await reportService.correct(req.context.storeId!, req.context.userId ?? null, reportId, body.reason));

@@ -6,7 +6,10 @@
  * Access tokens already issued keep working until they expire, at most 15 minutes later; a revoked connection can never get
  * another one.
  */
-export type ConnectionRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+import type { StoreRoleClaim } from '../../../types/auth.js';
+import { can } from '../../stores/index.js';
+
+export type ConnectionRole = StoreRoleClaim;
 
 export interface ConnectionActor {
   userId: string;
@@ -22,7 +25,7 @@ export interface ConnectionKey {
 export const ACCESS_TOKEN_MINUTES = 15;
 
 export function isManager(role: ConnectionRole) {
-  return role === 'OWNER' || role === 'ADMIN';
+  return can(role, 'manageAiConnections');
 }
 
 /** Owners and admins see every connection on the store; members see their own. */

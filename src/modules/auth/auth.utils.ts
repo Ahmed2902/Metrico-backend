@@ -3,13 +3,13 @@ import type { CookieOptions, Response } from 'express';
 import { jwtVerify, SignJWT } from 'jose';
 import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
-import type { StoreAccessClaim, StoreRoleClaim } from '../../types/auth.js';
+import type { StoreAccessClaim } from '../../types/auth.js';
+import { roleFromClaim } from '../stores/index.js';
 
 const SCRYPT_KEY_LENGTH = 64;
 const PASSWORD_FORMAT = 'scrypt$v1';
 const accessSecret = new TextEncoder().encode(env.JWT_ACCESS_SECRET);
 const accessAudience = 'shopify-intelligence-web';
-const storeRoles: StoreRoleClaim[] = ['OWNER', 'ADMIN', 'MEMBER'];
 
 export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 export const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
@@ -46,14 +46,11 @@ function parseStoreAccessClaims(value: unknown): StoreAccessClaim[] {
   return value.map((item) => {
     if (!item || typeof item !== 'object') throw new Error('Unexpected store access payload');
     const { storeId, role } = item as { storeId?: unknown; role?: unknown };
-    if (
-      typeof storeId !== 'string' ||
-      typeof role !== 'string' ||
-      !storeRoles.includes(role as StoreRoleClaim)
-    ) {
+    const parsed = roleFromClaim(role);
+    if (typeof storeId !== 'string' || !parsed) {
       throw new Error('Unexpected store access payload');
     }
-    return { storeId, role: role as StoreRoleClaim };
+    return { storeId, role: parsed };
   });
 }
 

@@ -168,7 +168,7 @@ db('Shopify app provisioning', () => {
       userIds.add(result.userId);
     }
     expect(results[0]).toEqual(results[1]);
-    expect(results[0].role).toBe('MEMBER');
+    expect(results[0].role).toBe('ANALYST');
     expect(await prisma.shopifyUserIdentity.count({ where: { storeId: results[0].storeId } })).toBe(
       1,
     );
@@ -188,13 +188,13 @@ db('Shopify app provisioning', () => {
       ...input.associatedUser,
       id: '456',
     });
-    expect(refreshed?.role).toBe('MEMBER');
+    expect(refreshed?.role).toBe('ANALYST');
     expect(
       (
         await prisma.storeMembership.findUnique({
           where: { userId_storeId: { userId: owner.userId, storeId: owner.storeId } },
         })
       )?.role,
-    ).toBe('MEMBER');
+    ).toBe('ANALYST');
   });
 });
