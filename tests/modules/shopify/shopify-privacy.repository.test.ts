@@ -341,6 +341,17 @@ describeDatabase('ShopifyPrivacyRepository', () => {
         currencyCode: 'USD',
       },
     });
+    await prisma.paymentFeeRule.create({
+      data: { storeId: store.id, gatewayKey: 'paymob', displayName: 'Paymob', version: 1, percent: 2, fixedAmount: 1, currencyCode: 'USD', effectiveFrom: now },
+    });
+    await prisma.orderPaymentGateway.create({ data: { storeId: store.id, orderId: order.id, gatewayKey: 'paymob', gatewayName: 'Paymob' } });
+    await prisma.paymentFeeActual.create({
+      data: { storeId: store.id, orderId: order.id, sourceId: 'bt-1', feeAmount: 3, currencyCode: 'USD', occurredAt: now },
+    });
+    await prisma.fixedCost.create({
+      data: { storeId: store.id, costKey: randomUUID(), version: 1, name: 'Rent', category: 'OPERATIONS', amount: 100, currencyCode: 'USD', startMonth: '2026-01' },
+    });
+    await prisma.oneOffExpense.create({ data: { storeId: store.id, name: 'Shoot', category: 'MARKETING', amount: 50, currencyCode: 'USD', expenseDate: '2026-01-15' } });
     const returnInspection = await prisma.returnInspection.create({ data: { storeId: store.id, orderId: order.id, condition: 'LOST' } });
     const returnLossCost = await prisma.returnLossCost.create({
       data: { storeId: store.id, orderId: order.id, eventId: `ret-${randomUUID()}`, component: 'HANDLING', amount: 5, currencyCode: 'USD', source: 'MERCHANT_ENTERED', reference: 'INV', evidenced: true },
@@ -417,8 +428,13 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     await prisma.cogsOverride.create({ data: { storeId: store.id, scopeType: 'VARIANT', scopeId: variant.id, amount: 10, currencyCode: 'USD', effectiveFrom: now } });
     await prisma.costItem.create({
       data: { storeId: store.id, itemKey: randomUUID(), version: 1, name: 'Box', category: 'OTHER', basis: 'PER_ORDER', amount: 5, currencyCode: 'USD', effectiveFrom: now },
+    });
     const shippingSetting = await prisma.shippingCostSetting.create({
       data: { storeId: store.id, source: 'MERCHANT_RULE', defaultAmount: 40, currencyCode: 'USD', effectiveFrom: now, rates: { create: [{ regionKey: 'EG-C', amount: 30 }] } },
+    });
+
+    expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
+
     expect(await prisma.paymentFeeRule.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.orderPaymentGateway.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.paymentFeeActual.count({ where: { storeId: store.id } })).toBe(0);
@@ -441,6 +457,11 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.adConnection.findUnique({ where: { id: metaConnection.id } })).toBeNull();
     expect(await prisma.adConnection.findUnique({ where: { id: tiktokConnection.id } })).toBeNull();
     expect(await prisma.order.findUnique({ where: { id: order.id } })).toBeNull();
+    expect(await prisma.paymentFeeRule.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.orderPaymentGateway.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.paymentFeeActual.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.fixedCost.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.oneOffExpense.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.returnInspection.findUnique({ where: { id: returnInspection.id } })).toBeNull();
     expect(await prisma.returnLossCost.findUnique({ where: { id: returnLossCost.id } })).toBeNull();
     expect(await prisma.storefrontEvent.findFirst({ where: { storeId: store.id } })).toBeNull();

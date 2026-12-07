@@ -56,9 +56,9 @@ model Order {
   refunds   Refund[]
   returnInspection ReturnInspection?
   returnLossCosts  ReturnLossCost[]
+  region    OrderRegion?
   paymentGateways   OrderPaymentGateway[]
   paymentFeesActual PaymentFeeActual[]
-  region    OrderRegion?
 
   @@unique([id, storeId])
   @@unique([storeId, shopifyOrderId])
