@@ -17,6 +17,7 @@ import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.
 import { fxService } from './modules/fx/fx.service.js';
 import { moneyFindingSource } from './modules/business-performance/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
+import { deliveryHealthFindingSource } from './modules/delivery-health/index.js';
 import { findingsService } from './modules/intelligence/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
@@ -30,6 +31,7 @@ import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.se
 // Money findings read the Money in & out statement, which lives above the intelligence layer, so they plug in here.
 findingsService.registerSource(moneyFindingSource);
 findingsService.registerSource(customerFindingSource);
+findingsService.registerSource(deliveryHealthFindingSource);
 
 const workers = new WorkSignals(
   {
