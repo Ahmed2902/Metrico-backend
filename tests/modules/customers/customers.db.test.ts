@@ -117,7 +117,8 @@ describeDatabase('Customers with a real database (AHM-187)', () => {
     expect(text).not.toMatch(/key-[abcz]/);
     expect(text).not.toMatch(/customerKey/);
     expect(text).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i);
-    expect(text).not.toMatch(/\+?\d{9,}/);
+    // Product ids (UUIDs) are legitimate group keys and a random one can hold nine digits in a row, so look for phone-like numbers outside them.
+    expect(text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')).not.toMatch(/\+?\d{9,}/);
   });
 
   it('drops a customer from every aggregate after a Shopify customers/redact', async () => {

@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { AppError } from '../../../errors/app-error.js';
 import { logger } from '../../../lib/logger.js';
-import { decryptSecret } from '../../integrations/index.js';
+import { decryptSecret, notifyShipmentChanged } from '../../integrations/index.js';
 import { bostaWebhookSchema, type BostaWebhookPayload } from '../bosta.schema.js';
 import { bostaKind, mapBostaState } from '../bosta.status.js';
 import { bostaWebhookRepository, type BostaWebhookRepository } from './bosta-webhook.repository.js';
@@ -106,8 +106,11 @@ export class BostaWebhookService {
           ignored += 1;
           continue;
         }
-        await this.apply(connection.storeId, connection.id, parsed.data);
+        const applied = await this.apply(connection.storeId, connection.id, parsed.data);
         await this.repository.markProcessed(id);
+        await notifyShipmentChanged(connection.storeId, applied.shipmentId, (error) =>
+          logger.warn({ message: error instanceof Error ? error.message : 'observer failed' }, 'Shipment observer failed'),
+        );
         processed += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
