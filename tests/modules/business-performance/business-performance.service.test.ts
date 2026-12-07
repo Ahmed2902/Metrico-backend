@@ -17,6 +17,7 @@ const order = (over: Record<string, unknown> = {}) => ({
   currencyCode: 'EGP',
   total: 1000,
   refundTotals: [] as Array<number | null>,
+  shipments: [] as unknown[],
   ...over,
 });
 
@@ -24,6 +25,7 @@ function setup(orders: ReturnType<typeof order>[]) {
   const repository = {
     storeSettings: vi.fn().mockResolvedValue({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }),
     orders: vi.fn().mockResolvedValue(orders),
+    courierConnection: vi.fn().mockResolvedValue(null),
   } as unknown as BusinessPerformanceRepository;
   const service = new BusinessPerformanceService(
     repository,
