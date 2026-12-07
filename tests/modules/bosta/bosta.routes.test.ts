@@ -15,6 +15,9 @@ describe('Bosta routes are mounted', () => {
     ['post', `/v1/stores/${storeId}/integrations/bosta/sync`],
     ['get', `/v1/stores/${storeId}/delivery/overview`],
     ['get', `/v1/stores/${storeId}/delivery/mode`],
+    ['get', `/v1/stores/${storeId}/shipments/unmatched`],
+    ['post', `/v1/stores/${storeId}/shipments/e3a4529d-c72f-42c0-af41-e758cdda0ffd/link`],
+    ['post', `/v1/stores/${storeId}/shipments/e3a4529d-c72f-42c0-af41-e758cdda0ffd/unlink`],
     ['post', `/v1/stores/${storeId}/integrations/bosta/disconnect`],
   ] as const)('%s %s needs a session instead of returning NOT_FOUND', async (method, path) => {
     const response = await request(app)[method](path);
