@@ -5,3 +5,5 @@ export { moneyFindingDrafts } from './money-findings.js';
 export type { MoneyFindingInput, MoneyCourierMode } from './money-findings.js';
 export { orderValues } from './money-inputs.js';
 export type { OrderMoney } from './money-statement.js';
+export { buildMoneyStatement, AD_PROVIDERS } from './money-statement.js';
+export type { AdProvider, DayMoney, Line, Statement } from './money-statement.js';
