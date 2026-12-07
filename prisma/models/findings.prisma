@@ -1,0 +1,66 @@
+/// One Advisor finding per store, rule and subject (AHM-175). The same condition on a later day updates
+/// the same row, so first/last seen and the cleared state are real history, not a re-count.
+enum FindingArea {
+  ADS
+  PRODUCTS
+  MONEY
+  DELIVERY
+  CUSTOMERS
+  DATA_QUALITY
+}
+
+enum FindingStatus {
+  ACTIVE
+  CLEARED
+}
+
+model Finding {
+  id          String        @id @default(uuid()) @db.Uuid
+  storeId     String        @db.Uuid
+  /// Stable id: a hash of store, rule and subject. Never of the observation window.
+  key         String        @db.VarChar(64)
+  ruleId      String        @db.VarChar(120)
+  area        FindingArea
+  subjectType String        @db.VarChar(40)
+  /// Empty string for the whole store.
+  subjectId   String        @default("") @db.VarChar(200)
+  status      FindingStatus @default(ACTIVE)
+  /// The full Finding body as last generated (evidence, impact, confidence, freshness).
+  payload     Json
+  firstSeenAt DateTime
+  lastSeenAt  DateTime
+  clearedAt   DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, key])
+  @@index([storeId, status, area])
+  @@index([storeId, lastSeenAt])
+}
+
+/// Per-store generation schedule: daily at 03:00 store-local, plus on request after a sync.
+model FindingGeneration {
+  id                  String    @id @default(uuid()) @db.Uuid
+  storeId             String    @unique @db.Uuid
+  status              String    @default("IDLE") @db.VarChar(20)
+  nextDailyAt         DateTime?
+  requestedAt         DateTime?
+  retryAt             DateTime?
+  claimedAt           DateTime?
+  claimToken          String?   @db.VarChar(64)
+  failureCount        Int       @default(0)
+  lastError           String?   @db.VarChar(300)
+  lastStartedAt       DateTime?
+  lastSucceededAt     DateTime?
+  lastFindingCount    Int       @default(0)
+  lastUnregisteredRules Json @default("[]")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([nextDailyAt])
+  @@index([requestedAt])
+}

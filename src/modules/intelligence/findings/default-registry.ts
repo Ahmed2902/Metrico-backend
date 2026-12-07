@@ -1,0 +1,19 @@
+import { adsFindingRules } from './domains/ads.findings.js';
+import { customerFindingRules } from './domains/customers.findings.js';
+import { dataQualityFindingRules } from './domains/data-quality.findings.js';
+import { moneyFindingRules } from './domains/money.findings.js';
+import { productFindingRules } from './domains/products.findings.js';
+import { FindingRegistry } from './finding-registry.js';
+
+/** Every domain registers here. A new domain adds one line; nothing else about generation changes. */
+export function buildDefaultFindingRegistry(): FindingRegistry {
+  return new FindingRegistry().register([
+    ...adsFindingRules,
+    ...productFindingRules,
+    ...moneyFindingRules,
+    ...customerFindingRules,
+    ...dataQualityFindingRules,
+  ]);
+}
+
+export const findingRegistry = buildDefaultFindingRegistry();

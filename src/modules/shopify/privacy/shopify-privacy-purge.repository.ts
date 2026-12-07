@@ -79,6 +79,9 @@ export class ShopifyPrivacyPurgeRepository {
         });
 
         await tx.shopifyDataRequest.deleteMany({ where: { storeId } });
+        // Advisor findings and their schedule hold store-derived evidence. They cascade with the store; deleted here explicitly for clarity.
+        await tx.finding.deleteMany({ where: { storeId } });
+        await tx.findingGeneration.deleteMany({ where: { storeId } });
         if (deliveryIds.length > 0) {
           await tx.webhookDelivery.deleteMany({ where: { id: { in: deliveryIds } } });
         }

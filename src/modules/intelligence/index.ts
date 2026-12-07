@@ -20,3 +20,5 @@ export type { RecommendationLifecycleService } from './recommendations/recommend
 export { unifiedDecisionService } from './recommendations/decision.service.js';
 export type { UnifiedDecisionService } from './recommendations/decision.service.js';
 export { scopeUnifiedRecommendationOccurrenceKey } from './recommendations/recommendation-occurrence-scope.js';
+export { findingsService, findingRegistry, FINDING_AREAS } from './findings/index.js';
+export type { Finding, FindingArea, EvidenceItem, ValueState } from './findings/index.js';
