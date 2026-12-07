@@ -47,6 +47,8 @@ model Order {
   customerOrderIndex               Int?
   daysToConversion                 Int?
   customerJourneyReady             Boolean?
+  /// Store-scoped SHA-256 of the Shopify customer id (AHM-187). Never the id itself. Null: guest order, or customer sync is off.
+  customerKey                      String?                 @db.VarChar(64)
   rawJson                          Json?
   createdAt                        DateTime                @default(now())
   updatedAt                        DateTime                @updatedAt
@@ -67,6 +69,7 @@ model Order {
   @@index([storeId, isTest, processedAt])
   @@index([storeId, sourceName, shopifyCreatedAt])
   @@index([storeId, customerOrderIndex, shopifyCreatedAt])
+  @@index([storeId, customerKey, shopifyCreatedAt])
   @@index([storeId, cancelledAt])
   @@index([matchEvidenceExpiresAt])
 }

@@ -49,22 +49,16 @@ export class MoneyService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** Everything the statement needs for one store-local date range. */
-  private async gather(storeId: string, from: string, to: string, currency: string) {
-    const [orders, shipping, fees, operating, ads, returnLoss] = await Promise.all([
+  /** Per-order money for one store-local date range: every counted order with its own figures. Cancelled, test-currency and foreign-currency orders are counted, not included. */
+  async orderLevel(storeId: string, from: string, to: string, currency: string) {
+    const [orders, shipping, fees] = await Promise.all([
       this.returns.rangeOrders(storeId, from, to),
       this.shipping.rangeRows(storeId, from, to),
       this.fees.rangeRows(storeId, from, to),
-      this.operating.operating(storeId, { from, to, days: 1 }),
-      this.advertising.dailySpend(storeId, from, to),
-      this.returns.returnLossByDay(storeId, from, to),
     ]);
     const shippingByOrder = new Map(shipping.rows.map((r) => [r.orderId, r]));
     const feesByOrder = new Map(fees.rows.map((r) => [r.orderId, r]));
-
-    const quality: DataQualityItem[] = [];
-    const moneyOrders: OrderMoney[] = [];
-    const returnLossUnknownByDate = new Map<string, number>();
+    const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean }> = [];
     let cancelled = 0;
     let otherCurrency = 0;
     for (const row of orders.rows) {
@@ -76,8 +70,11 @@ export class MoneyService {
         otherCurrency += 1;
         continue;
       }
-      moneyOrders.push(
-        orderMoney({
+      const loss = row.view.returnLoss;
+      rows.push({
+        orderId: row.view.orderId,
+        date: row.orderDate,
+        money: orderMoney({
           date: row.orderDate,
           lines: row.view.economics.lines,
           unallocatedRefunds: row.view.economics.unallocatedRefunds.length,
@@ -85,11 +82,27 @@ export class MoneyService {
           shipping: shippingByOrder.get(row.view.orderId) ?? null,
           fees: feesByOrder.get(row.view.orderId) ?? null,
         }),
-      );
-      const loss = row.view.returnLoss;
-      if (loss && row.view.returnedUnits > 0 && (loss.returnLoss.status === 'UNKNOWN' || loss.returnLoss.status === 'INCOMPLETE'))
-        returnLossUnknownByDate.set(row.orderDate, (returnLossUnknownByDate.get(row.orderDate) ?? 0) + 1);
+        returnLossUnknown: Boolean(loss && row.view.returnedUnits > 0 && (loss.returnLoss.status === 'UNKNOWN' || loss.returnLoss.status === 'INCOMPLETE')),
+      });
     }
+    return { rows, shipping, counts: { total: orders.rows.length, cancelled, otherCurrency, counted: rows.length }, truncated: orders.truncated || shipping.truncated || fees.truncated };
+  }
+
+  /** Everything the statement needs for one store-local date range. */
+  private async gather(storeId: string, from: string, to: string, currency: string) {
+    const [level, operating, ads, returnLoss] = await Promise.all([
+      this.orderLevel(storeId, from, to, currency),
+      this.operating.operating(storeId, { from, to, days: 1 }),
+      this.advertising.dailySpend(storeId, from, to),
+      this.returns.returnLossByDay(storeId, from, to),
+    ]);
+    const { shipping, counts } = level;
+    const { cancelled, otherCurrency } = counts;
+
+    const quality: DataQualityItem[] = [];
+    const moneyOrders: OrderMoney[] = level.rows.map((r) => r.money);
+    const returnLossUnknownByDate = new Map<string, number>();
+    for (const r of level.rows) if (r.returnLossUnknown) returnLossUnknownByDate.set(r.date, (returnLossUnknownByDate.get(r.date) ?? 0) + 1);
 
     // One DayMoney per date in the range.
     const dates: string[] = [];
@@ -122,10 +135,10 @@ export class MoneyService {
 
     if (cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out of every line.', count: cancelled });
     if (otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out of every amount.', count: otherCurrency });
-    if (orders.truncated || shipping.truncated || fees.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });
+    if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, shipping, quality, counts: { total: orders.rows.length, cancelled, otherCurrency, counted: moneyOrders.length }, pendingReturnLoss: returnLoss.pending };
+    return { moneyOrders, days, ads, shipping, quality, counts, pendingReturnLoss: returnLoss.pending };
   }
 
   async read(storeId: string, query: MoneyQuery) {
