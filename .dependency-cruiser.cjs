@@ -9,6 +9,10 @@ const layers = [
   { name: 'providers', modules: ['shopify', 'meta', 'tiktok', 'google-ads', 'bosta'] },
   { name: 'domain', modules: ['commerce', 'analytics-core', 'advertising', 'intelligence', 'pixel', 'conversion-delivery', 'reconciliation', 'fx', 'geo', 'costs'] },
   { name: 'interfaces', modules: ['mcp', 'analytics', 'business-performance', 'business-knowledge', 'customers', 'creatives', 'ads'] },
+  { name: 'interfaces', modules: ['mcp', 'analytics', 'business-performance', 'business-knowledge', 'customers', 'creatives'] },
+  { name: 'interfaces', modules: ['mcp', 'analytics', 'business-performance', 'business-knowledge', 'customers'] },
+  { name: 'domain', modules: ['commerce', 'analytics-core', 'advertising', 'intelligence', 'pixel', 'conversion-delivery', 'reconciliation', 'fx', 'geo', 'delivery', 'shipments', 'costs'] },
+  { name: 'interfaces', modules: ['mcp', 'analytics', 'business-performance', 'business-knowledge'] },
 ];
 
 const forbiddenLayerRules = layers.slice(0, -1).map((layer, index) => {
