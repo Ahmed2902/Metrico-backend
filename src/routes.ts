@@ -44,6 +44,8 @@ import { featureFlagRouter } from './modules/feature-flags/feature-flags.routes.
 import { syncHealthRouter } from './modules/sync-health/sync-health.routes.js';
 import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
+import { recordAudit } from './modules/audit/audit.middleware.js';
+import { auditRouter } from './modules/audit/audit.routes.js';
 
 const router = Router();
 router.use(rejectDemoMutations);
@@ -66,7 +68,9 @@ router.use('/health', healthRouter);
 router.use('/v1/auth', authRouter);
 router.use('/v1/pixel', pixelPublicRouter);
 router.use('/v1/integrations/shopify', shopifyRouter);
+router.use('/v1/stores/:storeId', recordAudit);
 router.use('/v1/stores/:storeId/demo', demoRouter);
+router.use('/v1/stores/:storeId/audit', auditRouter);
 router.use('/v1/stores/:storeId/billing', billingRouter);
 router.use('/v1/stores/:storeId/integrations/shopify', shopifyStoreRouter);
 router.use('/v1/stores/:storeId/integrations', integrationRouter);

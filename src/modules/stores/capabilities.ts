@@ -44,6 +44,8 @@ export const CAPABILITIES = {
   manageSeats: { roles: ['OWNER'], description: 'Choose who keeps a seat after a plan downgrade' },
   /** Revoke any person's AI connection (everyone may revoke their own). */
   manageAiConnections: { roles: ['OWNER', 'ADMIN'], description: 'Revoke anyone’s AI connection' },
+  /** Read the audit history: who changed what and when. */
+  viewAudit: { roles: ['OWNER', 'ADMIN'], description: 'Read the audit history of changes' },
   /** Feature flags for the store. */
   manageFeatureFlags: { roles: ['OWNER', 'ADMIN'], description: 'Turn store feature flags on and off' },
 } as const satisfies Record<string, { roles: readonly StoreRoleClaim[]; description: string }>;

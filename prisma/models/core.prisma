@@ -247,6 +247,7 @@ model Store {
   memberships                     StoreMembership[]
   shopifyUsers                    ShopifyUserIdentity[]
   invitations                     StoreInvitation[]
+  auditEntries                    AuditEntry[]
   shopifyConnection               ShopifyConnection?
   adConnections                   AdConnection[]
   courierConnections              CourierConnection[]
