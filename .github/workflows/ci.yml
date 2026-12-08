@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+    # A change that touches only documentation cannot break the build or the tests.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   push:
     branches: [main]
 
@@ -38,6 +42,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # A pull request needs history to find what it changed (changed-only tests, container smoke test).
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -94,18 +101,46 @@ jobs:
       - name: Verify migration drift
         run: npm run prisma:migrate:check
 
-      - name: Verify
+      # Pull requests run the checks and only the tests that depend on what they changed; the full suite runs on
+      # every push to main, which is what gates publication. The production build above already ran the same
+      # `tsc -p tsconfig.json` as `npm run typecheck`, so the type check is not repeated.
+      - name: Detect what this pull request changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          echo "$files"
+          if echo "$files" | grep -qE '^(Dockerfile|\.dockerignore|deploy/|scripts/|prisma/|package(-lock)?\.json|tsconfig[^/]*\.json|src/(server|app|worker|workers|config)[./]|\.github/workflows/)'; then
+            echo "container=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "container=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: "Verify (pull request, changed tests only)"
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          npm run prisma:validate
+          npm run lint
+          npx vitest run --changed "$BASE_SHA" --passWithNoTests
+          npm run smoke:v1-release:check
+          npm run perf:pool-budget:check
+
+      - name: "Verify (main, full suite)"
+        if: github.event_name == 'push'
         run: npm run ci
 
-      # Azure smoke test runs once on the PR. Main-push CI rechecks code,
-      # migrations and tests without rebuilding the three images that publication
-      # will build again immediately after successful main CI.
+      # The Azure smoke test runs on a pull request only when it changes something the container depends on, and
+      # always on main before publication. Main still rechecks every test, so nothing is published unsmoked.
       - name: Set up cached container builder
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'push' || steps.changes.outputs.container == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Build combined Azure container for PR smoke test
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'push' || steps.changes.outputs.container == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -118,7 +153,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=backend-pr
 
       - name: Verify migration-first container startup
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'push' || steps.changes.outputs.container == 'true'
         run: |
           docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE shopify_intelligence_startup_test'
           node scripts/check-azure-startup.mjs
