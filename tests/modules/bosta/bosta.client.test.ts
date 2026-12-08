@@ -61,4 +61,37 @@ describe('BostaClient', () => {
     await make(fetchMock).getDelivery(auth, '../pickups?x=1');
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('https://app.bosta.test/api/v2/deliveries/business/..%2Fpickups%3Fx%3D1');
   });
+
+  describe('searchDeliveries (Unconfirmed route)', () => {
+    const request = { page: 2, limit: 50, from: new Date('2026-01-01T00:00:00Z'), to: new Date('2026-02-01T00:00:00Z') };
+
+    it('POSTs a JSON body with the documented Authorization header and reads a wrapped list', async () => {
+      const fetchMock = vi.fn(async () => json(200, { data: { deliveries: [{ _id: 'a1', state: { code: 45 }, type: 'SEND', cod: '120', createdAt: '2026-01-05T10:00:00Z' }, { nope: true }] } }));
+      const page = await make(fetchMock).searchDeliveries(auth, request);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe('https://app.bosta.test/api/v2/deliveries/search');
+      expect(init.method).toBe('POST');
+      expect((init.headers as Record<string, string>).Authorization).toBe('KEY-12345678');
+      expect(JSON.parse(init.body as string)).toMatchObject({ pageId: 2, pageLimit: 50 });
+      // one item could not be read: dropped from `deliveries`, still counted in `returned`
+      expect(page.returned).toBe(2);
+      expect(page.deliveries).toEqual([expect.objectContaining({ id: 'a1', state: 45, type: 'SEND', cod: 120, createdAt: new Date('2026-01-05T10:00:00Z') })]);
+      expect(page.bytes).toBeGreaterThan(0);
+    });
+
+    it.each([
+      ['a bare array', [{ _id: 'x', state: 24 }]],
+      ['data as an array', { data: [{ _id: 'x', state: 24 }] }],
+      ['deliveries at the top', { deliveries: [{ _id: 'x', state: 24 }] }],
+    ])('reads %s', async (_name, body) => {
+      const page = await make(vi.fn(async () => json(200, body))).searchDeliveries(auth, request);
+      expect(page.deliveries).toHaveLength(1);
+    });
+
+    it('treats an answer that is not a list as unexpected, and maps refusals without leaking the key', async () => {
+      await expect(make(vi.fn(async () => json(200, { message: 'ok' }))).searchDeliveries(auth, request)).rejects.toMatchObject({ kind: 'UNEXPECTED' });
+      await expect(make(vi.fn(async () => json(403, { message: 'KEY-12345678' }))).searchDeliveries(auth, request)).rejects.toMatchObject({ kind: 'FORBIDDEN' });
+      await expect(make(vi.fn(async () => json(404, {}))).searchDeliveries(auth, request)).rejects.toMatchObject({ kind: 'NOT_FOUND' });
+    });
+  });
 });

@@ -16,7 +16,7 @@ export type ShipmentUpdate = {
   merchantReference?: string;
   rawType?: string;
   rawState: string;
-  source?: 'WEBHOOK' | 'POLL';
+  source?: 'WEBHOOK' | 'POLL' | 'IMPORT';
   kind: ShipmentKind;
   /** `null`: keep the status the shipment already has (Bosta's archive marker). */
   status: ShipmentStatus | null;

@@ -15,6 +15,7 @@ describe('Bosta routes are mounted', () => {
     ['post', `/v1/stores/${storeId}/integrations/bosta/connect`],
     ['post', `/v1/stores/${storeId}/integrations/bosta/webhook/rotate`],
     ['post', `/v1/stores/${storeId}/integrations/bosta/sync`],
+    ['post', `/v1/stores/${storeId}/integrations/bosta/history-import`],
     ['get', `/v1/stores/${storeId}/delivery/overview`],
     ['get', `/v1/stores/${storeId}/delivery/mode`],
     ['get', `/v1/stores/${storeId}/shipments/health`],

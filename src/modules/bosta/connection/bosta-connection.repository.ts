@@ -1,4 +1,5 @@
 import { prisma } from '../../../lib/prisma.js';
+import { parseHistoryImport, publicHistoryImport } from '../history/bosta-history.state.js';
 
 const connectionSelect = {
   id: true,
@@ -19,12 +20,19 @@ export class BostaConnectionRepository {
     });
     if (!row) return null;
     const { settings, ...rest } = row;
-    const verifiedAt = (settings as { verifiedAt?: string } | null)?.verifiedAt;
-    return { ...rest, verifiedAt: verifiedAt ? new Date(verifiedAt) : null };
+    const stored = (settings ?? {}) as { verifiedAt?: string; historyImport?: unknown };
+    return {
+      ...rest,
+      verifiedAt: stored.verifiedAt ? new Date(stored.verifiedAt) : null,
+      historyImport: publicHistoryImport(parseHistoryImport(stored.historyImport)),
+    };
   }
 
-  /** Connect or reconnect in one write, so a failure never leaves a mix of old and new credentials. */
-  upsert(input: {
+  /**
+   * Connect or reconnect in one write, so a failure never leaves a mix of old and new credentials. The history
+   * import's progress (`settings.historyImport`) is kept: only `verifiedAt` is set.
+   */
+  async upsert(input: {
     storeId: string;
     credentialCiphertext: string;
     webhookToken: string;
@@ -37,14 +45,21 @@ export class BostaConnectionRepository {
       webhookSecretCiphertext: input.webhookSecretCiphertext,
       lastSyncStatus: null,
       lastSyncError: null,
-      // The caller only gets here after Bosta accepted the key.
-      settings: { verifiedAt: new Date().toISOString() },
     };
-    return prisma.courierConnection.upsert({
-      where: { storeId_provider: { storeId: input.storeId, provider: 'BOSTA' } },
-      create: { storeId: input.storeId, provider: 'BOSTA', ...data },
-      update: data,
-      select: connectionSelect,
+    // The caller only gets here after Bosta accepted the key.
+    const verifiedAt = new Date().toISOString();
+    return prisma.$transaction(async (tx) => {
+      const row = await tx.courierConnection.upsert({
+        where: { storeId_provider: { storeId: input.storeId, provider: 'BOSTA' } },
+        create: { storeId: input.storeId, provider: 'BOSTA', ...data, settings: { verifiedAt } },
+        update: data,
+        select: connectionSelect,
+      });
+      await tx.$executeRaw`
+        UPDATE "CourierConnection"
+        SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{verifiedAt}', to_jsonb(${verifiedAt}::text), true)
+        WHERE id = ${row.id}::uuid`;
+      return row;
     });
   }
 
@@ -59,7 +74,8 @@ export class BostaConnectionRepository {
 
   /**
    * Stop using the connection and erase the credentials. Shipments and events stay: disconnecting
-   * keeps history. The unique constraints stay satisfied because the token is cleared, not reused.
+   * keeps history. The unique constraints stay satisfied because the token is cleared, not reused. Only the
+   * import's progress is kept in `settings`, so reconnecting resumes it.
    */
   async disconnect(storeId: string) {
     const result = await prisma.courierConnection.updateMany({
@@ -67,11 +83,16 @@ export class BostaConnectionRepository {
       data: {
         status: 'DISCONNECTED',
         credentialCiphertext: '',
-        settings: {},
         webhookToken: null,
         webhookSecretCiphertext: null,
       },
     });
+    await prisma.$executeRaw`
+      UPDATE "CourierConnection"
+      SET settings = CASE WHEN settings ? 'historyImport'
+            THEN jsonb_build_object('historyImport', settings -> 'historyImport')
+            ELSE '{}'::jsonb END
+      WHERE "storeId" = ${storeId}::uuid AND provider = 'BOSTA'`;
     return result.count === 1;
   }
 }

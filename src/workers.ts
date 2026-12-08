@@ -24,7 +24,7 @@ import { inventoryFindingSource } from './modules/inventory/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
-import { bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
+import { bostaHistoryImportService, bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
 import { reportScheduleService } from './modules/report-schedules/index.js';
 import { syncAlertsService } from './modules/sync-alerts/index.js';
 import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
@@ -99,6 +99,8 @@ const workers = new WorkSignals(
       await bostaWebhookService.processDue(100);
       // Re-read open shipments that webhooks have not mentioned for 6 hours (Bosta documents no webhook retries).
       await bostaSyncService.syncAll(20);
+      // Reads past shipments page by page; waits for the daily provider budget instead of failing.
+      await bostaHistoryImportService.runDue(10);
       // Orders can sync after their shipment arrived, so retry the exact reference match for waiting shipments.
       const couriers = await prisma.courierConnection.findMany({
         where: { provider: 'BOSTA', status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } },
