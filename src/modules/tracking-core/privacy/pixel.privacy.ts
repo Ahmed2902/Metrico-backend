@@ -45,8 +45,20 @@ export function sanitizeAttributionValue(
   const v = value?.trim();
   if (!v || v.includes('@') || /https?:\/\//i.test(v) || [...v].some((c) => c.charCodeAt(0) < 32))
     return undefined;
-  if (click && !/^[A-Za-z0-9._~-]+$/.test(v)) return undefined;
+  if (click && !isUsableClickId(v)) return undefined;
   return v;
+}
+
+export const MAX_CLICK_ID_LENGTH = 512;
+
+// A click ID is kept exactly as received or omitted. Never repair it: a truncated
+// value or an unresolved ad-platform placeholder is a made-up identifier, not a click.
+// Keep extensions/stride-pixel/src/index.js (isUsableClickId) in step with this rule.
+export function isUsableClickId(value: string): boolean {
+  if (value.length > MAX_CLICK_ID_LENGTH || !/^[A-Za-z0-9._~-]+$/.test(value)) return false;
+  if (/^(null|undefined|nan)$/i.test(value)) return false;
+  // Unresolved macros such as __CLICKID__ (brace macros fail the character set above).
+  return !/^_{2,}[A-Za-z0-9._~-]*_{2,}$/.test(value);
 }
 
 export function isStorefrontBehaviorCaptureAllowed(consentState: StorefrontConsentState) {
@@ -96,11 +108,10 @@ export function extractStorefrontAttribution(
         continue;
       }
 
-      const maxLength = outputKey.endsWith('ClickId') ? 512 : 255;
-      const normalized = sanitizeAttributionValue(
-        truncate(raw, maxLength),
-        outputKey.endsWith('ClickId'),
-      );
+      const isClick = outputKey.endsWith('ClickId');
+      // Overlong click IDs are omitted, not cut to length.
+      if (isClick && raw.length > MAX_CLICK_ID_LENGTH) continue;
+      const normalized = sanitizeAttributionValue(truncate(raw, isClick ? MAX_CLICK_ID_LENGTH : 255), isClick);
       if (normalized) attribution[outputKey] = normalized;
     }
 
