@@ -19,7 +19,10 @@ role holds which capability is `src/modules/stores/capabilities.ts`. Roles are p
 | `manageConnections` | Connect, disconnect and sync data sources; map ads; link shipments | Yes | Yes | – | – |
 | `manageBilling` | Choose the plan and the ad channel | Yes | Yes | – | – |
 | `manageTeam` | Invite and remove team members and change their roles | Yes | Yes | – | – |
+| `manageAdmins` | Make someone an Admin, change an Admin’s role or remove an Admin | Yes | – | – | – |
+| `manageSeats` | Choose who keeps a seat after a plan downgrade | Yes | – | – | – |
 | `manageAiConnections` | Revoke anyone’s AI connection | Yes | Yes | – | – |
+| `viewAudit` | Read the audit history of changes | Yes | Yes | – | – |
 | `manageFeatureFlags` | Turn store feature flags on and off | Yes | Yes | – | – |
 
 ## Rules the table does not show

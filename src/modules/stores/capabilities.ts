@@ -38,8 +38,14 @@ export const CAPABILITIES = {
   manageBilling: { roles: ['OWNER', 'ADMIN'], description: 'Choose the plan and the ad channel' },
   /** Invite, remove and change the role of team members. */
   manageTeam: { roles: ['OWNER', 'ADMIN'], description: 'Invite and remove team members and change their roles' },
+  /** Give or take away the Admin role, and remove an Admin. Admins look after Analysts and Viewers only. */
+  manageAdmins: { roles: ['OWNER'], description: 'Make someone an Admin, change an Admin’s role or remove an Admin' },
+  /** After a plan downgrade, choose who keeps a seat. */
+  manageSeats: { roles: ['OWNER'], description: 'Choose who keeps a seat after a plan downgrade' },
   /** Revoke any person's AI connection (everyone may revoke their own). */
   manageAiConnections: { roles: ['OWNER', 'ADMIN'], description: 'Revoke anyone’s AI connection' },
+  /** Read the audit history: who changed what and when. */
+  viewAudit: { roles: ['OWNER', 'ADMIN'], description: 'Read the audit history of changes' },
   /** Feature flags for the store. */
   manageFeatureFlags: { roles: ['OWNER', 'ADMIN'], description: 'Turn store feature flags on and off' },
 } as const satisfies Record<string, { roles: readonly StoreRoleClaim[]; description: string }>;

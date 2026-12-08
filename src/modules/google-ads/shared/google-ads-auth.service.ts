@@ -1,3 +1,4 @@
+import { auditService } from '../../audit/index.js';
 import { env } from '../../../config/env.js';
 import { can } from '../../stores/index.js';
 import { AppError } from '../../../errors/app-error.js';
@@ -56,6 +57,14 @@ export class GoogleAdsAuthService {
       refreshTokenCiphertext: encryptSecret(exchanged.refreshToken),
       scopes: exchanged.scopes,
       apiVersion: env.GOOGLE_ADS_API_VERSION,
+    });
+    await auditService.recordQuietly({
+      storeId: oauth.storeId,
+      actorUserId: oauth.userId,
+      action: 'connection.connected',
+      summary: 'Connected Google Ads',
+      targetType: 'provider',
+      targetId: 'google-ads',
     });
     return {
       storeId: connection.storeId,

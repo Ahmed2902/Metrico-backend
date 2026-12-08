@@ -49,6 +49,13 @@ function offlineCredentials(input: {
   };
 }
 
+/** Someone the store's Owner or an Admin removed, or left out after a downgrade, cannot open the store, whatever Shopify says. */
+function assertNotDisabled(disabled: boolean) {
+  if (disabled) {
+    throw new AppError('Your access to this store was removed. Ask the store owner to restore it.', 403, 'MEMBER_DISABLED');
+  }
+}
+
 export class ShopifyEmbeddedAuthService {
   private readonly apiService: ShopifyApiService;
 
@@ -76,6 +83,7 @@ export class ShopifyEmbeddedAuthService {
         tokenContext.shopifyUserId,
       );
       if (identity) {
+        assertNotDisabled(identity.disabled);
         await this.billing.ensureSubscription(existingStore.id);
         return this.session({
           storeId: existingStore.id,
@@ -127,6 +135,7 @@ export class ShopifyEmbeddedAuthService {
       credentials: { ...offlineCredentials(offline), verifiedAt, installationId },
     });
 
+    assertNotDisabled(provisioned.disabled);
     await invalidateStoreDecisionCaches(provisioned.storeId);
     await this.billing.ensureSubscription(provisioned.storeId);
 

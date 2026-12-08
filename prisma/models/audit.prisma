@@ -1,0 +1,29 @@
+/// Audit history (AHM-228): who changed what on a store, and when. Append-only: a row is never edited, and is deleted only by the
+/// privacy purge (Shopify `shop/redact`). `metadata` is passed through a redaction filter before it is written, so it never holds
+/// a credential, a customer value or a raw request body.
+model AuditEntry {
+  id             String   @id @default(uuid()) @db.Uuid
+  storeId        String   @db.Uuid
+  /// Catalogue key, for example `connection.disconnected` (see `src/modules/audit/audit.catalogue.ts`).
+  action         String
+  category       String
+  /// USER for a person's action, SYSTEM for a worker or a Shopify webhook.
+  actorKind      String
+  /// Kept without a foreign key so the entry survives the person being removed from the store.
+  actorUserId    String?  @db.Uuid
+  /// Name (or address) the person had when they acted.
+  actorLabel     String?
+  targetType     String?
+  targetId       String?
+  summary        String
+  metadata       Json?
+  /// Set when a retried operation could write the same event twice; a repeat is ignored.
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, idempotencyKey])
+  @@index([storeId, createdAt(sort: Desc), id])
+  @@index([storeId, category, createdAt(sort: Desc)])
+}

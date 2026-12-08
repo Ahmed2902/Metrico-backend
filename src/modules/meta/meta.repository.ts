@@ -62,7 +62,7 @@ export function toMetaConnection<R extends Partial<MetaConnectionRow>>(row: R) {
 export class MetaRepository {
   findMembership(userId: string, storeId: string) {
     return prisma.storeMembership.findUnique({
-      where: { userId_storeId: { userId, storeId } },
+      where: { userId_storeId: { userId, storeId }, disabledAt: null },
       select: { role: true },
     });
   }

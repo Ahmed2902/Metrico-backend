@@ -77,7 +77,7 @@ export class InventoryService {
     return {
       variantId: row.variantId,
       inventoryItemId: row.inventoryItemId,
-      product: { id: row.productId, title: row.productTitle, status: row.productStatus },
+      product: { id: row.productId, title: row.productTitle, status: row.productStatus, imageUrl: row.productImageUrl ?? null },
       variant: { title: row.variantTitle, displayName: row.displayName, sku: row.sku },
       tracked: row.tracked,
       stock,

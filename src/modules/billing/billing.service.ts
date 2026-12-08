@@ -2,6 +2,7 @@ import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
 import { InFlightCoalescer } from '../../lib/in-flight-coalescer.js';
 import { logger } from '../../lib/logger.js';
+import { auditService, type AuditService } from '../audit/index.js';
 import { AD_PROVIDERS, connectionFor, isConnectedStatus } from '../ad-connections/index.js';
 import {
   STRIDE_PLAN_CATALOG,
@@ -51,6 +52,7 @@ export class BillingService {
   constructor(
     private readonly appPricing: ShopifyAppPricingClient = shopifyAppPricingClient,
     private readonly repository: BillingRepository = billingRepository,
+    private readonly audit: Pick<AuditService, 'recordQuietly'> = auditService,
   ) {}
 
   async ensureSubscription(storeId: string, now = new Date()) {
@@ -397,6 +399,7 @@ export class BillingService {
         stale: verificationStale,
       },
       entitlements: {
+        maxSeats: plan.maxSeats,
         maxAdChannels: plan.maxAdChannels,
         recommendationLimit: plan.recommendationLimit,
         sessionExplorer: plan.sessionExplorer,
@@ -418,7 +421,19 @@ export class BillingService {
     return this.verificationReads.run(storeId, async () => {
       const current = await this.ensureSubscription(storeId, now);
       if (!force && !this.verificationIsStale(current, now)) return current;
-      return this.syncShopifySubscription(storeId, current, now);
+      const updated = await this.syncShopifySubscription(storeId, current, now);
+      // Shopify, not a person in Metrico, changed the plan or its status: say so in the audit history.
+      if (updated && (updated.status !== current.status || updated.selectedPlan !== current.selectedPlan)) {
+        await this.audit.recordQuietly({
+          storeId,
+          action: 'billing.subscription_updated',
+          summary: `Shopify subscription is now ${String(updated.selectedPlan).toLowerCase()}, ${String(updated.status).toLowerCase()}`,
+          targetType: 'subscription',
+          metadata: { plan: updated.selectedPlan, status: updated.status, previousPlan: current.selectedPlan, previousStatus: current.status },
+          idempotencyKey: `subscription:${storeId}:${updated.status}:${updated.selectedPlan}:${updated.lastVerifiedAt?.toISOString() ?? ''}`,
+        });
+      }
+      return updated;
     });
   }
 

@@ -135,6 +135,11 @@ export class FindingsRepository {
     return missing.length + unscheduled.length;
   }
 
+  /** Where finding generation stands for a store; null when no row exists yet. */
+  async generationState(storeId: string): Promise<{ status: string; lastSucceededAt: Date | null; requestedAt: Date | null } | null> {
+    return prisma.findingGeneration.findUnique({ where: { storeId }, select: { status: true, lastSucceededAt: true, requestedAt: true } });
+  }
+
   async requestRecompute(storeId: string, at: Date): Promise<void> {
     await prisma.findingGeneration.upsert({ where: { storeId }, create: { storeId, requestedAt: at }, update: { requestedAt: at } });
   }

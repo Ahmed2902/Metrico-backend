@@ -22,6 +22,7 @@ beforeEach(() => mocks.requireActive.mockResolvedValue({ accessActive: true, ent
 
 /** One real route for each capability that guards routes. A role without the capability must be refused before any handler runs. */
 const ROUTES: Array<[Capability, 'get' | 'post' | 'put' | 'patch' | 'delete', string]> = [
+  ['viewAudit', 'get', `/v1/stores/${store}/audit`],
   ['manageFeatureFlags', 'put', `/v1/stores/${store}/feature-flags/some-flag`],
   ['manageConnections', 'post', `/v1/stores/${store}/integrations/bosta/connect`],
   ['manageConnections', 'post', `/v1/stores/${store}/integrations/shopify/sync`],
@@ -38,13 +39,16 @@ const ROUTES: Array<[Capability, 'get' | 'post' | 'put' | 'patch' | 'delete', st
   ['viewMoney', 'get', `/v1/stores/${store}/costs/items`],
   ['exportData', 'get', `/v1/stores/${store}/exports/orders`],
   ['editSettings', 'patch', `/v1/stores/${store}/intelligence/settings/inventory-planning`],
+  ['manageTeam', 'get', `/v1/stores/${store}/team`],
+  ['manageTeam', 'post', `/v1/stores/${store}/team/invitations`],
 ];
 
 describe('routes refuse a role that lacks the capability (AHM-225)', () => {
   it('every capability that guards a route is exercised here', () => {
     const covered = new Set(ROUTES.map(([capability]) => capability));
-    // shareViews and manageSharedViews are checked inside saved views; manageTeam and manageAiConnections by their own tests.
-    for (const name of CAPABILITY_NAMES.filter((n) => !['viewStore', 'shareViews', 'manageSharedViews', 'manageTeam', 'manageAiConnections'].includes(n))) {
+    // shareViews and manageSharedViews are checked inside saved views; manageAiConnections by its own test; manageAdmins and
+    // manageSeats inside the team service (tests/modules/team).
+    for (const name of CAPABILITY_NAMES.filter((n) => !['viewStore', 'shareViews', 'manageSharedViews', 'manageAiConnections', 'manageAdmins', 'manageSeats'].includes(n))) {
       expect(covered.has(name), name).toBe(true);
     }
   });

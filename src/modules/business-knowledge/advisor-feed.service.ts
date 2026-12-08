@@ -88,7 +88,7 @@ export class AdvisorFeedService {
 
   async feed(storeId: string, query: FeedQuery, includeMoney = true) {
     const now = this.now();
-    const [ctx, { courierMode, findings }, promptDismissed] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney), this.statuses.courierPromptDismissed(storeId)]);
+    const [ctx, { courierMode, findings }, promptDismissed, generation] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney), this.statuses.courierPromptDismissed(storeId), findingsService.ensureGenerated(storeId)]);
     const inArea = findings.filter((f) => !query.area || f.area === query.area);
     const withStatus = inArea.map((finding) => ({ finding, status: effectiveStatus(finding, now) }));
     const counts = Object.fromEntries(EFFECTIVE_STATUSES.map((s) => [s, withStatus.filter((x) => x.status === s).length])) as Record<EffectiveStatus, number>;
@@ -97,7 +97,8 @@ export class AdvisorFeedService {
     const statusById = new Map(withStatus.map((x) => [x.finding.id, x.status]));
 
     const showPrompt = courierMode === 'none' && !promptDismissed && (!query.area || query.area === 'DELIVERY') && (query.status === 'OPEN' || query.status === 'ALL' || query.status === 'NEW');
-    const total = ranked.length + (showPrompt ? 1 : 0);
+    // The courier prompt is a note, not a finding: it never counts toward the total, so a store with no courier and nothing to flag reads as empty.
+    const total = ranked.length;
     const start = (query.page - 1) * query.pageSize;
     const pageItems: unknown[] = ranked.slice(start, start + query.pageSize).map(({ finding, rank }) => this.summary(finding, rank, statusById.get(finding.id)!, ctx.allSeasons));
     // One prompt, always last, so it never pushes a real finding off the first page.
@@ -110,6 +111,8 @@ export class AdvisorFeedService {
       items: pageItems,
       counts,
       courierMode,
+      /** Whether findings have been generated yet. `lastSucceededAt` null means the first run is still to come. */
+      generation: { status: generation.status, lastSucceededAt: generation.lastSucceededAt },
       context: { goals: ctx.goals, rules: ctx.rules, seasons: ctx.seasons },
     };
   }

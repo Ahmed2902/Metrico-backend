@@ -5,7 +5,7 @@
  * Layers, lowest first. A layer never imports a higher one.
  */
 const layers = [
-  { name: 'platform', modules: ['auth', 'billing', 'stores', 'feature-flags', 'usage-budget', 'sync-health', 'integrations', 'ad-connections', 'meta-beta-access', 'tracking-core', 'advertising-store', 'demo', 'regions', 'saved-views'] },
+  { name: 'platform', modules: ['auth', 'billing', 'stores', 'feature-flags', 'usage-budget', 'sync-health', 'integrations', 'ad-connections', 'meta-beta-access', 'tracking-core', 'advertising-store', 'demo', 'regions', 'saved-views', 'team', 'audit'] },
   { name: 'providers', modules: ['shopify', 'meta', 'tiktok', 'google-ads', 'bosta'] },
   { name: 'domain', modules: ['commerce', 'analytics-core', 'advertising', 'intelligence', 'pixel', 'conversion-delivery', 'reconciliation', 'fx', 'geo', 'delivery', 'shipments', 'costs'] },
   { name: 'interfaces', modules: ['mcp', 'analytics', 'business-performance', 'business-knowledge', 'orders', 'data-quality', 'reports', 'exports', 'report-links', 'report-schedules', 'customers', 'creatives', 'ads', 'delivery-health', 'storefront', 'inventory'] },

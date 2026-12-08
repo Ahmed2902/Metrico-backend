@@ -1,3 +1,4 @@
+import { auditService } from '../../audit/index.js';
 import { env } from '../../../config/env.js';
 import { can } from '../../stores/index.js';
 import { AppError } from '../../../errors/app-error.js';
@@ -44,6 +45,14 @@ export class TikTokAuthService {
       accessTokenCiphertext: encryptSecret(exchanged.accessToken),
       scopes,
       apiVersion: env.TIKTOK_API_VERSION,
+    });
+    await auditService.recordQuietly({
+      storeId: oauth.storeId,
+      actorUserId: oauth.userId,
+      action: 'connection.connected',
+      summary: 'Connected TikTok',
+      targetType: 'provider',
+      targetId: 'tiktok',
     });
 
     return {
