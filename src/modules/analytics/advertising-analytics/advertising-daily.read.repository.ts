@@ -25,7 +25,7 @@ export class AdvertisingDailyReadRepository {
       by: ['date', 'currency'],
       where: {
         accountId: { in: input.accountIds },
-        level: query.adId
+        level: query.adId || query.creativeId
           ? 'AD'
           : query.groupId
             ? 'GROUP'
@@ -35,6 +35,7 @@ export class AdvertisingDailyReadRepository {
                 ? 'ACCOUNT'
                 : 'AD',
         ...(query.adId ? { adId: query.adId } : {}),
+        ...(query.creativeId ? { creativeIdSnapshot: query.creativeId } : {}),
         ...(query.groupId ? { groupId: query.groupId } : {}),
         ...(query.campaignId ? { campaignId: query.campaignId } : {}),
         date: {

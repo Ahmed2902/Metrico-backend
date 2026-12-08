@@ -51,6 +51,9 @@ export const unifiedAdvertisingDailyQuerySchema = unifiedAdvertisingRangeQuerySc
     adId: z.string().uuid().optional(),
     campaignId: z.string().uuid().optional(),
     groupId: z.string().uuid().optional(),
+    creativeId: z.string().uuid().optional(),
+    /** `provider` returns one series per ad channel instead of one merged series. */
+    breakdown: z.enum(['none', 'provider']).default('none'),
   }),
 );
 export type UnifiedAdvertisingDailyQuery = z.infer<typeof unifiedAdvertisingDailyQuerySchema>;

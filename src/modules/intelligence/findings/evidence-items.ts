@@ -29,6 +29,64 @@ const COUNT_LEAVES = new Set([
   'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth',
 ]);
 
+/** What a number means, keyed by the last part of the evidence path. Plain words, one sentence, no jargon. */
+const EXPLANATIONS: Record<string, string> = {
+  roas: 'Purchase value the ad platform reported, divided by what was spent. It is the platform’s own number, not Shopify’s.',
+  cpa: 'Money spent per purchase the ad platform reported.',
+  ctr: 'Share of people who saw the ad and clicked it.',
+  cpc: 'Money spent per click.',
+  cpm: 'Money spent per thousand times the ad was shown.',
+  frequency: 'How many times the same person saw the ad on average.',
+  spend: 'Money spent on ads in the period.',
+  impressions: 'Times the ad was shown.',
+  clicks: 'Clicks on the ad.',
+  purchases: 'Purchases counted in the period.',
+  purchaseValue: 'Value of the purchases the ad platform reported.',
+  refundRate: 'Refunded value as a share of order value plus refunds.',
+  discountRate: 'Discount value as a share of order value plus discounts.',
+  returningOrderShare: 'Share of orders from customers who had ordered before, among orders where the customer is known.',
+  knownCustomerCoverage: 'Share of orders where Metrico could tell whether the customer was new or returning.',
+  repeatRate: 'Share of customers who ordered again.',
+  retentionRate: 'Share of a group of first-time customers who ordered again.',
+  costCoverage: 'Share of sold lines that have a product cost. Profit is only shown when this is complete.',
+  cogsCoverage: 'Share of sold lines that have a product cost.',
+  mappingCoverage: 'Share of Meta spend that is mapped to a product.',
+  mappedSpendShare: 'Share of the spend that is mapped to products.',
+  spendShare: 'Share of all ad spend.',
+  revenueShare: 'Share of all revenue.',
+  unknownShare: 'Share that Metrico could not work out, so it is shown as unknown rather than guessed.',
+  failureRate: 'Share of finished deliveries that failed.',
+  gapRate: 'Share of Shopify orders that no ad platform acknowledged.',
+  unexplainedGapRate: 'Share of Shopify orders missing at the platform with no recorded reason (not skipped or waiting).',
+  lateShare: 'Share of purchases that reached the platform more than 24 hours after the order.',
+  purchaseRate: 'Share of sessions that ended in a purchase.',
+  linkedPurchaseRate: 'Share of ad-touched sessions that ended in a purchase Metrico could link.',
+  cartAbandonmentRate: 'Share of carts that did not reach checkout.',
+  checkoutAbandonmentRate: 'Share of started checkouts that did not finish.',
+  viewToCartRate: 'Share of product viewers who added the product to the cart.',
+  daysOfCover: 'How many days the current stock lasts at the recent sales pace.',
+  daysCover: 'How many days the current stock lasts at the recent sales pace.',
+  leadTimeDays: 'Days between placing a reorder and receiving it.',
+  netProfit: 'Net revenue and shipping charged, minus every known cost.',
+  netRevenue: 'Product sales after discounts and refunds, before shipping.',
+  contributionAfterAds: 'Profit from sales after product cost, shipping, fees and ad spend.',
+  contributionBeforeAds: 'Profit from sales after product cost, shipping and fees, before ad spend.',
+  marginPercent: 'Net profit as a percent of net revenue plus shipping charged.',
+  marginRatio: 'Net profit as a share of net revenue plus shipping charged, for that week.',
+  adSpendShare: 'Ad spend as a share of net revenue, for that week.',
+  productCostShare: 'Product cost as a share of net revenue, for that week.',
+  firstWeek: 'The value in the oldest of the weeks compared.',
+  latestWeek: 'The value in the newest of the weeks compared.',
+  worseWeeks: 'How many week-to-week steps moved in the worse direction.',
+};
+
+function explanationFor(path: string): string | null {
+  const parts = path.split('.');
+  const leaf = parts[parts.length - 1]!;
+  if (parts.includes('changes')) return 'Change against the comparison period, as a fraction of the earlier value (0.2 = 20% higher).';
+  return EXPLANATIONS[leaf] ?? null;
+}
+
 function humanise(path: string): string {
   const words = path
     .split('.')
@@ -49,6 +107,31 @@ function unitFor(path: string, hasCurrency: boolean): EvidenceUnit {
   if (CURRENCY_LEAVES.has(leaf)) return hasCurrency ? 'CURRENCY' : 'NUMBER';
   if (COUNT_LEAVES.has(leaf) || /(Sessions|Count)$/.test(leaf)) return 'COUNT';
   return 'NUMBER';
+}
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/**
+ * Pairs a number with the same number in the earlier period: `current.x` with `comparison.x`, and `cost` with
+ * `previousCost` (or `baselineCost`) next to it. The earlier item stays in the list too; this only adds the movement.
+ */
+function pairWithPrevious(items: EvidenceItem[]): void {
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  const attach = (target: EvidenceItem | undefined, earlier: EvidenceItem) => {
+    if (!target || target === earlier || target.previous) return;
+    target.previous = { value: earlier.value, state: earlier.state };
+    if (typeof target.value === 'number' && typeof earlier.value === 'number') {
+      const absolute = target.value - earlier.value;
+      target.change = { absolute, percent: earlier.value !== 0 ? absolute / Math.abs(earlier.value) : null };
+    }
+  };
+  for (const item of items) {
+    if (item.key.startsWith('comparison.')) attach(byKey.get(`current.${item.key.slice('comparison.'.length)}`), item);
+    const parts = item.key.split('.');
+    const leaf = parts[parts.length - 1]!;
+    const match = /^(?:previous|baseline)([A-Z].*)$/.exec(leaf);
+    if (match) attach(byKey.get([...parts.slice(0, -1), lowerFirst(match[1]!)].join('.')), item);
+  }
 }
 
 /**
@@ -73,7 +156,7 @@ export function evidenceItems(draft: Pick<RecommendationDraft, 'evidence' | 'att
   const items: EvidenceItem[] = [];
   const push = (key: string, value: EvidenceItem['value'], unit: EvidenceUnit, state: ValueState) => {
     if (items.length >= MAX_ITEMS) return;
-    items.push({ key, label: humanise(key), value, unit, state, source });
+    items.push({ key, label: humanise(key), value, unit, state, source, explanation: explanationFor(key), previous: null, change: null });
   };
 
   const walk = (path: string, value: unknown, depth: number) => {
@@ -96,5 +179,6 @@ export function evidenceItems(draft: Pick<RecommendationDraft, 'evidence' | 'att
     }
   };
   walk('', evidence, 0);
+  pairWithPrevious(items);
   return items;
 }

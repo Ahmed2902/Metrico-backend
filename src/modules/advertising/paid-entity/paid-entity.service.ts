@@ -32,6 +32,8 @@ export interface PaidEntityMetrics {
   providerConversions: number | null;
   providerConversionValue: number | null;
   providerRoas: number | null;
+  /** Spend divided by provider-reported conversions. Null when conversions are unreported or zero. */
+  costPerConversion: number | null;
 }
 
 const MIN_SIGNAL_IMPRESSIONS = 100;
@@ -51,6 +53,7 @@ function aggregate(rows: UnifiedPaidEntityMetricRow[]): PaidEntityMetrics {
       providerConversions: null,
       providerConversionValue: null,
       providerRoas: null,
+      costPerConversion: null,
     };
   }
   const spend = rows.reduce((sum, row) => sum + row.spend, 0);
@@ -79,6 +82,8 @@ function aggregate(rows: UnifiedPaidEntityMetricRow[]): PaidEntityMetrics {
     providerConversionValue,
     providerRoas:
       providerConversionValue !== null && spend > 0 ? providerConversionValue / spend : null,
+    costPerConversion:
+      providerConversions !== null && providerConversions > 0 ? spend / providerConversions : null,
   };
 }
 
@@ -252,6 +257,7 @@ function changes(current: PaidEntityMetrics, comparison: PaidEntityMetrics) {
       comparison.providerConversionValue,
     ),
     providerRoas: percentChange(current.providerRoas, comparison.providerRoas),
+    costPerConversion: percentChange(current.costPerConversion, comparison.costPerConversion),
   };
 }
 
@@ -381,6 +387,12 @@ export class UnifiedPaidEntityService {
         providerSpecificCreativeEvidence: true,
         pmaxFakeAdsCreated: false,
       },
+      // Shown to the merchant as Unknown with the reason, never as 0.
+      unavailableFields: [
+        { field: 'reach', reason: 'Daily reach cannot be summed or deduplicated across a period, so period reach is not reported.' },
+        { field: 'frequency', reason: 'Frequency needs period reach, which is not reported.' },
+        { field: 'actions', reason: 'Only total conversions and conversion value are stored, not the platform’s action-by-action breakdown.' },
+      ],
     };
   }
 }

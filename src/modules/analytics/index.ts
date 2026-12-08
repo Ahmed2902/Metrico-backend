@@ -1,5 +1,6 @@
 export { adExposureWorkspace } from './ad-exposure/ad-exposure.workspace.js';
 export type { AdExposureWorkspace } from './ad-exposure/ad-exposure.workspace.js';
+export { adsTrendFindingSource, createAdsTrendFindingSource } from './advertising-analytics/ads-trend-findings.source.js';
 export { analyticsRouter } from './analytics.routes.js';
 export { collectionDetailReadService } from './collections/collection-detail.read.service.js';
 export type { CollectionDetailReadService } from './collections/collection-detail.read.service.js';

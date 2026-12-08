@@ -70,6 +70,10 @@ describe('Finding registry (AHM-175)', () => {
       freshness: { observationStart: start.toISOString(), observationEnd: end.toISOString(), evaluatedAt: now.toISOString() },
     });
     expect(finding.nextCheck.length).toBeGreaterThan(10);
+    expect(finding.suggestion).toBe(draft!.suggestedAction);
+    expect(finding.explanation.summary.length).toBeGreaterThan(10);
+    expect(finding.explanation.steps[0]).toContain('Looked at 17 Aug 2026 to 23 Aug 2026');
+    expect(finding.explanation.steps.join(' ')).toContain('Rule:');
   });
 
   it('flattens evidence with labels, units and sources', () => {
@@ -88,6 +92,21 @@ describe('Finding registry (AHM-175)', () => {
     expect(items.find((i) => i.key === 'current.roas')).toMatchObject({ value: null, state: 'UNKNOWN' });
     // A real zero stays a real zero.
     expect(items.find((i) => i.key === 'current.spend')).toMatchObject({ value: 0, state: 'KNOWN' });
+  });
+
+  it('explains common numbers in plain words and leaves unknown ones without an explanation', () => {
+    const items = evidenceItems({ attributionPrecision: 'META_PROVIDER', limitations: [], evidence: { currency: 'USD', current: { roas: 2.1, widgetCount: 3 }, changes: { roas: -0.2 } } });
+    expect(items.find((i) => i.key === 'current.roas')!.explanation).toContain('divided by what was spent');
+    expect(items.find((i) => i.key === 'changes.roas')!.explanation).toContain('comparison period');
+    expect(items.find((i) => i.key === 'current.widgetCount')!.explanation).toBeNull();
+  });
+
+  it('pairs a number with its earlier value and works out the movement', () => {
+    const items = evidenceItems({ attributionPrecision: 'META_PROVIDER', limitations: [], evidence: { currency: 'USD', current: { roas: 1.5, spend: 100 }, comparison: { roas: 2, spend: 0 }, cost: 120, previousCost: 100 } });
+    expect(items.find((i) => i.key === 'current.roas')).toMatchObject({ previous: { value: 2, state: 'KNOWN' }, change: { absolute: -0.5, percent: -0.25 } });
+    expect(items.find((i) => i.key === 'current.spend')).toMatchObject({ previous: { value: 0 }, change: { absolute: 100, percent: null } });
+    expect(items.find((i) => i.key === 'cost')).toMatchObject({ change: { absolute: 20 } });
+    expect(items.find((i) => i.key === 'comparison.roas')!.previous).toBeNull();
   });
 
   it('marks values that depend on partly mapped or partly costed inputs as PARTIAL', () => {

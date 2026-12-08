@@ -107,3 +107,19 @@ describe('identifier coverage', () => {
     expect(Object.values(h.match.coverage).every((v) => v === null)).toBe(true);
   });
 });
+
+describe('daily purchase series', () => {
+  it('has a point for every day from Shopify orders, even when no delivery record exists', () => {
+    const daily = [
+      { day: '2026-03-02', provider: 'META' as const, orders: 6, accepted: 4, waiting: 1, failed: 1 },
+      { day: '2026-03-02', provider: 'TIKTOK' as const, orders: 6, accepted: 6, waiting: 0, failed: 0 },
+    ];
+    const h = providerHealth('META', [], gap({ orders: 6 }), live, days, daily);
+    expect(h.series).toEqual([]);
+    expect(h.purchaseSeries).toEqual([
+      { date: '2026-03-01', shopifyOrders: 0, accepted: 0, waiting: 0, failed: 0 },
+      { date: '2026-03-02', shopifyOrders: 6, accepted: 4, waiting: 1, failed: 1 },
+      { date: '2026-03-03', shopifyOrders: 0, accepted: 0, waiting: 0, failed: 0 },
+    ]);
+  });
+});

@@ -37,7 +37,7 @@ function datesBetween(from: string, to: string) {
 
 export class DeliveryHealthService {
   constructor(
-    private readonly repository: Pick<DeliveryHealthRepository, 'storeSettings' | 'deliveryRows' | 'orderGap' | 'destinations'> = new DeliveryHealthRepository(),
+    private readonly repository: Pick<DeliveryHealthRepository, 'storeSettings' | 'deliveryRows' | 'orderGap' | 'destinations'> & { orderGapDaily?: DeliveryHealthRepository['orderGapDaily'] } = new DeliveryHealthRepository(),
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -59,11 +59,12 @@ export class DeliveryHealthService {
 
     const read = async (rangeFrom: string, rangeTo: string) => {
       const window = dateWindow(rangeFrom, rangeTo, store.ianaTimezone);
-      const [rows, gaps] = await Promise.all([
+      const [rows, gaps, daily] = await Promise.all([
         this.repository.deliveryRows(storeId, window.instantFrom, window.instantTo, store.ianaTimezone, now),
         this.repository.orderGap(storeId, window.instantFrom, window.instantTo),
+        this.repository.orderGapDaily?.(storeId, window.instantFrom, window.instantTo, store.ianaTimezone) ?? Promise.resolve([]),
       ]);
-      return { rows, gaps, days: datesBetween(rangeFrom, rangeTo) };
+      return { rows, gaps, daily, days: datesBetween(rangeFrom, rangeTo) };
     };
     const [current, destinations] = await Promise.all([read(from, to), this.repository.destinations(storeId)]);
     const wanted = query.provider === 'ALL' ? DELIVERY_PROVIDERS : DELIVERY_PROVIDERS.filter((p) => p === query.provider);
@@ -84,7 +85,7 @@ export class DeliveryHealthService {
 
     const providers = wanted.map((provider) => ({
       ...providerLabel(provider),
-      ...providerHealth(provider, current.rows, current.gaps.find((g) => g.provider === provider), destinations.find((d) => d.provider === provider), days),
+      ...providerHealth(provider, current.rows, current.gaps.find((g) => g.provider === provider), destinations.find((d) => d.provider === provider), days, current.daily),
     }));
     return {
       contractVersion: DELIVERY_HEALTH_CONTRACT_VERSION,
