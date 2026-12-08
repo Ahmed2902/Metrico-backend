@@ -7,9 +7,12 @@ import { BostaWebhookService } from '../../../src/modules/bosta/webhook/bosta-we
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const storeIds: string[] = [];
-const connections = new BostaConnectionService(undefined, { isEnabled: async () => true } as never, {
-  validateKey: async () => undefined,
-} as never);
+const connections = new BostaConnectionService(
+  undefined,
+  { isEnabled: async () => true } as never,
+  { validateKey: async () => undefined } as never,
+  { onConnected: async () => undefined, onDisconnected: async () => undefined } as never,
+);
 const webhooks = new BostaWebhookService();
 
 async function connectedStore() {

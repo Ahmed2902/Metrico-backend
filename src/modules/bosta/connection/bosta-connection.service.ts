@@ -6,6 +6,7 @@ import { featureFlagService } from '../../feature-flags/index.js';
 import { encryptSecret } from '../../integrations/index.js';
 import { apiKeyAuth } from '../bosta.auth.js';
 import { BostaApiError, bostaClient, type BostaClient } from '../bosta.client.js';
+import { bostaHistoryImportService, type BostaHistoryImportService } from '../history/bosta-history-import.service.js';
 import {
   bostaConnectionRepository,
   type BostaConnectionRepository,
@@ -36,6 +37,7 @@ export class BostaConnectionService {
     private readonly repository: BostaConnectionRepository = bostaConnectionRepository,
     private readonly flags: Flags = featureFlagService,
     private readonly client: Pick<BostaClient, 'validateKey'> = bostaClient,
+    private readonly importer: Pick<BostaHistoryImportService, 'onConnected' | 'onDisconnected'> = bostaHistoryImportService,
   ) {}
 
   /** Asks Bosta (one Read Only GET) whether it accepts the key. Never repeats the key or Bosta's reply. */
@@ -90,6 +92,8 @@ export class BostaConnectionService {
       verifiedAt: connection.verifiedAt ?? null,
       connectedAt: connection.createdAt,
       lastSyncedAt: connection.lastSyncedAt,
+      // Progress of reading past shipments from Bosta; null until it has started.
+      historyImport: connection.historyImport,
       webhook: connection.webhookToken ? webhookSetup(connection.webhookToken) : null,
     };
   }
@@ -97,6 +101,7 @@ export class BostaConnectionService {
   async connect(storeId: string, apiKey: string) {
     await this.requireEnabled(storeId);
     await this.validate(apiKey);
+    const previous = await this.repository.find(storeId);
     const webhook = newWebhookCredentials();
     const connection = await this.repository.upsert({
       storeId,
@@ -104,6 +109,8 @@ export class BostaConnectionService {
       webhookToken: webhook.token,
       webhookSecretCiphertext: webhook.secretCiphertext,
     });
+    // Starts the history import, or catches up on the time away; never fails the connection.
+    await this.importer.onConnected(storeId, previous?.lastSyncedAt ?? null);
     return {
       connected: true as const,
       status: connection.status,
@@ -125,6 +132,7 @@ export class BostaConnectionService {
 
   async disconnect(storeId: string) {
     // Disconnecting never needs the flag: a store must be able to leave even if the flag was switched off.
+    await this.importer.onDisconnected(storeId).catch(() => undefined);
     await this.repository.disconnect(storeId);
     return { disconnected: true as const };
   }

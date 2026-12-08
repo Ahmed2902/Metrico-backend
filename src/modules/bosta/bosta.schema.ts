@@ -38,3 +38,6 @@ export const bostaConnectSchema = z.object({
     .max(500)
     .regex(/^[\x21-\x7e]+$/, 'The API key must not contain spaces or special characters'),
 });
+
+/** Months of past shipments to read. Optional; the default is 12 and the server caps it at 36. */
+export const bostaHistoryImportSchema = z.object({ months: z.number().int().min(1).max(36).optional() }).default({});

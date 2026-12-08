@@ -20,6 +20,7 @@ Metrico never asks for a Bosta email or password, and never needs more than Read
 | `GET /v1/stores/:storeId/integrations/bosta/status` | store member | Connected state, webhook URL, last sync. Never returns the key or the secret. |
 | `POST .../bosta/connect` `{ apiKey }` | OWNER/ADMIN | Stores the key encrypted, issues the webhook URL and secret, returns them once. Reconnect replaces both. |
 | `POST .../bosta/webhook/rotate` | OWNER/ADMIN | New URL and secret; the old pair stops working at once. |
+| `POST .../bosta/history-import` `{ months? }` | OWNER/ADMIN | Starts or continues reading past shipments (below). 6 per hour. Returns `{ historyImport }` progress. |
 | `POST .../bosta/disconnect` | OWNER/ADMIN | Status `DISCONNECTED`; key, secret and URL token erased. Shipments and history stay. Works even when the flag is off. |
 | `POST /v1/integrations/bosta/webhooks/:token` | Bosta | Public receiver. |
 
@@ -44,12 +45,22 @@ All store routes are hidden (404) unless the `bosta-integration` flag is on for 
 | `GET /pickups` | Docs name "Returns a list of pickup requests" as a Read Only example; Staging: answers 401 without a key (route exists) | key validation. Response body not interpreted |
 | `GET /deliveries/business/{id}` | Docs name "Business view delivery"; Staging: 401 without a key (route exists) | re-reading one known shipment. **Response schema Unconfirmed**: parsed tolerantly (state as number or `{code}`, type as string or code, optional fields) |
 | `GET /deliveries` (list) | SDK: exists on API v0/v1. Staging: **404 on v2** | not usable |
-| `POST /deliveries/search` | Third-party evidence; Staging: 401 without a key (route exists) | **not used**: it is a POST and Docs say Read Only keys are GET-only. Whether a Read Only key may call it is Unconfirmed |
+| `POST /deliveries/search` | Third-party evidence; Staging: 401 without a key (route exists) | the history import (AHM-207). It is a POST and Docs say Read Only keys are GET-only, so **whether a Read Only key may call it, and the exact request and response, are Unconfirmed**. It changes nothing at Bosta. If Bosta refuses it (403/404) the import says `UNSUPPORTED` |
 
 ### What reconciliation can and cannot do
 - It re-reads shipments Metrico already knows (created by a webhook) that are still open and silent for 6 hours, in the daily worker or on "Sync now". It repairs a missed webhook; history shows the change as a `POLL` event.
-- It **cannot discover shipments Metrico has never heard of**. Bosta's webhook does not fire on creation and there is no GET list route on v2, so **historical import is blocked**. Options once a real key exists: test whether a Read Only key may call `POST /deliveries/search`; or accept a merchant CSV export; or ask Bosta (questions on AHM-206).
-- Until then a shipment first appears when its first state change reaches the webhook.
+- It **cannot discover shipments Metrico has never heard of**. Bosta's webhook does not fire on creation and there is no GET list route on v2. Past shipments come from the history import below.
+
+## History import (AHM-207)
+Reads past shipments through `POST /deliveries/search` (Unconfirmed, see above), 50 per page, newest window first by Bosta's own order. **Built and tested with mocks only**; whether it works needs a real key (AHM-204).
+
+- **Start:** connecting for the first time starts a 12 month import. "Import history" (`POST .../history-import`, `months` 1 to 36) starts or continues one. The merchant's call reads 5 pages so progress is visible; the daily worker reads up to 40 pages per connection after that.
+- **Progress** is stored in `CourierConnection.settings.historyImport` (no migration) and returned as `historyImport` on `GET .../status`: `kind` (`HISTORY` first backfill, `GAP` catching up), `status`, `from`, `to`, `imported`, `skipped`, `pages`, `startedAt`, `completedAt`, `pausedUntil`, `pauseReason`. `status` is one of `RUNNING`, `PAUSED` (`BUDGET` or `PROVIDER`), `COMPLETED`, `UNSUPPORTED`, `FAILED`, `STOPPED`.
+- **Resumable:** the page number is saved after every page, so a restart continues where it stopped and never rereads a saved page. A shipment already known is updated in place, so an import can not create a duplicate shipment or history event (history events are marked `IMPORT`). One lease per connection stops two workers reading the same pages.
+- **Budget:** every page is checked against the daily Bosta provider budget first. When it is spent the import is `PAUSED` with `pauseReason: BUDGET` and resumes after the reset; that is a wait, not a failure.
+- **Errors:** key rejected → `STOPPED` and the connection needs a new key. 403/404 on the search → `UNSUPPORTED` (never shown as complete). 429/5xx → `PAUSED` 15 minutes. Anything else → `PAUSED` 30 minutes, `FAILED` on the third in a row.
+- **Away from Bosta:** disconnecting stops a running import but keeps its place. Reconnecting resumes it, and if the last sync was more than an hour earlier it then reads a `GAP` window from one day before that sync to now. A reconnect while an import runs only queues the gap.
+- **Honest limits:** a shipment with no readable state is skipped and counted, never invented; the daily worker means a very large history takes several days; the request body and response shape are guesses until a real account confirms them.
 
 ## Webhook setup: can it be simpler?
 Not verified. Bosta documents webhook configuration only in the Business Dashboard (URL plus an optional custom authorisation header). No webhook-registration API is documented, so Metrico shows the URL and header and the merchant pastes them once. The header is a shared secret, **not** a signature: it proves the sender knows the value, nothing about the body, and Bosta documents no event id or retry policy. That is why the URL token is also random per connection, secrets are rotatable, and deliveries are deduplicated by content.
@@ -61,7 +72,7 @@ Requests are authenticated through the `BostaAuth` interface (`bosta.auth.ts`); 
 
 | Item | Blocked on |
 |---|---|
-| Historical import and discovery of unseen shipments | No confirmed GET list route (above) |
+| Historical import running against Bosta | A real key to confirm the search request and response (built, mocked: AHM-207) |
 | Webhook retry behaviour | Not documented |
 | Fees, COD settlement, currency | Not in the webhook body; read-endpoint schema Unconfirmed. `currencyCode` stays empty rather than assumed |
 | OAuth / partner access | Bosta partnership approval |

@@ -18,11 +18,13 @@ function setup(enabled = true, validateKey: () => Promise<void> = async () => un
   };
   const flags = { isEnabled: vi.fn(async () => enabled) };
   const client = { validateKey: vi.fn(validateKey) };
+  const importer = { onConnected: vi.fn(async () => undefined), onDisconnected: vi.fn(async () => undefined) };
   return {
     repository,
     flags,
     client,
-    service: new BostaConnectionService(repository as never, flags as never, client as never),
+    importer,
+    service: new BostaConnectionService(repository as never, flags as never, client as never, importer as never),
   };
 }
 
