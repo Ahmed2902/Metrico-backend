@@ -7,6 +7,8 @@ export const STRIDE_PLAN_CATALOG = {
     monthlyUsd: 49.99,
     currency: 'USD' as const,
     billingPeriod: 'EVERY_30_DAYS' as const,
+    /** Everyone who can open the store: the Owner, each active member and each pending invitation (AHM-85). */
+    maxSeats: 3,
     maxAdChannels: 1,
     recommendationLimit: 10,
     sessionExplorer: true,
@@ -27,6 +29,7 @@ export const STRIDE_PLAN_CATALOG = {
     monthlyUsd: 84.99,
     currency: 'USD' as const,
     billingPeriod: 'EVERY_30_DAYS' as const,
+    maxSeats: 10,
     maxAdChannels: null,
     recommendationLimit: 50,
     sessionExplorer: true,

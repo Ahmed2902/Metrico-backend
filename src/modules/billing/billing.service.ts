@@ -397,6 +397,7 @@ export class BillingService {
         stale: verificationStale,
       },
       entitlements: {
+        maxSeats: plan.maxSeats,
         maxAdChannels: plan.maxAdChannels,
         recommendationLimit: plan.recommendationLimit,
         sessionExplorer: plan.sessionExplorer,

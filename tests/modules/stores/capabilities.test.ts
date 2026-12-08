@@ -12,11 +12,13 @@ import {
 import { CAPABILITIES_DOC_PATH, renderCapabilitiesDoc } from '../../../src/modules/stores/capabilities-doc.js';
 import { STORE_ROLES } from '../../../src/types/auth.js';
 
-const ALL = ['viewStore', 'viewMoney', 'exportData', 'createReports', 'shareReports', 'shareViews', 'manageSharedViews', 'editCosts', 'editSettings', 'manageConnections', 'manageBilling', 'manageTeam', 'manageAiConnections', 'manageFeatureFlags'];
+const ADMIN_CAPABILITIES = ['viewStore', 'viewMoney', 'exportData', 'createReports', 'shareReports', 'shareViews', 'manageSharedViews', 'editCosts', 'editSettings', 'manageConnections', 'manageBilling', 'manageTeam', 'manageAiConnections', 'manageFeatureFlags'];
+/** Only the Owner makes or removes Admins and chooses who keeps a seat after a downgrade. */
+const ALL = [...ADMIN_CAPABILITIES, 'manageAdmins', 'manageSeats'];
 /** What each role may do. Written out in full on purpose: a change to the matrix must be a change here too. */
 const EXPECTED: Record<(typeof STORE_ROLES)[number], string[]> = {
   OWNER: ALL,
-  ADMIN: ALL,
+  ADMIN: ADMIN_CAPABILITIES,
   ANALYST: ['viewStore', 'viewMoney', 'exportData', 'createReports', 'shareViews'],
   VIEWER: ['viewStore'],
 };
@@ -65,7 +67,8 @@ function sourceFiles(dir: string): string[] {
 }
 
 /** Places that look at the OWNER role itself, not at what a role may do: who receives an owner-only email, which account the dev session opens. */
-const ALLOWED_ROLE_LITERALS = ['report-schedule.service.ts', 'dev-session.service.ts'];
+/** The team module also protects the store's Owner from being removed or demoted: an invariant about the account owner, not a permission. */
+const ALLOWED_ROLE_LITERALS = ['report-schedule.service.ts', 'dev-session.service.ts', 'team.service.ts', 'team.repository.ts'];
 
 describe('every protected route uses the matrix', () => {
   const files = sourceFiles('src');
