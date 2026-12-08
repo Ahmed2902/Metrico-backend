@@ -59,3 +59,8 @@ Impact first, then confidence, then severity, then id (so the order is stable).
 ## Owner step
 
 Apply migration `20261218000000_finding_status` (columns on `Finding`, one table, two enums). This branch also contains the Business Brain (#278) and Findings (#279) work, which the feed needs.
+
+## Empty feed, courier note and first run
+
+- The "connect a courier" prompt is a note, not a finding. It stays in `items` (last) but is **not** counted in `total`, so a store with no courier and nothing to flag has `total: 0`. The Advisor is fully usable without a courier.
+- `generation` says whether findings have been generated yet: `{ status, lastSucceededAt }`. When `lastSucceededAt` is null the first run has not finished; reading the feed asks for one, so the first visit starts it instead of waiting for the daily run. Show "Checking your store" rather than "all clear" in that case.

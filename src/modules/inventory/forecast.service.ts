@@ -69,7 +69,7 @@ export class ForecastService {
       });
       return {
         variantId: row.variantId,
-        product: { id: row.productId, title: row.productTitle, status: row.productStatus },
+        product: { id: row.productId, title: row.productTitle, status: row.productStatus, imageUrl: row.productImageUrl ?? null },
         variant: { title: row.variantTitle, displayName: row.displayName, sku: row.sku },
         supplier: plan.supplierName.value,
         planningSources: { leadTimeDays: plan.leadTimeDays.source, safetyBufferDays: plan.safetyBufferDays.source, supplierName: plan.supplierName.source },

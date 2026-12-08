@@ -55,7 +55,9 @@ describeDatabase('Advisor feed with a real database (AHM-176)', () => {
     await generator(() => [draft({ entityId: 'c1', impactScore: 0.3 }), draft({ entityId: 'c2', impactScore: 0.6 }), draft({ ruleId: 'refund_rate_deterioration', category: 'COMMERCE_HEALTH', entityType: 'STORE', entityId: null, externalEntityId: null, impactScore: 0.2 })]).generate(storeId, clock);
     const result = await feed().feed(storeId, { status: 'OPEN', page: 1, pageSize: 20 });
     expect(result.items.map((i: any) => i.kind === 'FINDING' ? i.subject.id ?? i.area : i.kind)).toEqual(['c2', 'c1', 'MONEY', 'COURIER_PROMPT']);
-    expect(result.total).toBe(4);
+    // The courier prompt is a note, not a finding: it is in the items but not in the total.
+    expect(result.total).toBe(3);
+    expect(result.generation).toMatchObject({ lastSucceededAt: null });
     expect(result.counts).toMatchObject({ NEW: 3, SEEN: 0, RESOLVED: 0 });
     expect(result.courierMode).toBe('none');
     expect((result.items[0] as any)).toMatchObject({ status: 'NEW', area: 'ADS', evidenceCount: 2, rank: { boost: 0, reasons: [] } });
