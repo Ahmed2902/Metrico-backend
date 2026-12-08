@@ -224,6 +224,9 @@ describe('IntelligenceService', () => {
           refunds: 200,
           cogs: 280,
           costCoveredUnits: 7,
+          costRelevantUnits: 7,
+          factRevenueNet: 600,
+          revenueUnknownLines: 0,
         },
       ]),
       getInventoryEvidenceAggregates: vi.fn().mockResolvedValue([

@@ -51,6 +51,15 @@ export class ReturnsService {
     });
   }
 
+  /** Line economics and resolved costs for specific orders, exactly as the Money statement reads them (AHM-241 facts). */
+  async economicsForOrders(storeId: string, orderIds: string[]) {
+    if (orderIds.length === 0) return [];
+    const store = await this.store(storeId);
+    const orders = await this.repository.ordersByIds(storeId, orderIds);
+    const batch = await this.assembledWithCosts(storeId, store.currencyCode, orders);
+    return batch.map((b, i) => ({ order: orders[i]!, ...b }));
+  }
+
   /** Every order in a window with its line economics, resolved costs and return loss, dated in the store timezone. */
   async rangeOrders(storeId: string, from: string, to: string) {
     const store = await this.store(storeId);

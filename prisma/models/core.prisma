@@ -249,6 +249,8 @@ model Store {
   invitations                     StoreInvitation[]
   auditEntries                    AuditEntry[]
   syncAlertNotices                SyncAlertNotice[]
+  orderLineEconomics              OrderLineEconomics[]
+  productEconomicsState           ProductEconomicsState?
   setupSkips                      SetupStepSkip[]
   shopifyConnection               ShopifyConnection?
   adConnections                   AdConnection[]

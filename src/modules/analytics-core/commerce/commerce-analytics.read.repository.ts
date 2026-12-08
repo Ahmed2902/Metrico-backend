@@ -25,6 +25,10 @@ export interface CommerceProductEconomicsAggregateRow {
   rawCogs: number;
   costCoveredUnits: number;
   costRelevantUnits: number;
+  /** Net revenue summed from the canonical line rows (AHM-241); only meaningful when `revenueUnknownLines` is 0. */
+  factRevenueNet: number;
+  /** Lines with no current canonical row, or whose revenue is Unknown. */
+  revenueUnknownLines: number;
 }
 
 type RawCommerceOrderAggregateRow = {
@@ -48,6 +52,8 @@ type RawCommerceProductEconomicsAggregateRow = {
   raw_cogs: Prisma.Decimal | string | number | null;
   cost_covered_units: bigint | number | null;
   cost_relevant_units: bigint | number | null;
+  fact_revenue_net: Prisma.Decimal | string | number | null;
+  revenue_unknown_lines: bigint | number | null;
 };
 
 function numeric(value: Prisma.Decimal | string | number | bigint | null): number {
@@ -180,6 +186,7 @@ export class CommerceAnalyticsReadRepository {
           li."quantity",
           li."currentQuantity",
           COALESCE(li."discountedTotal", 0) AS product_revenue,
+          o."shopifyCreatedAt" AS created_at,
           COALESCE(o."processedAt", o."shopifyCreatedAt") AS order_at,
           CASE
             WHEN (
@@ -228,20 +235,19 @@ export class CommerceAnalyticsReadRepository {
           LEAST(scoped."quantity", GREATEST(COALESCE(refunds.refunded_units, 0), scoped."quantity" - scoped."currentQuantity", 0)) AS refunded_units,
           LEAST(scoped.product_revenue, GREATEST(COALESCE(refunds.refunds, 0),
             scoped.product_revenue * GREATEST(scoped."quantity" - scoped."currentQuantity", 0) / NULLIF(scoped."quantity", 0), 0)) AS refunds,
-          GREATEST(scoped."quantity" - COALESCE(refunds.restocked_units, 0), 0) AS cost_relevant_units,
-          unit_cost.amount AS unit_cost
+          -- The line's canonical economics (AHM-241): the row exists and is not older than the last cost change that reaches it.
+          fact.id IS NOT NULL AS has_fact,
+          fact."revenueNet" AS fact_revenue_net,
+          fact."cogsNet" AS fact_cogs_net
         FROM scoped_lines scoped
         LEFT JOIN refund_line_totals refunds ON refunds."orderLineItemId" = scoped."id"
-        LEFT JOIN LATERAL (
-          SELECT cost."amount"
-          FROM "VariantCost" cost
-          WHERE cost."variantId" = scoped."variantId"
-            AND cost."currency" = ${input.currency}
-            AND cost."effectiveFrom" <= scoped.order_at
-            AND (cost."effectiveUntil" IS NULL OR cost."effectiveUntil" > scoped.order_at)
-          ORDER BY cost."effectiveFrom" DESC
-          LIMIT 1
-        ) unit_cost ON TRUE
+        LEFT JOIN "ProductEconomicsState" state ON state."storeId" = ${input.storeId}::uuid
+        LEFT JOIN "OrderLineEconomics" fact
+          ON fact."orderLineItemId" = scoped."id"
+          AND fact."computedAt" >= CASE
+            WHEN scoped.created_at >= COALESCE(state."costsAffectedFrom", TIMESTAMP 'infinity') THEN state."costsChangedAt"
+            ELSE TIMESTAMP 'epoch'
+          END
       )
       SELECT
         period,
@@ -251,9 +257,11 @@ export class CommerceAnalyticsReadRepository {
         COALESCE(SUM(refunded_units), 0) AS refunded_units,
         COALESCE(SUM(product_revenue), 0) AS product_revenue,
         COALESCE(SUM(refunds), 0) AS refunds,
-        COALESCE(SUM(unit_cost * cost_relevant_units) FILTER (WHERE unit_cost IS NOT NULL), 0) AS raw_cogs,
-        COALESCE(SUM(cost_relevant_units) FILTER (WHERE unit_cost IS NOT NULL), 0) AS cost_covered_units,
-        COALESCE(SUM(cost_relevant_units), 0) AS cost_relevant_units
+        COALESCE(SUM(fact_cogs_net) FILTER (WHERE has_fact AND fact_cogs_net IS NOT NULL), 0) AS raw_cogs,
+        COALESCE(SUM("quantity") FILTER (WHERE has_fact AND fact_cogs_net IS NOT NULL), 0) AS cost_covered_units,
+        COALESCE(SUM("quantity"), 0) AS cost_relevant_units,
+        COALESCE(SUM(fact_revenue_net) FILTER (WHERE has_fact AND fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
+        COUNT(*) FILTER (WHERE NOT has_fact OR fact_revenue_net IS NULL) AS revenue_unknown_lines
       FROM enriched_lines
       GROUP BY period, "productId"
       ORDER BY period, "productId"
@@ -270,6 +278,8 @@ export class CommerceAnalyticsReadRepository {
       rawCogs: numeric(row.raw_cogs),
       costCoveredUnits: numeric(row.cost_covered_units),
       costRelevantUnits: numeric(row.cost_relevant_units),
+      factRevenueNet: numeric(row.fact_revenue_net),
+      revenueUnknownLines: numeric(row.revenue_unknown_lines),
     }));
   }
 }

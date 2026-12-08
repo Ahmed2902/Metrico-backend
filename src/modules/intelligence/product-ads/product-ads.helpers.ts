@@ -1,6 +1,6 @@
 import { type UnifiedAdvertisingAccountRow, type UnifiedAdvertisingProvider } from '../../advertising/index.js';
 import type { IntelligenceStorefrontReadRepository } from '../read/intelligence-storefront.read.repository.js';
-import { REQUIRED_COST_COVERAGE, type CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
+import { REQUIRED_COST_COVERAGE, productEconomics, type CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { type UnifiedMappingResolutionRow, type UnifiedProductAdMetricRow } from './product-ads.repository.js';
 
 
@@ -81,10 +81,7 @@ export function commerceFromAggregate(
 ): ProductCommerce {
   if (!historyComplete) return emptyCommerce(false);
   if (!row) return emptyCommerce(true);
-  const netProductRevenue = Math.max(0, row.productRevenue - row.refunds);
-  const costCoverage =
-    row.costRelevantUnits > 0 ? row.costCoveredUnits / row.costRelevantUnits : 0;
-  const cogs = costCoverage >= MIN_COST_COVERAGE ? row.rawCogs : null;
+  const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics(row);
   return {
     evidenceAvailable: true,
     orderCount: row.orderCount,
@@ -96,7 +93,7 @@ export function commerceFromAggregate(
     netProductRevenue,
     cogs,
     costCoverage,
-    contributionBeforeAds: cogs === null ? null : netProductRevenue - cogs,
+    contributionBeforeAds,
   };
 }
 

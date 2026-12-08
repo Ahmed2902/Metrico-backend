@@ -27,7 +27,6 @@ function repository() {
       ],
     }),
     getCommerceRows: vi.fn().mockRejectedValue(new Error('legacy row materialization must not run')),
-    getVariantCosts: vi.fn().mockRejectedValue(new Error('legacy cost history must not run')),
   } as unknown as AnalyticsRepository;
 }
 
@@ -45,6 +44,8 @@ function readRepository() {
         rawCogs: 30,
         costCoveredUnits: 2,
         costRelevantUnits: 2,
+        factRevenueNet: 100,
+        revenueUnknownLines: 0,
       },
     ]),
   } as unknown as CommerceAnalyticsReadRepository;
@@ -78,7 +79,6 @@ describe('CommerceAnalyticsService product list performance', () => {
       }),
     );
     expect(legacy.getCommerceRows).not.toHaveBeenCalled();
-    expect(legacy.getVariantCosts).not.toHaveBeenCalled();
     expect(result.items[0]).toMatchObject({
       product: { id: productId, title: 'Core Tee' },
       current: {

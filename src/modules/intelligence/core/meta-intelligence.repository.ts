@@ -447,6 +447,7 @@ export class IntelligenceRepository {
         productId: { not: null },
       },
       select: {
+        id: true,
         productId: true,
         variantId: true,
         quantity: true,
@@ -465,26 +466,6 @@ export class IntelligenceRepository {
         { order: { processedAt: 'asc' } },
         { order: { shopifyCreatedAt: 'asc' } },
       ],
-    });
-  }
-
-  getVariantCosts(storeId: string, variantIds: string[], from: Date, to: Date) {
-    if (variantIds.length === 0) return Promise.resolve([]);
-    return prisma.variantCost.findMany({
-      where: {
-        variantId: { in: variantIds },
-        variant: { storeId },
-        effectiveFrom: { lte: to },
-        OR: [{ effectiveUntil: null }, { effectiveUntil: { gte: from } }],
-      },
-      select: {
-        variantId: true,
-        amount: true,
-        currency: true,
-        effectiveFrom: true,
-        effectiveUntil: true,
-      },
-      orderBy: [{ variantId: 'asc' }, { effectiveFrom: 'asc' }],
     });
   }
 

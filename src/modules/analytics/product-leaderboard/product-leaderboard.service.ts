@@ -1,8 +1,8 @@
 import { AppError } from '../../../errors/app-error.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import {
-  REQUIRED_COST_COVERAGE,
   emptyProductMetrics,
+  productEconomics,
   metricChanges,
   totalProductMetrics,
   type ProductMetrics,
@@ -14,6 +14,8 @@ import {
   CommerceAnalyticsReadRepository,
   type CommerceProductEconomicsAggregateRow,
 } from '../../analytics-core/index.js';
+import type { FreshenEconomics } from '../../analytics-core/index.js';
+import { orderLineEconomicsService } from '../../costs/index.js';
 import { ProductLeaderboardReadRepository } from './product-leaderboard.read.repository.js';
 
 
@@ -22,10 +24,7 @@ export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number };
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 
 function productMetrics(row: CommerceProductEconomicsAggregateRow): ProductMetrics {
-  const netProductRevenue = Math.max(0, row.productRevenue - row.refunds);
-  const costCoverage =
-    row.costRelevantUnits > 0 ? row.costCoveredUnits / row.costRelevantUnits : 0;
-  const cogs = costCoverage >= REQUIRED_COST_COVERAGE ? row.rawCogs : null;
+  const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics(row);
 
   return {
     orderCount: row.orderCount,
@@ -37,7 +36,7 @@ function productMetrics(row: CommerceProductEconomicsAggregateRow): ProductMetri
     netProductRevenue,
     cogs,
     costCoverage,
-    contributionBeforeAds: cogs === null ? null : netProductRevenue - cogs,
+    contributionBeforeAds,
   };
 }
 
@@ -59,11 +58,13 @@ export class ProductLeaderboardService {
       new CommerceAnalyticsReadRepository(),
     private readonly productRepository: ProductLeaderboardReadRepository =
       new ProductLeaderboardReadRepository(),
+    private readonly freshen?: FreshenEconomics,
   ) {}
 
   async read(storeId: string, query: ProductLeaderboardQuery, now = new Date()) {
     const store = await this.loadStore(storeId);
     const windows = resolveAnalyticsWindows(query, store.ianaTimezone, now);
+    await this.freshen?.(storeId, windows.comparison.instantFrom, windows.current.instantTo);
     const rows = await this.commerceRepository.getProductEconomicsAggregates({
       storeId,
       currency: store.currencyCode,
@@ -144,4 +145,9 @@ export class ProductLeaderboardService {
   }
 }
 
-export const productLeaderboardService = new ProductLeaderboardService();
+export const productLeaderboardService = new ProductLeaderboardService(
+  undefined,
+  undefined,
+  undefined,
+  (storeId, from, to) => orderLineEconomicsService.ensureWindow(storeId, from, to),
+);

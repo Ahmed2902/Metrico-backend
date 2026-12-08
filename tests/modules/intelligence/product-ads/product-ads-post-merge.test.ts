@@ -174,6 +174,8 @@ const partialCommerce = {
   rawCogs: 30,
   costRelevantUnits: 3,
   costCoveredUnits: 3,
+  factRevenueNet: 90,
+  revenueUnknownLines: 0,
 };
 
 function productEvidence(): IntelligenceStorefrontEvidenceRow {

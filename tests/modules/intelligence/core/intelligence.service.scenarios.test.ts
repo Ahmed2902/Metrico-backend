@@ -122,6 +122,9 @@ const commerceRows = [
     refunds: 0,
     cogs: 15_000,
     costCoveredUnits: 100,
+    costRelevantUnits: 100,
+    factRevenueNet: 35000,
+    revenueUnknownLines: 0,
   },
   {
     productId: 'product-mismatch',
@@ -137,6 +140,9 @@ const commerceRows = [
     refunds: 0,
     cogs: 500,
     costCoveredUnits: 15,
+    costRelevantUnits: 15,
+    factRevenueNet: 5000,
+    revenueUnknownLines: 0,
   },
   {
     productId: 'product-margin',
@@ -152,6 +158,9 @@ const commerceRows = [
     refunds: 0,
     cogs: 14_000,
     costCoveredUnits: 100,
+    costRelevantUnits: 100,
+    factRevenueNet: 15000,
+    revenueUnknownLines: 0,
   },
   {
     productId: 'product-low-stock',
@@ -167,6 +176,9 @@ const commerceRows = [
     refunds: 0,
     cogs: 5_000,
     costCoveredUnits: 140,
+    costRelevantUnits: 140,
+    factRevenueNet: 10000,
+    revenueUnknownLines: 0,
   },
   {
     productId: 'product-neutral',
@@ -182,6 +194,9 @@ const commerceRows = [
     refunds: 0,
     cogs: 15_000,
     costCoveredUnits: 100,
+    costRelevantUnits: 100,
+    factRevenueNet: 35000,
+    revenueUnknownLines: 0,
   },
 ];
 
