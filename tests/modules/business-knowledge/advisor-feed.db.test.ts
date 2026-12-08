@@ -72,7 +72,7 @@ describeDatabase('Advisor feed with a real database (AHM-176)', () => {
     const findings = (r: typeof all) => r.items.filter((i: any) => i.kind === 'FINDING').map((i: any) => i.ruleId);
     expect(findings(all).sort()).toEqual(['campaign_efficiency_deterioration', 'customers_repeat_rate_dropping', 'refund_rate_deterioration']);
     expect(findings(limited)).toEqual(['customers_repeat_rate_dropping']);
-    expect(limited.total).toBe(1 + 1); // the finding and the courier prompt
+    expect(limited.total).toBe(1); // the courier prompt is a note and never counts
     const moneyId = (all.items.find((i: any) => i.ruleId === 'refund_rate_deterioration') as { id: string }).id;
     await expect(feed().detail(storeId, moneyId, true)).resolves.toMatchObject({ id: moneyId });
     await expect(feed().detail(storeId, moneyId, false)).rejects.toMatchObject({ code: 'FINDING_NOT_FOUND' });
