@@ -249,6 +249,7 @@ model Store {
   invitations                     StoreInvitation[]
   auditEntries                    AuditEntry[]
   syncAlertNotices                SyncAlertNotice[]
+  setupSkips                      SetupStepSkip[]
   shopifyConnection               ShopifyConnection?
   adConnections                   AdConnection[]
   courierConnections              CourierConnection[]
@@ -310,3 +311,16 @@ model Store {
   findingGeneration               FindingGeneration?
 }
 
+
+/// A first-run setup step the merchant chose to skip (AHM-238). Skipping counts as done for the checklist, and can be undone.
+model SetupStepSkip {
+  id              String   @id @default(uuid()) @db.Uuid
+  storeId         String   @db.Uuid
+  step            String
+  skippedByUserId String?  @db.Uuid
+  createdAt       DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, step])
+}
