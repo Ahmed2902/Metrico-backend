@@ -38,7 +38,7 @@ const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJso
 export class TikTokRepository {
   findMembership(userId: string, storeId: string) {
     return prisma.storeMembership.findUnique({
-      where: { userId_storeId: { userId, storeId } },
+      where: { userId_storeId: { userId, storeId }, disabledAt: null },
       select: { role: true },
     });
   }

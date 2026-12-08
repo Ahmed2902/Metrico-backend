@@ -51,7 +51,7 @@ export class McpOAuthRepository {
 
   listUserStores(userId: string) {
     return prisma.storeMembership.findMany({
-      where: { userId },
+      where: { userId, disabledAt: null },
       orderBy: { createdAt: 'asc' },
       select: {
         role: true,
@@ -69,7 +69,7 @@ export class McpOAuthRepository {
 
   hasStoreAccess(userId: string, storeId: string) {
     return prisma.storeMembership.findUnique({
-      where: { userId_storeId: { userId, storeId } },
+      where: { userId_storeId: { userId, storeId }, disabledAt: null },
       select: { role: true },
     });
   }

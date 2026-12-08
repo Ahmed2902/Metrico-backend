@@ -1,3 +1,4 @@
+import { auditService } from '../../audit/index.js';
 import { env } from '../../../config/env.js';
 import { can } from '../../stores/index.js';
 import { AppError } from '../../../errors/app-error.js';
@@ -83,6 +84,14 @@ export class MetaAuthService {
     });
 
     await invalidateStoreDecisionCaches(context.storeId);
+    await auditService.recordQuietly({
+      storeId: context.storeId,
+      actorUserId: context.userId,
+      action: 'connection.connected',
+      summary: 'Connected Meta',
+      targetType: 'provider',
+      targetId: 'meta',
+    });
     return {
       storeId: connection.storeId,
       connectionId: connection.id,

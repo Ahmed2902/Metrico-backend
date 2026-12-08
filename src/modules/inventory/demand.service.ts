@@ -117,7 +117,7 @@ export class DemandService {
       const velocity = Object.fromEntries(VELOCITY_WINDOWS.map((w) => [String(w), velocityFor(c.dates90.slice(-w), byDate, statuses)]));
       return {
         variantId: row.variantId,
-        product: { id: row.productId, title: row.productTitle, status: row.productStatus },
+        product: { id: row.productId, title: row.productTitle, status: row.productStatus, imageUrl: row.productImageUrl ?? null },
         variant: { title: row.variantTitle, displayName: row.displayName, sku: row.sku },
         tracked,
         stock: { state: stock.state, reason: stock.reason, counted: stock.counted, oversold: stock.oversold },

@@ -128,6 +128,10 @@ model StoreMembership {
   userId    String    @db.Uuid
   storeId   String    @db.Uuid
   role      StoreRole @default(ANALYST)
+  /// Set when the person was removed (REMOVED) or left out after a plan downgrade (SEAT_LIMIT). The record stays; the
+  /// person cannot sign in to this store and no longer takes a seat. Never set for the store's Owner.
+  disabledAt     DateTime?
+  disabledReason String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -138,6 +142,28 @@ model StoreMembership {
   @@index([storeId, role])
 }
 
+/// An invitation to join a store with a role (AHM-226). The invited person joins by opening the store from Shopify Admin
+/// with the same verified address; a pending invitation holds a seat until it is accepted, revoked or expires.
+model StoreInvitation {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  /// Lower-cased.
+  email           String
+  role            StoreRole
+  invitedByUserId String?   @db.Uuid
+  expiresAt       DateTime
+  lastSentAt      DateTime  @default(now())
+  acceptedAt      DateTime?
+  acceptedByUserId String?  @db.Uuid
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, email])
+  @@index([storeId, acceptedAt, revokedAt, expiresAt])
+}
+
 model ShopifyUserIdentity {
   id            String   @id @default(uuid()) @db.Uuid
   storeId       String   @db.Uuid
@@ -146,6 +172,9 @@ model ShopifyUserIdentity {
   accountOwner  Boolean  @default(false)
   collaborator  Boolean  @default(false)
   emailVerified Boolean  @default(false)
+  /// What Shopify says about this staff member, kept so the team list can show a name and an address (AHM-226).
+  email         String?
+  displayName   String?
   lastSeenAt    DateTime @default(now())
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -217,6 +246,8 @@ model Store {
   subscription                    StoreSubscription?
   memberships                     StoreMembership[]
   shopifyUsers                    ShopifyUserIdentity[]
+  invitations                     StoreInvitation[]
+  auditEntries                    AuditEntry[]
   setupSkips                      SetupStepSkip[]
   shopifyConnection               ShopifyConnection?
   adConnections                   AdConnection[]

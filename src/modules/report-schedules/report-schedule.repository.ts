@@ -43,7 +43,7 @@ export class ReportScheduleRepository {
   }
   members(storeId: string, userIds?: string[]) {
     return prisma.storeMembership.findMany({
-      where: { storeId, ...(userIds ? { userId: { in: userIds } } : {}) },
+      where: { storeId, disabledAt: null, ...(userIds ? { userId: { in: userIds } } : {}) },
       select: { userId: true, role: true, user: { select: { email: true, name: true } } },
     });
   }

@@ -10,6 +10,8 @@ export interface InventoryPageRow {
   productId: string;
   productTitle: string;
   productStatus: string;
+  /** The product's main picture, or null when Shopify has none. */
+  productImageUrl: string | null;
   variantTitle: string;
   displayName: string | null;
   sku: string | null;
@@ -105,8 +107,8 @@ export class InventoryRepository {
       GROUP BY ii."id", v."id", p."id"
       ${stateSql}`;
     const [rows, total] = await Promise.all([
-      prisma.$queryRaw<Array<{ inventory_item_id: string; variant_id: string; product_id: string; product_title: string; product_status: string; variant_title: string; display_name: string | null; sku: string | null; tracked: boolean; counted_levels: bigint }>>(Prisma.sql`
-        SELECT ii."id" AS inventory_item_id, v."id" AS variant_id, p."id" AS product_id, p."title" AS product_title, p."status" AS product_status,
+      prisma.$queryRaw<Array<{ inventory_item_id: string; variant_id: string; product_id: string; product_title: string; product_status: string; product_image_url: string | null; variant_title: string; display_name: string | null; sku: string | null; tracked: boolean; counted_levels: bigint }>>(Prisma.sql`
+        SELECT ii."id" AS inventory_item_id, v."id" AS variant_id, p."id" AS product_id, p."title" AS product_title, p."status" AS product_status, p."rawJson"->'featuredMedia'->'preview'->'image'->>'url' AS product_image_url,
                v."title" AS variant_title, v."displayName" AS display_name, COALESCE(ii."sku", v."sku") AS sku, ii."tracked" AS tracked,
                COUNT(lv."id") FILTER (WHERE lv."locationId" = ANY(${input.countedIds}::uuid[])) AS counted_levels
         ${base}
@@ -117,7 +119,7 @@ export class InventoryRepository {
     return {
       total: num(total[0]?.total ?? 0n),
       items: rows.map((r): InventoryPageRow => ({
-        inventoryItemId: r.inventory_item_id, variantId: r.variant_id, productId: r.product_id, productTitle: r.product_title, productStatus: r.product_status,
+        inventoryItemId: r.inventory_item_id, variantId: r.variant_id, productId: r.product_id, productTitle: r.product_title, productStatus: r.product_status, productImageUrl: r.product_image_url ?? null,
         variantTitle: r.variant_title, displayName: r.display_name, sku: r.sku, tracked: r.tracked, countedLevels: num(r.counted_levels),
       })),
     };
@@ -190,8 +192,8 @@ export class InventoryRepository {
       GROUP BY v."id", p."id", ii."id"
       ${havingSql}`;
     const [rows, total] = await Promise.all([
-      prisma.$queryRaw<Array<{ variant_id: string; inventory_item_id: string | null; product_id: string; product_title: string; product_status: string; variant_title: string; display_name: string | null; sku: string | null; tracked: boolean | null; units28: bigint; units90: bigint }>>(Prisma.sql`
-        SELECT v."id" AS variant_id, ii."id" AS inventory_item_id, p."id" AS product_id, p."title" AS product_title, p."status" AS product_status,
+      prisma.$queryRaw<Array<{ variant_id: string; inventory_item_id: string | null; product_id: string; product_title: string; product_status: string; product_image_url: string | null; variant_title: string; display_name: string | null; sku: string | null; tracked: boolean | null; units28: bigint; units90: bigint }>>(Prisma.sql`
+        SELECT v."id" AS variant_id, ii."id" AS inventory_item_id, p."id" AS product_id, p."title" AS product_title, p."status" AS product_status, p."rawJson"->'featuredMedia'->'preview'->'image'->>'url' AS product_image_url,
                v."title" AS variant_title, v."displayName" AS display_name, COALESCE(ii."sku", v."sku") AS sku, ii."tracked" AS tracked,
                COALESCE(SUM(d.units) FILTER (WHERE d.created >= ${input.from28}), 0) AS units28, COALESCE(SUM(d.units), 0) AS units90
         ${base}
@@ -202,7 +204,7 @@ export class InventoryRepository {
     return {
       total: num(total[0]?.total ?? 0n),
       items: rows.map((r) => ({
-        variantId: r.variant_id, inventoryItemId: r.inventory_item_id, productId: r.product_id, productTitle: r.product_title, productStatus: r.product_status,
+        variantId: r.variant_id, inventoryItemId: r.inventory_item_id, productId: r.product_id, productTitle: r.product_title, productStatus: r.product_status, productImageUrl: r.product_image_url ?? null,
         variantTitle: r.variant_title, displayName: r.display_name, sku: r.sku, tracked: r.tracked, units28: num(r.units28), units90: num(r.units90),
       })),
     };

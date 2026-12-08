@@ -187,3 +187,7 @@ One source for inventory numbers: the findings, the Inventory screens and the MC
 **Commerce MCP.** `metrico_get_inventory` now returns the forecast list (`metrico_get_inventory` view=forecast) instead of its own variant runway calculation. The commerce snapshot's internal variant analysis is unchanged for its own findings and is not an inventory number the screens read.
 
 **`plan_restock` prompt.** It embeds the open inventory findings, the variants at the reorder point (forecast, most urgent first), the products holding slow-moving stock (valuation), and the merchant's lead time, buffer and supplier. The forecast reads are optional: if they fail the prompt says where to look instead.
+
+## Product picture
+
+Every inventory, demand and forecast item carries `product.imageUrl`: the product's main picture from Shopify, or `null` when the product has none. It is read from the stored Shopify product, so no extra call is made.
