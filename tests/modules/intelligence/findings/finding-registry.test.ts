@@ -90,6 +90,13 @@ describe('Finding registry (AHM-175)', () => {
     expect(items.find((i) => i.key === 'current.spend')).toMatchObject({ value: 0, state: 'KNOWN' });
   });
 
+  it('explains common numbers in plain words and leaves unknown ones without an explanation', () => {
+    const items = evidenceItems({ attributionPrecision: 'META_PROVIDER', limitations: [], evidence: { currency: 'USD', current: { roas: 2.1, widgetCount: 3 }, changes: { roas: -0.2 } } });
+    expect(items.find((i) => i.key === 'current.roas')!.explanation).toContain('divided by what was spent');
+    expect(items.find((i) => i.key === 'changes.roas')!.explanation).toContain('comparison period');
+    expect(items.find((i) => i.key === 'current.widgetCount')!.explanation).toBeNull();
+  });
+
   it('marks values that depend on partly mapped or partly costed inputs as PARTIAL', () => {
     const product: ProductEvidence = {
       entityId: 'p1', externalEntityId: 'gid://p1', name: 'Shirt', currency: 'USD', revenue: 5_000, netRevenue: 4_800, units: 90, revenueShare: 0.3,

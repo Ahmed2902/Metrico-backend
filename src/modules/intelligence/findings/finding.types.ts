@@ -17,6 +17,8 @@ export interface EvidenceItem {
   state: ValueState;
   /** Plain-language source, for example "Meta (provider-reported)". */
   source: string;
+  /** One short sentence on what the number means and how it is worked out. Null when there is no standard wording. */
+  explanation: string | null;
 }
 
 export type FindingConfidence = 'HIGH' | 'MEDIUM' | 'LOW';
