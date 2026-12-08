@@ -13,6 +13,7 @@ import { ShopifyPrivacyService } from '../privacy/shopify-privacy.service.js';
 import type { ShopifyAuthService } from '../shared/shopify-auth.service.js';
 import type { ShopifyRequestContext, ShopifySyncContext } from '../shopify.types.js';
 import { normalizeShopDomain } from '../shopify.utils.js';
+import { auditService } from '../../audit/index.js';
 import type { ShopifyWebhookRepository } from './shopify-webhook.repository.js';
 import {
   shopifyBulkOperationWebhookSchema,
@@ -158,6 +159,14 @@ export class ShopifyWebhookService {
       }
       await this.repository.markProcessed(delivery.id);
       await invalidateStoreDecisionCaches(connection.store.id);
+      await auditService.recordQuietly({
+        storeId: connection.store.id,
+        action: 'connection.uninstalled',
+        summary: 'The Shopify app was uninstalled',
+        targetType: 'provider',
+        targetId: 'shopify',
+        idempotencyKey: `uninstalled:${delivery.id}`,
+      });
       return;
     }
 
