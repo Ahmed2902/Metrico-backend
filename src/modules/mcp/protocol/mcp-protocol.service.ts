@@ -1,6 +1,7 @@
 import { ZodError } from 'zod';
 import { AppError } from '../../../errors/app-error.js';
 import { logger } from '../../../lib/logger.js';
+import { isMoneyFinding, scrubMoney } from '../../stores/index.js';
 import {
   advisorReadService,
   type AdvisorReadService,
@@ -133,6 +134,22 @@ function completeResult(result: Record<string, unknown>, modern: boolean) {
   };
 }
 
+/** What the signed-in person's role allows. A Viewer sees nothing money-related, through an AI client as anywhere else. */
+export interface McpAccess {
+  canViewMoney: boolean;
+}
+const FULL_ACCESS: McpAccess = { canViewMoney: true };
+const MONEY_REFUSAL = 'Your role in this store cannot read money figures (revenue, profit, costs, fees, ad spend). Ask an owner or admin.';
+/** Tools whose whole answer is money. The other tools answer for a Viewer with every money field removed. */
+export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'metrico_get_money_summary',
+  'metrico_get_cost_breakdown',
+  'metrico_get_cost_coverage',
+  'metrico_get_ads',
+  'metrico_get_top_creatives',
+  'metrico_get_creative_analysis',
+]);
+
 const PUBLISHED_TOOLS = MCP_TOOLS.map((tool) => ({
   ...tool,
   securitySchemes: TOOL_SECURITY_SCHEMES,
@@ -238,7 +255,7 @@ export class McpProtocolService {
     private readonly prompts: McpPromptService = mcpPromptService,
   ) {}
 
-  async handle(storeId: string, request: McpRpcRequest, headers: McpHeaders) {
+  async handle(storeId: string, request: McpRpcRequest, headers: McpHeaders, access: McpAccess = FULL_ACCESS) {
     if (
       request.jsonrpc !== '2.0' ||
       typeof request.method !== 'string' ||
@@ -319,7 +336,7 @@ export class McpProtocolService {
 
     const requestId = request.id ?? null;
     try {
-      const result = await this.dispatch(storeId, request, modern);
+      const result = await this.dispatch(storeId, request, modern, access);
       return { status: 200, body: rpcResult(requestId, result) };
     } catch (error) {
       if (error instanceof ZodError) {
@@ -400,7 +417,7 @@ export class McpProtocolService {
     return null;
   }
 
-  private async dispatch(storeId: string, request: McpRpcRequest, modern: boolean) {
+  private async dispatch(storeId: string, request: McpRpcRequest, modern: boolean, access: McpAccess) {
     const params = asRecord(request.params);
     switch (request.method) {
       case 'server/discover':
@@ -440,8 +457,10 @@ export class McpProtocolService {
         if (!requested || (!TOOL_NAMES.has(name) && !CALLABLE_LEGACY.has(requested))) {
           throw new ProtocolRpcError(-32602, 'Unknown or missing Metrico MCP tool name');
         }
+        if (!access.canViewMoney && MONEY_ONLY_TOOLS.has(name)) return toolError(MONEY_REFUSAL, modern);
         const data = await this.tools.call(storeId, requested, params.arguments);
-        return toolPayload(data, modern, requested === name ? undefined : requested);
+        if (!access.canViewMoney && isMoneyFinding(data)) return toolError(MONEY_REFUSAL, modern);
+        return toolPayload(access.canViewMoney ? data : scrubMoney(data), modern, requested === name ? undefined : requested);
       }
       case 'resources/list':
         return completeResult(
@@ -480,7 +499,9 @@ export class McpProtocolService {
         if (!requestedUri || !RESOURCE_URIS.has(uri)) {
           throw new ProtocolRpcError(-32602, 'Unknown or missing Metrico resource URI');
         }
-        const data = await this.readResource(storeId, uri);
+        if (!access.canViewMoney && uri === 'metrico://store/snapshot') throw new ProtocolRpcError(-32602, MONEY_REFUSAL);
+        const raw = await this.readResource(storeId, uri);
+        const data = access.canViewMoney ? raw : scrubMoney(raw);
         return completeResult(
           {
             contents: [{ uri: requestedUri, mimeType: 'application/json', text: JSON.stringify(data) }],

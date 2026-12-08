@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { canViewMoney } from '../stores/index.js';
 import { statusChangeSchema } from '../intelligence/index.js';
 import { advisorFeedService, feedQuerySchema, findingParamsSchema } from './advisor-feed.service.js';
 
@@ -11,16 +12,16 @@ export const advisorFeedRouter = Router({ mergeParams: true });
 advisorFeedRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
 
 advisorFeedRouter.get('/', async (req, res) => {
-  res.json(await advisorFeedService.feed(req.context.storeId!, feedQuerySchema.parse(req.query)));
+  res.json(await advisorFeedService.feed(req.context.storeId!, feedQuerySchema.parse(req.query), canViewMoney(req.context.role)));
 });
 advisorFeedRouter.post('/courier-prompt/dismiss', requireCapability('editSettings'), async (req, res) => {
   res.json(await advisorFeedService.dismissCourierPrompt(req.context.storeId!, req.context.userId ?? null));
 });
 advisorFeedRouter.get('/:findingId', async (req, res) => {
   const { findingId } = findingParamsSchema.parse(req.params);
-  res.json(await advisorFeedService.detail(req.context.storeId!, findingId));
+  res.json(await advisorFeedService.detail(req.context.storeId!, findingId, canViewMoney(req.context.role)));
 });
 advisorFeedRouter.post('/:findingId/status', async (req, res) => {
   const { findingId } = findingParamsSchema.parse(req.params);
-  res.json(await advisorFeedService.changeStatus(req.context.storeId!, findingId, statusChangeSchema.parse(req.body), req.context.userId ?? null));
+  res.json(await advisorFeedService.changeStatus(req.context.storeId!, findingId, statusChangeSchema.parse(req.body), req.context.userId ?? null, canViewMoney(req.context.role)));
 });

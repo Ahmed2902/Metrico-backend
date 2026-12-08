@@ -1,0 +1,18 @@
+/// A sync alert email that has gone out (AHM-229). One row per store, provider, condition and day, written before the email is
+/// sent, so a repeated run on the same day cannot send the same condition twice.
+model SyncAlertNotice {
+  id        String   @id @default(uuid()) @db.Uuid
+  storeId   String   @db.Uuid
+  /// SHOPIFY, META, TIKTOK, GOOGLE_ADS or BOSTA.
+  provider  String
+  /// STALE, BUDGET_PAUSED, REAUTH_REQUIRED or IMPORT_FAILED.
+  condition String
+  /// The UTC day the notice counts for, `YYYY-MM-DD`.
+  day       String
+  createdAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, provider, condition, day])
+  @@index([day])
+}

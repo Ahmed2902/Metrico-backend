@@ -248,6 +248,7 @@ model Store {
   shopifyUsers                    ShopifyUserIdentity[]
   invitations                     StoreInvitation[]
   auditEntries                    AuditEntry[]
+  syncAlertNotices                SyncAlertNotice[]
   setupSkips                      SetupStepSkip[]
   shopifyConnection               ShopifyConnection?
   adConnections                   AdConnection[]

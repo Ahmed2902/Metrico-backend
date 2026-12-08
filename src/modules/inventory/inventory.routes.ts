@@ -38,7 +38,7 @@ inventoryRouter.get('/forecast', async (req, res) => {
 inventoryRouter.get('/forecast/:id', async (req, res) => {
   res.json(await forecastService.detail(req.context.storeId!, inventoryParamsSchema.parse(req.params).id));
 });
-inventoryRouter.get('/valuation', async (req, res) => {
+inventoryRouter.get('/valuation', requireCapability('viewMoney'), async (req, res) => {
   res.json(await valuationService.read(req.context.storeId!, req.query as never));
 });
 inventoryRouter.get('/planning', async (req, res) => {

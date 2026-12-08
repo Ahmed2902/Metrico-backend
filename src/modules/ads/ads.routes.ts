@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
 import { adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema } from './ads.service.js';
@@ -11,7 +11,7 @@ const idParams = z.object({ id: z.string().uuid() });
 
 // Mounted under /v1/stores/:storeId/ads. Read-only. The same reads back the MCP tool `metrico_get_ads`.
 export const adsRouter = Router({ mergeParams: true });
-adsRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
+adsRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription, demoDataMiddleware);
 
 adsRouter.get('/overview', async (req, res) => {
   res.json(await adsService.overview(req.context.storeId!, adsRangeSchema.parse(req.query)));
