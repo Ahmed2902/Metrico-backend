@@ -98,6 +98,8 @@ describeDatabase('shipment matching and linking (AHM-208)', () => {
       ['LINKED', 'MANUAL', actor, 'Customer called, same parcel'],
     ]);
     expect(rows[0]!.evidence).toMatchObject({ previousOrderId: o2.id });
+    // The actor in this test is not a real user, so there is no name rather than a made-up one.
+    expect(rows.map((r) => r.actorName)).toEqual([null, null, null]);
     // Reference "2" would auto-match #2, but a person unlinked it: automation must not undo that.
     expect(await shipmentLinkService.autoMatch(s.storeId, sh.id)).toBe('MANUAL_HISTORY');
     // Reversible: link again.
@@ -131,9 +133,27 @@ describeDatabase('shipment matching and linking (AHM-208)', () => {
     const s = await store();
     const sh = await shipment(s, '77');
     expect((await shipmentLinkService.unmatched(s.storeId, 50)).items[0]).toMatchObject({ id: sh.id, waitingBecause: 'NO_ORDER' });
+    // The count of everything waiting, not just this page.
+    expect(await shipmentLinkService.unmatched(s.storeId, 50)).toMatchObject({ total: 1 });
     await order(s.storeId, '#77');
     expect(await shipmentLinkService.matchPending(s.storeId)).toMatchObject({ linked: 1 });
     expect((await shipmentLinkService.unmatched(s.storeId, 50)).items).toHaveLength(0);
+    expect(await shipmentLinkService.unmatched(s.storeId, 50)).toMatchObject({ total: 0 });
+  });
+
+  it('names the person who linked a shipment when they are a real user', async () => {
+    const s = await store();
+    const o = await order(s.storeId, '#88');
+    const sh = await shipment(s, '88');
+    const user = await prisma.user.create({ data: { email: `link-${randomUUID()}@example.test`, name: 'Salma' } });
+    try {
+      await shipmentLinkService.link(s.storeId, sh.id, o.id, user.id, 'Same parcel as the order');
+      const [row] = await shipmentLinkService.history(s.storeId, sh.id);
+      expect(row).toMatchObject({ actorUserId: user.id, actorName: 'Salma' });
+    } finally {
+      await prisma.courierShipmentOrderLink.deleteMany({ where: { actorUserId: user.id } }).catch(() => undefined);
+      await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+    }
   });
 
   it("returns an order's shipments with its delivery outcome", async () => {

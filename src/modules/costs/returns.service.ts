@@ -305,6 +305,8 @@ export class ReturnsService {
       netCogs: p.cogsUnknownLines === 0 ? p.cogsNet : null,
       netCogsKnownSubtotal: p.cogsNet,
       cogsStatus: p.cogsUnknownLines === 0 ? ('KNOWN' as const) : ('INCOMPLETE' as const),
+      // The order currency when every line was in one currency; null when mixed (then the amounts above are not added).
+      currency: p.currencies.size === 1 ? ([...p.currencies][0] ?? null) : null,
       mixedCurrencies: p.currencies.size > 1,
     }));
     rows.sort((a, b) => b.netRevenueKnownSubtotal - a.netRevenueKnownSubtotal);
@@ -319,6 +321,7 @@ export class ReturnsService {
         pendingTotal: loss.currencies.size > 1 ? null : loss.pending,
         ordersIncomplete: loss.incomplete,
         ordersNotInspected: loss.unknown,
+        currency: loss.currencies.size === 1 ? ([...loss.currencies][0] ?? null) : null,
         converted: false as const,
       },
       unallocatedRefunds,

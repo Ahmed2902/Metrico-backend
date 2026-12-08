@@ -128,6 +128,17 @@ describeDatabase('Inventory valuation with a real database (AHM-200)', () => {
     expect(byCollection[0]!.coverage.unitCoverage).toBeCloseTo(110 / 115, 4);
   });
 
+  it('can list only one product\u2019s variants, while the totals stay store-wide', async () => {
+    const s = await setup();
+    const all = await valuation().read(s.storeId, { limit: '100' });
+    const only = await valuation().read(s.storeId, { limit: '100', productId: s.e.product.id });
+    const items = only.items as Array<{ product: { id: string } }>;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => i.product.id === s.e.product.id)).toBe(true);
+    expect(items.length).toBeLessThan(all.items.length);
+    expect(only.totals).toEqual(all.totals);
+  });
+
   it('follows the store’s slow-moving setting and a per-request one, and can show only slow stock', async () => {
     const s = await setup();
     // A has 10 days of cover. At 5 days it becomes slow-moving too.

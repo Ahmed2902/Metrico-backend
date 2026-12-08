@@ -47,6 +47,8 @@ describeDatabase('Business Brain with a real database (AHM-174)', () => {
     expect(history.versions.map((v) => v.version)).toEqual([2, 1]);
     expect(history.versions[0]).toMatchObject({ changedByUserId: userId, previousValue: expect.objectContaining({ targetMarginPercent: 30 }), value: expect.objectContaining({ targetMarginPercent: 35 }) });
     expect(history.versions[1]!.previousValue).toBeNull();
+    // The name of who changed it comes with the row (the test user is called Mona).
+    expect(history.versions.map((v) => v.changedByName)).toEqual(['Mona', 'Mona']);
   });
 
   it('refuses a stale edit with a conflict, and cross-store reads see nothing', async () => {

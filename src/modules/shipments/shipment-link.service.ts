@@ -96,7 +96,7 @@ export class ShipmentLinkService {
   }
 
   async unmatched(storeId: string, limit: number, cursor?: string) {
-    const page = await this.repository.listUnmatched(storeId, limit, cursor);
+    const [page, total] = await Promise.all([this.repository.listUnmatched(storeId, limit, cursor), this.repository.countUnmatched(storeId)]);
     const items = await Promise.all(
       page.rows.map(async (row) => ({
         id: row.id,
@@ -110,7 +110,7 @@ export class ShipmentLinkService {
         waitingBecause: await this.explain(storeId, row.id),
       })),
     );
-    return { items, nextCursor: page.nextCursor };
+    return { items, nextCursor: page.nextCursor, total };
   }
 
   /** The order's delivery outcome and its shipments (SHP-06/07). */

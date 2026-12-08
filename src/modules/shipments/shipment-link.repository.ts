@@ -74,6 +74,11 @@ export class ShipmentLinkRepository {
     return { rows: rows.slice(0, limit), nextCursor: rows.length > limit ? rows[limit]!.id : null };
   }
 
+  /** How many shipments are waiting for an order (the same filter as the list). */
+  countUnmatched(storeId: string) {
+    return prisma.courierShipment.count({ where: { storeId, linkedOrderId: null, successorShipmentId: null } });
+  }
+
   /** Every shipment linked to the order, newest first, with the fields the outcome needs. */
   shipmentsForOrder(storeId: string, orderId: string) {
     return prisma.courierShipment.findMany({
@@ -83,12 +88,18 @@ export class ShipmentLinkRepository {
     });
   }
 
-  history(storeId: string, shipmentId: string) {
-    return prisma.courierShipmentOrderLink.findMany({
+  async history(storeId: string, shipmentId: string) {
+    const rows = await prisma.courierShipmentOrderLink.findMany({
       where: { storeId, shipmentId },
       orderBy: { createdAt: 'desc' },
       select: { id: true, orderId: true, action: true, method: true, actorUserId: true, reason: true, evidence: true, createdAt: true },
     });
+    // Names are already visible to every member through the team list. Null for automatic links and unknown users.
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ids = [...new Set(rows.flatMap((r) => (r.actorUserId && uuid.test(r.actorUserId) ? [r.actorUserId] : [])))];
+    const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+    const names = new Map(users.map((u) => [u.id, u.name?.trim() || null]));
+    return rows.map((r) => ({ ...r, actorName: r.actorUserId ? (names.get(r.actorUserId) ?? null) : null }));
   }
 
   /**
