@@ -18,17 +18,32 @@ export interface HistoricalDateWindow {
   instantTo: Date;
 }
 
+/**
+ * Building an Intl.DateTimeFormat is slow (about 50 microseconds) and this runs once per order on every money, customer
+ * and analytics read, so one formatter is kept per time zone. A 24,000-order read spent 1.4 seconds here (AHM-229).
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  let formatter = formatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    formatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function partsAt(date: Date, timeZone: string): DateParts {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+  const formatter = formatterFor(timeZone);
   const values = new Map(
     formatter
       .formatToParts(date)

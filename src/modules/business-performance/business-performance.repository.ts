@@ -1,5 +1,10 @@
 import { prisma } from '../../lib/prisma.js';
 
+/** Orders per query. Large enough to keep the round trips few, small enough that the id lists Prisma builds stay short. */
+const ORDER_PAGE = 2_000;
+
+type OrderPageRow = Awaited<ReturnType<BusinessPerformanceRepository['ordersPage']>>[number];
+
 export class BusinessPerformanceRepository {
   storeSettings(storeId: string) {
     return prisma.store.findUnique({
@@ -16,11 +21,30 @@ export class BusinessPerformanceRepository {
     });
   }
 
-  /** Orders created in the instant window, with the refund total Shopify has reported. */
+  /**
+   * Orders created in the instant window, with the refund total Shopify has reported. Read in pages: one query for a
+   * whole year made Prisma send every order id back for the refunds and shipments, and it failed outright (stack
+   * overflow) on a store with about 100,000 orders in the window (AHM-229 load test).
+   */
   async orders(storeId: string, from: Date, to: Date) {
+    const rows: OrderPageRow[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page: OrderPageRow[] = await this.ordersPage(storeId, from, to, cursor);
+      rows.push(...page);
+      if (page.length < ORDER_PAGE) break;
+      cursor = page[page.length - 1]!.id;
+    }
+    return rows.map(({ id: _id, ...row }) => row);
+  }
+
+  private async ordersPage(storeId: string, from: Date, to: Date, cursor: string | undefined) {
     const rows = await prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to } },
+      take: ORDER_PAGE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: {
+        id: true,
         shopifyOrderId: true,
         shopifyCreatedAt: true,
         cancelledAt: true,
@@ -41,9 +65,10 @@ export class BusinessPerformanceRepository {
           },
         },
       },
-      orderBy: { shopifyCreatedAt: 'asc' },
+      orderBy: [{ shopifyCreatedAt: 'asc' }, { id: 'asc' }],
     });
     return rows.map((row) => ({
+      id: row.id,
       shopifyOrderId: row.shopifyOrderId,
       shopifyCreatedAt: row.shopifyCreatedAt,
       cancelledAt: row.cancelledAt,
