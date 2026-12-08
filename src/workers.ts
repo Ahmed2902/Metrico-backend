@@ -26,6 +26,7 @@ import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
 import { bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
 import { reportScheduleService } from './modules/report-schedules/index.js';
+import { syncAlertsService } from './modules/sync-alerts/index.js';
 import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
 
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
@@ -110,6 +111,8 @@ const workers = new WorkSignals(
       await pixelJourneyService.repairDirtySessions(500);
       await pixelJourneyService.cleanupExpiredSessions();
       await reportDeliveryAlerts();
+      // Emails Owners and Admins about connections that are stale, paused, need reconnecting or failed to import (once a day each).
+      await syncAlertsService.processDaily();
       logger.debug('Completed daily retention maintenance');
     },
   },

@@ -72,6 +72,8 @@ const envSchema = z.object({
     .default('v25'),
   RESEND_API_KEY: z.string().min(1).optional(),
   RESEND_FROM: z.string().min(3).optional(),
+  /** The operator who also gets every sync alert, with the store named. Leave unset for merchants only. */
+  OPERATOR_ALERT_EMAIL: z.string().email().optional(),
   EMAIL_VERIFICATION_URL: z.string().url().optional(),
   PASSWORD_RESET_URL: z.string().url().optional(),
   SHOPIFY_CLIENT_ID: z.string().min(1),
