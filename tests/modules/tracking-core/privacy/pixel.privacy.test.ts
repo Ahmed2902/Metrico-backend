@@ -40,6 +40,33 @@ describe('Metrico Pixel privacy helpers', () => {
     });
   });
 
+  it.each([
+    ['an overlong value (not truncated)', 'A'.repeat(513)],
+    ['the literal null', 'null'],
+    ['the literal undefined', 'UNDEFINED'],
+    ['an underscore macro', '__CLICKID__'],
+    ['a brace macro', '{{fbclid}}'],
+    ['a value with a space', 'abc def'],
+  ])('omits a click ID that is %s and keeps the rest of the URL attribution', (_name, value) => {
+    for (const key of ['fbclid', 'gclid', 'gbraid', 'wbraid', 'ttclid']) {
+      const url = `https://store.example/?utm_source=meta&${key}=${encodeURIComponent(value)}`;
+      expect(extractStorefrontAttribution(url)).toEqual({ utmSource: 'meta' });
+    }
+  });
+
+  it('keeps a valid click ID exactly as received, including case and 512 characters', () => {
+    const longest = 'aB1._~-'.repeat(73).slice(0, 512);
+    expect(
+      extractStorefrontAttribution(`https://store.example/?fbclid=AbC123_xYz-Q&gclid=${longest}`),
+    ).toEqual({ metaClickId: 'AbC123_xYz-Q', googleClickId: longest });
+  });
+
+  it('uses the first value when a click ID parameter is repeated', () => {
+    expect(extractStorefrontAttribution('https://store.example/?fbclid=first&fbclid=second')).toEqual({
+      metaClickId: 'first',
+    });
+  });
+
   it('assigns a bounded retention expiry', () => {
     const receivedAt = new Date('2026-09-04T12:00:00.000Z');
     expect(calculatePixelRetentionExpiresAt(receivedAt).toISOString()).toBe(

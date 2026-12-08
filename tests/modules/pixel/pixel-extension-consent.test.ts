@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
+import { extractStorefrontAttribution } from '../../../src/modules/tracking-core/privacy/pixel.privacy.js';
 
 async function pixel(
   privacy: Record<string, boolean>,
@@ -174,6 +175,23 @@ describe('consent-gated analytics and first-party attribution pixel', () => {
     });
     expect(event.pageUrl).toBe('https://store.test/products/a');
   });
+  it.each([
+    'https://store.test/?fbclid=AbC123_xYz-Q&gclid=' + 'A'.repeat(513),
+    'https://store.test/?fbclid=null&gclid=undefined&ttclid=__CLICKID__',
+    'https://store.test/?fbclid={{fbclid}}&gbraid=0AAAAAB&wbraid=CjkKCQ&utm_source=meta',
+    'https://store.test/?ttclid=E.C.P.abcDEF&fbclid=first&fbclid=second',
+  ])('treats click IDs exactly like the server for %s', async (href) => {
+    const extension = await pixel({
+      analyticsProcessingAllowed: true,
+      marketingAllowed: true,
+      saleOfDataAllowed: true,
+    });
+    await extension.event({ context: { document: { location: { href } } } });
+    await extension.flush();
+    const event = JSON.parse(extension.eventRequests()[0]![1].body).events[0];
+    expect(event.attribution ?? {}).toEqual(extractStorefrontAttribution(href));
+  });
+
   it('strips queued matching after marketing consent is withdrawn', async () => {
     const extension = await pixel({
       analyticsProcessingAllowed: true,
