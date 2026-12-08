@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { DELIVERY_PROVIDERS, IDENTIFIER_KINDS, LATE_AFTER_HOURS, type DeliveryRow, type DeliveryProvider, type DestinationRow, type IdentifierKind, type OrderGapRow } from './delivery-health.model.js';
+import { DELIVERY_PROVIDERS, IDENTIFIER_KINDS, LATE_AFTER_HOURS, type DeliveryRow, type DeliveryProvider, type DestinationRow, type IdentifierKind, type OrderGapDailyRow, type OrderGapRow } from './delivery-health.model.js';
 
 const num = (v: bigint | number | null | undefined) => Number(v ?? 0);
 const PROVIDER_VALUES = Prisma.sql`(VALUES ('META'), ('TIKTOK'), ('GOOGLE_ADS'))`;
@@ -77,6 +77,35 @@ export class DeliveryHealthRepository {
         COUNT(*) FILTER (WHERE NOT queued) AS "notQueued"
       FROM states GROUP BY provider`);
     return rows.map((r) => ({ provider: r.provider, orders: num(r.orders), accepted: num(r.accepted), waiting: num(r.waiting), failed: num(r.failed), excluded: num(r.excluded), notQueued: num(r.notQueued) }));
+  }
+
+  /**
+   * The same purchase gap, split by store-local order day. It reads Shopify orders, so it has a row for every day the store
+   * had orders whether or not a platform ever received a purchase: the daily graph must not depend on delivery records.
+   */
+  async orderGapDaily(storeId: string, from: Date, to: Date, timeZone: string): Promise<OrderGapDailyRow[]> {
+    const rows = await prisma.$queryRaw<Array<{ day: string; provider: DeliveryProvider; orders: bigint; accepted: bigint; waiting: bigint; failed: bigint }>>(Prisma.sql`
+      WITH orders AS (
+        SELECT o.id, to_char((COALESCE(o."processedAt", o."shopifyCreatedAt") AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD') AS day
+        FROM "Order" o JOIN "ShopifyConnection" c ON c."storeId" = o."storeId" AND c.status = 'ACTIVE'
+        WHERE o."storeId" = ${storeId}::uuid AND NOT o."isTest" AND o."cancelledAt" IS NULL
+          AND COALESCE(o."processedAt", o."shopifyCreatedAt") BETWEEN GREATEST(${from}, c."installedAt") AND ${to}
+      ), states AS (
+        SELECT p.column1 AS provider, o.id, o.day,
+          COALESCE(BOOL_OR(d.status = 'DELIVERED'), FALSE) AS accepted,
+          COALESCE(BOOL_OR(d.status IN ('PENDING', 'PROCESSING', 'RETRY')), FALSE) AS waiting,
+          COALESCE(BOOL_OR(d.status = 'DEAD'), FALSE) AS dead
+        FROM orders o CROSS JOIN ${PROVIDER_VALUES} p
+        LEFT JOIN "ConversionDelivery" d ON d."sourceOrderId" = o.id AND d."storeId" = ${storeId}::uuid
+          AND d.provider::text = p.column1 AND NOT d."isTestDelivery" AND d."eventName" = 'PURCHASE'
+        GROUP BY p.column1, o.id, o.day
+      ) SELECT day, provider,
+        COUNT(*) AS orders,
+        COUNT(*) FILTER (WHERE accepted) AS accepted,
+        COUNT(*) FILTER (WHERE NOT accepted AND waiting) AS waiting,
+        COUNT(*) FILTER (WHERE NOT accepted AND NOT waiting AND dead) AS failed
+      FROM states GROUP BY day, provider ORDER BY day`);
+    return rows.map((r) => ({ day: r.day, provider: r.provider, orders: num(r.orders), accepted: num(r.accepted), waiting: num(r.waiting), failed: num(r.failed) }));
   }
 
   /** Active destinations per platform and the mode they run in. */

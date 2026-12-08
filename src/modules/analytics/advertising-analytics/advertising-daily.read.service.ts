@@ -15,6 +15,7 @@ function numeric(value: unknown): number {
 }
 
 type DailyPoint = {
+  provider?: UnifiedAdvertisingProvider;
   date: string;
   currency: string;
   spend: number;
@@ -41,6 +42,7 @@ export class AdvertisingDailyReadService {
       currency: query.currency,
     });
     const grouped = new Map<string, DailyPoint>();
+    const split = query.breakdown === 'provider';
 
     const providers: UnifiedAdvertisingProvider[] = ['META', 'TIKTOK', 'GOOGLE_ADS'];
     for (const provider of providers) {
@@ -67,8 +69,9 @@ export class AdvertisingDailyReadService {
           query.currency ??
           (accountCurrencies.length === 1 ? accountCurrencies[0]! : 'UNKNOWN');
         const date = row.date.toISOString().slice(0, 10);
-        const key = `${date}:${currency}`;
+        const key = split ? `${provider}:${date}:${currency}` : `${date}:${currency}`;
         const point = grouped.get(key) ?? {
+          ...(split ? { provider } : {}),
           date,
           currency,
           spend: 0,
@@ -111,7 +114,9 @@ export class AdvertisingDailyReadService {
       })),
       points: [...grouped.values()].sort(
         (left, right) =>
-          left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency),
+          left.date.localeCompare(right.date) ||
+          (left.provider ?? '').localeCompare(right.provider ?? '') ||
+          left.currency.localeCompare(right.currency),
       ),
       methodology: 'CANONICAL_PROVIDER_DAILY_FACTS_NO_CURRENCY_CONVERSION',
     };

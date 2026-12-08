@@ -54,6 +54,15 @@ export interface OrderGapRow {
   notQueued: number;
 }
 
+export interface OrderGapDailyRow {
+  day: string;
+  provider: DeliveryProvider;
+  orders: number;
+  accepted: number;
+  waiting: number;
+  failed: number;
+}
+
 export interface DestinationRow {
   provider: DeliveryProvider;
   active: number;
@@ -179,11 +188,13 @@ export interface ProviderDeliveryHealth {
   match: MatchSummary;
   events: Array<{ eventName: string; supported: boolean } & DeliveryCell>;
   series: Array<{ date: string; eventName: string } & DeliveryCell>;
+  /** One point for every day of the period, from Shopify orders: how many purchases the store had and how many this platform accepted. */
+  purchaseSeries: Array<{ date: string; shopifyOrders: number; accepted: number; waiting: number; failed: number }>;
   alerts: string[];
 }
 
 /** Builds one provider's health from its delivery rows, its order gap row and its destination row. */
-export function providerHealth(provider: DeliveryProvider, rows: DeliveryRow[], gap: OrderGapRow | undefined, destination: DestinationRow | undefined, days: string[]): ProviderDeliveryHealth {
+export function providerHealth(provider: DeliveryProvider, rows: DeliveryRow[], gap: OrderGapRow | undefined, destination: DestinationRow | undefined, days: string[], dailyGap: OrderGapDailyRow[] = []): ProviderDeliveryHealth {
   const mine = rows.filter((r) => r.provider === provider);
   const purchaseRows = mine.filter((r) => r.eventName === PURCHASE_EVENT);
   const purchases = finish(purchaseRows.reduce((cell, row) => (addRow(cell, row), cell), emptyCell()));
@@ -205,6 +216,11 @@ export function providerHealth(provider: DeliveryProvider, rows: DeliveryRow[], 
     }
   }
 
+  const purchaseSeries = days.map((date) => {
+    const row = dailyGap.find((r) => r.provider === provider && r.day === date);
+    return { date, shopifyOrders: row?.orders ?? 0, accepted: row?.accepted ?? 0, waiting: row?.waiting ?? 0, failed: row?.failed ?? 0 };
+  });
+
   const state: ProviderState = !destination || destination.active === 0 ? 'NO_DESTINATION' : destination.mode === 'SHADOW' ? 'SHADOW' : destination.mode === 'PAUSED' ? 'PAUSED' : 'LIVE';
   const purchaseGap = gapOf(gap);
   const alerts: string[] = [];
@@ -214,7 +230,7 @@ export function providerHealth(provider: DeliveryProvider, rows: DeliveryRow[], 
     if (purchases.failedByReason.CONNECTION_REAUTH_REQUIRED) alerts.push('CREDENTIAL_RECONNECT_REQUIRED');
     if (purchaseGap.shopifyOrders >= 5 && purchases.accepted === 0) alerts.push('NO_PURCHASES_RECEIVED');
   }
-  return { provider, state, activeDestinations: destination?.active ?? 0, capabilities, purchases, purchaseGap, match: matchOf(mine.filter((r) => r.eventName === PURCHASE_EVENT)), events, series, alerts };
+  return { provider, state, activeDestinations: destination?.active ?? 0, capabilities, purchases, purchaseGap, match: matchOf(mine.filter((r) => r.eventName === PURCHASE_EVENT)), events, series, purchaseSeries, alerts };
 }
 
 export const DELIVERY_HEALTH_CONTRACT_VERSION = '1';

@@ -10,4 +10,6 @@ export const adsFindingRules: FindingRuleDescriptor[] = [
   { ruleId: 'unified_campaign_*', area: 'ADS', domain: 'advertising', description: 'Provider-neutral campaign signals from the unified advertising read.', nextCheck: 'Check the campaign again after the next daily sync.' },
   { ruleId: 'unified_group_*', area: 'ADS', domain: 'advertising', description: 'Provider-neutral ad set and ad group signals from the unified advertising read.', nextCheck: 'Check the ad group again after the next daily sync.' },
   { ruleId: 'unified_ad_*', area: 'ADS', domain: 'advertising', description: 'Provider-neutral ad signals from the unified advertising read.', nextCheck: 'Check the ad again after the next daily sync.' },
+  { ruleId: 'ads_roas_sustained_decline', area: 'ADS', domain: 'advertising', description: 'An ad channel reported a lower return on ad spend in each of the last four weeks.', nextCheck: 'Look at which campaigns and creatives lost efficiency, then review again after the next daily sync.' },
+  { ruleId: 'ads_cost_per_purchase_sustained_rise', area: 'ADS', domain: 'advertising', description: 'An ad channel reported a higher cost per purchase in each of the last four weeks.', nextCheck: 'Check audience saturation, creative age and recent budget changes, then review again after the next daily sync.' },
 ];

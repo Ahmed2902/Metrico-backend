@@ -80,6 +80,10 @@ describeDatabase('Event delivery health with a real database (AHM-235)', () => {
     const g = meta.purchaseGap;
     expect(g.accepted + g.waiting + g.failed + g.excluded + g.notQueued).toBe(g.shopifyOrders);
     expect(await prisma.order.count({ where: { storeId: s.storeId, isTest: false, cancelledAt: null, shopifyCreatedAt: { gte: at('2026-03-04T00:00:00.000Z') } } })).toBe(g.shopifyOrders);
+    // The daily series comes from Shopify orders, so it adds up to the gap and covers every day of the period.
+    expect(meta.purchaseSeries).toHaveLength(7);
+    expect(meta.purchaseSeries.reduce((n, p) => n + p.shopifyOrders, 0)).toBe(10);
+    expect(meta.purchaseSeries.reduce((n, p) => n + p.accepted, 0)).toBe(4);
     // The other platforms have no destination and no deliveries: Unknown signals, not a failure.
     expect(res.providers.filter((p) => p.provider !== 'META').every((p) => p.state === 'NO_DESTINATION' && p.purchases.accepted === 0)).toBe(true);
   });

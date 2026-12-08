@@ -147,3 +147,43 @@ describe('money finding source', () => {
     await expect(service.build(storeId)).rejects.toThrow('statement unreadable');
   });
 });
+
+describe('Money history findings (sustained weekly trends)', () => {
+  const weekStatement = (cogs: number, adSpend: number) =>
+    buildMoneyStatement({
+      from: '2026-03-02',
+      to: '2026-03-02',
+      groupBy: 'month',
+      orders: many(20, { cogsUnit: knownValue(cogs) }),
+      days: [day('2026-03-02', { adSpend: [{ provider: 'META', amount: adSpend, unavailable: 0 }] })],
+      noAdChannels: false,
+      connectedChannels: ['META'],
+    }).total;
+  const weeks = (cogsList: number[], adList: number[]) =>
+    cogsList.map((cogs, i) => ({ from: `2026-03-${String(2 + i * 7).padStart(2, '0')}`, to: `2026-03-${String(8 + i * 7).padStart(2, '0')}`, statement: weekStatement(cogs, adList[i]!) }));
+  const withHistory = (history: ReturnType<typeof weeks>) => input({ history });
+
+  it('flags margin, ad share and product cost that worsen every week, with the weekly numbers as evidence', () => {
+    const drafts = moneyFindingDrafts(withHistory(weeks([300, 350, 400, 450], [1000, 2000, 3000, 4000])));
+    expect(drafts.map((d) => d.ruleId)).toEqual(
+      expect.arrayContaining(['money_margin_sustained_decline', 'money_ad_cost_share_rising', 'money_product_cost_share_rising']),
+    );
+    const ad = drafts.find((d) => d.ruleId === 'money_ad_cost_share_rising')!;
+    expect(ad.evidence).toMatchObject({ weeksCompared: 4, movement: { worseWeeks: 3 } });
+    expect(Object.keys(ad.evidence.weeks as object)).toHaveLength(4);
+    expect(ad.observationStart.toISOString().slice(0, 10)).toBe('2026-03-02');
+  });
+
+  it('stays silent when the weeks bounce, improve, or there is too little history', () => {
+    expect(ids(withHistory(weeks([300, 450, 350, 400], [1000, 3000, 2000, 2500])))).toEqual([]);
+    expect(ids(withHistory(weeks([450, 400, 350, 300], [4000, 3000, 2000, 1000])))).toEqual([]);
+    expect(ids(withHistory(weeks([300, 350, 400], [1000, 2000, 3000])))).toEqual([]);
+    expect(ids(input())).toEqual([]);
+  });
+
+  it('does not call a trend when a week is not fully known', () => {
+    const unknown = weeks([300, 350, 400, 450], [1000, 2000, 3000, 4000]);
+    unknown[2] = { ...unknown[2]!, statement: buildMoneyStatement({ from: '2026-03-16', to: '2026-03-16', groupBy: 'month', orders: many(20, { cogsUnit: unknownValue() }), days: [day('2026-03-16')], noAdChannels: true }).total };
+    expect(ids(withHistory(unknown))).not.toContain('money_product_cost_share_rising');
+  });
+});

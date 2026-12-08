@@ -28,6 +28,8 @@ export interface MoneyFindingInput {
   total: Statement;
   /** The previous period of the same length. Null when it was not read. */
   comparison: { range: { from: string; to: string }; total: Statement } | null;
+  /** Full weeks before the end of the period, oldest first, for the history rules. Empty when they were not read. */
+  history?: Array<{ from: string; to: string; statement: Statement }>;
   courierMode: MoneyCourierMode;
   /** Orders counted in the period (excluded orders are not in it). */
   orders: number;
@@ -200,6 +202,122 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
         }
       }
     }
+  }
+  drafts.push(...moneyTrendDrafts({ input, base, limitations, revBase }));
+  return drafts;
+}
+
+/** Weeks of history needed before a trend counts (three steps in the same direction). */
+export const TREND_MIN_WEEKS = 4;
+const TREND_MIN_WEEK_ORDERS = 5;
+const TREND_MIN_MOVE = 0.03;
+
+type TrendRule = {
+  ruleId: string;
+  title: string;
+  /** Worse means the ratio goes up (a cost share) or down (margin). */
+  worse: 'UP' | 'DOWN';
+  /** The ratio for one week, or null when any part of it is not fully known. */
+  ratio: (s: Statement) => number | null;
+  label: string;
+  leaf: string;
+  action: string;
+};
+
+const share = (part: (s: Statement) => Line) => (s: Statement) => {
+  const cost = known(part(s));
+  const revenue = known(s.revenue.netRevenue);
+  return cost === null || revenue === null || revenue <= 0 ? null : cost / revenue;
+};
+
+const TREND_RULES: TrendRule[] = [
+  {
+    ruleId: 'money_margin_sustained_decline',
+    title: 'Net margin has fallen week after week',
+    worse: 'DOWN',
+    ratio: (s) => {
+      const profit = known(s.netProfit);
+      const base = revenueBase(s);
+      return profit === null || base === null || base <= 0 ? null : profit / base;
+    },
+    label: 'Net margin',
+    leaf: 'marginRatio',
+    action: 'Open the Money screen and compare the cost lines week by week to find the one that moved.',
+  },
+  {
+    ruleId: 'money_ad_cost_share_rising',
+    title: 'Ads take a bigger share of revenue every week',
+    worse: 'UP',
+    ratio: share((s) => s.adSpend),
+    label: 'Ad spend as a share of net revenue',
+    leaf: 'adSpendShare',
+    action: 'Check which campaigns grew their spend without growing sales, then decide where to cut.',
+  },
+  {
+    ruleId: 'money_product_cost_share_rising',
+    title: 'Product cost is eating more of each sale every week',
+    worse: 'UP',
+    ratio: share((s) => s.costs.cogs),
+    label: 'Product cost as a share of net revenue',
+    leaf: 'productCostShare',
+    action: 'Check for supplier price rises, new discounts, or a shift to lower-margin products.',
+  },
+];
+
+function moneyTrendDrafts(args: {
+  input: MoneyFindingInput;
+  base: Pick<RecommendationDraft, 'ruleVersion' | 'category' | 'entityType' | 'entityId' | 'attributionPrecision'>;
+  limitations: RecommendationLimitation[];
+  revBase: number | null;
+}): RecommendationDraft[] {
+  // Only a run of consecutive full weeks counts; a quiet week in the middle breaks the history.
+  const recent = (args.input.history ?? []).slice(-TREND_MIN_WEEKS);
+  if (recent.length < TREND_MIN_WEEKS || recent.some((w) => w.statement.orders < TREND_MIN_WEEK_ORDERS)) return [];
+  const drafts: RecommendationDraft[] = [];
+  for (const rule of TREND_RULES) {
+    const values = recent.map((w) => rule.ratio(w.statement));
+    if (values.some((v) => v === null)) continue;
+    const series = values as number[];
+    let steps = 0;
+    for (let i = 1; i < series.length; i++) {
+      const delta = series[i]! - series[i - 1]!;
+      if (rule.worse === 'UP' ? delta > 0 : delta < 0) steps++;
+    }
+    const total = rule.worse === 'UP' ? series[series.length - 1]! - series[0]! : series[0]! - series[series.length - 1]!;
+    if (steps < TREND_MIN_WEEKS - 1 || total < TREND_MIN_MOVE) continue;
+    const first = recent[0]!;
+    const last = recent[recent.length - 1]!;
+    const weeksEvidence: Record<string, Record<string, number>> = {};
+    recent.forEach((w, i) => {
+      weeksEvidence[`ending_${w.to.replace(/-/g, '_')}`] = { [rule.leaf]: round(series[i]!, 4), orders: w.statement.orders };
+    });
+    drafts.push({
+      ...args.base,
+      ruleId: rule.ruleId,
+      externalEntityId: null,
+      observationStart: day(first.from),
+      observationEnd: day(last.to, true),
+      comparisonStart: null,
+      comparisonEnd: null,
+      severity: total >= 0.1 ? 'HIGH' : 'MEDIUM',
+      title: rule.title,
+      summary: `${rule.label} went from ${Math.round(series[0]! * 1000) / 10}% to ${Math.round(series[series.length - 1]! * 1000) / 10}% over ${recent.length} weeks, worse every week.`,
+      suggestedAction: rule.action,
+      impactScore: clamp01(total / 0.15),
+      confidenceScore: 0.8,
+      urgencyScore: total >= 0.1 ? 0.7 : 0.5,
+      evidenceQuality: 'HIGH',
+      limitations: args.limitations,
+      evidence: {
+        currency: args.input.currency,
+        source: 'MONEY_STATEMENT',
+        weeksCompared: recent.length,
+        firstWeek: round(series[0]!, 4),
+        latestWeek: round(series[series.length - 1]!, 4),
+        movement: { totalPoints: round(total, 4), worseWeeks: steps },
+        weeks: weeksEvidence,
+      },
+    });
   }
   return drafts;
 }

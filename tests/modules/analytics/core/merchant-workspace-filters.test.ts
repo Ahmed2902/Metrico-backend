@@ -115,11 +115,38 @@ describe('merchant workspace scoped reads', () => {
       from: '2026-10-01',
       to: '2026-10-24',
       adId,
+      breakdown: 'none',
     });
     expect(mocks.daily.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ accountId: { in: [accountId] }, adId, level: 'AD' }),
       }),
     );
+  });
+  it('filters daily performance by creative and can split the series per channel', async () => {
+    const creativeId = '33333333-3333-4333-8333-333333333333';
+    mocks.daily.groupBy.mockResolvedValueOnce([
+      {
+        date: new Date('2026-10-02T00:00:00.000Z'),
+        currency: 'USD',
+        _sum: { spend: 10, conversionValue: 30, conversions: 2, impressions: 100, clicks: 5 },
+        _count: { _all: 1, conversionValue: 1, conversions: 1 },
+      },
+    ]);
+    const result = await new AdvertisingDailyReadService().read(storeId, {
+      provider: 'TIKTOK',
+      days: 30,
+      from: '2026-10-01',
+      to: '2026-10-24',
+      creativeId,
+      breakdown: 'provider',
+    });
+    expect(mocks.daily.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ creativeIdSnapshot: creativeId, level: 'AD' }),
+      }),
+    );
+    expect(result.points[0]).toMatchObject({ provider: 'TIKTOK', spend: 10, purchaseValue: 30 });
+    expect(unifiedAdvertisingDailyQuerySchema.parse({}).breakdown).toBe('none');
   });
 });
