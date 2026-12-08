@@ -111,7 +111,7 @@ export class AdsService {
     }
     // An ad channel the plan will not let us read leaves spend Unknown on every day, not zero (same rule as Money).
     if (spendRead.blocked) for (const d of days) d.adSpend = AD_PROVIDERS.map((provider) => ({ provider, amount: 0, unavailable: 1 }));
-    const statement = buildMoneyStatement({ from, to, groupBy: 'month', orders: [], days, noAdChannels: spendRead.connectedProviders.length === 0 }).total;
+    const statement = buildMoneyStatement({ from, to, groupBy: 'month', orders: [], days, noAdChannels: spendRead.connectedProviders.length === 0, connectedChannels: spendRead.blocked ? null : spendRead.connectedProviders }).total;
 
     let evidence: Awaited<ReturnType<UnifiedAdvertisingService['read']>> | null = null;
     if (!spendRead.blocked) {

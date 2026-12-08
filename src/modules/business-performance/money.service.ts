@@ -152,7 +152,7 @@ export class MoneyService {
 
     const current = await this.gather(storeId, from, to, store.currencyCode);
     const noAdChannels = current.ads.connectedProviders.length === 0 && !current.ads.blocked;
-    const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels });
+    const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels: current.ads.blocked ? null : current.ads.connectedProviders });
     total.costs.returnLoss.pendingAmount = current.pendingReturnLoss;
 
     let comparison: { range: { from: string; to: string }; total: Statement; changes: Record<string, { absolute: number; percent: number | null } | null> } | null = null;

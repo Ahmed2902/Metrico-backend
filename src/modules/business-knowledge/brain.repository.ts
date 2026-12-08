@@ -80,13 +80,29 @@ export class BrainRepository {
 
   async history(storeId: string, section: BrainSection, limit: number) {
     const rows = await prisma.businessBrainHistory.findMany({ where: { storeId, section }, orderBy: { version: 'desc' }, take: limit });
-    return rows.map((r) => ({ version: r.version, value: r.value, previousValue: r.previousValue, changedByUserId: r.changedByUserId, changedAt: r.changedAt }));
+    // Names are already visible to every member through the team list, so they are shown here too. Null when unknown.
+    const names = await this.userNames(rows.flatMap((r) => (r.changedByUserId ? [r.changedByUserId] : [])));
+    return rows.map((r) => ({
+      version: r.version,
+      value: r.value,
+      previousValue: r.previousValue,
+      changedByUserId: r.changedByUserId,
+      changedByName: r.changedByUserId ? (names.get(r.changedByUserId) ?? null) : null,
+      changedAt: r.changedAt,
+    }));
   }
 
   async productsInStore(storeId: string, ids: string[]) {
     if (ids.length === 0) return new Set<string>();
     const rows = await prisma.product.findMany({ where: { storeId, id: { in: ids }, deletedAt: null }, select: { id: true } });
     return new Set(rows.map((r) => r.id));
+  }
+
+  async userNames(ids: string[]): Promise<Map<string, string | null>> {
+    const unique = [...new Set(ids)].filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+    if (unique.length === 0) return new Map();
+    const users = await prisma.user.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } });
+    return new Map(users.map((u) => [u.id, u.name?.trim() || null]));
   }
 
   async userName(userId: string): Promise<string | null> {

@@ -116,7 +116,10 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
     const summary = await svc.productSummary(s.storeId, { from: '2026-03-01', to: '2026-03-10', days: 10 });
     expect(summary.orders).toBe(1);
     expect(summary.products).toHaveLength(1);
-    expect(summary.products[0]).toMatchObject({ unitsSold: 3, unitsRefunded: 1, unitsRestocked: 1, netRevenue: 400, netCogs: 100, revenueStatus: 'KNOWN', cogsStatus: 'KNOWN' });
+    expect(summary.products[0]).toMatchObject({ unitsSold: 3, unitsRefunded: 1, unitsRestocked: 1, netRevenue: 400, netCogs: 100, revenueStatus: 'KNOWN', cogsStatus: 'KNOWN', mixedCurrencies: false });
+    // The order currency is stated, so a screen never has to assume the store currency.
+    expect(summary.products[0]!.currency).toEqual(expect.any(String));
+    expect(summary.returnLoss).toHaveProperty('currency');
     await prisma.variantCost.deleteMany({ where: { variant: { storeId: s.storeId } } });
     const unknown = await svc.productSummary(s.storeId, { from: '2026-03-01', to: '2026-03-10', days: 10 });
     expect(unknown.products[0]).toMatchObject({ netCogs: null, cogsStatus: 'INCOMPLETE', netRevenue: 400 });

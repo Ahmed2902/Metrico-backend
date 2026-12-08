@@ -120,7 +120,7 @@ export interface Statement {
   };
   shippingProfitLoss: Line;
   contributionBeforeAds: Line;
-  adSpend: Line & { byChannel: Record<AdProvider, Line> };
+  adSpend: Line & { byChannel: Record<AdProvider, Line & { connection: ChannelConnection }> };
   contributionAfterAds: Line;
   fixedCosts: Line;
   oneOffExpenses: Line;
@@ -215,7 +215,14 @@ function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
   }
 }
 
-function statementOf(acc: Accumulator, noAdChannels: boolean): Statement {
+/**
+ * Whether an ad channel has an account connected. `UNKNOWN` when the caller could not say (a plan that must pick a
+ * channel first, or an older caller). A channel that is `NOT_CONNECTED` still shows a spend line of zero, which is
+ * "nothing to count", not "no spend"; read `connection` to tell the two apart.
+ */
+export type ChannelConnection = 'CONNECTED' | 'NOT_CONNECTED' | 'UNKNOWN';
+
+function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readonly string[] | null): Statement {
   const grossSales = lineOf(acc.gross, ['SHOPIFY_ORDER_LINES']);
   const discounts = lineOf(acc.discounts, ['SHOPIFY_ORDER_LINES']);
   const refunds = lineOf(acc.refunds, ['SHOPIFY_REFUND_LINES']);
@@ -283,9 +290,16 @@ function statementOf(acc: Accumulator, noAdChannels: boolean): Statement {
     ['DERIVED'],
   );
 
+  const connectionOf = (p: AdProvider): ChannelConnection => (connected ? (connected.includes(p) ? 'CONNECTED' : 'NOT_CONNECTED') : 'UNKNOWN');
   const channelLines = Object.fromEntries(
-    AD_PROVIDERS.map((p) => [p, acc.adsSeen[p] || acc.ads[p].total > 0 ? lineOf(acc.ads[p], [`${p}_ADS`]) : { ...ZERO_LINE(), sources: [`${p}_ADS`], notes: ['No spend rows in this period'] }]),
-  ) as Record<AdProvider, Line>;
+    AD_PROVIDERS.map((p) => [
+      p,
+      {
+        ...(acc.adsSeen[p] || acc.ads[p].total > 0 ? lineOf(acc.ads[p], [`${p}_ADS`]) : { ...ZERO_LINE(), sources: [`${p}_ADS`], notes: ['No spend rows in this period'] }),
+        connection: connectionOf(p),
+      },
+    ]),
+  ) as Record<AdProvider, Line & { connection: ChannelConnection }>;
   const adTotal = AD_PROVIDERS.reduce((m, p) => add(m, acc.ads[p]), measure());
   const adLine = lineOf(adTotal, AD_PROVIDERS.map((p) => `${p}_ADS`), noAdChannels ? ['NO_AD_CHANNEL_CONNECTED'] : []);
   const adSpend = { ...adLine, byChannel: channelLines };
@@ -354,6 +368,8 @@ export interface BuildInput {
   days: DayMoney[];
   /** True when no ad channel is connected: ad spend is then a known zero with a note, not Unknown. */
   noAdChannels: boolean;
+  /** The ad channels that have an account connected, when the caller knows; it fills `byChannel[x].connection`. */
+  connectedChannels?: readonly string[] | null;
 }
 
 export interface BucketStatement {
@@ -392,8 +408,8 @@ export function buildMoneyStatement(input: BuildInput): { buckets: BucketStateme
     accumulate(total, orders, days);
   }
   return {
-    buckets: [...groups.values()].map((g) => ({ from: g.from, to: g.to, statement: statementOf(g.acc, input.noAdChannels) })),
-    total: statementOf(total, input.noAdChannels),
+    buckets: [...groups.values()].map((g) => ({ from: g.from, to: g.to, statement: statementOf(g.acc, input.noAdChannels, input.connectedChannels) })),
+    total: statementOf(total, input.noAdChannels, input.connectedChannels),
   };
 }
 

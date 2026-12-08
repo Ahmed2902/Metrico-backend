@@ -48,6 +48,20 @@ const day = (date: string, over: Partial<DayMoney> = {}): DayMoney => ({
 const build = (orders: OrderMoney[], days: DayMoney[] = [], extra: { from?: string; to?: string; groupBy?: 'day' | 'week' | 'month'; noAdChannels?: boolean } = {}) =>
   buildMoneyStatement({ from: extra.from ?? '2026-03-01', to: extra.to ?? '2026-03-03', groupBy: extra.groupBy ?? 'day', orders, days, noAdChannels: extra.noAdChannels ?? false });
 
+describe('money statement ad channel connection', () => {
+  it('says which channels have an account, so "no spend" and "not connected" are not confused', () => {
+    const { total } = buildMoneyStatement({ from: '2026-03-01', to: '2026-03-03', groupBy: 'day', orders: [order('2026-03-01')], days: [], noAdChannels: false, connectedChannels: ['META'] });
+    expect(total.adSpend.byChannel.META.connection).toBe('CONNECTED');
+    expect(total.adSpend.byChannel.TIKTOK.connection).toBe('NOT_CONNECTED');
+    expect(total.adSpend.byChannel.GOOGLE_ADS.connection).toBe('NOT_CONNECTED');
+  });
+
+  it('is UNKNOWN when the caller cannot say, never a guess', () => {
+    const { total } = buildMoneyStatement({ from: '2026-03-01', to: '2026-03-03', groupBy: 'day', orders: [order('2026-03-01')], days: [], noAdChannels: false, connectedChannels: null });
+    expect(AD_PROVIDERS.map((p) => total.adSpend.byChannel[p].connection)).toEqual(['UNKNOWN', 'UNKNOWN', 'UNKNOWN']);
+  });
+});
+
 describe('money statement (AHM-184)', () => {
   it('adds up: revenue, contribution and net profit are exact sums of the lines', () => {
     const { total } = build(

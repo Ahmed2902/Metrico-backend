@@ -21,6 +21,8 @@ export const valuationQuerySchema = z.object({
   slowMovingDays: z.coerce.number().int().min(1).max(730).optional(),
   onlySlowMoving: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   variantId: z.uuid().optional(),
+  /** Only this product's variants in the list (totals stay store-wide). */
+  productId: z.uuid().optional(),
 });
 export type ValuationQuery = z.input<typeof valuationQuerySchema>;
 
@@ -71,7 +73,8 @@ export class ValuationService {
     for (const v of valued) addToGroup(total, v.facts, v.valuation);
     const totals = finish(total);
 
-    const rows = this.group(valued, query.groupBy, slowDays);
+    const scoped = query.productId ? valued.filter((v) => v.item.product.id === query.productId) : valued;
+    const rows = this.group(scoped, query.groupBy, slowDays);
     const needle = query.search?.toLowerCase();
     const filtered = rows
       .filter((r) => !needle || r.title.toLowerCase().includes(needle) || (r.subtitle ?? '').toLowerCase().includes(needle))
