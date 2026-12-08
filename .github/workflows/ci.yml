@@ -8,6 +8,10 @@ on:
       - 'docs/**'
   push:
     branches: [main]
+    # A documentation-only merge starts no CI, so it also starts no publication or deploy.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
 
 concurrency:
   group: backend-ci-${{ github.event.pull_request.number || github.ref }}
@@ -44,7 +48,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           # A pull request needs history to find what it changed (changed-only tests, container smoke test).
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
