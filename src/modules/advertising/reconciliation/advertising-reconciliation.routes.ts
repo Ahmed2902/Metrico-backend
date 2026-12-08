@@ -6,6 +6,6 @@ import { advertisingReconciliationController } from './advertising-reconciliatio
 const allowed = requireCapability('manageConnections');
 
 export const advertisingReconciliationRouter = Router({ mergeParams: true });
-advertisingReconciliationRouter.use(requireAuth, requireStoreMembership);
+advertisingReconciliationRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'));
 advertisingReconciliationRouter.get('/', advertisingReconciliationController.status);
 advertisingReconciliationRouter.post('/:provider/sync', allowed, advertisingReconciliationController.sync);

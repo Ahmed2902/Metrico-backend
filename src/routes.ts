@@ -1,3 +1,4 @@
+import { restrictMoneyResponse } from './middleware/money-access.middleware.js';
 import { demoRouter } from './modules/demo/demo.routes.js';
 import { rejectDemoMutations } from './modules/demo/demo.middleware.js';
 import { advertisingReconciliationRouter } from './modules/advertising/reconciliation/advertising-reconciliation.routes.js';
@@ -69,6 +70,7 @@ router.use('/v1/auth', authRouter);
 router.use('/v1/pixel', pixelPublicRouter);
 router.use('/v1/integrations/shopify', shopifyRouter);
 router.use('/v1/stores/:storeId', recordAudit);
+router.use('/v1/stores/:storeId', restrictMoneyResponse);
 router.use('/v1/stores/:storeId/demo', demoRouter);
 router.use('/v1/stores/:storeId/audit', auditRouter);
 router.use('/v1/stores/:storeId/billing', billingRouter);

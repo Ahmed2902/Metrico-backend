@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { canViewMoney } from '../../stores/index.js';
 import {
   mcpProtocolService,
   type McpHeaders,
@@ -38,6 +39,7 @@ export class McpController {
       req.context.storeId!,
       req.body as McpRpcRequest,
       requestHeaders(req),
+      { canViewMoney: canViewMoney(req.context.role) },
     );
     if (result.body === null) {
       res.status(result.status).end();

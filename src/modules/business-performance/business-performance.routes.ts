@@ -1,14 +1,14 @@
 import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
-businessPerformanceRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+businessPerformanceRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription);
 
 businessPerformanceRouter.get('/', async (req, res) => {
   const range = analyticsRangeQuerySchema.parse(req.query);
