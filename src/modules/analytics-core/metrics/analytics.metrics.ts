@@ -1,11 +1,11 @@
 import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
-import { costCoverageIsComplete } from './product-contribution.js';
+import { costCoverageIsComplete, productEconomics } from './product-contribution.js';
+import type { LineEconomicsFact } from '../read/line-economics.read.repository.js';
 import { lineAdjustment } from '../../shopify/index.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];
 type CommerceRow = Awaited<ReturnType<AnalyticsRepository['getCommerceRows']>>[number];
-type CostRow = Awaited<ReturnType<AnalyticsRepository['getVariantCosts']>>[number];
 type VariantSalesRow = Awaited<ReturnType<AnalyticsRepository['getVariantSalesRows']>>[number];
 export type MetaMetricRow = Pick<MetaRow, 'spend' | 'impressions' | 'clicks' | 'frequency' | 'actions'> & {
   /** Undefined means legacy/native Meta evidence, where action absence is a reported zero. */
@@ -83,6 +83,8 @@ interface ProductAccumulator {
   cogs: number;
   costCoveredUnits: number;
   costRelevantUnits: number;
+  factRevenueNet: number;
+  revenueUnknownLines: number;
 }
 
 export function numeric(value: unknown): number {
@@ -290,22 +292,9 @@ export function aggregateOrders(rows: OrderRow[], currency: string): CommerceMet
   };
 }
 
-function costAt(costs: CostRow[], variantId: string, at: Date, currency: string): number | null {
-  const matching = costs
-    .filter(
-      (cost) =>
-        cost.variantId === variantId &&
-        cost.currency === currency &&
-        cost.effectiveFrom <= at &&
-        (cost.effectiveUntil === null || cost.effectiveUntil > at),
-    )
-    .sort((left, right) => right.effectiveFrom.getTime() - left.effectiveFrom.getTime());
-  return matching.length > 0 ? numeric(matching[0]!.amount) : null;
-}
-
 export function aggregateProducts(
   rows: CommerceRow[],
-  costs: CostRow[],
+  facts: Map<string, LineEconomicsFact>,
   currency: string,
 ): Map<string, ProductMetrics> {
   const groups = new Map<string, ProductAccumulator>();
@@ -321,40 +310,44 @@ export function aggregateProducts(
       cogs: 0,
       costCoveredUnits: 0,
       costRelevantUnits: 0,
+      factRevenueNet: 0,
+      revenueUnknownLines: 0,
     };
     const adjusted = lineAdjustment({ quantity: row.quantity, currentQuantity: row.currentQuantity,
       productRevenue: numeric(row.discountedTotal),
       refundedUnits: row.refundLines.reduce((sum, refund) => sum + refund.quantity, 0),
       refundedValue: row.refundLines.reduce((sum, refund) => sum + numeric(refund.subtotal), 0) });
     const refundedUnits = adjusted.units;
-    const restockedUnits = row.refundLines
-      .filter((refund) => refund.restocked)
-      .reduce((sum, refund) => sum + refund.quantity, 0);
-    const costRelevantUnits = Math.max(0, row.quantity - restockedUnits);
 
     value.orders.add(row.order.id);
     value.soldUnits += row.quantity;
     value.refundedUnits += refundedUnits;
     value.productRevenue += numeric(row.discountedTotal);
     value.refunds += adjusted.value;
-    value.costRelevantUnits += costRelevantUnits;
-
-    if (row.variantId && costRelevantUnits > 0) {
-      const unitCost = costAt(costs, row.variantId, commerceRowDate(row), currency);
-      if (unitCost !== null) {
-        value.cogs += unitCost * costRelevantUnits;
-        value.costCoveredUnits += costRelevantUnits;
-      }
+    // Cost and net revenue come from the line's canonical row (the Money statement's numbers). A line without a current
+    // row counts as not covered and as unknown revenue, so a missing row can never make a product look profitable.
+    const fact = facts.get(row.id);
+    value.costRelevantUnits += row.quantity;
+    if (fact && fact.cogsNet !== null) {
+      value.cogs += fact.cogsNet;
+      value.costCoveredUnits += row.quantity;
     }
+    if (fact && fact.revenueNet !== null) value.factRevenueNet += fact.revenueNet;
+    else value.revenueUnknownLines += 1;
     groups.set(row.productId, value);
   }
 
   return new Map(
     [...groups.entries()].map(([productId, value]) => {
-      const netProductRevenue = Math.max(0, value.productRevenue - value.refunds);
-      const costCoverage =
-        value.costRelevantUnits > 0 ? value.costCoveredUnits / value.costRelevantUnits : 0;
-      const cogs = costCoverageIsComplete(costCoverage) ? value.cogs : null;
+      const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics({
+        productRevenue: value.productRevenue,
+        refunds: value.refunds,
+        rawCogs: value.cogs,
+        costCoveredUnits: value.costCoveredUnits,
+        costRelevantUnits: value.costRelevantUnits,
+        factRevenueNet: value.factRevenueNet,
+        revenueUnknownLines: value.revenueUnknownLines,
+      });
       return [
         productId,
         {
@@ -367,7 +360,7 @@ export function aggregateProducts(
           netProductRevenue,
           cogs,
           costCoverage,
-          contributionBeforeAds: cogs === null ? null : netProductRevenue - cogs,
+          contributionBeforeAds,
         },
       ];
     }),

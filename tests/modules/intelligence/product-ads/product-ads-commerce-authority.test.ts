@@ -16,6 +16,8 @@ const partialRow = {
   rawCogs: 300,
   costRelevantUnits: 30,
   costCoveredUnits: 30,
+  factRevenueNet: 900,
+  revenueUnknownLines: 0,
 };
 
 function createService(input: {

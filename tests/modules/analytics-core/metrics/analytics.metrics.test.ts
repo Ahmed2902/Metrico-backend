@@ -53,6 +53,7 @@ describe('analytics metrics', () => {
     const result = aggregateProducts(
       [
         {
+          id: 'line-1',
           productId: 'product-1',
           variantId: 'variant-1',
           quantity: 3,
@@ -84,15 +85,8 @@ describe('analytics metrics', () => {
           ],
         },
       ] as unknown as Parameters<typeof aggregateProducts>[0],
-      [
-        {
-          variantId: 'variant-1',
-          amount: 40,
-          currency: 'USD',
-          effectiveFrom: new Date('2026-08-01T00:00:00.000Z'),
-          effectiveUntil: null,
-        },
-      ] as unknown as Parameters<typeof aggregateProducts>[1],
+      // The canonical line row: 3 sold, 1 restocked, so 2 units of cost at 40; revenue 300 less 200 refunded.
+      new Map([['line-1', { revenueNet: 100, cogsNet: 80 }]]),
       'USD',
     ).get('product-1');
 

@@ -1,6 +1,7 @@
 import type { CostScopeType, Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { CostLine, ItemRow, OverrideRow, ShopifyCostRow } from './cost-resolver.js';
+import { orderLineEconomicsRepository } from './order-line-economics.repository.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
 
@@ -85,12 +86,18 @@ export class CostRepository {
   ) {
     return prisma.$transaction(async (tx) => {
       if (closeId) await tx.cogsOverride.update({ where: { id: closeId }, data: { effectiveUntil: data.effectiveFrom } });
-      return overrideRow(await tx.cogsOverride.create({ data: { storeId, ...data } }));
+      const row = overrideRow(await tx.cogsOverride.create({ data: { storeId, ...data } }));
+      await orderLineEconomicsRepository.touchCosts(storeId, new Date(), data.effectiveFrom, tx);
+      return row;
     });
   }
 
   async endOverride(id: string, effectiveUntil: Date) {
-    return overrideRow(await prisma.cogsOverride.update({ where: { id }, data: { effectiveUntil } }));
+    return prisma.$transaction(async (tx) => {
+      const row = await tx.cogsOverride.update({ where: { id }, data: { effectiveUntil } });
+      await orderLineEconomicsRepository.touchCosts(row.storeId, new Date(), effectiveUntil, tx);
+      return overrideRow(row);
+    });
   }
 
   // --- custom items -----------------------------------------------------------------------------------------------
@@ -113,18 +120,28 @@ export class CostRepository {
   }
 
   async createItem(storeId: string, data: Omit<Prisma.CostItemUncheckedCreateInput, 'storeId' | 'itemKey' | 'version'>) {
-    return itemRow(await prisma.costItem.create({ data: { ...data, storeId, itemKey: crypto.randomUUID(), version: 1 } }));
+    return prisma.$transaction(async (tx) => {
+      const row = itemRow(await tx.costItem.create({ data: { ...data, storeId, itemKey: crypto.randomUUID(), version: 1 } }));
+      await orderLineEconomicsRepository.touchCosts(storeId, new Date(), data.effectiveFrom as Date, tx);
+      return row;
+    });
   }
 
   async appendItemVersion(storeId: string, head: ItemVersionRow, data: Omit<Prisma.CostItemUncheckedCreateInput, 'storeId' | 'itemKey' | 'version'>, closeAt: Date | null) {
     return prisma.$transaction(async (tx) => {
       if (closeAt) await tx.costItem.update({ where: { id: head.id }, data: { effectiveUntil: closeAt } });
-      return itemRow(await tx.costItem.create({ data: { ...data, storeId, itemKey: head.itemKey, version: head.version + 1 } }));
+      const row = itemRow(await tx.costItem.create({ data: { ...data, storeId, itemKey: head.itemKey, version: head.version + 1 } }));
+      await orderLineEconomicsRepository.touchCosts(storeId, new Date(), data.effectiveFrom as Date, tx);
+      return row;
     });
   }
 
   async endItem(id: string, effectiveUntil: Date) {
-    return itemRow(await prisma.costItem.update({ where: { id }, data: { effectiveUntil } }));
+    return prisma.$transaction(async (tx) => {
+      const row = await tx.costItem.update({ where: { id }, data: { effectiveUntil } });
+      await orderLineEconomicsRepository.touchCosts(row.storeId, new Date(), effectiveUntil, tx);
+      return itemRow(row);
+    });
   }
 
   // --- resolver inputs --------------------------------------------------------------------------------------------

@@ -1,39 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { REQUIRED_COST_COVERAGE, costCoverageIsComplete, emptyProductMetrics, totalProductMetrics, type ProductMetrics } from '../../../../src/modules/analytics-core/index.js';
+import { productEconomics } from '../../../../src/modules/analytics-core/metrics/product-contribution.js';
 
-const product = (over: Partial<ProductMetrics>): ProductMetrics => ({
-  ...emptyProductMetrics(),
-  orderCount: 5,
-  soldUnits: 10,
-  productRevenue: 1000,
-  netProductRevenue: 1000,
-  netUnits: 10,
-  cogs: 400,
-  costCoverage: 1,
-  contributionBeforeAds: 600,
-  ...over,
-});
+const base = { productRevenue: 500, refunds: 100, rawCogs: 120, costCoveredUnits: 4, costRelevantUnits: 4, factRevenueNet: 380, revenueUnknownLines: 0 };
 
-describe('product contribution needs every cost (AHM-185)', () => {
-  it('treats only full coverage as complete', () => {
-    expect(REQUIRED_COST_COVERAGE).toBe(1);
-    expect(costCoverageIsComplete(1)).toBe(true);
-    expect(costCoverageIsComplete(0.99)).toBe(false);
-    expect(costCoverageIsComplete(0.8)).toBe(false);
-    expect(costCoverageIsComplete(0)).toBe(false);
+describe('productEconomics (AHM-241)', () => {
+  it('uses the canonical net revenue and cost when every line is known', () => {
+    expect(productEconomics(base)).toEqual({ netProductRevenue: 380, cogs: 120, costCoverage: 1, contributionBeforeAds: 260 });
   });
 
-  it('shows the total profit when every product is fully costed', () => {
-    const total = totalProductMetrics([product({}), product({ cogs: 100, contributionBeforeAds: 900 })]);
-    expect(total).toMatchObject({ cogs: 500, costCoverage: 1, contributionBeforeAds: 1500 });
+  it('is Unknown when any sold unit has no cost, and reports the coverage', () => {
+    expect(productEconomics({ ...base, costCoveredUnits: 3 })).toMatchObject({ cogs: null, costCoverage: 0.75, contributionBeforeAds: null });
   });
 
-  it('shows Unknown, with the coverage, when one product is missing a single cost', () => {
-    // 90% of the units are costed overall. The old rule showed a profit here and counted the rest as free.
-    const total = totalProductMetrics([product({}), product({ cogs: null, costCoverage: 0.8, contributionBeforeAds: null })]);
-    expect(total.cogs).toBeNull();
-    expect(total.contributionBeforeAds).toBeNull();
-    expect(total.costCoverage).toBeCloseTo(0.9, 5);
+  it('is Unknown when any line revenue is Unknown, and shows only the display estimate for revenue', () => {
+    expect(productEconomics({ ...base, revenueUnknownLines: 1 })).toMatchObject({ netProductRevenue: 400, contributionBeforeAds: null });
+  });
+
+  it('is Unknown for a product with no line rows yet, never a free cost', () => {
+    expect(productEconomics({ ...base, rawCogs: 0, costCoveredUnits: 0, factRevenueNet: 0, revenueUnknownLines: 2 })).toMatchObject({ cogs: null, costCoverage: 0, contributionBeforeAds: null });
+  });
+
+  it('keeps a genuine zero cost: a fully reversed line costs nothing and is known', () => {
+    expect(productEconomics({ ...base, rawCogs: 0 })).toMatchObject({ cogs: 0, contributionBeforeAds: 380 });
   });
 });

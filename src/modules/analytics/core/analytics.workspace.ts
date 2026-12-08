@@ -12,7 +12,8 @@ import { CanonicalAnalyticsRepository } from './analytics.repository.js';
 import { collectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
 import type { CollectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
 import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
-import { CommerceAnalyticsService } from '../../analytics-core/index.js';
+import { CommerceAnalyticsService, type FreshenEconomics } from '../../analytics-core/index.js';
+import { orderLineEconomicsService } from '../../costs/index.js';
 import {
   legacyContributionAfterAds,
   legacyMer,
@@ -39,8 +40,9 @@ export class AnalyticsWorkspace {
     commerceReadRepository?: CommerceAnalyticsReadRepository,
     private readonly collectionReadService?: CollectionAnalyticsReadService,
     advertisingRepository: AdvertisingAnalyticsRepository = repository,
+    freshen?: FreshenEconomics,
   ) {
-    this.commerce = new CommerceAnalyticsService(repository, commerceReadRepository);
+    this.commerce = new CommerceAnalyticsService(repository, commerceReadRepository, freshen);
     this.advertisingService = new AdvertisingAnalyticsService(
       advertisingRepository,
       advertisingReadRepository,
@@ -337,4 +339,6 @@ export const analyticsWorkspace = new AnalyticsWorkspace(
   new CommerceAnalyticsReadRepository(),
   collectionAnalyticsReadService,
   new CanonicalAnalyticsRepository(),
+  // A report brings its window's line rows up to date (bounded), so a new order or a cost edit shows without waiting for the sweep.
+  (storeId, from, to) => orderLineEconomicsService.ensureWindow(storeId, from, to),
 );

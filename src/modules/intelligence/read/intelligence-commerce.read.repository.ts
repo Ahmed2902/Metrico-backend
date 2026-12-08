@@ -13,8 +13,12 @@ export interface IntelligenceCommerceEvidenceRow {
   cogsUnits: number;
   revenue: number;
   refunds: number;
+  /** Net COGS summed from the canonical line rows (AHM-241); only the lines that have a known cost. */
   cogs: number;
   costCoveredUnits: number;
+  costRelevantUnits: number;
+  factRevenueNet: number;
+  revenueUnknownLines: number;
 }
 
 export interface IntelligenceInventoryEvidenceRow {
@@ -37,6 +41,9 @@ type RawIntelligenceCommerceEvidenceRow = {
   refunds: Prisma.Decimal | string | number | null;
   cogs: Prisma.Decimal | string | number | null;
   cost_covered_units: bigint | number | null;
+  cost_relevant_units: bigint | number | null;
+  fact_revenue_net: Prisma.Decimal | string | number | null;
+  revenue_unknown_lines: bigint | number | null;
 };
 
 type RawIntelligenceInventoryEvidenceRow = {
@@ -69,7 +76,8 @@ export class IntelligenceCommerceReadRepository {
       WITH scoped_orders AS (
         SELECT
           o."id",
-          COALESCE(o."processedAt", o."shopifyCreatedAt") AS order_at
+          COALESCE(o."processedAt", o."shopifyCreatedAt") AS order_at,
+          o."shopifyCreatedAt" AS created_at
         FROM "Order" o
         WHERE o."storeId" = ${input.storeId}::uuid
           AND o."isTest" = FALSE
@@ -92,6 +100,7 @@ export class IntelligenceCommerceReadRepository {
           li."quantity",
           COALESCE(li."discountedTotal", 0) AS revenue,
           scoped.order_at,
+          scoped.created_at,
           product."shopifyProductId" AS shopify_product_id,
           product."title"
         FROM "OrderLineItem" li
@@ -117,19 +126,18 @@ export class IntelligenceCommerceReadRepository {
           COALESCE(refunds.refunds, 0) AS refunds,
           GREATEST(scoped."quantity" - COALESCE(refunds.refunded_units, 0), 0) AS net_units,
           GREATEST(scoped."quantity" - COALESCE(refunds.restocked_units, 0), 0) AS cogs_units,
-          unit_cost.amount AS unit_cost
+          fact.id IS NOT NULL AS has_fact,
+          fact."revenueNet" AS fact_revenue_net,
+          fact."cogsNet" AS fact_cogs_net
         FROM scoped_lines scoped
         LEFT JOIN refund_line_totals refunds ON refunds.order_line_item_id = scoped."id"
-        LEFT JOIN LATERAL (
-          SELECT cost."amount"
-          FROM "VariantCost" cost
-          WHERE cost."variantId" = scoped."variantId"
-            AND cost."currency" = ${input.currency}
-            AND cost."effectiveFrom" <= scoped.order_at
-            AND (cost."effectiveUntil" IS NULL OR cost."effectiveUntil" > scoped.order_at)
-          ORDER BY cost."effectiveFrom" DESC
-          LIMIT 1
-        ) unit_cost ON TRUE
+        LEFT JOIN "ProductEconomicsState" state ON state."storeId" = ${input.storeId}::uuid
+        LEFT JOIN "OrderLineEconomics" fact
+          ON fact."orderLineItemId" = scoped."id"
+          AND fact."computedAt" >= CASE
+            WHEN scoped.created_at >= COALESCE(state."costsAffectedFrom", TIMESTAMP 'infinity') THEN state."costsChangedAt"
+            ELSE TIMESTAMP 'epoch'
+          END
       )
       SELECT
         enriched."productId" AS product_id,
@@ -143,14 +151,11 @@ export class IntelligenceCommerceReadRepository {
         COALESCE(SUM(enriched.cogs_units), 0) AS cogs_units,
         COALESCE(SUM(enriched.revenue), 0) AS revenue,
         COALESCE(SUM(enriched.refunds), 0) AS refunds,
-        COALESCE(
-          SUM(enriched.unit_cost * enriched.cogs_units) FILTER (WHERE enriched.unit_cost IS NOT NULL),
-          0
-        ) AS cogs,
-        COALESCE(
-          SUM(enriched.cogs_units) FILTER (WHERE enriched.unit_cost IS NOT NULL),
-          0
-        ) AS cost_covered_units
+        COALESCE(SUM(enriched.fact_cogs_net) FILTER (WHERE enriched.has_fact AND enriched.fact_cogs_net IS NOT NULL), 0) AS cogs,
+        COALESCE(SUM(enriched."quantity") FILTER (WHERE enriched.has_fact AND enriched.fact_cogs_net IS NOT NULL), 0) AS cost_covered_units,
+        COALESCE(SUM(enriched."quantity"), 0) AS cost_relevant_units,
+        COALESCE(SUM(enriched.fact_revenue_net) FILTER (WHERE enriched.has_fact AND enriched.fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
+        COUNT(*) FILTER (WHERE NOT enriched.has_fact OR enriched.fact_revenue_net IS NULL) AS revenue_unknown_lines
       FROM enriched_lines enriched
       GROUP BY enriched."productId", enriched.shopify_product_id, enriched."title"
       ORDER BY enriched."productId"
@@ -170,6 +175,9 @@ export class IntelligenceCommerceReadRepository {
       refunds: numeric(row.refunds),
       cogs: numeric(row.cogs),
       costCoveredUnits: numeric(row.cost_covered_units),
+      costRelevantUnits: numeric(row.cost_relevant_units),
+      factRevenueNet: numeric(row.fact_revenue_net),
+      revenueUnknownLines: numeric(row.revenue_unknown_lines),
     }));
   }
 

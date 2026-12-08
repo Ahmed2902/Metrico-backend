@@ -11,7 +11,7 @@ describe('Product intelligence evidence', () => {
   it('keeps an exactly mapped paid product even when Shopify has zero sales', () => {
     const result = buildProductEvidence({
       commerceRows: [],
-      costRows: [],
+      lineFacts: new Map(),
       inventoryRows: [],
       mappings: [
         {
@@ -66,11 +66,12 @@ describe('Product intelligence evidence', () => {
     });
   });
 
-  it('time-matches product cost using processedAt with Shopify-created fallback', () => {
+  it('takes cost and net revenue from the canonical line row', () => {
     const variantId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const result = buildProductEvidence({
       commerceRows: [
         {
+          id: 'line-1',
           productId,
           variantId,
           quantity: 1,
@@ -88,22 +89,8 @@ describe('Product intelligence evidence', () => {
           refundLines: [],
         },
       ] as unknown as Parameters<typeof buildProductEvidence>[0]['commerceRows'],
-      costRows: [
-        {
-          variantId,
-          amount: 10,
-          currency: 'USD',
-          effectiveFrom: new Date('2026-08-01T00:00:00.000Z'),
-          effectiveUntil: new Date('2026-09-01T00:00:00.000Z'),
-        },
-        {
-          variantId,
-          amount: 20,
-          currency: 'USD',
-          effectiveFrom: new Date('2026-09-01T00:00:00.000Z'),
-          effectiveUntil: null,
-        },
-      ] as unknown as Parameters<typeof buildProductEvidence>[0]['costRows'],
+      // One sold unit at 100 with a cost of 20 (the resolver already picked the cost version in force on the order date).
+      lineFacts: new Map([['line-1', { revenueNet: 100, cogsNet: 20 }]]),
       inventoryRows: [],
       mappings: [],
       metaRows: [],
@@ -117,6 +104,34 @@ describe('Product intelligence evidence', () => {
       contributionBeforeAds: 80,
       contributionAfterAds: 80,
     });
+  });
+});
+
+describe('Product profit without a canonical line row', () => {
+  it('is Unknown, never zero cost, when a line has no current row', () => {
+    const productId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const result = buildProductEvidence({
+      commerceRows: [
+        {
+          id: 'line-1',
+          productId,
+          variantId: null,
+          quantity: 2,
+          discountedTotal: 100,
+          order: { shopifyCreatedAt: new Date('2026-09-01T00:00:00.000Z'), processedAt: null, currencyCode: 'USD' },
+          product: { id: productId, shopifyProductId: 'gid://shopify/Product/2', title: 'Core Product' },
+          refundLines: [],
+        },
+      ] as unknown as Parameters<typeof buildProductEvidence>[0]['commerceRows'],
+      lineFacts: new Map(),
+      inventoryRows: [],
+      mappings: [],
+      metaRows: [],
+      storeCurrency: 'USD',
+      inventoryTrusted: false,
+      windowDays: 28,
+    });
+    expect(result.products[0]).toMatchObject({ costCoverage: 0, contributionBeforeAds: null, contributionAfterAds: null });
   });
 });
 

@@ -1,5 +1,6 @@
 import { lineAdjustment } from '../../shopify/index.js';
-import { costCoverageIsComplete } from '../metrics/product-contribution.js';
+import { productEconomics } from '../metrics/product-contribution.js';
+import { readLineEconomicsFacts } from '../read/line-economics.read.repository.js';
 import { AppError } from '../../../errors/app-error.js';
 import { storeDate } from '../../../lib/store-dates.js';
 import {
@@ -127,9 +128,7 @@ function aggregateOrderFacts(
 }
 
 function productMetricsFromAggregate(row: CommerceProductEconomicsAggregateRow): ProductMetrics {
-  const netProductRevenue = Math.max(0, row.productRevenue - row.refunds);
-  const costCoverage = row.costRelevantUnits > 0 ? row.costCoveredUnits / row.costRelevantUnits : 0;
-  const cogs = costCoverageIsComplete(costCoverage) ? row.rawCogs : null;
+  const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics(row);
 
   return {
     orderCount: row.orderCount,
@@ -141,7 +140,7 @@ function productMetricsFromAggregate(row: CommerceProductEconomicsAggregateRow):
     netProductRevenue,
     cogs,
     costCoverage,
-    contributionBeforeAds: cogs === null ? null : netProductRevenue - cogs,
+    contributionBeforeAds,
   };
 }
 
@@ -156,11 +155,19 @@ function productMetricsByPeriod(
   );
 }
 
+export type FreshenEconomics = (storeId: string, from: Date, to: Date) => Promise<unknown>;
+
 export class CommerceAnalyticsService {
   constructor(
     private readonly repository: AnalyticsRepository,
     private readonly readRepository?: CommerceAnalyticsReadRepository,
+    /** Brings the canonical line rows of a report window up to date (bounded), so a fresh order or cost edit shows at once. */
+    private readonly freshen?: FreshenEconomics,
   ) {}
+
+  private async freshenWindow(store: StoreContext, windows: AnalyticsWindows) {
+    await this.freshen?.(store.id, windows.comparison.instantFrom, windows.current.instantTo);
+  }
 
   private orderAggregateInput(store: StoreContext, windows: AnalyticsWindows) {
     return {
@@ -222,6 +229,7 @@ export class CommerceAnalyticsService {
       };
     }
 
+    await this.freshenWindow(store, windows);
     if (this.readRepository) {
       const aggregateRows = await this.readRepository.getProductEconomicsAggregates({
         ...this.orderAggregateInput(store, windows),
@@ -254,7 +262,7 @@ export class CommerceAnalyticsService {
       windows.current.instantTo,
       productIds,
     );
-    const costs = await this.costsForRows(store.id, rows, windows);
+    const costs = await this.costsForRows(store.id, rows);
     const split = splitCommerce(rows, windows, commerceRowDate);
     const current = aggregateProducts(split.current, costs, store.currencyCode);
     const comparison = aggregateProducts(split.comparison, costs, store.currencyCode);
@@ -278,6 +286,7 @@ export class CommerceAnalyticsService {
   }
 
   async product(store: StoreContext, windows: AnalyticsWindows, productId: string) {
+    await this.freshenWindow(store, windows);
     const product = await this.repository.getProduct(store.id, productId);
     if (!product) throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
 
@@ -287,7 +296,7 @@ export class CommerceAnalyticsService {
       windows.current.instantTo,
       [productId],
     );
-    const costs = await this.costsForRows(store.id, rows, windows);
+    const costs = await this.costsForRows(store.id, rows);
     const split = splitCommerce(rows, windows, commerceRowDate);
     const current =
       aggregateProducts(split.current, costs, store.currencyCode).get(productId) ??
@@ -514,6 +523,7 @@ export class CommerceAnalyticsService {
   }
 
   async profitabilityBase(store: StoreContext, windows: AnalyticsWindows) {
+    await this.freshenWindow(store, windows);
     if (this.readRepository) {
       const rows = await this.readRepository.getProductEconomicsAggregates(
         this.orderAggregateInput(store, windows),
@@ -531,7 +541,7 @@ export class CommerceAnalyticsService {
       windows.comparison.instantFrom,
       windows.current.instantTo,
     );
-    const costs = await this.costsForRows(store.id, rows, windows);
+    const costs = await this.costsForRows(store.id, rows);
     const split = splitCommerce(rows, windows, commerceRowDate);
     const current = totalProductMetrics(
       aggregateProducts(split.current, costs, store.currencyCode).values(),
@@ -598,15 +608,8 @@ export class CommerceAnalyticsService {
     };
   }
 
-  private async costsForRows(storeId: string, rows: CommerceRow[], windows: AnalyticsWindows) {
-    const variantIds = [
-      ...new Set(rows.map((row) => row.variantId).filter((id): id is string => Boolean(id))),
-    ];
-    return this.repository.getVariantCosts(
-      storeId,
-      variantIds,
-      windows.comparison.instantFrom,
-      windows.current.instantTo,
-    );
+  /** The canonical per-line economics for these rows (AHM-241). */
+  private costsForRows(storeId: string, rows: CommerceRow[]) {
+    return readLineEconomicsFacts(storeId, rows.map((row) => row.id));
   }
 }

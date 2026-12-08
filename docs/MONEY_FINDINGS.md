@@ -38,13 +38,32 @@ Before this change, five product-level paths showed a profit once 80% of units h
 
 Sites changed: `analytics-core` (`analytics.metrics.ts`, `commerce-analytics.service.ts`), `intelligence` (`intelligence.metrics.ts`, `intelligence.rules.ts`, `intelligence.helpers.ts`, `product-ads.helpers.ts`) and `analytics` (`product-leaderboard.service.ts`). The margin-trap rule now needs full coverage too.
 
-### Not done: these paths still read their own cost inputs
+### Product profit comes from the canonical per-line economics (AHM-241)
 
-Search used (`rawCogs`, `costAt`, `MIN_COST_COVERAGE`, `contributionBeforeAds` in `src`): five paths still compute product-level contribution from the **variant cost table only** (SQL `raw_cogs` and `costAt`). They do not yet see Metrico cost overrides, custom COGS items, or exact COGS reversals, which the Money statement does. So a product's contribution here can differ from the Money statement's cost for the same product. The strict rule makes them safe (never a guessed profit); it does not make them identical. Feeding them from the canonical per-line economics needs a per-product read of resolved order costs (the statement reads up to 20,000 orders), which is too heavy to run inside every intelligence snapshot without a cache. That is tracked as a follow-up issue rather than done here.
+Every product-level path now reads the same per-line figures the Money statement adds up, so a product's profit cannot disagree with the statement.
 
-Acceptance criterion 1 ("no remaining code path computes profit outside the canonical facts") is therefore **not fully met**.
+**What is stored.** `OrderLineEconomics` holds one row per sold order line: `revenueNet` (after discounts, minus exact refunds, ex tax) and `cogsNet` (unit COGS net of restock, courier-return and cancellation reversals, plus the line's custom COGS items). Both come from `resolveLineEconomics` and the cost resolver, the code the statement uses. `null` means Unknown, never zero. Per-order custom costs (a box per order) cannot be placed on one product, so they stay at order level, as in the statement.
+
+**Who reads it** (a plain `SUM` over rows, no resolver run):
+
+| Path | Reads rows through |
+| --- | --- |
+| Products list and detail, profitability base (`analytics-core`) | `getProductEconomicsAggregates` SQL, and `readLineEconomicsFacts` for the row-based paths (`aggregateProducts`) |
+| Product leaderboard (`analytics`) | `getProductEconomicsAggregates` |
+| Product x Ads (`intelligence/product-ads`) | `getProductEconomicsAggregates` |
+| Advisor and MCP snapshot evidence (`intelligence`) | `getProductEvidenceAggregates` SQL |
+
+`productEconomics()` in `product-contribution.ts` is the one rule: contribution is known only when every sold unit has a cost **and** every line's net revenue is known; otherwise it is null and the coverage says why. A line with no current row counts as not covered, never as free.
+
+**Keeping rows current.**
+- `OrderLineEconomicsService.sweep` (worker task `productEconomics`) rebuilds orders whose rows are missing or older than the order, its newest refund, or the last cost change that reaches the order. Order, line and refund writes signal it (statement triggers, due in 30 seconds so a sync batch builds once); cost edits signal it too.
+- Metrico overrides and custom cost items mark `ProductEconomicsState` (`costsChangedAt`, and `costsAffectedFrom`, the earliest order time the change reaches; it only moves earlier). Rows computed before the change are hidden at once, so the profit shows Unknown rather than the old figure until the rebuild. A new Shopify cost version only starts now, so it cannot change an order already placed and is not tracked.
+- User-facing reads (Products, product detail, leaderboard, profitability) call `ensureWindow`, which rebuilds up to 300 stale orders of the window before reading. Snapshots (Advisor, MCP, Product x Ads) never rebuild: they sum rows, so their latency does not grow with the order count. Beyond the budget the rest waits for the sweep and shows Unknown meanwhile.
+- The demo database has no worker, so its rows are built once when the demo dataset is seeded.
+
+**Known difference.** `productRevenue` and `refunds` on a product still come from the SQL display estimate. `netProductRevenue` is the statement's own figure whenever every line is known, and the estimate (clamped at zero) otherwise; the estimate never feeds a profit.
 
 ## Verification
 
-- Implemented and tested: the five rules in both courier modes, the finding source and generator wiring, the three MCP tools on all protocol versions, the strict contribution rule (unit tests and the updated intelligence tests).
+- Implemented and tested: the five rules in both courier modes, the finding source and generator wiring, the three MCP tools on all protocol versions, the strict contribution rule (unit tests and the updated intelligence tests), and product profit from the canonical per-line rows (AHM-241): it equals the Money statement for the same period, overrides, custom COGS items and exact COGS reversals change it, and stale rows are never shown (`tests/modules/costs/order-line-economics.db.test.ts`).
 - Needs real-account verification: that live orders produce findings that match the Money screen.

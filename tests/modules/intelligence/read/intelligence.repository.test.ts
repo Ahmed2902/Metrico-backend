@@ -321,7 +321,7 @@ describeDatabase('IntelligenceRepository compact Meta evidence', () => {
 
     const productInput = {
       commerceRows: [],
-      costRows: [],
+      lineFacts: new Map(),
       mappings,
       inventoryRows: [],
       storeCurrency: 'USD',

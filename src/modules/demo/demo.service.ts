@@ -7,6 +7,7 @@ import { AppError } from '../../errors/app-error.js';
 import { demoSchema } from '../../generated/demo-schema.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { productImageUrl } from '../../lib/product-image.js';
+import { demoContext } from '../../lib/data-mode.js';
 import { seedDemo, type DemoCatalog } from './demo.fixture.js';
 import { demoAdapter } from './pglite-adapter.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
@@ -26,6 +27,13 @@ export async function readDemoCatalog(
       imageUrl: productImageUrl(rawJson),
     })),
   };
+}
+
+const demoDatasetSteps: Array<() => Promise<unknown>> = [];
+
+/** Registers work to run inside a freshly seeded demo dataset (the demo layer cannot import the modules that own it). */
+export function registerDemoDatasetStep(step: () => Promise<unknown>): void {
+  demoDatasetSteps.push(step);
 }
 
 export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) {
@@ -73,6 +81,10 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) 
       },
       now,
     );
+    // The demo database has no worker, so steps registered by the app (such as building per-line economics) run once here.
+    await demoContext.run({ client }, async () => {
+      for (const step of demoDatasetSteps) await step();
+    });
     return { client, close };
   } catch (error) {
     await close().catch(() => undefined);

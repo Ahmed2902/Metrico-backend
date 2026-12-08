@@ -7,6 +7,8 @@ import {
   buildProductEvidenceFromAggregates,
 } from '../../../../src/modules/intelligence/metrics/intelligence.metrics.js';
 import { IntelligenceRepository } from '../../../../src/modules/intelligence/core/meta-intelligence.repository.js';
+import { readLineEconomicsFacts } from '../../../../src/modules/analytics-core/index.js';
+import { OrderLineEconomicsService } from '../../../../src/modules/costs/order-line-economics.service.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const stores: string[] = [];
@@ -271,15 +273,11 @@ describeDatabase('IntelligenceCommerceReadRepository', () => {
     const to = new Date('2026-08-31T23:59:59.999Z');
 
     const rawRows = await repository.getCommerceRows(store.id, from, to);
-    const variantIds = [
-      ...new Set(
-        rawRows
-          .map((row) => row.variantId)
-          .filter((variantId): variantId is string => variantId !== null),
-      ),
-    ];
-    const [costRows, compactRows] = await Promise.all([
-      repository.getVariantCosts(store.id, variantIds, from, to),
+    // Both paths read the canonical per-line rows, so build them first (the worker does this in production).
+    const orders = await prisma.order.findMany({ where: { storeId: store.id }, select: { id: true } });
+    await new OrderLineEconomicsService().rebuildOrders(store.id, orders.map((order) => order.id));
+    const [lineFacts, compactRows] = await Promise.all([
+      readLineEconomicsFacts(store.id, rawRows.map((row) => row.id)),
       compactRepository.getProductEvidenceAggregates({
         storeId: store.id,
         currency: 'USD',
@@ -303,7 +301,9 @@ describeDatabase('IntelligenceCommerceReadRepository', () => {
       revenue: 600,
       refunds: 200,
       cogs: 180,
-      costCoveredUnits: 4,
+      // Canonical line rows: coverage counts sold units whose line cost is known (5 of 6), reversals are already netted in `cogs`.
+      costCoveredUnits: 5,
+      costRelevantUnits: 6,
     });
 
     const shared = {
@@ -317,7 +317,7 @@ describeDatabase('IntelligenceCommerceReadRepository', () => {
     const rawEvidence = buildProductEvidence({
       ...shared,
       commerceRows: rawRows,
-      costRows,
+      lineFacts,
     });
     const compactEvidence = buildProductEvidenceFromAggregates({
       ...shared,
@@ -330,8 +330,8 @@ describeDatabase('IntelligenceCommerceReadRepository', () => {
       revenue: 600,
       netRevenue: 400,
       units: 4,
-      costCoverage: 0.8,
-      // 4 of 5 cost-relevant units have a cost. Profit needs every cost, so it is Unknown, not a guess (AHM-185).
+      costCoverage: 5 / 6,
+      // 5 of 6 sold units have a cost. Profit needs every cost, so it is Unknown, not a guess (AHM-185).
       contributionBeforeAds: null,
       contributionAfterAds: null,
     });

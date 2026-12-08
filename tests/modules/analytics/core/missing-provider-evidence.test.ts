@@ -94,6 +94,7 @@ describe('legacy Product x Ads evidence semantics', () => {
     deletedAt: null,
   };
   const commerceRow = {
+    id: '00000000-0000-4000-8000-000000000005',
     productId: product.id,
     variantId: '00000000-0000-4000-8000-000000000002',
     quantity: 1,
@@ -109,13 +110,8 @@ describe('legacy Product x Ads evidence semantics', () => {
     variant: null,
     refundLines: [],
   } as any;
-  const costRow = {
-    variantId: commerceRow.variantId,
-    amount: new Prisma.Decimal(40),
-    currency: 'USD',
-    effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
-    effectiveUntil: null,
-  } as any;
+  // The canonical line row: revenue 100, cost 40.
+  const lineFacts = new Map([[commerceRow.id, { revenueNet: 100, cogsNet: 40 }]]);
   const mapping = {
     metaAdId: '00000000-0000-4000-8000-000000000004',
     productId: product.id,
@@ -131,7 +127,7 @@ describe('legacy Product x Ads evidence semantics', () => {
   it('does not claim contribution-after-ads when mapped paid-media facts are absent', () => {
     const result = buildProductAdsPeriod({
       commerceRows: [commerceRow],
-      costRows: [costRow],
+      lineFacts,
       mappings: [mapping],
       metaRows: [],
       storeCurrency: 'USD',
@@ -150,7 +146,7 @@ describe('legacy Product x Ads evidence semantics', () => {
     } as any;
     const result = buildProductAdsPeriod({
       commerceRows: [commerceRow],
-      costRows: [costRow],
+      lineFacts,
       mappings: [mapping],
       metaRows: [adRow],
       storeCurrency: 'USD',

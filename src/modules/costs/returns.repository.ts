@@ -48,6 +48,10 @@ export class ReturnsRepository {
     });
   }
 
+  ordersByIds(storeId: string, ids: string[]) {
+    return prisma.order.findMany({ where: { storeId, id: { in: ids }, isTest: false }, select: orderSelect });
+  }
+
   async inspections(orderIds: string[]) {
     const rows = await prisma.returnInspection.findMany({ where: { orderId: { in: orderIds } } });
     return new Map(rows.map((r) => [r.orderId, r]));

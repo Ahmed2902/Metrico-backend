@@ -1,4 +1,4 @@
-import { costCoverageIsComplete } from '../../analytics-core/index.js';
+import { productEconomics, type LineEconomicsFact } from '../../analytics-core/index.js';
 import type {
   IntelligenceCommerceEvidenceRow,
   IntelligenceInventoryEvidenceRow,
@@ -13,7 +13,6 @@ import type {
 
 type MetaRow = Awaited<ReturnType<IntelligenceRepository['getMetaEvidenceRows']>>[number];
 type CommerceRow = Awaited<ReturnType<IntelligenceRepository['getCommerceRows']>>[number];
-type CostRow = Awaited<ReturnType<IntelligenceRepository['getVariantCosts']>>[number];
 type MappingRow = Awaited<ReturnType<IntelligenceRepository['getActiveProductMappings']>>[number];
 type InventoryRow = Awaited<ReturnType<IntelligenceRepository['getInventoryLevels']>>[number];
 
@@ -270,7 +269,22 @@ interface ProductAggregate {
   cogsUnits: number;
   cogs: number;
   costCoveredUnits: number;
+  /** Units whose cost must be known for a profit: every sold unit (the canonical rows already net out reversals). */
+  costRelevantUnits: number;
+  factRevenueNet: number;
+  revenueUnknownLines: number;
 }
+
+const economicsOf = (product: ProductAggregate) =>
+  productEconomics({
+    productRevenue: product.revenue,
+    refunds: product.refunds,
+    rawCogs: product.cogs,
+    costCoveredUnits: product.costCoveredUnits,
+    costRelevantUnits: product.costRelevantUnits,
+    factRevenueNet: product.factRevenueNet,
+    revenueUnknownLines: product.revenueUnknownLines,
+  });
 
 interface ExactProductMapping {
   productId: string;
@@ -297,19 +311,6 @@ function rawProductStock(rows: InventoryRow[]): ProductStockRow[] {
 
 function compactProductStock(rows: IntelligenceInventoryEvidenceRow[]): ProductStockRow[] {
   return rows.map((row) => ({ productId: row.productId, available: row.available }));
-}
-
-function costAt(costs: CostRow[], variantId: string, at: Date, currency: string): number | null {
-  const matching = costs
-    .filter(
-      (cost) =>
-        cost.variantId === variantId &&
-        cost.currency === currency &&
-        cost.effectiveFrom <= at &&
-        (cost.effectiveUntil === null || cost.effectiveUntil > at),
-    )
-    .sort((left, right) => right.effectiveFrom.getTime() - left.effectiveFrom.getTime());
-  return matching.length > 0 ? number(matching[0]!.amount) : null;
 }
 
 function exactProductMappings(mappings: MappingRow[]): Map<string, ExactProductMapping> {
@@ -361,11 +362,14 @@ function finishProductEvidence(
       cogsUnits: 0,
       cogs: 0,
       costCoveredUnits: 0,
+      costRelevantUnits: 0,
+      factRevenueNet: 0,
+      revenueUnknownLines: 0,
     });
   }
 
   const totalRevenue = [...products.values()].reduce(
-    (sum, product) => sum + Math.max(0, product.revenue - product.refunds),
+    (sum, product) => sum + Math.max(0, economicsOf(product).netProductRevenue),
     0,
   );
   const productMappingConfidence = new Map<string, number[]>();
@@ -423,7 +427,8 @@ function finishProductEvidence(
 
   const mappingCoverage = totalMetaSpend > 0 ? exactMappedSpend / totalMetaSpend : 0;
   const evidence: ProductEvidence[] = [...products.values()].map((product) => {
-    const netRevenue = Math.max(0, product.revenue - product.refunds);
+    const economics = economicsOf(product);
+    const netRevenue = Math.max(0, economics.netProductRevenue);
     const paid = paidByProduct.get(product.entityId) ?? {
       spend: 0,
       impressions: 0,
@@ -437,8 +442,8 @@ function finishProductEvidence(
         : confidenceValues.length > 0
           ? Math.max(...confidenceValues)
           : 0;
-    const costCoverage = product.cogsUnits > 0 ? product.costCoveredUnits / product.cogsUnits : 0;
-    const contributionBeforeAds = costCoverageIsComplete(costCoverage) ? netRevenue - product.cogs : null;
+    const costCoverage = economics.costCoverage;
+    const contributionBeforeAds = economics.contributionBeforeAds;
     const contributionAfterAds =
       contributionBeforeAds === null ? null : contributionBeforeAds - paid.spend;
     const stockAvailable = stockByProduct.get(product.entityId) ?? null;
@@ -487,7 +492,8 @@ function finishProductEvidence(
 /** Raw characterization path retained for unit tests and DB parity checks. */
 export function buildProductEvidence(input: ProductEvidenceContext & {
   commerceRows: CommerceRow[];
-  costRows: CostRow[];
+  /** Canonical per-line economics by order line id (AHM-241). */
+  lineFacts: Map<string, LineEconomicsFact>;
   inventoryRows: InventoryRow[];
 }) {
   const products = new Map<string, ProductAggregate>();
@@ -512,24 +518,23 @@ export function buildProductEvidence(input: ProductEvidenceContext & {
       cogsUnits: 0,
       cogs: 0,
       costCoveredUnits: 0,
+      costRelevantUnits: 0,
+      factRevenueNet: 0,
+      revenueUnknownLines: 0,
     };
     aggregate.revenue += revenue;
     aggregate.refunds += refunds;
     aggregate.units += netUnits;
     aggregate.cogsUnits += cogsUnits;
+    aggregate.costRelevantUnits += row.quantity;
 
-    if (row.variantId && cogsUnits > 0) {
-      const unitCost = costAt(
-        input.costRows,
-        row.variantId,
-        row.order.processedAt ?? row.order.shopifyCreatedAt,
-        input.storeCurrency,
-      );
-      if (unitCost !== null) {
-        aggregate.cogs += unitCost * cogsUnits;
-        aggregate.costCoveredUnits += cogsUnits;
-      }
+    const fact = input.lineFacts.get(row.id);
+    if (fact && fact.cogsNet !== null) {
+      aggregate.cogs += fact.cogsNet;
+      aggregate.costCoveredUnits += row.quantity;
     }
+    if (fact && fact.revenueNet !== null) aggregate.factRevenueNet += fact.revenueNet;
+    else aggregate.revenueUnknownLines += 1;
     products.set(row.productId, aggregate);
   }
 
@@ -552,6 +557,9 @@ export function buildProductEvidenceFromAggregates(input: ProductEvidenceContext
       cogsUnits: row.cogsUnits,
       cogs: row.cogs,
       costCoveredUnits: row.costCoveredUnits,
+      costRelevantUnits: row.costRelevantUnits,
+      factRevenueNet: row.factRevenueNet,
+      revenueUnknownLines: row.revenueUnknownLines,
     });
   }
   return finishProductEvidence(products, input, compactProductStock(input.inventoryRows));

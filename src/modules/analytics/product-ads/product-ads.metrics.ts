@@ -7,13 +7,13 @@ import {
   metricChanges,
   numeric,
   percentChange,
+  type LineEconomicsFact,
   type MetaMetrics,
   type ProductMetrics,
 } from '../../analytics-core/index.js';
 import type { ProductAdsRepository } from './product-ads.repository.js';
 
 type CommerceRow = Awaited<ReturnType<AnalyticsRepository['getCommerceRows']>>[number];
-type CostRow = Awaited<ReturnType<AnalyticsRepository['getVariantCosts']>>[number];
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];
 type MappingRow = Awaited<ReturnType<ProductAdsRepository['getActiveMappings']>>[number];
 
@@ -116,12 +116,13 @@ export function resolveExactAdMappings(mappings: MappingRow[]) {
 
 export function buildProductAdsPeriod(input: {
   commerceRows: CommerceRow[];
-  costRows: CostRow[];
+  /** Canonical per-line economics by order line id (AHM-241). */
+  lineFacts: Map<string, LineEconomicsFact>;
   mappings: MappingRow[];
   metaRows: MetaRow[];
   storeCurrency: string;
 }): ProductAdsPeriodResult {
-  const commerceByProduct = aggregateProducts(input.commerceRows, input.costRows, input.storeCurrency);
+  const commerceByProduct = aggregateProducts(input.commerceRows, input.lineFacts, input.storeCurrency);
   const { exact } = resolveExactAdMappings(input.mappings);
   const metaRowsByProduct = new Map<string, MetaRow[]>();
   const identityByProduct = new Map<string, ProductAdsPeriodProduct['product']>();
