@@ -109,6 +109,31 @@ function unitFor(path: string, hasCurrency: boolean): EvidenceUnit {
   return 'NUMBER';
 }
 
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/**
+ * Pairs a number with the same number in the earlier period: `current.x` with `comparison.x`, and `cost` with
+ * `previousCost` (or `baselineCost`) next to it. The earlier item stays in the list too; this only adds the movement.
+ */
+function pairWithPrevious(items: EvidenceItem[]): void {
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  const attach = (target: EvidenceItem | undefined, earlier: EvidenceItem) => {
+    if (!target || target === earlier || target.previous) return;
+    target.previous = { value: earlier.value, state: earlier.state };
+    if (typeof target.value === 'number' && typeof earlier.value === 'number') {
+      const absolute = target.value - earlier.value;
+      target.change = { absolute, percent: earlier.value !== 0 ? absolute / Math.abs(earlier.value) : null };
+    }
+  };
+  for (const item of items) {
+    if (item.key.startsWith('comparison.')) attach(byKey.get(`current.${item.key.slice('comparison.'.length)}`), item);
+    const parts = item.key.split('.');
+    const leaf = parts[parts.length - 1]!;
+    const match = /^(?:previous|baseline)([A-Z].*)$/.exec(leaf);
+    if (match) attach(byKey.get([...parts.slice(0, -1), lowerFirst(match[1]!)].join('.')), item);
+  }
+}
+
 /**
  * Turns a rule's free-form evidence into a flat, labelled list. A null or non-finite number becomes an
  * UNKNOWN item with a null value, never 0. Items that depend on partly covered inputs are PARTIAL.
@@ -131,7 +156,7 @@ export function evidenceItems(draft: Pick<RecommendationDraft, 'evidence' | 'att
   const items: EvidenceItem[] = [];
   const push = (key: string, value: EvidenceItem['value'], unit: EvidenceUnit, state: ValueState) => {
     if (items.length >= MAX_ITEMS) return;
-    items.push({ key, label: humanise(key), value, unit, state, source, explanation: explanationFor(key) });
+    items.push({ key, label: humanise(key), value, unit, state, source, explanation: explanationFor(key), previous: null, change: null });
   };
 
   const walk = (path: string, value: unknown, depth: number) => {
@@ -154,5 +179,6 @@ export function evidenceItems(draft: Pick<RecommendationDraft, 'evidence' | 'att
     }
   };
   walk('', evidence, 0);
+  pairWithPrevious(items);
   return items;
 }

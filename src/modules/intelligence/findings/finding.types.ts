@@ -19,6 +19,10 @@ export interface EvidenceItem {
   source: string;
   /** One short sentence on what the number means and how it is worked out. Null when there is no standard wording. */
   explanation: string | null;
+  /** The same number in the comparison period (or the earlier week), when the rule measured one. Null otherwise. */
+  previous: { value: number | string | boolean | null; state: ValueState } | null;
+  /** Movement from `previous` to `value`. Null when either side is not a known number. `percent` is a fraction (0.2 = 20%). */
+  change: { absolute: number; percent: number | null } | null;
 }
 
 export type FindingConfidence = 'HIGH' | 'MEDIUM' | 'LOW';
@@ -53,6 +57,10 @@ export interface Finding {
   subject: FindingSubject;
   title: string;
   why: string;
+  /** How the finding was worked out, in plain steps the merchant can follow. */
+  explanation: { summary: string; steps: string[] };
+  /** What the merchant could do, as advice. Null when the rule gives none. Metrico never acts on an ad platform. */
+  suggestion: string | null;
   impact: FindingImpact;
   confidence: { level: FindingConfidence; score: number; limitations: Array<{ code: string; message: string }> };
   evidence: EvidenceItem[];

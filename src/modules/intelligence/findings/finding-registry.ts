@@ -1,6 +1,7 @@
 import type { RecommendationDraft } from '../intelligence.types.js';
 import { evidenceItems } from './evidence-items.js';
 import { findingId, subjectKey } from './finding-id.js';
+import { explainFinding } from './finding-explanation.js';
 import type { Finding, FindingArea, FindingContext, FindingRuleDescriptor } from './finding.types.js';
 
 /**
@@ -47,6 +48,7 @@ export class FindingRegistry {
     const subjectId = draft.entityId ?? draft.externalEntityId;
     const name = draft.entityName ?? (subjectId ? context.names?.get(`${draft.entityType}:${subjectId}`) ?? null : null);
     const evaluatedAt = context.now.toISOString();
+    const evidence = evidenceItems(draft);
     return {
       id: findingId(context.storeId, draft),
       area: descriptor.area,
@@ -57,10 +59,12 @@ export class FindingRegistry {
       subject: { type: draft.entityType, id: subjectId ?? (subjectKey(draft) || null), name },
       title: draft.title,
       why: draft.summary,
+      explanation: explainFinding(draft, descriptor, evidence),
+      suggestion: draft.suggestedAction ? draft.suggestedAction : null,
       // No rule computes money at stake yet. It stays Unknown rather than being estimated or set to 0.
       impact: { amount: null, currency, state: 'UNKNOWN', score: draft.impactScore },
       confidence: { level: draft.evidenceQuality, score: draft.confidenceScore, limitations: draft.limitations.map((l) => ({ code: l.code, message: l.message })) },
-      evidence: evidenceItems(draft),
+      evidence,
       nextCheck: descriptor.nextCheck,
       freshness: {
         observationStart: draft.observationStart.toISOString(),
