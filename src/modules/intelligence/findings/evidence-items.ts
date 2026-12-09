@@ -21,12 +21,12 @@ export const PRECISION_SOURCE_LABELS: Record<RecommendationAttributionPrecision,
 const WORDS: Record<string, string> = { roas: 'ROAS', cpa: 'CPA', ctr: 'CTR', cpc: 'CPC', cpm: 'CPM', ad: 'Ad', ads: 'Ads', id: 'ID', url: 'URL' };
 const CURRENCY_LEAVES = new Set([
   'spend', 'revenue', 'netRevenue', 'purchaseValue', 'cpa', 'cpc', 'cpm', 'orderValue', 'refunds', 'discounts',
-  'contributionBeforeAds', 'contributionAfterAds', 'netProfit', 'revenueBase', 'shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost', 'knownFeeCost', 'knownProductCost', 'cost', 'previousCost', 'previousNetRevenue', 'mappedMetaSpend', 'sharedAdSpend', 'mappedProviderValue', 'totalMetaSpend', 'revenuePerCustomer', 'baselineRevenuePerCustomer', 'breakEvenCpa', 'budgetAmount',
+  'contributionBeforeAds', 'contributionAfterAds', 'netProfit', 'revenueBase', 'shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost', 'knownFeeCost', 'knownProductCost', 'cost', 'previousCost', 'previousNetRevenue', 'mappedMetaSpend', 'sharedAdSpend', 'mappedProviderValue', 'totalMetaSpend', 'revenuePerCustomer', 'baselineRevenuePerCustomer', 'breakEvenCpa', 'budgetAmount', 'contributionPerOrder', 'adCostPerOrder',
 ]);
 const COUNT_LEAVES = new Set([
   'impressions', 'reach', 'clicks', 'purchases', 'units', 'orders', 'newOrders', 'returningOrders', 'unknownCustomerOrders',
   'sessions', 'lines', 'linesWithCost', 'feeLines', 'feeLinesKnown', 'productViewSessions', 'addToCartSessions', 'cartViewSessions', 'checkoutStartSessions', 'checkoutCompletedSessions',
-  'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth', 'creditedOrders',
+  'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth', 'creditedOrders', 'heldDecisions',
 ]);
 
 /** What a number means, keyed by the last part of the evidence path. Plain words, one sentence, no jargon. */
@@ -57,6 +57,8 @@ const EXPLANATIONS: Record<string, string> = {
   purchaseValue: 'Value of the purchases the ad platform reported.',
   refundRate: 'Refunded value as a share of order value plus refunds.',
   discountRate: 'Discount value as a share of order value plus discounts.',
+  contributionPerOrder: 'What one order leaves after the discount, product cost, shipping, fees and returns, before ad spend. It is also the most ads could cost per order before the sale loses money.',
+  adCostPerOrder: 'Ad spend divided by orders across the whole store in the same period.',
   returningOrderShare: 'Share of orders from customers who had ordered before, among orders where the customer is known.',
   knownCustomerCoverage: 'Share of orders where Metrico could tell whether the customer was new or returning.',
   repeatRate: 'Share of customers who ordered again.',
@@ -70,6 +72,7 @@ const EXPLANATIONS: Record<string, string> = {
   unknownShare: 'Share that Metrico could not work out, so it is shown as unknown rather than guessed.',
   failureRate: 'Share of finished deliveries that failed.',
   gapRate: 'Share of Shopify orders that no ad platform acknowledged.',
+  heldDecisions: 'Cut or scale decisions Metrico is holding back for this platform until its tracking is fixed.',
   unexplainedGapRate: 'Share of Shopify orders missing at the platform with no recorded reason (not skipped or waiting).',
   lateShare: 'Share of purchases that reached the platform more than 24 hours after the order.',
   purchaseRate: 'Share of sessions that ended in a purchase.',

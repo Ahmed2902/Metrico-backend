@@ -9,3 +9,5 @@ export { adsDecisionFindingSource, createAdsDecisionFindingSource } from './ads-
 export { adsDecisionDrafts } from './ads-decisions.js';
 export { ADS_DECISION_CONFIG } from './ads-decision.config.js';
 export { adsOutcomeMeasurer, createAdsOutcomeMeasurer } from './ads-outcome.measurer.js';
+export { adviceTrustService, AdviceTrustService, adviceTrustFrom, applyAdviceTrust, trackingUntrustedDraft } from './advice-trust.js';
+export type { AdviceTrust, AdviceTrustLevel, TrustReason } from './advice-trust.js';

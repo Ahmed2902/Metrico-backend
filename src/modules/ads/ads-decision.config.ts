@@ -31,6 +31,25 @@ export const ADS_DECISION_CONFIG = {
   materialSpendShare: 0.1,
   /** When the merchant should look again at a decision. */
   reviewAfterDays: 7,
+  /** When to stop trusting the numbers behind an ad decision (AHM-255). */
+  trust: {
+    /** Days of event delivery read. The same week the delivery findings use. */
+    deliveryDays: 7,
+    /** Fewer orders than this and delivery health says nothing about a platform. */
+    minOrders: 20,
+    /** The platform acknowledged less than this share of the orders Metrico meant to send: fix delivery before changing budgets. */
+    untrustedBelowSeenShare: 0.5,
+    /** Below this share, decisions are kept with lower confidence. */
+    degradedBelowSeenShare: 0.8,
+    /** Failed purchase events at or above this share of finished ones lower confidence (needs 20 finished). */
+    degradedFailureRate: 0.1,
+    /** Acknowledged purchases that arrived more than 24 hours late, at or above this share, lower confidence (needs 10 acknowledged). */
+    degradedLateShare: 0.2,
+    /** A pixel that saw no event for this long lowers confidence. */
+    pixelStaleHours: 48,
+    /** Confidence is multiplied by this when tracking is degraded. */
+    degradedConfidenceFactor: 0.75,
+  },
 } as const;
 
 export type AdsDecisionConfig = typeof ADS_DECISION_CONFIG;

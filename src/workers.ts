@@ -16,11 +16,11 @@ import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-stat
 import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.service.js';
 import { fxService } from './modules/fx/fx.service.js';
 import { orderLineEconomicsService } from './modules/costs/index.js';
-import { adsDecisionFindingSource } from './modules/ads/index.js';
+import { adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
 import { adsTrendFindingSource } from './modules/analytics/index.js';
-import { moneyFindingSource } from './modules/business-performance/index.js';
+import { discountFindingSource, moneyFindingSource } from './modules/business-performance/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
-import { deliveryHealthFindingSource } from './modules/delivery-health/index.js';
+import { deliveryHealthFindingSource, deliveryHealthService } from './modules/delivery-health/index.js';
 import { storefrontFindingSource } from './modules/storefront/index.js';
 import './outcome-measurers.js';
 import { findingOutcomeService, findingsService } from './modules/intelligence/index.js';
@@ -38,9 +38,13 @@ import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.se
 // and retention maintenance are the only daily schedules.
 // Money findings read the Money in & out statement, which lives above the intelligence layer, so they plug in here.
 findingsService.registerSource(moneyFindingSource);
+// Discount codes that cost more than the sale earns, from orders that used one code (AHM-255).
+findingsService.registerSource(discountFindingSource);
 // Four-week ad channel trends from the daily series the Ads graphs read (AHM-247).
 findingsService.registerSource(adsTrendFindingSource);
 // Cut / scale / stop decisions per campaign from break-even and what the pixel credits (AHM-251).
+// Delivery health imports from ads, so the ad advice gate gets its reader here rather than importing it (AHM-255).
+adviceTrustService.useDeliveryHealth(deliveryHealthService);
 findingsService.registerSource(adsDecisionFindingSource);
 findingsService.registerSource(customerFindingSource);
 findingsService.registerSource(deliveryHealthFindingSource);

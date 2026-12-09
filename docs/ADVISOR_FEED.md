@@ -89,3 +89,14 @@ When a merchant marks a **CUT**, **SCALE** or **RESTOCK** decision as Done, Metr
 - **Where it shows.** Every finding in the feed, in `top` and in the detail carries `outcome`: `null` until a decision is marked Done, then `{ verdict, action, summary, doneOn, reviewOn, measuredAt, before: { window, values, currency }, after }`. `verdict` is `PENDING` until the review has run, and `after` is `null` until then.
 - **Viewers.** CUT and SCALE outcomes carry spend and profit, so they are `null` for the Viewer role. A RESTOCK outcome is units only and stays.
 - **Retention.** Numbers only, no personal data. Rows are deleted with their finding and their store.
+
+## Tracking-trust gate and discount rule (AHM-255)
+
+**Gate.** Before the ads decision source emits a CUT or SCALE, it asks `AdviceTrustService` whether the numbers can be trusted for that provider. The answer is TRUSTED, DEGRADED or UNTRUSTED, with reason codes.
+
+- UNTRUSTED (ad account needs reconnecting, pixel unavailable or its rollup failing, or too few orders reach us in the last 7 days): CUT and SCALE for that provider are dropped and counted in `heldDecisions`. FILL_COSTS is kept. One `ads_tracking_untrusted` finding with a FIX_TRACKING decision is emitted, targeting `AD_ACCOUNT:<provider>`. It carries no money amounts.
+- DEGRADED (stale sync, stale pixel, some failures or late deliveries): decisions stay, confidence drops and a TRACKING_DEGRADED limitation is added.
+- Unknown delivery health counts as trusted and sets `deliveryKnown: false`. It never lowers confidence.
+- The delivery-health FIX_TRACKING finding uses the same target, so precedence keeps one card per provider.
+
+**Discount rule.** `margin_discount_below_break_even` looks at the last 28 days of orders that used exactly one discount code, grouped by code and product (at least 10 orders). When the code loses money, or earns less per order than the blended ad cost per order, it recommends HOLD with the deepest discount that still works, or "stop offering" when none does. Weekly money is PARTIAL when the variable-cost ratio is unknown. When fewer than 80% of lines have a known cost, `margin_discount_costs_unknown` asks for costs instead (FILL_COSTS, unknown money). Automatic discounts and multi-code orders are not covered.

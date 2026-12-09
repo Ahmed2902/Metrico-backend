@@ -112,3 +112,13 @@ describe('registry', () => {
     }
   });
 });
+
+describe('tracking decisions on two platforms (AHM-255)', () => {
+  it('give each platform its own decision target, so one broken platform never hides another', () => {
+    const meta = side({}, { orders: 25, notQueued: 25 });
+    const tiktok = { ...side({}, { orders: 25, notQueued: 25 }), };
+    const both: DeliveryFindingInput = { range: { from: '2026-03-08', to: '2026-03-14' }, previousRange: null, providers: [{ provider: 'META', displayLabel: 'Meta', ...meta, previous: null }, { provider: 'TIKTOK', displayLabel: 'TikTok', ...tiktok, previous: null }] };
+    const targets = deliveryFindingDrafts(both).map((d) => d.decision?.target);
+    expect(targets).toEqual([{ type: 'AD_ACCOUNT', id: 'META', name: 'Meta' }, { type: 'AD_ACCOUNT', id: 'TIKTOK', name: 'TikTok' }]);
+  });
+});

@@ -1,6 +1,7 @@
 import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
-import type { FindingDraftSource } from '../intelligence/index.js';
+import type { FindingDraftSource, RecommendationDraft } from '../intelligence/index.js';
 import { logger } from '../../lib/logger.js';
+import { adviceTrustService, applyAdviceTrust, trackingUntrustedDraft, type AdviceTrustService } from './advice-trust.js';
 import { adsDecisionDrafts, type AdsWeek, type CampaignDecisionInput, type DecisionWindow } from './ads-decisions.js';
 import { ADS_DECISION_CONFIG } from './ads-decision.config.js';
 import type { AdsProvider } from './ads-labels.js';
@@ -22,11 +23,13 @@ export function createAdsDecisionFindingSource(
     entities?: Pick<UnifiedPaidEntityService, 'list'>;
     breakEven?: Pick<BreakEvenService, 'forEntities'>;
     stores?: Pick<AdsRepository, 'storeSettings'>;
+    trust?: Pick<AdviceTrustService, 'forStore'>;
   } = {},
 ): FindingDraftSource {
   const entities = deps.entities ?? unifiedPaidEntityService;
   const breakEven = deps.breakEven ?? breakEvenService;
   const stores = deps.stores ?? new AdsRepository();
+  const trust = deps.trust ?? adviceTrustService;
   return async (storeId, now) => {
     const store = await stores.storeSettings(storeId);
     if (!store) return [];
@@ -84,7 +87,12 @@ export function createAdsDecisionFindingSource(
       };
     };
 
-    const drafts = [];
+    // Can the numbers be trusted? An untrusted platform gets one tracking decision instead of cut and scale decisions (AHM-255).
+    const trusts = await trust.forStore(storeId, config.trust);
+    const held = new Map<string, number>();
+    const spending = new Set<string>();
+
+    const drafts: RecommendationDraft[] = [];
     for (const entry of items) {
       const cur = currentBe.get(entry.entity.id);
       const current = week('current', entry, cur, window.current);
@@ -107,10 +115,22 @@ export function createAdsDecisionFindingSource(
         spendShare: totalSpend > 0 && entry.currency === store.currencyCode ? current.spend / totalSpend : null,
       };
       try {
-        drafts.push(...adsDecisionDrafts(input, decisionWindow, config));
+        const verdict = trusts.get(input.provider);
+        if (input.current.spend > 0) spending.add(input.provider);
+        const made = adsDecisionDrafts(input, decisionWindow, config);
+        if (verdict?.level === 'UNTRUSTED') {
+          const kept = made.filter((draft) => draft.decision?.action !== 'CUT' && draft.decision?.action !== 'SCALE');
+          held.set(input.provider, (held.get(input.provider) ?? 0) + (made.length - kept.length));
+          drafts.push(...kept);
+        } else {
+          drafts.push(...made.map((draft) => applyAdviceTrust(draft, verdict, config.trust)));
+        }
       } catch (error) {
         logger.warn({ err: error, storeId, campaignId: entry.entity.id }, 'Ad decision skipped for one campaign');
       }
+    }
+    for (const [provider, verdict] of trusts) {
+      if (verdict.level === 'UNTRUSTED' && spending.has(provider)) drafts.push(trackingUntrustedDraft(verdict, { heldDecisions: held.get(provider) ?? 0, window: decisionWindow }));
     }
     return drafts;
   };
