@@ -15,6 +15,8 @@ import {
   toSafeTimeline,
 } from './storefront.model.js';
 import { StorefrontRepository } from './storefront.repository.js';
+import { FUNNEL_CHAIN_CONFIG } from './funnel-chain.js';
+import { loadCampaignChains } from './funnel-chain.source.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const rangeShape = { from: date.optional(), to: date.optional() };
@@ -98,6 +100,22 @@ export class StorefrontService {
       byDevice: { state: 'NOT_CAPTURED' as const, reason: 'The pixel does not record the visitor’s device, so the funnel cannot be split by device.' },
       purchases: reconcilePurchases({ ...linkage, funnelPurchases: rows.reduce((s, r) => s + r.purchaseOrders, 0) }),
       notes: STOREFRONT_NOTES,
+    };
+  }
+
+  /**
+   * Each campaign's chain from ad to purchase with the first broken stage named (AHM-260). Campaigns without enough sessions, or a
+   * store whose paid sessions mostly carry no campaign id, get no chain: the read says how much of the paid traffic could be joined.
+   */
+  async campaignChains(storeId: string) {
+    const loaded = await loadCampaignChains(storeId, this.now());
+    if (!loaded) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const { read } = loaded;
+    return {
+      contractVersion: STOREFRONT_CONTRACT_VERSION,
+      ...read,
+      state: read.chains.length > 0 ? ('READY' as const) : read.linkedShare === null ? ('NO_PAID_SESSIONS' as const) : read.linkedShare < FUNNEL_CHAIN_CONFIG.minLinkedShare ? ('TOO_FEW_LINKED' as const) : ('NOT_ENOUGH_SESSIONS' as const),
+      notes: ['A stage is broken when its rate is under 60% of your other campaigns at the same stage. Only the first broken stage is named.', 'Purchase here means the pixel saw checkout complete.'],
     };
   }
 

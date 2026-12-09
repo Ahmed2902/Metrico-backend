@@ -23,6 +23,8 @@ export interface AdsWeek {
   to: string;
   spend: number;
   impressions: number;
+  /** Link clicks the platform reports. Null when it does not say. */
+  clicks?: number | null;
   providerRoas: number | null;
   providerConversions: number | null;
   attributed: AttributedTrust;

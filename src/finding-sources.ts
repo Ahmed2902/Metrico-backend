@@ -8,7 +8,7 @@ import { findingsService } from './modules/intelligence/index.js';
 import { courierProductFindingSource } from './modules/shipments/index.js';
 import { inventoryFindingSource } from './modules/inventory/index.js';
 import { stockAdsFindingSource } from './modules/stock-ads/index.js';
-import { storefrontFindingSource } from './modules/storefront/index.js';
+import { funnelChainFindingSource, storefrontFindingSource } from './modules/storefront/index.js';
 
 /**
  * Where the finding sources that sit above the intelligence layer plug in. The worker generates findings daily and the demo
@@ -27,6 +27,7 @@ findingsService.registerSource(adsDecisionFindingSource);
 findingsService.registerSource(customerFindingSource);
 findingsService.registerSource(deliveryHealthFindingSource);
 findingsService.registerSource(storefrontFindingSource);
+findingsService.registerSource(funnelChainFindingSource);
 // Stock-risk and slow-moving findings from the forecast and valuation (AHM-201); also stores each day's forecast for the trend (AHM-199).
 findingsService.registerSource(inventoryFindingSource);
 // Products the courier brings back far more often than the store average (AHM-266).

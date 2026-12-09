@@ -13,6 +13,9 @@ storefrontRouter.use(requireAuth, requireStoreMembership, requireActiveSubscript
 storefrontRouter.get('/funnel', async (req, res) => {
   res.json(await storefrontService.funnel(req.context.storeId!, req.query as never));
 });
+storefrontRouter.get('/campaign-funnel', async (req, res) => {
+  res.json(await storefrontService.campaignChains(req.context.storeId!));
+});
 storefrontRouter.get('/sessions', async (req, res) => {
   res.json(await storefrontService.sessions(req.context.storeId!, req.query as never));
 });

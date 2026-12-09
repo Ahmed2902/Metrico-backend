@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
-import { seedDemoSessions, type DemoSessionPurchase } from './demo.sessions.js';
+import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
 
 // Only explicitly selected catalog fields cross from live storage into the simulation.
 export type DemoCatalog = {
@@ -476,6 +476,14 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const behavior: Prisma.StorefrontBehaviorDailyCreateManyInput[] = [];
   const attribution: Prisma.StorefrontAttributionDailyCreateManyInput[] = [];
   const sessionPurchases: DemoSessionPurchase[] = [];
+  // Paid visits per campaign for the last two complete days of data (AHM-260). Four campaigns behave like a working funnel; the
+  // "No purchases" campaign loses most visitors before they reach a product, so its landing page, not its ad, is what to fix.
+  const campaignTraffic: DemoCampaignTraffic[] = scenarios.map((_story, c) =>
+    c === scenarios.length - 1
+      ? { campaignExternalId: `demo-campaign-${c}`, perDay: 15, productViews: 3, addToCarts: 1, checkoutStarts: 0, checkoutCompletes: 0 }
+      : { campaignExternalId: `demo-campaign-${c}`, perDay: 15, productViews: 14, addToCarts: 3, checkoutStarts: 2, checkoutCompletes: 1 },
+  );
+  const trafficDates: string[] = [];
   const gateways: Prisma.OrderPaymentGatewayCreateManyInput[] = [];
   const credits: Prisma.OrderAttributionEvidenceCreateManyInput[] = [];
   const carry = new Map<string, number>();
@@ -696,6 +704,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             orderId,
             shopifyOrderId: `demo-order-${dateText}-${i}-${n}`,
             processedAt,
+            campaignExternalId: `demo-campaign-${ad.scenario}`,
             product: {
               ...ad.product,
               handle: catalog.products.find((product) => product.id === ad.product.productId)?.handle ?? null,
@@ -805,12 +814,25 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       checkoutCompletedSessionCount: purchases,
       linkedPurchaseSessionCount: purchases,
     });
+    const storeFunnel = funnel(purchaseCount);
+    if (day >= 1 && day <= CAMPAIGN_TRAFFIC_DAYS) {
+      trafficDates.push(dateText);
+      const t = campaignTrafficTotals(campaignTraffic);
+      storeFunnel.sessionCount += t.sessions;
+      storeFunnel.pageViewCount += t.sessions + t.productViews;
+      storeFunnel.productViewCount += t.productViews;
+      storeFunnel.productViewSessionCount += t.productViews;
+      storeFunnel.addToCartCount += t.addToCarts;
+      storeFunnel.addToCartSessionCount += t.addToCarts;
+      storeFunnel.checkoutStartSessionCount += t.checkoutStarts;
+      storeFunnel.checkoutCompletedSessionCount += t.checkoutCompletes;
+    }
     behavior.push({
       storeId: s.id,
       bucketDate: date,
       dimension: 'STORE',
       dimensionKey: 'store',
-      ...funnel(purchaseCount),
+      ...storeFunnel,
     });
     behavior.push({
       storeId: s.id,
@@ -858,6 +880,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, start, id, flatShipping);
   await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);
+  await seedDemoCampaignTraffic(client, s, campaignTraffic, trafficDates, now, id);
   await batches(behavior, (data) => client.storefrontBehaviorDaily.createMany({ data }));
   await batches(attribution, (data) => client.storefrontAttributionDaily.createMany({ data }));
   await client.pixelInstallation.create({

@@ -80,6 +80,7 @@ export async function loadCampaignDecisionInputs(storeId: string, now: Date, dep
       to: range.to,
       spend: entry[period].spend ?? 0,
       impressions: entry[period].impressions ?? 0,
+      clicks: entry[period].clicks ?? null,
       providerRoas: entry[period].providerRoas,
       providerConversions: entry[period].providerConversions,
       attributed: be.attributed,
