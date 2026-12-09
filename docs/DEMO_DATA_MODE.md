@@ -38,6 +38,8 @@ Nothing in the courier scenario states a result. It seeds parcels, events, fees 
 
 The courier scenario also exercises the returned-parcel rules (AHM-266): every returned parcel's courier fee becomes a return-shipping cost when the dataset is seeded, product 2 carries more return loss than product 1 and so a lower margin, orders the courier brought back are left out of what a campaign is credited with, and `delivery_product_refusal_loss` names product 2. Revenue and gross margin still count a refused order's sale (see `docs/ADVISOR_FEED.md`).
 
+The stock × ads rules (AHM-258) have their own story in both scenarios. The demo catalog is five products. Product 3 has one unit left under a running campaign, so "Catalog · Low stock" gets a CUT (`stock_ads_run_out_before_restock`). Product 2 has 25 units, enough for 14 days at today's pace but not if the best-sellers campaign is raised as the ad rules suggest, so that campaign gets a HOLD with units to order (`stock_ads_scale_blocked`) instead of a SCALE, and Product 2's own card asks for the restock. Product 5 sold on its own (no ads) until about five weeks ago, then stopped, so it holds slow-moving stock with a known margin and no ad spend (`stock_ads_overstock_push`, a SCALE test budget on the product). The product limit for the demo catalog is 5 (`DEMO_PRODUCT_LIMIT`); a store with fewer products gets fewer stories.
+
 Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with `X-Metrico-Data-Mode: demo`. Changing a finding's status is rejected like every other write. In the no-courier scenario the store has no courier, so courier-only rules do not run.
 
 ## Boundaries

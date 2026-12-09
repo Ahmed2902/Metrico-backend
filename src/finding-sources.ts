@@ -6,6 +6,7 @@ import { deliveryHealthFindingSource, deliveryHealthService } from './modules/de
 import { findingsService } from './modules/intelligence/index.js';
 import { courierProductFindingSource } from './modules/shipments/index.js';
 import { inventoryFindingSource } from './modules/inventory/index.js';
+import { stockAdsFindingSource } from './modules/stock-ads/index.js';
 import { storefrontFindingSource } from './modules/storefront/index.js';
 
 /**
@@ -29,3 +30,5 @@ findingsService.registerSource(storefrontFindingSource);
 findingsService.registerSource(inventoryFindingSource);
 // Products the courier brings back far more often than the store average (AHM-266).
 findingsService.registerSource(courierProductFindingSource);
+// Stock read with ad spend: raises blocked by stock, spend on products about to run out, and ads for overstock (AHM-258).
+findingsService.registerSource(stockAdsFindingSource);

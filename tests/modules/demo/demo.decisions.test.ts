@@ -68,9 +68,35 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(cut?.decision?.moneyAtStake?.state).not.toBe('UNKNOWN');
   });
 
-  it('scales the campaign with headroom', async () => {
-    const scale = decisionFor(await active(scenario), 'ads_headroom_above_break_even', 'Demo · Prospecting · Best sellers');
-    expect(scale?.decision?.action).toBe('SCALE');
+  it('holds the campaign with headroom until its thin stock is reordered, instead of scaling it into an empty shelf (AHM-258)', async () => {
+    const findings = await active(scenario);
+    const hold = decisionFor(findings, 'stock_ads_scale_blocked', 'Demo · Prospecting · Best sellers');
+    expect(hold?.decision?.action).toBe('HOLD');
+    expect(hold?.decision?.change?.metric).toBe('Units to order');
+    expect(hold?.decision?.because.map((b) => b.domain)).toEqual(expect.arrayContaining(['STOCK', 'ADS']));
+    expect(hold?.decision?.moneyAtStake?.state).toBe('PARTIAL');
+    // The raise is still on record as a finding, but it carries no decision: the campaign has one decision, and it is not SCALE.
+    expect(hold?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('ads_headroom_above_break_even');
+    const campaign = findings.filter((f) => f.decision?.target?.name === 'Demo · Prospecting · Best sellers' && f.decision.target.type === 'CAMPAIGN');
+    expect(campaign.map((f) => f.decision?.action)).toEqual(['HOLD']);
+    // The product behind it is reordered on its own card.
+    expect(findings.find((f) => f.decision?.action === 'RESTOCK' && f.decision.target.name === 'Product 2')).toBeDefined();
+  });
+
+  it('cuts the campaign that spends on a product about to run out, with the spend that would land on an empty shelf (AHM-258)', async () => {
+    const cut = decisionFor(await active(scenario), 'stock_ads_run_out_before_restock', 'Demo · Catalog · Low stock');
+    expect(cut?.decision?.action).toBe('CUT');
+    expect(cut?.decision?.moneyAtStake?.state).toBe('KNOWN');
+    expect(cut?.decision?.moneyAtStake?.expected).toBeGreaterThan(0);
+    expect(cut?.decision?.because.map((b) => b.domain)).toEqual(expect.arrayContaining(['STOCK', 'ADS']));
+  });
+
+  it('suggests a test budget for the product that stopped selling and has no ads, with the cash tied up as the amount (AHM-258)', async () => {
+    const push = decisionFor(await active(scenario), 'stock_ads_overstock_push', 'Product 5');
+    expect(push?.decision?.action).toBe('SCALE');
+    expect(push?.decision?.target?.type).toBe('PRODUCT');
+    expect(push?.decision?.moneyAtStake?.state).toBe('KNOWN');
+    expect(push?.decision?.moneyAtStake?.basis).toContain('cash tied up');
   });
 
   it('asks for costs on the campaign whose product has none, instead of guessing', async () => {
@@ -92,8 +118,8 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
   });
 
   it('shows low stock under a running ad as a restock decision', async () => {
-    const restock = (await active(scenario)).find((f) => f.decision?.action === 'RESTOCK');
-    expect(restock?.decision?.target?.name).toBe('Product 3');
+    const restock = (await active(scenario)).find((f) => f.decision?.action === 'RESTOCK' && f.decision.target.name === 'Product 3');
+    expect(restock?.ruleId).toBe('inventory_stockout_before_restock');
   });
 });
 
@@ -144,7 +170,7 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     const response = await get('VIEWER', '/top');
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     const rules = (response.body.items as Array<{ finding: { ruleId: string } }>).map((item) => item.finding.ruleId);
-    expect(rules.filter((rule) => rule.startsWith('ads_') || rule.startsWith('money_') || rule.startsWith('margin_'))).toEqual([]);
+    expect(rules.filter((rule) => rule.startsWith('ads_') || rule.startsWith('stock_ads_') || rule.startsWith('money_') || rule.startsWith('margin_'))).toEqual([]);
   });
 
   it('keeps the demo read-only', async () => {

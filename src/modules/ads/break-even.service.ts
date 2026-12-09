@@ -56,6 +56,17 @@ export interface EntityBreakEven {
   roasVsBreakEven: number | null;
 }
 
+/** Where one campaign's spend in a window went, by the product each ad is confidently mapped to (AHM-258). */
+export interface CampaignProductSpend {
+  campaignId: string;
+  /** Spend of every ad under the campaign in the window, in the ad account's currency. */
+  totalSpend: number;
+  /** Spend of ads with no confident product mapping. */
+  unmappedSpend: number;
+  /** Mapped spend per product. An ad that sells several products shares its spend evenly between them. */
+  products: Array<{ productId: string; spend: number }>;
+}
+
 interface StoreInputs {
   currency: string;
   variable: ReturnType<typeof variableCostRatio>;
@@ -141,6 +152,33 @@ export class BreakEvenService {
       const attributedTrust = this.attributedFor(kind, entity, attributed, creditedAnywhere, inputs.currency);
       const vs = attributedTrust.roas !== null && breakEven.roas !== null ? round(attributedTrust.roas / breakEven.roas - 1) : null;
       out.set(entity.id, { breakEven, attributed: attributedTrust, roasVsBreakEven: vs });
+    }
+    return out;
+  }
+
+  /** Spend per product for each campaign, from the same ad links break-even uses. A campaign with no ads is absent. */
+  async campaignProductSpend(storeId: string, campaignIds: string[], window: { from: string; to: string }): Promise<Map<string, CampaignProductSpend>> {
+    const out = new Map<string, CampaignProductSpend>();
+    if (campaignIds.length === 0) return out;
+    const store = await this.stores.storeSettings(storeId);
+    if (!store) return out;
+    const range = dateWindow(window.from, window.to, store.ianaTimezone);
+    const links = await this.repository.entityAdLinks(storeId, 'CAMPAIGN', campaignIds, range.instantFrom, range.instantTo);
+    const byAd = new Map<string, EntityAdLinkRow[]>();
+    for (const link of links) byAd.set(`${link.entityId}:${link.adId}`, [...(byAd.get(`${link.entityId}:${link.adId}`) ?? []), link]);
+    for (const rows of byAd.values()) {
+      const first = rows[0]!;
+      const productIds = [...new Set(rows.flatMap((r) => (r.productId ? [r.productId] : [])))];
+      const entry = out.get(first.entityId) ?? { campaignId: first.entityId, totalSpend: 0, unmappedSpend: 0, products: [] };
+      entry.totalSpend += first.spend;
+      if (productIds.length === 0) entry.unmappedSpend += first.spend;
+      for (const productId of productIds) {
+        const share = first.spend / productIds.length;
+        const existing = entry.products.find((p) => p.productId === productId);
+        if (existing) existing.spend += share;
+        else entry.products.push({ productId, spend: share });
+      }
+      out.set(first.entityId, entry);
     }
     return out;
   }

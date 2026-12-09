@@ -101,6 +101,24 @@ When a merchant marks a **CUT**, **SCALE** or **RESTOCK** decision as Done, Metr
 
 **Discount rule.** `margin_discount_below_break_even` looks at the last 28 days of orders that used exactly one discount code, grouped by code and product (at least 10 orders). When the code loses money, or earns less per order than the blended ad cost per order, it recommends HOLD with the deepest discount that still works, or "stop offering" when none does. Weekly money is PARTIAL when the variable-cost ratio is unknown. When fewer than 80% of lines have a known cost, `margin_discount_costs_unknown` asks for costs instead (FILL_COSTS, unknown money). Automatic discounts and multi-code orders are not covered.
 
+## Stock read with ad spend (AHM-258)
+
+The `stock-ads` module reads each campaign's spend by product (the same ad links break-even uses: an ad with several products shares its spend evenly, an ad with no confident product is "unmapped") and each product's stock (the Inventory forecast, valuation and unit margin). A product's stock is Unknown, with the reason, unless a variant has a trusted forecast (a real forecast, at least 10 units sold in 28 days, a confidence above LOW). All five rules are area ADS, so Viewers do not see them. A product takes part in a campaign's stock rules only from 25% of the campaign's spend.
+
+| Rule | Decision | Target | Fires when |
+| --- | --- | --- | --- |
+| `stock_ads_run_out_before_restock` | CUT | the campaign | A product behind the campaign will run out before an order placed today could arrive. The cut is the share of spend that matches the shortage, between 10% and the usual 50% cap. Money is the spend that would land on an empty shelf (daily spend × the product's share × days empty); the low end is what the suggested cut recovers. |
+| `stock_ads_scale_blocked` | HOLD | the campaign | The campaign passes `ads_headroom_above_break_even`, and the extra orders its suggested raise brings (extra daily spend ÷ cost per credited order × the product's share, at 1 unit per order) would use the stock up before a reorder could arrive. Shows units to order. Money is the extra spend that would land on an empty shelf, always Partial because units per order is assumed. |
+| `stock_ads_stock_unknown` | HOLD | the campaign | The campaign passes the headroom rule, but a product behind it has no trusted stock or pace. Money Unknown; asks for tracked stock and a saved lead time. |
+| `stock_ads_wrong_product_pushed` | HOLD | the lead product | A product with at least half the campaign's spend is at risk of running out, while another product with at least 10% of the spend has twice the lead time plus buffer in cover and leaves more per unit. Both margins must be known. Money Unknown: what the other product earns depends on how its shoppers convert. |
+| `stock_ads_overstock_push` | SCALE | the product | A product among the three with the most slow-moving stock value has no ad spend in the last 7 days from any campaign, a known positive margin, and at least 80% of its units costed. Money is the cost tied up (cash, not a loss), Partial when costs are incomplete. A test budget, not a forecast. |
+
+**One decision per campaign.** The rules on a campaign are chosen in order: run out before restock; else scale blocked; else stock unknown. They never fire together, and all of them outrank the ad rules' SCALE in the decision precedence (CUT beats SCALE, HOLD beats SCALE), so a campaign never carries SCALE and a stock decision at once. The restock itself stays on the variant (`inventory_stockout_before_restock`, `inventory_reorder_now`), so the card that asks to order and the card that holds the campaign tell one story. `inventory_ads_on_low_stock` is kept: it is a HOLD on the product, so where it overlaps `stock_ads_wrong_product_pushed` the larger conservative amount wins.
+
+**Unknown stays Unknown.** An unconfirmed lead time keeps the amount and marks it Partial with `LEAD_TIME_NOT_CONFIRMED`. Unlinked ads give `UNMAPPED_SPEND` and a Partial amount when they are 20% or more of the campaign's spend; a campaign with no linked product raises nothing (`ads_link_products_to_unlock` covers it). A platform whose tracking is untrusted is not a raise candidate.
+
+Thresholds are in `STOCK_ADS_CONFIG` (`src/modules/stock-ads/stock-ads.ts`).
+
 ## Parcels the courier brings back (AHM-266)
 
 For a store that ships cash on delivery through a courier, an ad is judged on orders that were kept, not on every order placed.

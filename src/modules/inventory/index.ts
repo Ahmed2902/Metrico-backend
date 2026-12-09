@@ -18,3 +18,8 @@ export { inventoryFindingSource, createInventoryFindingSource, INVENTORY_SPEND_D
 export { inventoryFindingDrafts, INVENTORY_RULE_VERSION } from './inventory-findings.js';
 export { inventoryOutcomeMeasurer, createInventoryOutcomeMeasurer, PrismaStockOutcomeReader } from './inventory-outcome.measurer.js';
 export type { StockOutcomeReader } from './inventory-outcome.measurer.js';
+export { productStockService, ProductStockService } from './product-stock.service.js';
+export type { ProductStockRead, SlowStock } from './product-stock.service.js';
+export { productStocks, unknownProductStock } from './product-stock.js';
+export type { ProductStock } from './product-stock.js';
+export { InventoryMarginRepository, UNIT_MARGIN_DAYS } from './inventory-margin.repository.js';
