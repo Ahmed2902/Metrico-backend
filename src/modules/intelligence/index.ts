@@ -27,3 +27,5 @@ export type { Finding, FindingArea, EvidenceItem, ValueState, EffectiveStatus, U
 export { creativeFatigueSignals, CREATIVE_FATIGUE_THRESHOLDS } from './rules/intelligence.rules.js';
 export type { CreativeFatigueSignals, CreativeFatigueState, CreativeFatigueUnknownReason } from './rules/intelligence.rules.js';
 export type { HistoricalMetrics } from './intelligence.types.js';
+export { changeOf, moneyRange, unknownMoney, decisionPrecedence, resolveDecisionPrecedence, FINDING_DECISION_ACTIONS, DECISION_DOMAINS } from './findings/index.js';
+export type { DecisionBecause, DecisionBlocker, DecisionChange, DecisionDomain, DecisionDraft, DecisionMoneyAtStake, DecisionTarget, FindingDecision, FindingDecisionAction } from './findings/index.js';

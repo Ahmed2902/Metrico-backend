@@ -5,3 +5,6 @@ export { providerLabel, adChannelOfAcquisition, ADS_PROVIDERS } from './ads-labe
 export type { AdsProvider, ProviderLabel } from './ads-labels.js';
 export { breakEvenService, BreakEvenService, BREAK_EVEN_ECONOMICS_DAYS } from './break-even.service.js';
 export type { AttributedTrust, BreakEvenEntityInput, EntityBreakEven } from './break-even.service.js';
+export { adsDecisionFindingSource, createAdsDecisionFindingSource } from './ads-decisions.source.js';
+export { adsDecisionDrafts } from './ads-decisions.js';
+export { ADS_DECISION_CONFIG } from './ads-decision.config.js';
