@@ -327,16 +327,17 @@ export function creativeDrafts(input: CreativeRulesInput): RecommendationDraft[]
     const click = read.current.ctr;
     const mine: RecommendationDraft[] = [];
 
+    // Fatigue explains a falling click or hook rate, so a worn-out creative gets that one card and not a second about its funnel.
+    const fatigue = fatigueDraft(read, input);
+    if (fatigue) mine.push(fatigue);
     // The funnel chain: first failing stage only.
-    if (read.media === 'VIDEO') {
+    else if (read.media === 'VIDEO') {
       if (weak(hook, stage.hook)) mine.push(hookWeakDraft(read, input, stage.hook!));
       else if (okay(hook, stage.hook) && weak(hold, stage.hold)) mine.push(bodyWeakDraft(read, input, stage.hook!, stage.hold!));
       else if (okay(hook, stage.hook) && okay(hold, stage.hold) && weak(click, stage.click)) mine.push(ctaWeakDraft(read, input, stage.click!));
     } else if (weak(click, stage.click)) {
       mine.push(ctaWeakDraft(read, input, stage.click!));
     }
-    const fatigue = fatigueDraft(read, input);
-    if (fatigue) mine.push(fatigue);
     // Concentration is the quietest note: it never shows beside a more specific problem with the same creative.
     if (mine.length === 0) {
       const concentration = concentrationDraft(read, input);

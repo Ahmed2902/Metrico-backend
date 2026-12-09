@@ -126,6 +126,13 @@ describe('creative_fatigue', () => {
   });
 });
 
+describe('fatigue and the funnel chain', () => {
+  it('gives a worn-out creative one card, not a second one about its falling click rate', () => {
+    const wornOut = creative({ creativeId: 'w', weeks: [week(), shaped(0.3, 0.4, 150, { frequency: 1.3 }), shaped(0.3, 0.4, 120, { frequency: 1.7 }), shaped(0.3, 0.4, 60, { frequency: 2.2 })] });
+    expect(ids([...peers(), wornOut]).filter((i) => i.startsWith('w:'))).toEqual(['w:creative_fatigue']);
+  });
+});
+
 describe('creative_spend_concentration', () => {
   it('fires for an old creative carrying most of the platform spend, but not a young one', () => {
     const big = (age: number | null) => [creative({ creativeId: 'big', ageDays: age, weeks: [week(), week(), week(), week({ spend: 400 })] }), creative({ creativeId: 'tiny', weeks: [week(), week(), week(), week({ spend: 50 })] })];

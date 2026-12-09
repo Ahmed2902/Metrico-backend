@@ -99,6 +99,27 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(push?.decision?.moneyAtStake?.basis).toContain('cash tied up');
   });
 
+  it('fixes the opening of the re-cut whose hook collapsed, against its own earlier weeks, and says what that rests on (AHM-263)', async () => {
+    const hook = decisionFor(await active(scenario), 'creative_hook_weak', 'Product 2 · Customer review');
+    expect(hook?.decision?.action).toBe('FIX_CREATIVE');
+    expect(hook?.decision?.target?.type).toBe('CREATIVE');
+    expect(hook?.decision?.moneyAtStake?.state).toBe('UNKNOWN');
+    expect(hook?.why).toContain('its own earlier 3 weeks');
+    expect(JSON.stringify(hook)).toContain('Based on checkpoints the platform reports, not a second-by-second view.');
+  });
+
+  it('replaces the creative that wears out, from three weeks of rising frequency and a falling click rate (AHM-263)', async () => {
+    const fatigue = decisionFor(await active(scenario), 'creative_fatigue', 'Product 1 · Product story');
+    expect(fatigue?.decision?.action).toBe('FIX_CREATIVE');
+    expect(fatigue?.why).toMatch(/frequency \d(\.\d+)? → \d(\.\d+)? → \d(\.\d+)?/);
+  });
+
+  it('scales the re-cut that beats its earlier self at every step, with enough orders credited by the pixel, and stock that can fill them (AHM-263)', async () => {
+    const winner = decisionFor(await active(scenario), 'creative_winner_scale', 'Product 1 · Product story');
+    expect(winner?.decision?.action).toBe('SCALE');
+    expect(winner?.decision?.target?.type).toBe('CREATIVE');
+  });
+
   it('asks for costs on the campaign whose product has none, instead of guessing', async () => {
     const fill = decisionFor(await active(scenario), 'ads_fill_costs_to_unlock', 'Demo · Catalog · Costs missing');
     expect(fill?.decision?.action).toBe('FILL_COSTS');
@@ -170,7 +191,7 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     const response = await get('VIEWER', '/top');
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     const rules = (response.body.items as Array<{ finding: { ruleId: string } }>).map((item) => item.finding.ruleId);
-    expect(rules.filter((rule) => rule.startsWith('ads_') || rule.startsWith('stock_ads_') || rule.startsWith('money_') || rule.startsWith('margin_'))).toEqual([]);
+    expect(rules.filter((rule) => rule.startsWith('ads_') || rule.startsWith('stock_ads_') || rule.startsWith('creative_') || rule.startsWith('money_') || rule.startsWith('margin_'))).toEqual([]);
   });
 
   it('keeps the demo read-only', async () => {
@@ -218,8 +239,9 @@ describe('the courier demo store has real-like parcels, and the money numbers re
     const cod = forward.filter((shipment) => shipment.codAmount !== null).length / orders;
     expect(cod).toBeGreaterThan(0.55);
     expect(cod).toBeLessThan(0.85);
-    // Every refused parcel has its way back.
-    expect(await client.courierShipment.count({ where: { kind: 'RETURN_TO_SENDER', status: 'RETURNED' } })).toBe(await client.courierShipment.count({ where: { kind: 'FORWARD', status: 'DELIVERY_FAILED' } }));
+    // Every refused parcel has its way back. One refused in the last ten days may still be on its way, so only older ones are compared.
+    const settled = { linkedOrder: { processedAt: { lt: new Date(Date.now() - 10 * 24 * 3600 * 1000) } } };
+    expect(await client.courierShipment.count({ where: { kind: 'RETURN_TO_SENDER', status: 'RETURNED', ...settled } })).toBe(await client.courierShipment.count({ where: { kind: 'FORWARD', status: 'DELIVERY_FAILED', ...settled } }));
   });
 
   it('refuses the second product far more often than the others', async () => {

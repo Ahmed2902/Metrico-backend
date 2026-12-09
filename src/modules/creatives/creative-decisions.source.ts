@@ -26,7 +26,7 @@ export function createCreativeFindingSource(deps: Deps = {}): FindingDraftSource
         if (read.productId === null) continue;
         const product = products.get(read.productId);
         if (!product || product.state === 'UNKNOWN') stockBlocked.set(read.creativeId, 'UNKNOWN');
-        else if (product.atRisk || product.stockOutBeforeRestock) stockBlocked.set(read.creativeId, 'RUNS_OUT');
+        else if (product.stockOutBeforeRestock) stockBlocked.set(read.creativeId, 'RUNS_OUT');
       }
     }
     return creativeDrafts({ reads: loaded.reads, window: loaded.window, stockBlocked });

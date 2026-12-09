@@ -14,9 +14,9 @@ const day = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const dayEnd = (date: string) => new Date(`${date}T23:59:59.999Z`);
 
 export interface CreativeReadsDeps {
-  repository: Pick<CreativesRepository, 'storeSettings' | 'creativeDayRows' | 'creativeDetails' | 'adExternalIds' | 'firstPartyPurchases'>;
+  repository: Pick<CreativesRepository, 'storeSettings' | 'creativeDayRows' | 'creativeDetails' | 'adExternalIds'>;
   scope: Pick<UnifiedAdvertisingScopeService, 'resolve'>;
-  breakEven: Pick<BreakEvenService, 'adProducts'>;
+  breakEven: Pick<BreakEvenService, 'adProducts' | 'creditedOrdersByAd'>;
 }
 
 export interface CreativeReadsWindow {
@@ -75,11 +75,11 @@ export async function loadCreativeReads(storeId: string, now: Date, deps: Partia
   const adIds = [...new Set(rows.map((r) => r.adId))];
   const campaignIds = [...new Set(rows.map((r) => r.campaignId))];
   const currentFrom = weekStarts[CREATIVE_WEEKS - 1]!;
-  const [details, products, externalIds, firstParty] = await Promise.all([
+  const [details, products, externalIds, credited] = await Promise.all([
     repository.creativeDetails(creativeIds),
     breakEven.adProducts(storeId, campaignIds, { from: currentFrom, to: end }),
     repository.adExternalIds(adIds),
-    repository.firstPartyPurchases(storeId, day(currentFrom), day(end)),
+    breakEven.creditedOrdersByAd(storeId, { from: currentFrom, to: end }),
   ]);
 
   const weekOfDate = (date: string) => {
@@ -117,8 +117,8 @@ export async function loadCreativeReads(storeId: string, now: Date, deps: Partia
       adIds: ads,
       campaignIds: [...new Set(creativeRows.map((r) => r.campaignId))],
       currency: first.currency,
-      // Only Meta ads have exact first-party attribution. Null (not 0) where Metrico has none for the store.
-      creditedOrders: provider === 'META' && firstParty.size > 0 ? ads.reduce((sum, id) => sum + (firstParty.get(externalIds.get(id) ?? '') ?? 0), 0) : null,
+      // Orders the Metrico pixel credits to these ads. Null (not 0) where the pixel credited no paid order at all in the week.
+      creditedOrders: credited === null ? null : ads.reduce((sum, id) => sum + (credited.get(`${provider}:${externalIds.get(id) ?? ''}`) ?? 0), 0),
       weekStarts,
       weeks,
     });

@@ -184,6 +184,26 @@ export class BreakEvenService {
   }
 
   /**
+   * Orders the Metrico pixel credits to each ad, keyed `${channel}:${platform ad id}` (for example `TIKTOK:123`). Orders the courier
+   * brought back are not counted. Null when the pixel credited no order to any paid ad in the window: then there is no first-party
+   * result at all, which is Unknown, not zero (AHM-263).
+   */
+  async creditedOrdersByAd(storeId: string, window: { from: string; to: string }): Promise<Map<string, number> | null> {
+    const store = await this.stores.storeSettings(storeId);
+    if (!store) return null;
+    const range = dateWindow(window.from, window.to, store.ianaTimezone);
+    const attributed = await this.repository.attributedResults(storeId, range.instantFrom, range.instantTo, store.currencyCode);
+    if (attributed.reduce((sum, row) => sum + row.creditedOrders, 0) === 0) return null;
+    const out = new Map<string, number>();
+    for (const row of attributed) {
+      if (!row.adExternalId) continue;
+      const key = `${adChannelOfAcquisition(row.provider)}:${row.adExternalId}`;
+      out.set(key, (out.get(key) ?? 0) + row.orders);
+    }
+    return out;
+  }
+
+  /**
    * The products each ad is confirmed to sell, for the ads under these campaigns (AHM-263). An ad with no confident mapping is
    * absent, so a caller never has to guess a product. Read-only.
    */

@@ -299,11 +299,27 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     { name: 'Catalog · Costs missing', products: [noCostIndex >= 0 ? noCostIndex : 0], ordersPerDay: 0.5, roas: () => 3 },
     { name: 'Prospecting · No purchases', products: [0, 1], ordersPerDay: 0.6, roas: () => 0 },
   ];
+  /**
+   * How each ad's video performs, so the creative rules have something real to read (AHM-263). Every creative is a 21-second
+   * video with a steady hook around 32% and a 42% hold, with a small deterministic spread so no two ads are identical. Three stories
+   * are told on purpose, each as "before this week" and "this week" because the demo has fewer than three comparable creatives per
+   * product, so a creative is judged against its own earlier weeks: a re-cut whose hook collapsed, a creative that wears out
+   * (its frequency climbs and its click rate falls week after week), and a re-cut that beats its earlier self at every step.
+   * `orders` scales an ad's order rate so the winner has enough credited orders.
+   */
+  type Pair = [before: number, now: number];
+  const CREATIVE_STORIES: Record<string, { hook?: Pair; hold?: Pair; ctr?: Pair; orders?: number; label: string }> = {
+    '0:0': { hook: [0.31, 0.43], hold: [0.42, 0.47], ctr: [0.018, 0.026], orders: 1.6, label: 'Re-cut that wins' },
+    '0:1': { hook: [0.33, 0.13], label: 'Weak hook' },
+    '1:0': { label: 'Wears out' },
+  };
+  const creativeStory = (scenario: number, a: number) => CREATIVE_STORIES[`${scenario}:${a}`] ?? null;
   const adRows: Array<{
     id: string;
     campaignId: string;
     groupId: string;
     scenario: number;
+    adIndex: number;
     product: (typeof variants)[number];
   }> = [];
   for (let c = 0; c < scenarios.length; c++) {
@@ -374,12 +390,27 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           shopifyProductId: product.shopifyProductId,
           shopifyVariantId: product.shopifyVariantId,
         };
+        const creativeId = id(`creative:${c}:${g}:${a}`);
+        await client.advertisingCreative.create({
+          data: {
+            id: creativeId,
+            accountId,
+            providerEntityId: `demo-creative-${c}-${g}-${a}`,
+            name: `${product.title} · ${a === 0 ? 'Product story' : 'Customer review'}`,
+            title: product.title,
+            callToActionType: 'SHOP_NOW',
+            videoId: `demo-video-${c}-${g}-${a}`,
+            providerData: { demo: true, videoLengthSeconds: 21 },
+            providerCreatedAt: start,
+          },
+        });
         await client.advertisingAd.create({
           data: {
             id: adId,
             accountId,
             campaignId,
             groupId,
+            creativeId,
             providerEntityId: `demo-ad-${c}-${g}-${a}`,
             name: adName,
             status: 'ENABLE',
@@ -434,7 +465,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             evidenceJson: evidence,
           },
         });
-        adRows.push({ id: adId, campaignId, groupId, scenario: c, product });
+        adRows.push({ id: adId, campaignId, groupId, scenario: c, adIndex: a, product });
       }
     }
   }
@@ -476,14 +507,38 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       const roas = story.roas(recent);
       const wave = 1 + Math.sin((oldestDay - day) * 0.71 + i) * 0.12;
       // Orders arrive at a steady rate per ad (the remainder carries to the next day), and spend is what that rate costs at the story's ROAS.
-      const owed = (carry.get(ad.id) ?? i * 0.37 % 1) + story.ordersPerDay;
+      const cstory = creativeStory(ad.scenario, ad.adIndex);
+      const ordersPerDay = story.ordersPerDay * (cstory?.orders ?? 1);
+      const owed = (carry.get(ad.id) ?? i * 0.37 % 1) + ordersPerDay;
       const conversions = roas > 0 ? Math.floor(owed) : 0;
       carry.set(ad.id, owed - Math.floor(owed));
       const conversionValue = round(ad.product.price * conversions);
-      const spend = round((story.ordersPerDay * ad.product.price) / (roas > 0 ? roas : 2));
+      const spend = round((ordersPerDay * ad.product.price) / (roas > 0 ? roas : 2));
       const fatigued = story.fatigue === true && recent;
+      // A worn-out creative does not fall off a cliff: over its last 30 days its frequency climbs and its click rate sinks a little each day.
+      const wear = fatigued && ad.adIndex === 0 ? Math.min(1, (30 - day) / 30) : 0;
       const impressions = BigInt(Math.round(800 * wave * (fatigued ? 1.35 : 1)));
-      const clicks = BigInt(Math.round(Number(impressions) * (fatigued ? 0.006 : 0.018)));
+      const thisWeek = day <= 7;
+      const pick = (pair: Pair | undefined, fallback: number) => (pair ? (thisWeek ? pair[1] : pair[0]) : fallback);
+      const clickRate = pick(cstory?.ctr, 0.018) * (fatigued ? 1 - 0.67 * (ad.adIndex === 0 ? wear : 1) : 1);
+      const clicks = BigInt(Math.round(Number(impressions) * clickRate));
+      const frequency = fatigued ? (ad.adIndex === 0 ? round(1.6 + 3.2 * wear) : 4.8) : 1.6;
+      // Video checkpoints as TikTok reports them: 2-second views (the hook), 6-second views (the hold) and the quartiles of plays.
+      const spread = ((i * 7) % 5) / 100 - 0.02;
+      const hookRate = pick(cstory?.hook, 0.32 + spread);
+      const holdRate = pick(cstory?.hold, 0.42 + spread);
+      const imp = Number(impressions);
+      const plays = Math.round(imp * 0.62);
+      const hookViews = Math.round(imp * hookRate);
+      const video = {
+        videoPlayActions: plays,
+        videoWatched2s: hookViews,
+        videoWatched6s: Math.round(hookViews * holdRate),
+        videoViewsP25: Math.round(hookViews * 0.8),
+        videoViewsP50: Math.round(hookViews * 0.55),
+        videoViewsP75: Math.round(hookViews * 0.38),
+        videoViewsP100: Math.round(hookViews * 0.22),
+      };
       const row = {
         accountId,
         campaignId: ad.campaignId,
@@ -496,10 +551,10 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         clicks,
         conversions,
         conversionValue,
-        frequency: fatigued ? 4.8 : 1.6,
+        frequency,
         syncedAt: now,
       };
-      metrics.push({ ...row, metricKey: `demo:${ad.id}:${dateText}`, level: 'AD' });
+      metrics.push({ ...row, providerMetrics: video, metricKey: `demo:${ad.id}:${dateText}`, level: 'AD' });
       native.push({
         advertiserDbId: accountId,
         campaignId: ad.campaignId,
@@ -513,6 +568,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         conversions,
         conversionValue,
         frequency: row.frequency,
+        ...video,
         insightKey: `demo:${ad.id}:${dateText}`,
         level: 'AD',
         syncedAt: now,
