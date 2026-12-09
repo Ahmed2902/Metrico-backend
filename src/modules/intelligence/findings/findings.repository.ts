@@ -97,7 +97,7 @@ export class FindingsRepository {
   }
 
   /** Sets the status and writes the audit row in one transaction. Returns null when the finding is not in this store. */
-  async setStatus(storeId: string, key: string, change: { status: UserStatus; reason?: DismissReason; note?: string; snoozedUntil?: Date }, actorUserId: string | null, now: Date): Promise<{ before: UserStatus; after: StoredFinding } | null> {
+  async setStatus(storeId: string, key: string, change: { status: UserStatus; reason?: DismissReason; note?: string; snoozedUntil?: Date }, actorUserId: string | null, now: Date): Promise<{ before: UserStatus; after: StoredFinding; rowId: string } | null> {
     return prisma.$transaction(async (tx) => {
       const current = await tx.finding.findUnique({ where: { storeId_key: { storeId, key } } });
       if (!current) return null;
@@ -106,7 +106,7 @@ export class FindingsRepository {
         data: { userStatus: change.status, dismissReason: change.status === 'DISMISSED' ? (change.reason ?? null) : null, statusNote: change.note ?? null, snoozedUntil: change.status === 'SNOOZED' ? (change.snoozedUntil ?? null) : null, statusChangedAt: now, statusChangedByUserId: actorUserId },
       });
       await tx.findingStatusEvent.create({ data: { storeId, findingId: current.id, fromStatus: current.userStatus, toStatus: change.status, reason: change.status === 'DISMISSED' ? (change.reason ?? null) : null, note: change.note ?? null, snoozedUntil: change.status === 'SNOOZED' ? (change.snoozedUntil ?? null) : null, actorUserId, createdAt: now } });
-      return { before: current.userStatus, after: toStored(updated) };
+      return { before: current.userStatus, after: toStored(updated), rowId: current.id };
     });
   }
 

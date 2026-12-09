@@ -22,7 +22,8 @@ import { moneyFindingSource } from './modules/business-performance/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
 import { deliveryHealthFindingSource } from './modules/delivery-health/index.js';
 import { storefrontFindingSource } from './modules/storefront/index.js';
-import { findingsService } from './modules/intelligence/index.js';
+import './outcome-measurers.js';
+import { findingOutcomeService, findingsService } from './modules/intelligence/index.js';
 import { inventoryFindingSource } from './modules/inventory/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
@@ -123,6 +124,8 @@ const workers = new WorkSignals(
       await pixelJourneyService.repairDirtySessions(500);
       await pixelJourneyService.cleanupExpiredSessions();
       await reportDeliveryAlerts();
+      // Did the cut, raise or restock work? Reads the numbers for decisions whose review day has passed (AHM-254).
+      await findingOutcomeService.processDue(50);
       // Emails Owners and Admins about connections that are stale, paused, need reconnecting or failed to import (once a day each).
       await syncAlertsService.processDaily();
       logger.debug('Completed daily retention maintenance');

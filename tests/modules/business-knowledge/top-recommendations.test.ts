@@ -87,7 +87,8 @@ describe('AdvisorFeedService.top', () => {
       sections: { GOALS: { value: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null } }, RULES: { value: { items: [] } }, SEASONALITY: { value: { items: [] } } },
     }),
   } as never;
-  const service = () => new AdvisorFeedService(brain, () => new Date('2026-12-09T09:00:00Z'));
+  const outcomes = { forKeys: vi.fn(async () => new Map()) };
+  const service = () => new AdvisorFeedService(brain, () => new Date('2026-12-09T09:00:00Z'), undefined, undefined, outcomes as never);
 
   function stub(findings: StoredFinding[]) {
     vi.mocked(findingsService.list).mockResolvedValue(findings as never);
@@ -114,5 +115,24 @@ describe('AdvisorFeedService.top', () => {
     const json = JSON.stringify(result.items);
     expect(json).not.toContain('400');
     expect(json).not.toContain('1,200');
+  });
+
+  const outcomeView = (action: 'CUT' | 'RESTOCK') => ({
+    verdict: 'WORKED', action, summary: 'Spend fell 40% and profit rose by 310 EGP.', doneOn: '2026-12-01', reviewOn: '2026-12-09', measuredAt: '2026-12-09T03:00:00.000Z',
+    before: { window: { from: '2026-11-24', to: '2026-11-30' }, values: { spend: 500 }, currency: 'EGP' }, after: { window: { from: '2026-12-02', to: '2026-12-08' }, values: { spend: 300 }, currency: 'EGP' },
+  });
+
+  it('attaches the outcome of a decision marked done earlier (AHM-254)', async () => {
+    stub([finding('fnd_a', known(100))]);
+    outcomes.forKeys.mockResolvedValueOnce(new Map([['fnd_a', outcomeView('RESTOCK')]]) as never);
+    const result = await service().top('store', { limit: 5 });
+    expect(result.items[0]!.finding.outcome).toMatchObject({ verdict: 'WORKED', action: 'RESTOCK' });
+  });
+
+  it('keeps ad outcomes, which carry spend and profit, away from a Viewer, and units-only restock outcomes visible', async () => {
+    stub([finding('fnd_cut', known(100)), finding('fnd_restock', known(90))]);
+    outcomes.forKeys.mockResolvedValueOnce(new Map([['fnd_cut', outcomeView('CUT')], ['fnd_restock', outcomeView('RESTOCK')]]) as never);
+    const result = await service().top('store', { limit: 5 }, false);
+    expect(Object.fromEntries(result.items.map((i) => [i.finding.id, i.finding.outcome?.action ?? null]))).toEqual({ fnd_cut: null, fnd_restock: 'RESTOCK' });
   });
 });

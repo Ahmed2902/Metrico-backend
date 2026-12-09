@@ -73,3 +73,19 @@ Apply migration `20261218000000_finding_status` (columns on `Finding`, one table
 - **Order:** priced decisions in the store currency by `decision.moneyAtStake.low` (the conservative end), highest first; then priced decisions in any other currency, one currency at a time (amounts in different currencies are never compared or added); then decisions that cannot be priced yet, by severity then confidence. Ties break on confidence, severity, then id.
 - **Each item:** `rank`, `pricing` (`PRICED` or `UNPRICED`), `rankReason` (for example "Ranked first: at least 900 EGP a week at stake, medium confidence."; an unpriced item says "can't price this yet") and `finding` (the same summary the feed returns, including `decision`).
 - **Viewers:** the same rule as the feed: findings about money are not returned at all. The rest keep their action and target; every amount in `decision`, `impact` and `rankReason` is removed. The MCP tool is money-only, so a Viewer's AI client is refused.
+
+## Did the advice work (AHM-254)
+
+When a merchant marks a **CUT**, **SCALE** or **RESTOCK** decision as Done, Metrico remembers what the numbers looked like and checks again once the review date has passed. Other actions are not measured.
+
+- **Baseline.** On the change to Done a row is written to `FindingOutcome` with the numbers for the days before: the same number of days as the result window, from 7 to 28 (the decision's `reviewAfterDays`, default 7). The Done day is left out of both windows. Marking Done again while a review is waiting does not add a row; marking it Done again after the review starts a new one. If the numbers cannot be read, the row is still written and the review will say it cannot judge.
+- **Review.** The daily maintenance run reads the same numbers for the days after, on the first store-local day the whole window is complete, and writes the verdict. A review that cannot read its numbers retries daily and is closed as inconclusive after two weeks.
+- **Numbers read.** CUT and SCALE: the campaign's spend, Metrico-credited orders and return, break-even return and profit after ads, plus profit after ads and return across all the store's campaigns (needs at least half of the spend to have a known return and margin). RESTOCK: units sold, days with stock captured, days with nothing available (from the daily stock snapshots).
+- **Verdicts.**
+  - CUT: spend fell at least 10%. `WORKED` if profit after ads across all campaigns held or rose (within 5% of earlier spend) and the credited return held (within 2%). `DID_NOT_WORK` if profit fell by more.
+  - SCALE: spend rose at least 5%. `WORKED` if the credited return stayed within 15% of before and profit after ads rose. `DID_NOT_WORK` if the return fell more, or profit did not rise.
+  - RESTOCK: `WORKED` if it was never out of stock on the days captured and units sold stayed within 10%. `DID_NOT_WORK` if it ran out on any day.
+  - `INCONCLUSIVE` when the advice does not look followed (spend did not move), when a number is Unknown (costs missing), when stock was captured on fewer than half the days, when another decision on the same target was marked Done in the period, or when the campaign was edited again more than two days after the decision. The summary says which.
+- **Where it shows.** Every finding in the feed, in `top` and in the detail carries `outcome`: `null` until a decision is marked Done, then `{ verdict, action, summary, doneOn, reviewOn, measuredAt, before: { window, values, currency }, after }`. `verdict` is `PENDING` until the review has run, and `after` is `null` until then.
+- **Viewers.** CUT and SCALE outcomes carry spend and profit, so they are `null` for the Viewer role. A RESTOCK outcome is units only and stays.
+- **Retention.** Numbers only, no personal data. Rows are deleted with their finding and their store.

@@ -1,3 +1,4 @@
+import './outcome-measurers.js';
 import { restrictMoneyResponse } from './middleware/money-access.middleware.js';
 import { setupStatusRouter } from './modules/setup-status/index.js';
 import { demoRouter } from './modules/demo/demo.routes.js';

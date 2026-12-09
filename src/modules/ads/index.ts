@@ -8,3 +8,4 @@ export type { AttributedTrust, BreakEvenEntityInput, EntityBreakEven } from './b
 export { adsDecisionFindingSource, createAdsDecisionFindingSource } from './ads-decisions.source.js';
 export { adsDecisionDrafts } from './ads-decisions.js';
 export { ADS_DECISION_CONFIG } from './ads-decision.config.js';
+export { adsOutcomeMeasurer, createAdsOutcomeMeasurer } from './ads-outcome.measurer.js';

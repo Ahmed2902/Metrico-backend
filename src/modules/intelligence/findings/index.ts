@@ -12,3 +12,7 @@ export type { StoredFinding, StatusEvent } from './findings.repository.js';
 export { FINDING_DECISION_ACTIONS, DECISION_DOMAINS } from './decision.types.js';
 export type { DecisionBecause, DecisionBlocker, DecisionChange, DecisionDomain, DecisionDraft, DecisionMoneyAtStake, DecisionTarget, FindingDecision, FindingDecisionAction } from './decision.types.js';
 export { changeOf, moneyRange, unknownMoney, decisionPrecedence, resolveDecisionPrecedence } from './decision.js';
+export { findingOutcomeService, FindingOutcomeService, outcomeView } from './outcome.service.js';
+export type { FindingOutcomeView } from './outcome.service.js';
+export { judgeOutcome, outcomeWindows, isOutcomeAction, OUTCOME_ACTIONS, OUTCOME_VERDICTS } from './outcome.js';
+export type { OutcomeAction, OutcomeMeasureInput, OutcomeMeasurer, OutcomeSnapshot, OutcomeTarget, OutcomeVerdict, OutcomeWindow } from './outcome.js';

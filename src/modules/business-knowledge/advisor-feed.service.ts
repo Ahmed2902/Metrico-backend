@@ -9,9 +9,11 @@ import {
   FINDING_AREAS,
   effectiveStatus,
   findingRegistry,
+  findingOutcomeService,
   findingStatusService,
   findingsService,
   type EffectiveStatus,
+  type FindingOutcomeView,
   type FindingArea,
   type StatusChange,
   type StoredFinding,
@@ -56,6 +58,7 @@ export class AdvisorFeedService {
     private readonly now: () => Date = () => new Date(),
     private readonly statuses: Pick<typeof findingStatusService, 'change' | 'events' | 'dismissCourierPrompt' | 'courierPromptDismissed'> = findingStatusService,
     private readonly registry: Pick<typeof findingRegistry, 'describe'> = findingRegistry,
+    private readonly outcomes: Pick<typeof findingOutcomeService, 'forKeys'> = findingOutcomeService,
   ) {}
 
   private async context(storeId: string) {
@@ -82,6 +85,18 @@ export class AdvisorFeedService {
     return seasons.filter((s) => s.startDate <= to && s.endDate >= from).map((s) => s.id);
   }
 
+  /**
+   * Whether each finding's advice worked (AHM-254). Someone who may not see money gets no outcome for ad decisions: their
+   * summaries carry spend and profit. A restock outcome is units only, so it stays.
+   */
+  private async outcomeFor(storeId: string, findings: StoredFinding[], includeMoney: boolean): Promise<(finding: StoredFinding) => FindingOutcomeView | null> {
+    const found = await this.outcomes.forKeys(storeId, findings.filter((f) => f.decision !== null).map((f) => f.id));
+    return (finding) => {
+      const view = found.get(finding.id) ?? null;
+      return view && !includeMoney && view.action !== 'RESTOCK' ? null : view;
+    };
+  }
+
   private async visibleFindings(storeId: string, includeMoney: boolean) {
     const [all, courierMode] = await Promise.all([findingsService.list(storeId, { status: 'ALL' }), findingsService.courierMode(storeId)]);
     // Courier-only rules never run without a courier, and findings they made earlier are hidden once it is disconnected.
@@ -103,7 +118,9 @@ export class AdvisorFeedService {
     // The courier prompt is a note, not a finding: it never counts toward the total, so a store with no courier and nothing to flag reads as empty.
     const total = ranked.length;
     const start = (query.page - 1) * query.pageSize;
-    const pageItems: unknown[] = ranked.slice(start, start + query.pageSize).map(({ finding, rank }) => this.summary(finding, rank, statusById.get(finding.id)!, ctx.allSeasons));
+    const pageRanked = ranked.slice(start, start + query.pageSize);
+    const outcomeOf = await this.outcomeFor(storeId, pageRanked.map((x) => x.finding), includeMoney);
+    const pageItems: unknown[] = pageRanked.map(({ finding, rank }) => this.summary(finding, rank, statusById.get(finding.id)!, ctx.allSeasons, outcomeOf(finding)));
     // One prompt, always last, so it never pushes a real finding off the first page.
     if (showPrompt && start + query.pageSize >= ranked.length && start <= ranked.length) pageItems.push(COURIER_PROMPT);
 
@@ -130,6 +147,7 @@ export class AdvisorFeedService {
     const [ctx, { findings }, generation] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney), findingsService.ensureGenerated(storeId)]);
     const open = findings.filter((f) => ['NEW', 'SEEN'].includes(effectiveStatus(f, now)));
     const entries = rankTop(open, ctx.currencyCode, query.limit, includeMoney);
+    const outcomeOf = await this.outcomeFor(storeId, entries.map((e) => e.finding), includeMoney);
     return {
       limit: query.limit,
       totalWithDecision: open.filter((f) => f.decision !== null).length,
@@ -137,7 +155,7 @@ export class AdvisorFeedService {
         rank,
         pricing,
         rankReason,
-        finding: this.summary(includeMoney ? finding : scrubDecisionMoney(finding), this.rankOf(finding, ctx), effectiveStatus(finding, now), ctx.allSeasons),
+        finding: this.summary(includeMoney ? finding : scrubDecisionMoney(finding), this.rankOf(finding, ctx), effectiveStatus(finding, now), ctx.allSeasons, outcomeOf(finding)),
       })),
       generation: { status: generation.status, lastSucceededAt: generation.lastSucceededAt },
     };
@@ -147,7 +165,7 @@ export class AdvisorFeedService {
     return rankFindings([finding], ctx.goals, ctx.currencyCode)[0]!.rank;
   }
 
-  private summary(finding: StoredFinding, rank: Rank, status: EffectiveStatus, seasons: Season[]) {
+  private summary(finding: StoredFinding, rank: Rank, status: EffectiveStatus, seasons: Season[], outcome: FindingOutcomeView | null) {
     const { evidence, userStatus: _userStatus, status: _stored, ...rest } = finding;
     return {
       kind: 'FINDING' as const,
@@ -157,6 +175,7 @@ export class AdvisorFeedService {
       evidenceCount: evidence.length,
       rank,
       seasonIds: this.seasonIdsFor(finding, seasons),
+      outcome,
     };
   }
 
@@ -169,10 +188,12 @@ export class AdvisorFeedService {
     const status = effectiveStatus(finding, now);
     const rank = rankFindings([finding], ctx.goals, ctx.currencyCode)[0]!.rank;
     const { userStatus: _userStatus, status: _stored, ...rest } = finding;
+    const outcome = (await this.outcomeFor(storeId, [finding], includeMoney))(finding);
     return {
       ...rest,
       status,
       resolvedAt: status === 'RESOLVED' ? finding.clearedAt : null,
+      outcome,
       rank,
       seasonIds: this.seasonIdsFor(finding, ctx.allSeasons),
       history: await this.statuses.events(storeId, findingId),

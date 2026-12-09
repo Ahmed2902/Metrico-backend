@@ -311,6 +311,7 @@ model Store {
   savedViews                      SavedView[]
   findings                        Finding[]
   findingGeneration               FindingGeneration?
+  findingOutcomes                 FindingOutcome[]
 }
 
 
