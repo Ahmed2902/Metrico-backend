@@ -1,0 +1,11 @@
+import type { FindingRuleDescriptor } from '../finding.types.js';
+
+/** Creative decisions (AHM-263): what the platform's own checkpoints say about each creative. No frame analysis and no AI. */
+export const creativeFindingRules: FindingRuleDescriptor[] = [
+  { ruleId: 'creative_hook_weak', area: 'ADS', domain: 'creative', description: 'The opening of a video creative turns far fewer impressions into views than comparable creatives for the same product, or than its own earlier weeks.', nextCheck: 'Replace the first seconds and compare the hook rate after the new cut has run for a week; Metrico re-checks on the next daily run.' },
+  { ruleId: 'creative_body_weak', area: 'ADS', domain: 'creative', description: 'A video creative gets its views, but far fewer viewers keep watching than for comparable creatives or its own earlier weeks.', nextCheck: 'Tighten the middle and compare the hold rate after the new cut has run for a week; Metrico re-checks on the next daily run.' },
+  { ruleId: 'creative_cta_weak', area: 'ADS', domain: 'creative', description: 'People watch a creative (or see an image) but far fewer click than for comparable creatives or its own earlier weeks.', nextCheck: 'Clarify the offer and call to action and compare the click rate after a week; Metrico re-checks on the next daily run.' },
+  { ruleId: 'creative_fatigue', area: 'ADS', domain: 'creative', description: 'Frequency rose three weeks running while the creative’s click or hook rate fell, the pattern of an audience that has seen it too often.', nextCheck: 'Run a replacement beside it for a week; Metrico re-checks frequency and click rate on the next daily run.' },
+  { ruleId: 'creative_spend_concentration', area: 'ADS', domain: 'creative', description: 'One older creative carries most of a platform’s creative spend, so there is no ready replacement if it wears out.', nextCheck: 'Add a second creative beside it; Metrico re-checks the spend split on the next daily run.' },
+  { ruleId: 'creative_winner_scale', area: 'ADS', domain: 'creative', description: 'A creative beats its baseline at every step and the Metrico pixel credits it with enough orders to trust the result.', nextCheck: 'Give it more room, check stock first; Metrico re-checks on the next daily run.' },
+];

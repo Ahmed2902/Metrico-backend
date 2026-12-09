@@ -22,3 +22,9 @@ creativesRouter.get('/analysis/:adId', async (req, res) => {
   const adId = z.string().uuid().parse(req.params.adId);
   res.json(await creativesService.analysisDetail(req.context.storeId!, adId, creativeAnalysisQuerySchema.parse(req.query)));
 });
+
+// One read per creative: hook, hold, curve in seconds, weekly series and evidence limits (AHM-259). Read-only.
+creativesRouter.get('/reads', async (req, res) => {
+  const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(60).default(25) }).parse(req.query);
+  res.json(await creativesService.creativeReads(req.context.storeId!, { limit }));
+});

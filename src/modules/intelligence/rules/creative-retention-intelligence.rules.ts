@@ -1,4 +1,5 @@
 import type { CreativeVideoRetention } from '../../analytics-core/index.js';
+import { unknownMoney } from '../findings/decision.js';
 import type { CreativeEvidence, RecommendationDraft } from '../intelligence.types.js';
 
 const RULE_VERSION = '1';
@@ -58,6 +59,15 @@ export function videoRetentionDeteriorationRule(
     observationEnd: window.currentEnd,
     comparisonStart: window.comparisonStart,
     comparisonEnd: window.comparisonEnd,
+    // The rule keeps its key; the decision lets it share one card with the creative rules instead of showing beside them (AHM-263).
+    decision: {
+      action: 'FIX_CREATIVE',
+      change: null,
+      moneyAtStake: unknownMoney('How much a better creative would earn cannot be worked out before it runs. The amount at risk is this creative’s spend.'),
+      because: [{ domain: 'CREATIVE', summary: 'Viewers drop earlier or finish less often than in the comparison period, by the platform’s own video checkpoints.', evidenceKeys: ['hookRatePointChange', 'completionRatePointChange'] }],
+      blockedBy: [],
+      reviewAfterDays: 7,
+    },
     evidence: {
       source: 'META_VIDEO_INSIGHTS',
       current,

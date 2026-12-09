@@ -164,6 +164,26 @@ export class MetaApiService {
     return account;
   }
 
+  /**
+   * Video lengths in seconds, keyed by video id. Meta only reports a video's length on the video node, so this is one
+   * multi-id read per 50 videos. A video Meta does not answer for is simply absent: the length stays Unknown.
+   */
+  async getVideoLengths(context: MetaApiContext, videoIds: string[]): Promise<Map<string, number>> {
+    const lengths = new Map<string, number>();
+    const unique = [...new Set(videoIds.filter((id) => id.length > 0))];
+    for (let index = 0; index < unique.length; index += 50) {
+      const chunk = unique.slice(index, index + 50);
+      const body = await this.requestGraph(context, '/', { ids: chunk.join(','), fields: 'length' });
+      if (!body || typeof body !== 'object') continue;
+      for (const id of chunk) {
+        const node = (body as Record<string, unknown>)[id];
+        const length = node && typeof node === 'object' ? (node as { length?: unknown }).length : undefined;
+        if (typeof length === 'number' && Number.isFinite(length) && length > 0) lengths.set(id, length);
+      }
+    }
+    return lengths;
+  }
+
   async requestGraph(
     context: MetaApiContext,
     path: string,

@@ -30,6 +30,22 @@ afterEach(() => {
 });
 
 describe('MetaApiService', () => {
+  it('reads video lengths in one multi-id call and leaves a video Meta does not answer for out', async () => {
+    const { service } = buildService();
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ vid_1: { id: 'vid_1', length: 28.5 }, vid_2: { id: 'vid_2' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const lengths = await service.getVideoLengths(context, ['vid_1', 'vid_2', 'vid_3', 'vid_1']);
+
+    const [url] = fetchMock.mock.calls[0] as [URL];
+    expect(url.pathname).toBe('/v26.0/');
+    expect(url.searchParams.get('ids')).toBe('vid_1,vid_2,vid_3');
+    expect(url.searchParams.get('fields')).toBe('length');
+    expect([...lengths.entries()]).toEqual([['vid_1', 28.5]]);
+  });
+
   it('inspects a foreign-app token with its own app credentials and honors the earliest expiry', async () => {
     const { service } = buildService();
     const fetchMock = vi.fn().mockResolvedValue(

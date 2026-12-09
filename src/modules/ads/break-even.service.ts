@@ -183,6 +183,26 @@ export class BreakEvenService {
     return out;
   }
 
+  /**
+   * The products each ad is confirmed to sell, for the ads under these campaigns (AHM-263). An ad with no confident mapping is
+   * absent, so a caller never has to guess a product. Read-only.
+   */
+  async adProducts(storeId: string, campaignIds: string[], window: { from: string; to: string }): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    if (campaignIds.length === 0) return out;
+    const store = await this.stores.storeSettings(storeId);
+    if (!store) return out;
+    const range = dateWindow(window.from, window.to, store.ianaTimezone);
+    const links = await this.repository.entityAdLinks(storeId, 'CAMPAIGN', campaignIds, range.instantFrom, range.instantTo);
+    for (const link of links) {
+      if (!link.productId) continue;
+      const known = out.get(link.adId) ?? [];
+      if (!known.includes(link.productId)) known.push(link.productId);
+      out.set(link.adId, known);
+    }
+    return out;
+  }
+
   private breakEvenFor(entity: BreakEvenEntityInput, rows: EntityAdLinkRow[], inputs: StoreInputs): BreakEven {
     const mappedProductIds = new Set(rows.flatMap((row) => (row.productId ? [row.productId] : [])));
     const products = [...mappedProductIds].flatMap((id) => {

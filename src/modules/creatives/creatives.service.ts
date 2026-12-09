@@ -6,6 +6,9 @@ import { unifiedAdvertisingScopeService, type UnifiedAdvertisingScopeService } f
 import { CREATIVE_FATIGUE_THRESHOLDS } from '../intelligence/index.js';
 import { CreativesRepository } from './creatives.repository.js';
 import { ANALYSIS_THRESHOLDS, MIN_IMPRESSIONS_FOR_RATES, VIDEO_DEFINITIONS, aggregateAdFacts, analyseCreatives, type AnalysisAdInput, type AnalysisProvider } from './creative-analysis.js';
+import { CHECKPOINT_LIMIT } from './creative-read-model.js';
+import { loadCreativeReads } from './creative-reads.js';
+import { CREATIVE_RULES_CONFIG } from './creative-rules.js';
 import { BASIS_LABELS, MIN_RANKED_IMPRESSIONS, rankTopCreatives, type CreativeAdInput, type CreativeProvider } from './top-creatives.js';
 
 export const CREATIVES_CONTRACT_VERSION = 1;
@@ -188,6 +191,29 @@ export class CreativesService {
       total: wanted.length,
       benchmarks: analysed.benchmarks,
       excluded: { belowImpressions: 'Ads with fewer than the minimum impressions in the period are left out.' },
+    };
+  }
+
+  /**
+   * One read per creative (AHM-259): hook, hold, the retention curve (in seconds when the video length is known), the weekly
+   * series behind the fatigue rule, spend share, age and the evidence limits. Platform numbers only. Reads only.
+   */
+  async creativeReads(storeId: string, query: { limit?: number } = {}) {
+    const loaded = await loadCreativeReads(storeId, this.now());
+    if (!loaded) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const limit = Math.min(Math.max(query.limit ?? 25, 1), 60);
+    return {
+      contractVersion: CREATIVES_CONTRACT_VERSION,
+      state: loaded.blocked ? ('BLOCKED' as const) : loaded.reads.length > 0 ? ('OK' as const) : ('NO_RESULTS' as const),
+      blocked: loaded.blocked,
+      window: { from: loaded.window.from, to: loaded.window.to, timezone: loaded.window.timezone, weekStarts: loaded.window.weekStarts },
+      method: {
+        summary: 'One read per creative from the platform’s own numbers. Hook is the platform’s first checkpoint (3-second plays on Meta, 2-second views on TikTok), hold is what share of those viewers kept watching, and the curve is the quartiles the platform reports. When the video length is known the checkpoints are shown in seconds; otherwise they stay shares of the video. There is no frame analysis and no AI.',
+        limit: CHECKPOINT_LIMIT,
+        rules: CREATIVE_RULES_CONFIG,
+      },
+      total: loaded.reads.length,
+      items: loaded.reads.slice(0, limit),
     };
   }
 
