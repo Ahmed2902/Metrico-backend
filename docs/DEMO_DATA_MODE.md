@@ -22,7 +22,23 @@ Each order the pixel "sold" carries first-party attribution evidence naming its 
 
 Not yet in the story: weak-hook and fatigue creatives (phase C) and a campaign with a checkout drop-off (phase D). They are added by AHM-259, AHM-260 and AHM-264 and extend this fixture.
 
-Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with `X-Metrico-Data-Mode: demo`. Changing a finding's status is rejected like every other write. The demo store has no courier, so courier-only rules do not run; the decisions above do not depend on one.
+### Two scenarios: without and with a courier
+
+`X-Metrico-Demo-Scenario: no-courier` (the default) is a store with Shopify and ads. Shipping cost comes from the merchant's flat rule, and every order paid by card.
+
+`X-Metrico-Demo-Scenario: courier` is the same store with a connected Bosta account and a parcel for every order, simulated like a market where most customers pay on delivery:
+
+- 70% of orders are cash on delivery (the courier charges a collection fee on the parcel); the rest paid by card.
+- Each parcel has its own timeline of events (created, in transit, out for delivery, then delivered or delivery failed). Recent orders are still moving, so the "in progress" states exist.
+- About one parcel in seven is refused or never reached and comes back as a return-to-sender parcel. Product 2 is refused far more often than the rest, and Assiut costs more and fails more often. A few delivered parcels are later returned by the customer.
+- Shipping cost is the courier's reported fee on each parcel (the store's shipping source is `COURIER`), so the Money statement and every break-even read real parcel fees.
+- Returned goods are inspected for most refused parcels.
+
+Nothing in the courier scenario states a result. It seeds parcels, events, fees and inspections, and the same rules a live store runs read them. The same ad decisions are asserted in both scenarios (`tests/modules/demo/demo.decisions.test.ts`); that test also found and fixed a real fault: the Money statement did not read courier fees for its shipping cost, so a store on courier fees showed every order's shipping cost as Unknown.
+
+Known gap the courier scenario makes visible (tracked separately): the ad decisions and break-even do not yet take refused or returned parcels into account. Return-shipping charges are not recorded as return-loss costs by any sync today (`ReturnsService.recordCourierCharge` has no caller outside tests), and credited orders count an order the courier later brought back. In the courier demo, product 2 therefore looks better to the ads rules than it is.
+
+Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with `X-Metrico-Data-Mode: demo`. Changing a finding's status is rejected like every other write. In the no-courier scenario the store has no courier, so courier-only rules do not run.
 
 ## Boundaries
 

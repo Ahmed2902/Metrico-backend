@@ -8,6 +8,7 @@ import { demoSchema } from '../../generated/demo-schema.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { productImageUrl } from '../../lib/product-image.js';
 import { demoContext } from '../../lib/data-mode.js';
+import type { DemoScenario } from './demo.courier.js';
 import { seedDemo, type DemoCatalog } from './demo.fixture.js';
 import { demoAdapter } from './pglite-adapter.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
@@ -37,7 +38,7 @@ export function registerDemoDatasetStep(step: DemoDatasetStep): void {
   demoDatasetSteps.push(step);
 }
 
-export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) {
+export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), scenario: DemoScenario = 'no-courier') {
   const directory = await mkdtemp(join(tmpdir(), 'metrico-demo-'));
   const db = new PGlite(directory, {
     startParams: [
@@ -81,6 +82,7 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) 
         })),
       },
       now,
+      scenario,
     );
     // The demo database has no worker, so steps registered by the app (such as building per-line economics) run once here.
     await demoContext.run({ client }, async () => {
@@ -100,7 +102,7 @@ const MAX_DATASETS = 1;
 const TTL_MS = 15 * 60_000;
 
 /** Short-lived isolated temporary storage. Never seeds merchant PostgreSQL or Redis. */
-export async function acquireDemoDataset(storeId: string) {
+export async function acquireDemoDataset(storeId: string, scenario: DemoScenario = 'no-courier') {
   // Catalog is re-read before reuse: deleted/replaced product identities cannot linger in the demo.
   const catalog = await readDemoCatalog(storeId);
   if (!catalog.products.length)
@@ -110,30 +112,32 @@ export async function acquireDemoDataset(storeId: string) {
       'DEMO_CATALOG_REQUIRED',
     );
   const fingerprint = JSON.stringify(catalog) + new Date().toISOString().slice(0, 10);
-  let entry = entries.get(storeId);
+  // One dataset per store and scenario: asking for the other scenario never reuses the first one's data.
+  const key = `${storeId}:${scenario}`;
+  let entry = entries.get(key);
   if (
     entry &&
     (entry.fingerprint !== fingerprint || Date.now() - entry.usedAt > TTL_MS) &&
     entry.users === 0
   ) {
-    entries.delete(storeId);
+    entries.delete(key);
     await (await entry.dataset).close();
     entry = undefined;
   }
   if (!entry) {
-    for (const [key, item] of entries) {
+    for (const [otherKey, item] of entries) {
       if (item.users === 0 && (entries.size >= MAX_DATASETS || Date.now() - item.usedAt > TTL_MS)) {
-        entries.delete(key);
+        entries.delete(otherKey);
         await (await item.dataset).close();
       }
     }
     if (entries.size >= MAX_DATASETS)
       throw new AppError('Demo data is busy. Please retry in a moment.', 503, 'DEMO_BUSY');
-    entry = { dataset: createDemoDataset(catalog), users: 0, usedAt: Date.now(), fingerprint };
-    entries.set(storeId, entry);
+    entry = { dataset: createDemoDataset(catalog, new Date(), scenario), users: 0, usedAt: Date.now(), fingerprint };
+    entries.set(key, entry);
     const pending = entry;
     void entry.dataset.catch(() => {
-      if (entries.get(storeId) === pending) entries.delete(storeId);
+      if (entries.get(key) === pending) entries.delete(key);
     });
   }
   entry.users++;
@@ -148,11 +152,11 @@ export async function acquireDemoDataset(storeId: string) {
         const releasedAt = acquired.usedAt;
         const timer = setTimeout(() => {
           if (
-            entries.get(storeId) === acquired &&
+            entries.get(key) === acquired &&
             acquired.users === 0 &&
             acquired.usedAt === releasedAt
           ) {
-            entries.delete(storeId);
+            entries.delete(key);
             void acquired.dataset.then((item) => item.close()).catch(() => undefined);
           }
         }, TTL_MS);

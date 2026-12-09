@@ -54,6 +54,23 @@ describeDatabase('Courier fees as costs with a real database (AHM-211)', () => {
     expect(await shipping.orderShipping(s.storeId, after.id)).toMatchObject({ source: 'COURIER', sourceLabel: 'Courier fees (Bosta)', cost: 45, profitLoss: 15, status: 'KNOWN' });
   });
 
+  it('prices every order of a period on courier fees, the same rows the Money statement reads', async () => {
+    const s = await setup();
+    const first = await s.order('2026-03-08');
+    const second = await s.order('2026-03-09');
+    const unlinked = await s.order('2026-03-09');
+    await s.shipment(first.id, { shippingFeeAmount: 40 });
+    await s.shipment(second.id, { shippingFeeAmount: 55 });
+    const shipping = new ShippingCostService(undefined, () => NOW);
+    await shipping.setSetting(s.storeId, null, { source: 'COURIER', effectiveFrom: d('2026-03-01') });
+    const { rows } = await shipping.rangeRows(s.storeId, '2026-03-01', '2026-03-10');
+    const byOrder = new Map(rows.map((row) => [row.orderId, row]));
+    expect(byOrder.get(first.id)).toMatchObject({ source: 'COURIER', status: 'KNOWN', cost: 40 });
+    expect(byOrder.get(second.id)).toMatchObject({ source: 'COURIER', status: 'KNOWN', cost: 55 });
+    // An order with no linked parcel is Unknown, never zero.
+    expect(byOrder.get(unlinked.id)).toMatchObject({ status: 'UNKNOWN', cost: null, reason: 'NO_LINKED_SHIPMENT' });
+  });
+
   it('leaves the cost Unknown, and flags Data quality, for a missing fee or an unlinked order; a replaced shipment is not counted twice', async () => {
     const s = await setup();
     const priced = await s.order('2026-03-09');

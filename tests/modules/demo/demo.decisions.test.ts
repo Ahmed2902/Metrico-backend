@@ -11,6 +11,8 @@ import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index
 import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
+import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
+import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
@@ -18,7 +20,8 @@ import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 // produces the decision it was built for, so a change to a rule or to the fixture cannot quietly break the demo.
 const storeId = demoId('decision-store');
 const now = new Date();
-let dataset: Awaited<ReturnType<typeof demoService.createDemoDataset>>;
+const SCENARIOS: DemoScenario[] = ['no-courier', 'courier'];
+const datasets = {} as Record<DemoScenario, Awaited<ReturnType<typeof demoService.createDemoDataset>>>;
 
 const mockBilling = () => {
   // Billing always reads the merchant's real subscription; the test store has none.
@@ -30,83 +33,72 @@ beforeEach(mockBilling);
 
 beforeAll(async () => {
   mockBilling();
-  dataset = await demoService.createDemoDataset(
-    {
-      store: { id: storeId, name: 'Decision Store', shopifyShopId: '456', myshopifyDomain: 'metrico-decisions.myshopify.com', currencyCode: 'USD', ianaTimezone: 'Africa/Cairo' },
-      products: Array.from({ length: 5 }, (_, i) => ({
-        id: demoId(`decision-product:${i}`),
-        shopifyProductId: `gid://shopify/Product/${500 + i}`,
-        title: `Product ${i + 1}`,
-        handle: `product-${i}`,
-        variants: [{ id: demoId(`decision-variant:${i}`), shopifyVariantId: `gid://shopify/ProductVariant/${600 + i}`, title: 'Default', price: 49 + i * 10, sku: `D-${i}` }],
-      })),
-    },
-    now,
-  );
-}, 180_000);
+  for (const scenario of SCENARIOS)
+    datasets[scenario] = await demoService.createDemoDataset(
+      {
+        store: { id: storeId, name: 'Decision Store', shopifyShopId: '456', myshopifyDomain: 'metrico-decisions.myshopify.com', currencyCode: 'USD', ianaTimezone: 'Africa/Cairo' },
+        products: Array.from({ length: 5 }, (_, i) => ({
+          id: demoId(`decision-product:${i}`),
+          shopifyProductId: `gid://shopify/Product/${500 + i}`,
+          title: `Product ${i + 1}`,
+          handle: `product-${i}`,
+          variants: [{ id: demoId(`decision-variant:${i}`), shopifyVariantId: `gid://shopify/ProductVariant/${600 + i}`, title: 'Default', price: 49 + i * 10, sku: `D-${i}` }],
+        })),
+      },
+      now,
+      scenario,
+    );
+}, 300_000);
 afterAll(async () => {
-  await dataset?.close();
+  for (const scenario of SCENARIOS) await datasets[scenario]?.close();
 });
 
-const inDemo = <T>(work: () => Promise<T>) => demoContext.run({ client: dataset.client }, work);
+const inDemo = <T>(scenario: DemoScenario, work: () => Promise<T>) => demoContext.run({ client: datasets[scenario].client }, work);
 type Stored = Awaited<ReturnType<typeof findingsService.list>>[number];
-const active = () => inDemo(() => findingsService.list(storeId, { status: 'ACTIVE' }));
+const active = (scenario: DemoScenario) => inDemo(scenario, () => findingsService.list(storeId, { status: 'ACTIVE' }));
 const decisionFor = (findings: Stored[], ruleId: string, targetName: string) =>
   findings.find((f) => f.ruleId === ruleId && f.decision?.target?.name === targetName);
 
-describe('the demo store tells the decision story', () => {
+describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario) => {
   it('cuts the campaign that is below break-even, and only that way', async () => {
-    const findings = await active();
+    const findings = await active(scenario);
     const cut = decisionFor(findings, 'ads_below_break_even', 'Demo · Retargeting · Creative fatigue');
     expect(cut?.decision?.action).toBe('CUT');
     expect(cut?.decision?.moneyAtStake?.state).not.toBe('UNKNOWN');
   });
 
   it('scales the campaign with headroom', async () => {
-    const scale = decisionFor(await active(), 'ads_headroom_above_break_even', 'Demo · Prospecting · Best sellers');
+    const scale = decisionFor(await active(scenario), 'ads_headroom_above_break_even', 'Demo · Prospecting · Best sellers');
     expect(scale?.decision?.action).toBe('SCALE');
   });
 
   it('asks for costs on the campaign whose product has none, instead of guessing', async () => {
-    const fill = decisionFor(await active(), 'ads_fill_costs_to_unlock', 'Demo · Catalog · Costs missing');
+    const fill = decisionFor(await active(scenario), 'ads_fill_costs_to_unlock', 'Demo · Catalog · Costs missing');
     expect(fill?.decision?.action).toBe('FILL_COSTS');
     expect(fill?.decision?.moneyAtStake?.state).toBe('UNKNOWN');
   });
 
   it('flags spend with no purchases once, without also calling it below break-even', async () => {
-    const findings = await active();
+    const findings = await active(scenario);
     const none = decisionFor(findings, 'ads_spend_without_purchases', 'Demo · Prospecting · No purchases');
     expect(none?.decision?.action).toBe('CUT');
     expect(findings.filter((f) => f.ruleId === 'ads_below_break_even' && f.decision?.target?.name === 'Demo · Prospecting · No purchases')).toEqual([]);
   });
 
   it('does not scale or cut the campaign that sits between break-even and headroom', async () => {
-    const lowStock = (await active()).filter((f) => f.ruleId.startsWith('ads_') && f.decision?.target?.name === 'Demo · Catalog · Low stock');
+    const lowStock = (await active(scenario)).filter((f) => f.ruleId.startsWith('ads_') && f.decision?.target?.name === 'Demo · Catalog · Low stock');
     expect(lowStock).toEqual([]);
   });
 
   it('shows low stock under a running ad as a restock decision', async () => {
-    const restock = (await active()).find((f) => f.decision?.action === 'RESTOCK');
+    const restock = (await active(scenario)).find((f) => f.decision?.action === 'RESTOCK');
     expect(restock?.decision?.target?.name).toBe('Product 3');
-  });
-
-  it('keeps every one of these decisions when a courier is connected', async () => {
-    await inDemo(() =>
-      dataset.client.courierConnection.create({ data: { storeId, provider: 'BOSTA', status: 'ACTIVE', credentialCiphertext: 'DEMO_NO_CREDENTIALS' } }),
-    );
-    await inDemo(() => findingsService.generateOnce(storeId, now));
-    const findings = await active();
-    expect(decisionFor(findings, 'ads_below_break_even', 'Demo · Retargeting · Creative fatigue')?.decision?.action).toBe('CUT');
-    expect(decisionFor(findings, 'ads_headroom_above_break_even', 'Demo · Prospecting · Best sellers')?.decision?.action).toBe('SCALE');
-    expect(decisionFor(findings, 'ads_fill_costs_to_unlock', 'Demo · Catalog · Costs missing')?.decision?.action).toBe('FILL_COSTS');
-    await inDemo(() => dataset.client.courierConnection.deleteMany({ where: { storeId } }));
-    await inDemo(() => findingsService.generateOnce(storeId, now));
   });
 });
 
 describe('the demo store serves the top recommendations over HTTP', () => {
   async function appFor(role: 'OWNER' | 'VIEWER') {
-    vi.spyOn(demoService, 'acquireDemoDataset').mockResolvedValue({ client: dataset.client, release() {} });
+    vi.spyOn(demoService, 'acquireDemoDataset').mockImplementation(async (_storeId, scenario = 'no-courier') => ({ client: datasets[scenario].client, release() {} }));
     const token = await issueAccessToken(demoId(`user:${role}`), [{ storeId, role }]);
     const app = express();
     app.use(express.json());
@@ -119,9 +111,10 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     app.use(errorHandler);
     return { app, token };
   }
-  const get = async (role: 'OWNER' | 'VIEWER', path: string) => {
+  const get = async (role: 'OWNER' | 'VIEWER', path: string, scenario?: string) => {
     const { app, token } = await appFor(role);
-    return request(app).get(`/v1/stores/${storeId}/findings${path}`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo');
+    const call = request(app).get(`/v1/stores/${storeId}/findings${path}`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo');
+    return scenario ? call.set('X-Metrico-Demo-Scenario', scenario) : call;
   };
 
   it('returns at most five, each with a decision, labelled as demo, with no request for another run', async () => {
@@ -158,5 +151,63 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     const response = await request(app).post(`/v1/stores/${storeId}/findings/anything/status`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').send({ status: 'DONE' });
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('DEMO_READ_ONLY');
+  });
+
+  it.each(SCENARIOS)('labels the %s scenario it served and reads that scenario\'s own data', async (scenario) => {
+    const response = await get('OWNER', '/top', scenario);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.dataMode.scenario).toBe(scenario);
+    expect(response.body.items.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a scenario it does not know', async () => {
+    const response = await get('OWNER', '/top', 'warehouse');
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_DEMO_SCENARIO');
+  });
+});
+
+describe('the courier demo store has real-like parcels, and the money numbers read them', () => {
+  const db = datasets as Record<DemoScenario, { client: Awaited<ReturnType<typeof demoService.createDemoDataset>>['client'] }>;
+  const statement = () => inDemo('courier', () => moneyService.read(storeId, moneyQuerySchema.parse({ days: 30, groupBy: 'month', compare: 'false' })));
+
+  it('connects a courier only in the courier scenario', async () => {
+    expect(await db['courier'].client.courierConnection.count({ where: { status: 'ACTIVE' } })).toBe(1);
+    expect(await db['no-courier'].client.courierConnection.count()).toBe(0);
+    expect(await db['no-courier'].client.courierShipment.count()).toBe(0);
+  });
+
+  it('gives every order a linked shipment with a fee and a believable mix of outcomes', async () => {
+    const client = db['courier'].client;
+    const orders = await client.order.count();
+    const forward = await client.courierShipment.findMany({ where: { kind: 'FORWARD' }, select: { status: true, linkedOrderId: true, shippingFeeAmount: true, codAmount: true } });
+    expect(forward.length).toBe(orders);
+    expect(forward.every((shipment) => shipment.linkedOrderId !== null && shipment.shippingFeeAmount !== null)).toBe(true);
+    const share = (status: string) => forward.filter((shipment) => shipment.status === status).length / orders;
+    expect(share('DELIVERED')).toBeGreaterThan(0.7);
+    expect(share('DELIVERY_FAILED')).toBeGreaterThan(0.05);
+    expect(share('DELIVERY_FAILED')).toBeLessThan(0.25);
+    expect(forward.filter((shipment) => ['CREATED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(shipment.status)).length).toBeGreaterThan(0);
+    const cod = forward.filter((shipment) => shipment.codAmount !== null).length / orders;
+    expect(cod).toBeGreaterThan(0.55);
+    expect(cod).toBeLessThan(0.85);
+    // Every refused parcel has its way back.
+    expect(await client.courierShipment.count({ where: { kind: 'RETURN_TO_SENDER', status: 'RETURNED' } })).toBe(await client.courierShipment.count({ where: { kind: 'FORWARD', status: 'DELIVERY_FAILED' } }));
+  });
+
+  it('refuses the second product far more often than the others', async () => {
+    const client = db['courier'].client;
+    const rows = await client.courierShipment.findMany({ where: { kind: 'FORWARD' }, select: { status: true, linkedOrder: { select: { lineItems: { select: { title: true } } } } } });
+    const rate = (title: string) => {
+      const mine = rows.filter((row) => row.linkedOrder?.lineItems[0]?.title === title);
+      return mine.filter((row) => row.status === 'DELIVERY_FAILED').length / mine.length;
+    };
+    expect(rate('Product 2')).toBeGreaterThan(2 * rate('Product 1'));
+  });
+
+  it('works shipping cost from the courier fees, with nothing left Unknown', async () => {
+    const { total } = (await statement()) as { total: { costs: { shippingCost: { state: string; amount: number | null } } } };
+    expect(total.costs.shippingCost.state).toBe('KNOWN');
+    expect(total.costs.shippingCost.amount).toBeGreaterThan(0);
   });
 });

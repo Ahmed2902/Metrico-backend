@@ -3,6 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
+import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoSessions, type DemoSessionPurchase } from './demo.sessions.js';
 
 // Only explicitly selected catalog fields cross from live storage into the simulation.
@@ -36,9 +37,14 @@ export function demoId(key: string) {
 }
 const round = (n: number) => Math.round(n * 100) / 100;
 const DEMO_GATEWAY_KEY = 'card';
+const DEMO_COD_GATEWAY_KEY = 'cash_on_delivery';
 /** One purchase in this many has its visits materialized (35 each); the rest are orders and ad results only. */
 const SESSION_EVERY = 8;
-export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now = new Date()) {
+/**
+ * `no-courier` is a store with Shopify and ads only. `courier` adds a connected courier with a shipment for every order, so the
+ * delivery, cash-on-delivery and return numbers (and what depends on them) come from simulated parcels, not from a fixture.
+ */
+export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now = new Date(), scenario: DemoScenario = 'no-courier') {
   const s = catalog.store;
   const id = (key: string) => demoId(`${s.id}:${key}`);
   const today = storeDate(now, s.ianaTimezone);
@@ -233,14 +239,13 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const averagePrice = variants.reduce((sum, item) => sum + item.price, 0) / variants.length;
   // What a merchant would have set up: a flat shipping cost per order and one card fee rule. Without them every campaign would
   // say its break-even is unknown, so the demo seeds them and the decisions can be judged.
+  const flatShipping = Math.max(1, round(averagePrice * 0.05));
+  // With a courier the courier's own fee on each parcel is the shipping cost; without one the merchant's flat rule is.
   await client.shippingCostSetting.create({
-    data: {
-      storeId: s.id,
-      source: 'MERCHANT_RULE',
-      defaultAmount: Math.max(1, round(averagePrice * 0.05)),
-      currencyCode: s.currencyCode,
-      effectiveFrom: start,
-    },
+    data:
+      scenario === 'courier'
+        ? { storeId: s.id, source: 'COURIER', effectiveFrom: start }
+        : { storeId: s.id, source: 'MERCHANT_RULE', defaultAmount: flatShipping, currencyCode: s.currencyCode, effectiveFrom: start },
   });
   await client.paymentFeeRule.create({
     data: {
@@ -254,6 +259,20 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       effectiveFrom: start,
     },
   });
+  // Cash on delivery moves no card money: the courier charges its own collection fee, which sits on the shipment.
+  if (scenario === 'courier')
+    await client.paymentFeeRule.create({
+      data: {
+        storeId: s.id,
+        gatewayKey: DEMO_COD_GATEWAY_KEY,
+        displayName: 'Cash on delivery',
+        version: 1,
+        percent: 0,
+        fixedAmount: 0,
+        currencyCode: s.currencyCode,
+        effectiveFrom: start,
+      },
+    });
   const productAt = (index: number) => catalog.products[Math.min(index, catalog.products.length - 1)]!;
   const variantsOf = (...indexes: number[]) => {
     const ids = new Set(indexes.map((index) => productAt(index).id));
@@ -422,6 +441,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const gateways: Prisma.OrderPaymentGatewayCreateManyInput[] = [];
   const credits: Prisma.OrderAttributionEvidenceCreateManyInput[] = [];
   const carry = new Map<string, number>();
+  const courierOrders: DemoCourierOrder[] = [];
+  const productIndexOf = new Map(catalog.products.map((product, index) => [product.id, index]));
   let orderSequence = 0;
   for (let day = oldestDay; day >= 0; day--) {
     const dateText = addDateDays(today, -day);
@@ -514,11 +535,12 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       for (let n = 0; n < conversions; n++) {
         const sequence = orderSequence++;
         const orderId = id(`order:${dateText}:${i}:${n}`);
+        // Midday in the store's timezone, but never later than now: an order cannot be placed in the future.
         const processedAt = new Date(
-          startOfStoreDate(dateText, s.ianaTimezone).getTime() +
-            12 * 3600000 +
-            i * 60000 +
-            n * 1000,
+          Math.min(
+            startOfStoreDate(dateText, s.ianaTimezone).getTime() + 12 * 3600000 + i * 60000 + n * 1000,
+            now.getTime() - (i + 1) * 60000 - n * 1000,
+          ),
         );
         orders.push({
           id: orderId,
@@ -540,13 +562,25 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           sourceName: 'web',
           rawJson: { demo: true },
         });
+        // With a courier most customers pay on delivery, as they do in the markets couriers like Bosta serve.
+        const cod = scenario === 'courier' && sequence % 10 < 7;
         gateways.push({
           storeId: s.id,
           orderId,
-          gatewayKey: DEMO_GATEWAY_KEY,
-          gatewayName: 'Card payments',
+          gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY,
+          gatewayName: cod ? 'Cash on delivery' : 'Card payments',
           amount: ad.product.price,
         });
+        if (scenario === 'courier')
+          courierOrders.push({
+            orderId,
+            name: `Demo #${dateText}-${i}-${n}`,
+            processedAt,
+            price: ad.product.price,
+            productIndex: productIndexOf.get(ad.product.productId) ?? 0,
+            cod,
+            sequence,
+          });
         credits.push({
           storeId: s.id,
           orderId,
@@ -708,6 +742,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
   await batches(gateways, (data) => client.orderPaymentGateway.createMany({ data }));
+  if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, start, id, flatShipping);
   await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);
   await batches(behavior, (data) => client.storefrontBehaviorDaily.createMany({ data }));
