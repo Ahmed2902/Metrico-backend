@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (35)
+## Tools (36)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Start with `metrico_start_here`.
 | `metrico_get_briefs` | What the saved weekly business briefs said. | `days` |
 | `metrico_get_brain_context` | What the merchant wrote about their business: goals, rules, brand voice, ad policy and product facts. | none |
 | `metrico_list_findings` | Which findings Metrico has open for this store, ranked for this merchant. | `area`, `status`, `limit`, `page` |
+| `metrico_get_top_recommendations` | The few decisions that matter most right now: what to do, to which campaign or product, by how much, and what it is worth. | `limit` |
 | `metrico_get_finding` | The full evidence behind one finding: measured values, the rule and what was compared. | `findingId` (required) |
 | `metrico_get_money_summary` | Money in and out for a period: revenue, costs and profit, with what each figure is built from. | `days`, `from`, `to`, `compare` |
 | `metrico_get_cost_breakdown` | Where the money went: product cost, shipping, payment fees, courier fees, fixed costs and ads. | `days`, `from`, `to` |
@@ -129,6 +130,14 @@ List Metrico findings: deterministic, advice-only signals ranked by impact and t
 - **Value states:** Each finding carries its evidence status; a finding without enough evidence is not listed as confirmed. Advice only.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `area`, `status`, `limit`, `page`
+
+### `metrico_get_top_recommendations`
+
+The most important decisions for this store right now, ranked by the conservative end of the money at stake. Each item names what to do (cut, scale, restock, fix tracking, fill in costs and so on), which campaign or product it applies to, by how much, what it is worth as a low-to-high range, and why. Decisions Metrico cannot price yet come after the priced ones and say so; an amount that is null is unknown, never zero. Metrico gives advice only and cannot change anything on an ad platform. Use metrico_get_finding for the full evidence of one item. Read-only. Value states: Money at stake is a low-to-high range; null means it cannot be priced yet, never zero. A decision that needs costs or tracking fixed first says so. Advice only. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** Money at stake is a low-to-high range; null means it cannot be priced yet, never zero. A decision that needs costs or tracking fixed first says so. Advice only.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** `limit`
 
 ### `metrico_get_finding`
 

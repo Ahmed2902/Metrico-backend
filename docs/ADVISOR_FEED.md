@@ -64,3 +64,12 @@ Apply migration `20261218000000_finding_status` (columns on `Finding`, one table
 
 - The "connect a courier" prompt is a note, not a finding. It stays in `items` (last) but is **not** counted in `total`, so a store with no courier and nothing to flag has `total: 0`. The Advisor is fully usable without a courier.
 - `generation` says whether findings have been generated yet: `{ status, lastSucceededAt }`. When `lastSucceededAt` is null the first run has not finished; reading the feed asks for one, so the first visit starts it instead of waiting for the daily run. Show "Checking your store" rather than "all clear" in that case.
+
+## Top recommendations (AHM-252)
+
+`GET /v1/stores/:storeId/findings/top?limit=5` (limit 1 to 10, default 5) returns the decisions that matter most, for the Home card. MCP tool: `metrico_get_top_recommendations` (same list; `limit` the same).
+
+- **Which findings:** open (New or Seen; not dismissed, done, snoozed or resolved) and carrying a `decision`. The generator already keeps one decision per entity (precedence in `docs/FINDINGS.md`).
+- **Order:** priced decisions in the store currency by `decision.moneyAtStake.low` (the conservative end), highest first; then priced decisions in any other currency, one currency at a time (amounts in different currencies are never compared or added); then decisions that cannot be priced yet, by severity then confidence. Ties break on confidence, severity, then id.
+- **Each item:** `rank`, `pricing` (`PRICED` or `UNPRICED`), `rankReason` (for example "Ranked first: at least 900 EGP a week at stake, medium confidence."; an unpriced item says "can't price this yet") and `finding` (the same summary the feed returns, including `decision`).
+- **Viewers:** the same rule as the feed: findings about money are not returned at all. The rest keep their action and target; every amount in `decision`, `impact` and `rankReason` is removed. The MCP tool is money-only, so a Viewer's AI client is refused.

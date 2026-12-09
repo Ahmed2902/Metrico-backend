@@ -106,6 +106,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Each finding carries its evidence status; a finding without enough evidence is not listed as confirmed. Advice only.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_top_recommendations: {
+    answers: 'The few decisions that matter most right now: what to do, to which campaign or product, by how much, and what it is worth.',
+    states: 'Money at stake is a low-to-high range; null means it cannot be priced yet, never zero. A decision that needs costs or tracking fixed first says so. Advice only.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_finding: {
     answers: 'The full evidence behind one finding: measured values, the rule and what was compared.',
     states: 'Values the rule could not measure are null with a reason, never zero.',

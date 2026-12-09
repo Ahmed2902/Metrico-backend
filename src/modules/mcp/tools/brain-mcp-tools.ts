@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { advisorFeedService, brainService, type AdvisorFeedService, type BrainService } from '../../business-knowledge/index.js';
+import { advisorFeedService, brainService, TOP_DEFAULT, TOP_MAX, type AdvisorFeedService, type BrainService } from '../../business-knowledge/index.js';
 import { FINDING_AREAS } from '../../intelligence/index.js';
 import { planningService, type PlanningService } from '../../inventory/index.js';
 
@@ -57,6 +57,19 @@ export const BRAIN_MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations,
   },
   {
+    name: 'metrico_get_top_recommendations',
+    title: 'Get the top recommendations',
+    description:
+      'The most important decisions for this store right now, ranked by the conservative end of the money at stake. Each item names what to do (cut, scale, restock, fix tracking, fill in costs and so on), which campaign or product it applies to, by how much, what it is worth as a low-to-high range, and why. Decisions Metrico cannot price yet come after the priced ones and say so; an amount that is null is unknown, never zero. Metrico gives advice only and cannot change anything on an ad platform. Use metrico_get_finding for the full evidence of one item. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: { limit: { type: 'integer', minimum: 1, maximum: TOP_MAX, description: `How many to return. Defaults to ${TOP_DEFAULT}.` } },
+      additionalProperties: false,
+    },
+    outputSchema,
+    annotations,
+  },
+  {
     name: 'metrico_get_finding',
     title: 'Get one finding with evidence',
     description:
@@ -75,6 +88,7 @@ const listInput = z
     page: z.number().int().min(1).default(1),
   })
   .strict();
+const topInput = z.object({ limit: z.number().int().min(1).max(TOP_MAX).default(TOP_DEFAULT) }).strict();
 const getInput = z.object({ findingId: z.string().regex(/^fnd_[0-9a-f]{32}$/) }).strict();
 const noInput = z.object({}).strict();
 
@@ -156,7 +170,7 @@ export function fitBudget<T extends { items: unknown[] }>(payload: T, budget = B
 export class BrainMcpReads {
   constructor(
     private readonly brain: Pick<BrainService, 'read'> = brainService,
-    private readonly feed: Pick<AdvisorFeedService, 'feed' | 'detail'> = advisorFeedService,
+    private readonly feed: Pick<AdvisorFeedService, 'feed' | 'detail' | 'top'> = advisorFeedService,
     private readonly planning: Pick<PlanningService, 'brainSection'> = planningService,
   ) {}
 
@@ -181,6 +195,17 @@ export class BrainMcpReads {
       goalsSet: result.context.goals !== null,
       more: shown < findingTotal ? { hint: `${findingTotal - shown} more findings. Ask for page ${input.page + 1}.`, nextPage: input.page + 1 } : null,
     });
+  }
+
+  /** The same list the Home card reads, one line per decision. Viewers never reach this tool (it is money-only). */
+  async topRecommendations(storeId: string, input: { limit: number }) {
+    const result = await this.feed.top(storeId, { limit: input.limit });
+    return {
+      total: result.totalWithDecision,
+      returned: result.items.length,
+      items: result.items.map((entry: any) => ({ ...compactFinding(entry.finding), rank: entry.rank, pricing: entry.pricing, rankReason: entry.rankReason, decision: entry.finding.decision })),
+      more: result.totalWithDecision > result.items.length ? { hint: `${result.totalWithDecision - result.items.length} more decisions. Ask for a larger limit, up to ${TOP_MAX}, or use metrico_list_findings.` } : null,
+    };
   }
 
   async finding(storeId: string, findingId: string) {
@@ -211,6 +236,8 @@ export class BrainMcpToolExecutor {
         return this.reads.context(storeId);
       case 'metrico_list_findings':
         return this.reads.findings(storeId, listInput.parse(args));
+      case 'metrico_get_top_recommendations':
+        return this.reads.topRecommendations(storeId, topInput.parse(args));
       case 'metrico_get_finding':
         return this.reads.finding(storeId, getInput.parse(args).findingId);
       default:

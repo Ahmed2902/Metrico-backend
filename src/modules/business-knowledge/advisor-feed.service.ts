@@ -17,6 +17,7 @@ import {
   type StoredFinding,
 } from '../intelligence/index.js';
 import { rankFindings, type Rank, type RankGoals } from './advisor-feed.ranking.js';
+import { rankTop, scrubDecisionMoney, TOP_DEFAULT, TOP_MAX } from './top-recommendations.js';
 import { brainService, type BrainService } from './brain.service.js';
 
 const UPCOMING_SEASON_DAYS = 14;
@@ -30,6 +31,8 @@ export const feedQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 export type FeedQuery = z.infer<typeof feedQuerySchema>;
+export const topQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(TOP_MAX).default(TOP_DEFAULT) });
+export type TopQuery = z.infer<typeof topQuerySchema>;
 
 type Season = { id: string; name: string; startDate: string; endDate: string; expectedEffect: string };
 type Goals = RankGoals;
@@ -115,6 +118,33 @@ export class AdvisorFeedService {
       generation: { status: generation.status, lastSucceededAt: generation.lastSucceededAt },
       context: { goals: ctx.goals, rules: ctx.rules, seasons: ctx.seasons },
     };
+  }
+
+  /**
+   * The most important decisions, ranked by the conservative end of the money at stake (AHM-252). Open findings only (not
+   * dismissed, done, snoozed or resolved), already one per entity. A Viewer gets no money findings (same rule as the feed) and
+   * no amounts on the rest.
+   */
+  async top(storeId: string, query: TopQuery, includeMoney = true) {
+    const now = this.now();
+    const [ctx, { findings }, generation] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney), findingsService.ensureGenerated(storeId)]);
+    const open = findings.filter((f) => ['NEW', 'SEEN'].includes(effectiveStatus(f, now)));
+    const entries = rankTop(open, ctx.currencyCode, query.limit, includeMoney);
+    return {
+      limit: query.limit,
+      totalWithDecision: open.filter((f) => f.decision !== null).length,
+      items: entries.map(({ finding, rank, pricing, rankReason }) => ({
+        rank,
+        pricing,
+        rankReason,
+        finding: this.summary(includeMoney ? finding : scrubDecisionMoney(finding), this.rankOf(finding, ctx), effectiveStatus(finding, now), ctx.allSeasons),
+      })),
+      generation: { status: generation.status, lastSucceededAt: generation.lastSucceededAt },
+    };
+  }
+
+  private rankOf(finding: StoredFinding, ctx: { goals: Goals | null; currencyCode: string }): Rank {
+    return rankFindings([finding], ctx.goals, ctx.currencyCode)[0]!.rank;
   }
 
   private summary(finding: StoredFinding, rank: Rank, status: EffectiveStatus, seasons: Season[]) {
