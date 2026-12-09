@@ -10,3 +10,5 @@ export { orderValues } from './money-inputs.js';
 export type { OrderMoney } from './money-statement.js';
 export { buildMoneyStatement, AD_PROVIDERS } from './money-statement.js';
 export type { AdProvider, DayMoney, Line, Statement } from './money-statement.js';
+export { variableCostRatio, productContribution, rollUpBreakEven, MIN_ORDERS_FOR_COST_RATIO, KNOWN_COVERED_SPEND_SHARE, MIN_COVERED_SPEND_SHARE } from './break-even.js';
+export type { BreakEven, BreakEvenMissing, ProductContribution, ProductEconomics, RollUpInput, StoreVariableCosts } from './break-even.js';

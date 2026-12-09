@@ -17,6 +17,8 @@ import { AD_PROVIDERS, buildMoneyStatement, type DayMoney } from '../business-pe
 import { EGYPT_GOVERNORATES, UNKNOWN_REGION } from '../regions/index.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, providerLabel, type AdsProvider } from './ads-labels.js';
 import { AdsRepository } from './ads.repository.js';
+import { breakEvenService, type BreakEvenService } from './break-even.service.js';
+import { logger } from '../../lib/logger.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const adsRangeSchema = z
@@ -82,6 +84,7 @@ export class AdsService {
     private readonly entities: Pick<UnifiedPaidEntityService, 'list'> = unifiedPaidEntityService,
     private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
     private readonly now: () => Date = () => new Date(),
+    private readonly breakEven: Pick<BreakEvenService, 'forEntities'> = breakEvenService,
   ) {}
 
   private async window(storeId: string, range: AdsRange) {
@@ -259,6 +262,31 @@ export class AdsService {
     };
   }
 
+  /**
+   * Break-even and first-party results for the entities of a page (AHM-249). A failure here never takes the list down:
+   * the items carry `breakEven: null` and the reason is logged.
+   */
+  private async breakEvenFor(storeId: string, kind: Extract<UnifiedPaidEntityKind, 'CAMPAIGN' | 'GROUP' | 'AD'>, result: Awaited<ReturnType<UnifiedPaidEntityService['list']>>) {
+    try {
+      return await this.breakEven.forEntities(
+        storeId,
+        kind,
+        result.items.map((entry) => ({
+          id: entry.entity.id,
+          providerEntityId: entry.entity.providerEntityId,
+          provider: entry.entity.account.provider as AdsProvider,
+          currency: entry.currency,
+          spend: entry.current.spend,
+          providerRoas: entry.current.providerRoas,
+        })),
+        result.window.current,
+      );
+    } catch (error) {
+      logger.warn({ err: error, storeId, kind }, 'Break-even could not be read; the entity list is returned without it');
+      return new Map<string, never>();
+    }
+  }
+
   /** Campaign or ad list with the same provider labels as the overview. Detail is the same list filtered to one id. */
   async entityList(storeId: string, kind: Extract<UnifiedPaidEntityKind, 'CAMPAIGN' | 'GROUP' | 'AD'>, rawQuery: AdsEntityQuery, entityId?: string) {
     const query = adsEntityQuerySchema.parse(rawQuery);
@@ -268,7 +296,8 @@ export class AdsService {
       { provider: query.provider, days: query.days, from: query.from, to: query.to, page: entityId ? 1 : query.page, limit: entityId ? 1 : query.limit, search: query.search, campaignId: query.campaignId, entityId } as UnifiedAdvertisingListQuery,
       this.now(),
     );
-    const items = result.items.map((entry) => ({ ...entry, channel: providerLabel(entry.entity.account.provider as AdsProvider) }));
+    const breakEven = await this.breakEvenFor(storeId, kind, result);
+    const items = result.items.map((entry) => ({ ...entry, channel: providerLabel(entry.entity.account.provider as AdsProvider), breakEven: breakEven.get(entry.entity.id) ?? null }));
     if (entityId && items.length === 0) throw new AppError(`${kind === 'AD' ? 'Ad' : kind === 'GROUP' ? 'Ad group' : 'Campaign'} not found`, 404, 'ADS_ENTITY_NOT_FOUND');
     return { contractVersion: ADS_CONTRACT_VERSION, ...result, items };
   }
