@@ -120,7 +120,7 @@ export class AdvisorFeedService {
     const start = (query.page - 1) * query.pageSize;
     const pageRanked = ranked.slice(start, start + query.pageSize);
     const outcomeOf = await this.outcomeFor(storeId, pageRanked.map((x) => x.finding), includeMoney);
-    const pageItems: unknown[] = pageRanked.map(({ finding, rank }) => this.summary(finding, rank, statusById.get(finding.id)!, ctx.allSeasons, outcomeOf(finding)));
+    const pageItems: unknown[] = pageRanked.map(({ finding, rank }) => this.summary(includeMoney ? finding : scrubDecisionMoney(finding), rank, statusById.get(finding.id)!, ctx.allSeasons, outcomeOf(finding)));
     // One prompt, always last, so it never pushes a real finding off the first page.
     if (showPrompt && start + query.pageSize >= ranked.length && start <= ranked.length) pageItems.push(COURIER_PROMPT);
 
@@ -187,7 +187,7 @@ export class AdvisorFeedService {
     if (!finding) throw new AppError('Finding not found', 404, 'FINDING_NOT_FOUND');
     const status = effectiveStatus(finding, now);
     const rank = rankFindings([finding], ctx.goals, ctx.currencyCode)[0]!.rank;
-    const { userStatus: _userStatus, status: _stored, ...rest } = finding;
+    const { userStatus: _userStatus, status: _stored, ...rest } = includeMoney ? finding : scrubDecisionMoney(finding);
     const outcome = (await this.outcomeFor(storeId, [finding], includeMoney))(finding);
     return {
       ...rest,

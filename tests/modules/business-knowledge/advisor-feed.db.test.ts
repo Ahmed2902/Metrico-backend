@@ -78,6 +78,20 @@ describeDatabase('Advisor feed with a real database (AHM-176)', () => {
     await expect(feed().detail(storeId, moneyId, false)).rejects.toMatchObject({ code: 'FINDING_NOT_FOUND' });
   });
 
+  it('hides the money in a decision on the feed and the detail for someone who may not see money, as the top list does', async () => {
+    const { storeId } = await setup();
+    const decision = { action: 'RESTOCK' as const, change: { metric: 'Units on hand', from: 4, to: 40, percent: 9, unit: 'UNITS' as const, currency: null }, moneyAtStake: { low: 100, expected: 200, high: 300, currency: 'EGP', basis: 'Lost sales while out of stock.' }, reviewAfterDays: 7 };
+    await generator(() => [draft({ ruleId: 'customers_repeat_rate_dropping', category: 'CUSTOMER_HEALTH', entityType: 'STORE', entityId: null, externalEntityId: null, decision })]).generate(storeId, clock);
+    const open = { status: 'OPEN' as const, page: 1, pageSize: 20 };
+    const item = (await feed().feed(storeId, open, false)).items.find((i: any) => i.kind === 'FINDING') as any;
+    expect(item.decision.moneyAtStake).toMatchObject({ low: null, expected: null, high: null, state: 'UNKNOWN', basis: '' });
+    expect(item.decision.change).toMatchObject({ from: null, to: null, currency: null, percent: 9 });
+    const detail = (await feed().detail(storeId, item.id, false)) as any;
+    expect(detail.decision.moneyAtStake.expected).toBeNull();
+    const full = (await feed().detail(storeId, item.id, true)) as any;
+    expect(full.decision.moneyAtStake.expected).toBe(200);
+  });
+
   it('filters by area and leaves the prompt out of other areas', async () => {
     const { storeId } = await setup();
     await generator(() => [draft(), draft({ ruleId: 'refund_rate_deterioration', category: 'COMMERCE_HEALTH', entityType: 'STORE', entityId: null, externalEntityId: null })]).generate(storeId, clock);
