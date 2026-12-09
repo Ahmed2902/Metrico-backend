@@ -74,13 +74,22 @@ function limitations(input: CampaignDecisionInput, config: AdsDecisionConfig): R
   if (gap !== null && Math.abs(gap) > config.providerGapLowersConfidence) {
     out.push({ code: 'PROVIDER_ROAS_GAP', message: `The platform reports ${Math.round(Math.abs(gap) * 100)}% ${gap > 0 ? 'more' : 'less'} return than Metrico can credit from its own pixel. This decision uses Metrico's number.` });
   }
+  const attributed = input.current.attributed;
+  const returned = attributed.returnedOrders ?? 0;
+  const counted = attributed.orders ?? 0;
+  if (returned > 0 && returned / (returned + counted) >= config.returnedOrdersMaterialShare) {
+    out.push({ code: 'COURIER_RETURNS_EXCLUDED', message: `${returned} of the ${returned + counted} orders credited to this campaign were brought back by the courier (refused, or returned after delivery). They are not counted as sales in its return.` });
+  }
+  if (attributed.stillMovingShare !== null && attributed.stillMovingShare !== undefined && attributed.stillMovingShare >= config.stillMovingLowersConfidence) {
+    out.push({ code: 'COURIER_OUTCOME_NOT_FINAL', message: `${Math.round(attributed.stillMovingShare * 100)}% of the counted orders are still with the courier, so some may yet be refused or returned. The return is likely a little high.` });
+  }
   if (input.breakEven.state === 'PARTIAL') out.push({ code: 'BREAK_EVEN_PARTIAL', message: input.breakEven.missing.map((m) => m.message).join(' ') || 'Break-even uses only part of the linked products or costs.' });
   return out;
 }
 
 function baseDraft(input: CampaignDecisionInput, window: DecisionWindow, config: AdsDecisionConfig) {
   const lims = limitations(input, config);
-  const confidence = Math.max(0.4, 0.8 - (lims.some((l) => l.code === 'PROVIDER_ROAS_GAP') ? 0.15 : 0) - (input.breakEven.state === 'PARTIAL' ? 0.1 : 0));
+  const confidence = Math.max(0.4, 0.8 - (lims.some((l) => l.code === 'PROVIDER_ROAS_GAP') ? 0.15 : 0) - (input.breakEven.state === 'PARTIAL' ? 0.1 : 0) - (lims.some((l) => l.code === 'COURIER_OUTCOME_NOT_FINAL') ? 0.1 : 0));
   return {
     ruleVersion: RULE_VERSION,
     category: 'PAID_MEDIA_EFFICIENCY' as const,

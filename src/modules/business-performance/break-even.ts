@@ -4,12 +4,15 @@
  * Revenue basis: product net revenue (after discounts, minus refunds, no tax), the same basis as the canonical per-line
  * economics and the Money statement. Everything is per 1 of that revenue.
  *
- *   contribution ratio of product p  =  (revenue_p - cogs_p) / revenue_p  -  V
- *   V = (shipping cost + payment fees + return loss + other costs - shipping charged) / net revenue
+ *   contribution ratio of product p  =  (revenue_p - cogs_p) / revenue_p  -  V  -  L_p
+ *   V = (shipping cost + payment fees + other costs - shipping charged) / net revenue
+ *   L_p = return loss of the orders that carry product p / revenue_p
  *
  * V is the store's other variable cost per 1 of product revenue, taken from the Money statement of the same window, so a
- * revenue-weighted sum over all products gives exactly the statement's contribution before ads. Break-even ROAS is
- * 1 / ratio: spending 1 on ads must bring back 1 / ratio of revenue for the contribution to pay the ad cost.
+ * revenue-weighted sum over all products gives exactly the statement's contribution before ads. Return loss is not spread
+ * evenly: a product the courier brings back often carries more of it (AHM-266), so it is taken per product, each order's
+ * return loss shared over its lines by revenue. Break-even ROAS is 1 / ratio: spending 1 on ads must bring back 1 / ratio
+ * of revenue for the contribution to pay the ad cost.
  *
  * A missing cost is Unknown, never zero. When anything that matters is missing the result says what.
  */
@@ -33,8 +36,10 @@ const worst = (...states: ValueState[]): ValueState => (states.includes('UNKNOWN
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
 
 export interface StoreVariableCosts {
-  /** Other variable cost per 1 of product revenue, or null when it cannot be worked out. */
+  /** Other variable cost per 1 of product revenue, or null when it cannot be worked out. Without return loss when it is taken per product. */
   ratio: number | null;
+  /** True when return loss is left out of `ratio` because each product carries its own. */
+  returnLossPerProduct: boolean;
   state: ValueState;
   missing: BreakEvenMissing[];
   orders: number;
@@ -53,13 +58,17 @@ function lineParts(statement: Statement) {
   return lines;
 }
 
-/** The store-wide variable cost ratio from the Money statement of a window. */
-export function variableCostRatio(statement: Statement): StoreVariableCosts {
+/**
+ * The store-wide variable cost ratio from the Money statement of a window. With `returnLossPerProduct` the return-loss
+ * amount is left out of the ratio (each product carries its own), but its Known / Partial state still counts.
+ */
+export function variableCostRatio(statement: Statement, options: { returnLossPerProduct?: boolean } = {}): StoreVariableCosts {
+  const returnLossPerProduct = options.returnLossPerProduct === true;
   const netRevenue = statement.revenue.netRevenue.knownAmount;
   const orders = statement.orders;
   const missing: BreakEvenMissing[] = [];
   if (orders === 0 || netRevenue <= 0) {
-    return { ratio: null, state: 'UNKNOWN', missing: [{ code: 'NO_REVENUE', message: 'There is no revenue in the window to work a cost ratio from.' }], orders, netRevenue, averageOrderRevenue: null };
+    return { ratio: null, returnLossPerProduct, state: 'UNKNOWN', missing: [{ code: 'NO_REVENUE', message: 'There is no revenue in the window to work a cost ratio from.' }], orders, netRevenue, averageOrderRevenue: null };
   }
   const parts = lineParts(statement);
   const states: ValueState[] = parts.map(([, line]) => line.state);
@@ -74,10 +83,12 @@ export function variableCostRatio(statement: Statement): StoreVariableCosts {
   }
   // Each part contributes what is known. An entirely unknown set of parts leaves nothing to rely on.
   const allUnknown = parts.every(([, line]) => line.state === 'UNKNOWN');
-  const known = parts.reduce((sum, [, line]) => sum + line.knownAmount, 0) - statement.revenue.shippingCharged.knownAmount;
+  const counted = returnLossPerProduct ? parts.filter(([name]) => name !== 'return loss') : parts;
+  const known = counted.reduce((sum, [, line]) => sum + line.knownAmount, 0) - statement.revenue.shippingCharged.knownAmount;
   const ratio = allUnknown ? null : round(known / netRevenue);
   return {
     ratio,
+    returnLossPerProduct,
     state: ratio === null ? 'UNKNOWN' : worst(...states),
     missing,
     orders,
@@ -96,6 +107,8 @@ export interface ProductEconomics {
   cogs: number;
   /** Revenue of all lines whose revenue is known, used as the weight. */
   weightRevenue: number;
+  /** Return loss recognised on the orders that carry this product, shared over their lines by revenue. Leave out (0) when it is not taken per product. */
+  returnLoss?: number;
 }
 
 export interface ProductContribution {
@@ -103,6 +116,8 @@ export interface ProductContribution {
   weight: number;
   /** (revenue - cost) / revenue over the known lines, or null. */
   grossRatio: number | null;
+  /** This product's own return loss per 1 of its revenue. Zero when none is recorded. */
+  returnLossRatio: number;
   contributionRatio: number | null;
   state: ValueState;
   /** Lines with a missing revenue or cost. */
@@ -112,12 +127,14 @@ export interface ProductContribution {
 export function productContribution(row: ProductEconomics, variable: Pick<StoreVariableCosts, 'ratio' | 'state'>): ProductContribution {
   const unknownLines = row.lines - row.knownLines;
   const gross = row.knownLines > 0 && row.revenue > 0 ? round((row.revenue - row.cogs) / row.revenue) : null;
-  const ratio = gross !== null && variable.ratio !== null ? round(gross - variable.ratio) : null;
+  const returnLossRatio = row.revenue > 0 && row.returnLoss ? round(row.returnLoss / row.revenue) : 0;
+  const ratio = gross !== null && variable.ratio !== null ? round(gross - variable.ratio - returnLossRatio) : null;
   const ownState: ValueState = gross === null ? 'UNKNOWN' : unknownLines === 0 ? 'KNOWN' : 'PARTIAL';
   return {
     productId: row.productId,
     weight: row.weightRevenue,
     grossRatio: gross,
+    returnLossRatio,
     contributionRatio: ratio,
     state: ratio === null ? 'UNKNOWN' : worst(ownState, variable.state),
     unknownLines,
@@ -197,7 +214,9 @@ export function rollUpBreakEven(input: RollUpInput): BreakEven {
     state = worst(state, 'PARTIAL');
   }
 
-  const basis = `Revenue-weighted over ${usable.length} linked product${usable.length === 1 ? '' : 's'}: product margin minus the store's other variable costs (${Math.round((input.variable.ratio ?? 0) * 1000) / 10}% of revenue).`;
+  const returnLossRatio = round(usable.reduce((sum, p) => sum + p.returnLossRatio * p.weight, 0) / weight);
+  const returns = input.variable.returnLossPerProduct ? ` and the return loss these products carry (${Math.round(returnLossRatio * 1000) / 10}% of revenue)` : '';
+  const basis = `Revenue-weighted over ${usable.length} linked product${usable.length === 1 ? '' : 's'}: product margin minus the store's other variable costs (${Math.round((input.variable.ratio ?? 0) * 1000) / 10}% of revenue)${returns}.`;
   if (marginRatio <= MIN_USABLE_RATIO) {
     return {
       roas: null,

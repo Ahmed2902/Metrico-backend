@@ -76,6 +76,29 @@ describe('belowBreakEvenDraft', () => {
   });
 });
 
+describe('courier returns in an ad decision (AHM-266)', () => {
+  const withTrust = (over: Partial<AttributedTrust>) => campaign({ current: weekOf(7000, 1.2, 40, { attributed: trust(1.2, 40, over) }) });
+
+  it('says how many credited orders the courier brought back, once they are a material share', () => {
+    const draft = belowBreakEvenDraft(withTrust({ returnedOrders: 10 }), window)!;
+    const note = draft.limitations?.find((l) => l.code === 'COURIER_RETURNS_EXCLUDED');
+    expect(note?.message).toContain('10 of the 50 orders');
+    expect(draft.confidenceScore).toBe(belowBreakEvenDraft(campaign(), window)!.confidenceScore);
+  });
+
+  it('stays quiet about a few returns', () => {
+    const draft = belowBreakEvenDraft(withTrust({ returnedOrders: 2 }), window)!;
+    expect(draft.limitations?.some((l) => l.code === 'COURIER_RETURNS_EXCLUDED')).toBe(false);
+  });
+
+  it('lowers confidence and says so when many counted orders are still with the courier', () => {
+    const draft = belowBreakEvenDraft(withTrust({ stillMovingShare: 0.35 }), window)!;
+    expect(draft.limitations?.find((l) => l.code === 'COURIER_OUTCOME_NOT_FINAL')?.message).toContain('35%');
+    expect(draft.confidenceScore).toBeLessThan(belowBreakEvenDraft(campaign(), window)!.confidenceScore!);
+    expect(belowBreakEvenDraft(withTrust({ stillMovingShare: 0.1 }), window)!.limitations?.some((l) => l.code === 'COURIER_OUTCOME_NOT_FINAL')).toBe(false);
+  });
+});
+
 describe('cutShare', () => {
   it.each([[0.02, 0.1], [0.4, 0.4], [0.97, 0.5]])('shortfall %s → cut %s', (shortfall, expected) => {
     expect(cutShare(shortfall)).toBe(expected);

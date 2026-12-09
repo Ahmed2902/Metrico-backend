@@ -152,3 +152,34 @@ describe('rollUpBreakEven', () => {
     expect(result.missing.map((m) => m.code)).toContain('VARIABLE_COSTS_MISSING');
   });
 });
+
+describe('return loss per product (AHM-266)', () => {
+  it('leaves return loss out of the store ratio when each product carries its own, but keeps its state', () => {
+    const v = variableCostRatio(statement({ returnLoss: line(null, 'PARTIAL', 400) }), { returnLossPerProduct: true });
+    // (800 shipping + 300 fees + 100 other - 500 charged) / 10,000: the 400 of return loss is not in it.
+    expect(v).toMatchObject({ ratio: 0.07, returnLossPerProduct: true, state: 'PARTIAL' });
+  });
+
+  it('gives a product that comes back more a lower margin, and the totals still add up to the statement', () => {
+    const stmt = statement();
+    const v = variableCostRatio(stmt, { returnLossPerProduct: true });
+    // Two products with the same gross margin. Product b carries 350 of the 400 return loss.
+    const a = productContribution(economics('a', 6_000, 3_000, { returnLoss: 50 }), v);
+    const b = productContribution(economics('b', 4_000, 2_000, { returnLoss: 350 }), v);
+    expect(a.grossRatio).toBe(b.grossRatio);
+    expect(a.returnLossRatio).toBeCloseTo(50 / 6_000, 4);
+    expect(b.returnLossRatio).toBeCloseTo(350 / 4_000, 4);
+    expect(b.contributionRatio!).toBeLessThan(a.contributionRatio!);
+    const total = (a.contributionRatio! * 6_000 + b.contributionRatio! * 4_000) / 10_000;
+    expect(total).toBeCloseTo((10_000 - 5_000 + 500 - 800 - 300 - 400 - 100) / 10_000, 3);
+  });
+
+  it('says in the basis that return loss is taken per product, and shows the share', () => {
+    const v = variableCostRatio(statement(), { returnLossPerProduct: true });
+    const b = productContribution(economics('b', 4_000, 2_000, { returnLoss: 400 }), v);
+    const result = rollUpBreakEven({ products: [b], mappedProductCount: 1, spend: { covered: 10, total: 10 }, variable: v });
+    expect(result.basis).toContain('return loss these products carry (10% of revenue)');
+    const plain = rollUpBreakEven({ products: [b], mappedProductCount: 1, spend: { covered: 10, total: 10 }, variable: variableCostRatio(statement()) });
+    expect(plain.basis).not.toContain('return loss');
+  });
+});

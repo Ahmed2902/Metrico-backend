@@ -36,7 +36,7 @@ Not yet in the story: weak-hook and fatigue creatives (phase C) and a campaign w
 
 Nothing in the courier scenario states a result. It seeds parcels, events, fees and inspections, and the same rules a live store runs read them. The same ad decisions are asserted in both scenarios (`tests/modules/demo/demo.decisions.test.ts`); that test also found and fixed a real fault: the Money statement did not read courier fees for its shipping cost, so a store on courier fees showed every order's shipping cost as Unknown.
 
-Known gap the courier scenario makes visible (tracked separately): the ad decisions and break-even do not yet take refused or returned parcels into account. Return-shipping charges are not recorded as return-loss costs by any sync today (`ReturnsService.recordCourierCharge` has no caller outside tests), and credited orders count an order the courier later brought back. In the courier demo, product 2 therefore looks better to the ads rules than it is.
+The courier scenario also exercises the returned-parcel rules (AHM-266): every returned parcel's courier fee becomes a return-shipping cost when the dataset is seeded, product 2 carries more return loss than product 1 and so a lower margin, orders the courier brought back are left out of what a campaign is credited with, and `delivery_product_refusal_loss` names product 2. Revenue and gross margin still count a refused order's sale (see `docs/ADVISOR_FEED.md`).
 
 Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with `X-Metrico-Data-Mode: demo`. Changing a finding's status is rejected like every other write. In the no-courier scenario the store has no courier, so courier-only rules do not run.
 

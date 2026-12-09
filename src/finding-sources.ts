@@ -4,6 +4,7 @@ import { discountFindingSource, moneyFindingSource } from './modules/business-pe
 import { customerFindingSource } from './modules/customers/index.js';
 import { deliveryHealthFindingSource, deliveryHealthService } from './modules/delivery-health/index.js';
 import { findingsService } from './modules/intelligence/index.js';
+import { courierProductFindingSource } from './modules/shipments/index.js';
 import { inventoryFindingSource } from './modules/inventory/index.js';
 import { storefrontFindingSource } from './modules/storefront/index.js';
 
@@ -26,3 +27,5 @@ findingsService.registerSource(deliveryHealthFindingSource);
 findingsService.registerSource(storefrontFindingSource);
 // Stock-risk and slow-moving findings from the forecast and valuation (AHM-201); also stores each day's forecast for the trend (AHM-199).
 findingsService.registerSource(inventoryFindingSource);
+// Products the courier brings back far more often than the store average (AHM-266).
+findingsService.registerSource(courierProductFindingSource);

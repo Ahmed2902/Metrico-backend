@@ -15,7 +15,7 @@ import { pixelService } from './modules/pixel/pixel.service.js';
 import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.service.js';
 import { fxService } from './modules/fx/fx.service.js';
-import { orderLineEconomicsService } from './modules/costs/index.js';
+import { courierReturnChargeService, orderLineEconomicsService } from './modules/costs/index.js';
 import './outcome-measurers.js';
 import './finding-sources.js';
 import { findingOutcomeService, findingsService } from './modules/intelligence/index.js';
@@ -101,6 +101,8 @@ const workers = new WorkSignals(
         take: 500,
       });
       for (const { storeId } of couriers) await shipmentLinkService.matchPending(storeId, 100);
+      // A parcel that came back with a courier fee becomes a return-shipping cost, once (AHM-266).
+      await courierReturnChargeService.sweep(200);
       await cleanupExternalPayloads(prisma);
       await pixelService.cleanupExpiredEvents();
       await pixelJourneyService.repairDirtySessions(500);

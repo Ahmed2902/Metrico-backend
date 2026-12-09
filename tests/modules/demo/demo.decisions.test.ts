@@ -12,6 +12,7 @@ import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.j
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
 import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
+import { breakEvenService } from '../../../src/modules/ads/index.js';
 import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
@@ -209,5 +210,48 @@ describe('the courier demo store has real-like parcels, and the money numbers re
     const { total } = (await statement()) as { total: { costs: { shippingCost: { state: string; amount: number | null } } } };
     expect(total.costs.shippingCost.state).toBe('KNOWN');
     expect(total.costs.shippingCost.amount).toBeGreaterThan(0);
+  });
+
+  it('turns the courier fee on every returned parcel into a return-shipping cost, once', async () => {
+    const client = db['courier'].client;
+    const legs = await client.courierShipment.count({ where: { kind: { in: ['RETURN_TO_SENDER', 'CUSTOMER_RETURN'] }, status: 'RETURNED', shippingFeeAmount: { gt: 0 } } });
+    expect(legs).toBeGreaterThan(20);
+    const costs = await client.returnLossCost.findMany({ select: { component: true, source: true, attachedTo: true, eventId: true } });
+    expect(costs).toHaveLength(legs);
+    expect(costs.every((cost) => cost.component === 'RETURN_SHIPPING' && cost.source === 'BOSTA_CHARGE')).toBe(true);
+    expect(new Set(costs.map((cost) => cost.eventId)).size).toBe(legs);
+    // The Money statement reads them: return loss is no longer a Known zero.
+    const { total } = (await statement()) as { total: { costs: { returnLoss: { state: string; knownAmount: number } } } };
+    expect(total.costs.returnLoss.knownAmount).toBeGreaterThan(0);
+  });
+
+  it('gives the product that is refused often a lower margin than the one that is not, and the campaigns use it', async () => {
+    const margins = await inDemo('courier', () => breakEvenService.productContributions(storeId));
+    const one = margins.get(demoId('decision-product:0'))!;
+    const two = margins.get(demoId('decision-product:1'))!;
+    expect(two.returnLossRatio).toBeGreaterThan(one.returnLossRatio);
+    expect(two.contributionRatio!).toBeLessThan(one.contributionRatio!);
+    // The no-courier store records no return loss, so the margins are not shifted there.
+    const plain = await inDemo('no-courier', () => breakEvenService.productContributions(storeId));
+    expect(plain.get(demoId('decision-product:1'))!.returnLossRatio).toBe(0);
+  });
+
+  it('names the refused product in a finding of its own, and only in the courier store', async () => {
+    const found = (await active('courier')).find((f) => f.ruleId === 'delivery_product_refusal_loss');
+    expect(found?.title).toMatch(/^Product 2 is refused \d+% of the time$/);
+    expect(found?.area).toBe('DELIVERY');
+    expect((await active('no-courier')).some((f) => f.ruleId === 'delivery_product_refusal_loss')).toBe(false);
+  });
+
+  it('counts only the orders that were not brought back in what a campaign is credited with', async () => {
+    const credited = await inDemo('courier', async () => {
+      const { breakEvenRepository } = await import('../../../src/modules/ads/break-even.repository.js');
+      return breakEvenRepository.attributedResults(storeId, new Date(now.getTime() - 60 * 86_400_000), now, 'USD');
+    });
+    const returned = credited.reduce((sum, row) => sum + row.returnedOrders, 0);
+    const all = credited.reduce((sum, row) => sum + row.creditedOrders, 0);
+    expect(returned).toBeGreaterThan(0);
+    expect(returned).toBeLessThan(all * 0.5);
+    expect(credited.reduce((sum, row) => sum + row.orders, 0)).toBe(all - returned);
   });
 });

@@ -28,6 +28,8 @@ export interface OutcomeShipment extends RevenueShipment {
   /** Cash on delivery the courier collects; null when it gave no amount (never read as 0). */
   codAmount: number | null;
   currencyCode: string | null;
+  /** The courier's fee for this parcel's leg; null when it gave none. Optional: only the refusal cost reads it. */
+  shippingFee?: number | null;
 }
 
 export interface RateValue {
@@ -35,6 +37,13 @@ export interface RateValue {
   value: number | null;
   /** The orders it is a rate of. */
   of: number;
+}
+
+/** What the courier charged for parcels that were refused and sent back (never delivered). Fees only; nothing is guessed. */
+export interface RefusalFees {
+  byCurrency: Array<{ currencyCode: string; amount: number }>;
+  /** Refused-order parcels that gave no fee or no currency, so the amount above is only part of the cost. */
+  parcelsWithoutFee: number;
 }
 
 export interface GroupOutcome {
@@ -47,6 +56,8 @@ export interface GroupOutcome {
   returnedAfterDelivery: number;
   deliveryRate: RateValue;
   returnToOriginRate: RateValue;
+  /** Courier fees paid on the parcels of orders that came back without being delivered (AHM-266). */
+  refusalFees: RefusalFees;
   /** Fewer than 5 final orders: shown, but a rate from so few is not a signal. */
   lowSample: boolean;
 }
@@ -77,13 +88,34 @@ function rate(part: number, final: number): RateValue {
   return final === 0 ? { state: 'NO_FINAL_ORDERS', value: null, of: 0 } : { state: 'AVAILABLE', value: part / final, of: final };
 }
 
+/** The fees on the live parcels of one refused order, shared by the products on it. */
+interface OrderFees {
+  byCurrency: Map<string, number>;
+  withoutFee: number;
+  /** The share of this order that belongs to the group being tallied (1 / distinct products). */
+  share: number;
+}
+
+function refusedOrderFees(shipments: OutcomeShipment[]): Omit<OrderFees, 'share'> {
+  const byCurrency = new Map<string, number>();
+  let withoutFee = 0;
+  for (const shipment of shipments) {
+    if (shipment.successorShipmentId || shipment.status === 'CANCELLED') continue;
+    if (shipment.shippingFee === null || shipment.shippingFee === undefined || shipment.currencyCode === null) withoutFee += 1;
+    else byCurrency.set(shipment.currencyCode, (byCurrency.get(shipment.currencyCode) ?? 0) + shipment.shippingFee);
+  }
+  return { byCurrency, withoutFee };
+}
+
 class Tally {
   orders = 0;
   final = 0;
   delivered = 0;
   returnedToOrigin = 0;
   returnedAfterDelivery = 0;
-  add(verified: 'DELIVERED' | 'RETURNED' | 'CANCELLED' | 'FAILED' | null, reason: string) {
+  private readonly fees = new Map<string, number>();
+  private feesMissing = 0;
+  add(verified: 'DELIVERED' | 'RETURNED' | 'CANCELLED' | 'FAILED' | null, reason: string, fees?: OrderFees) {
     this.orders += 1;
     if (verified === 'DELIVERED') {
       this.final += 1;
@@ -94,6 +126,10 @@ class Tally {
     } else if (verified === 'FAILED' && reason === 'RETURNED_BEFORE_DELIVERY') {
       this.final += 1;
       this.returnedToOrigin += 1;
+      if (fees) {
+        for (const [currency, amount] of fees.byCurrency) this.fees.set(currency, (this.fees.get(currency) ?? 0) + amount * fees.share);
+        this.feesMissing += fees.withoutFee * fees.share;
+      }
     }
   }
   group(key: string, label: string): GroupOutcome {
@@ -107,6 +143,10 @@ class Tally {
       returnedAfterDelivery: this.returnedAfterDelivery,
       deliveryRate: rate(this.delivered, this.final),
       returnToOriginRate: rate(this.returnedToOrigin, this.final),
+      refusalFees: {
+        byCurrency: [...this.fees.entries()].map(([currencyCode, amount]) => ({ currencyCode, amount: Math.round(amount * 100) / 100 })).sort((a, b) => a.currencyCode.localeCompare(b.currencyCode)),
+        parcelsWithoutFee: Math.round(this.feesMissing),
+      },
       lowSample: this.final < MIN_GROUP_FINAL,
     };
   }
@@ -140,14 +180,16 @@ export function summariseCourierOutcomes(orders: OutcomeOrder[]): CourierOutcome
     if (outcome === 'NO_SHIPMENT') continue;
 
     const evidence = deriveCourierRevenueEvidence(order.shipments);
-    total.add(evidence.verifiedOutcome, evidence.reason);
+    const orderFees = evidence.reason === 'RETURNED_BEFORE_DELIVERY' ? refusedOrderFees(order.shipments) : null;
+    total.add(evidence.verifiedOutcome, evidence.reason, orderFees ? { ...orderFees, share: 1 } : undefined);
     const regionKey = order.regionKey ?? 'UNKNOWN';
     const regionEntry = regions.get(regionKey) ?? { label: order.regionName ?? 'Unknown region', tally: new Tally() };
-    regionEntry.tally.add(evidence.verifiedOutcome, evidence.reason);
+    regionEntry.tally.add(evidence.verifiedOutcome, evidence.reason, orderFees ? { ...orderFees, share: 1 } : undefined);
     regions.set(regionKey, regionEntry);
     for (const product of order.products) {
       const entry = products.get(product.productId) ?? { label: product.title, tally: new Tally() };
-      entry.tally.add(evidence.verifiedOutcome, evidence.reason);
+      // An order of several products shares its fees between them, so a product is not charged for the others' parcels.
+      entry.tally.add(evidence.verifiedOutcome, evidence.reason, orderFees ? { ...orderFees, share: 1 / order.products.length } : undefined);
       products.set(product.productId, entry);
     }
 

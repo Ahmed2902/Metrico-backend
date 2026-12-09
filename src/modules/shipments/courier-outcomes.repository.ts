@@ -10,6 +10,11 @@ export class CourierOutcomesRepository {
     return prisma.store.findUnique({ where: { id: storeId }, select: { id: true, ianaTimezone: true } });
   }
 
+  async storeCurrency(storeId: string): Promise<string | null> {
+    const row = await prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true } });
+    return row?.currencyCode ?? null;
+  }
+
   async courierConnectedSince(storeId: string): Promise<Date | null> {
     const row = await prisma.courierConnection.findFirst({
       where: { storeId, status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } },
@@ -38,6 +43,7 @@ export class CourierOutcomesRepository {
             successorShipmentId: true,
             codAmount: true,
             currencyCode: true,
+            shippingFeeAmount: true,
             events: { where: { status: 'DELIVERED' }, select: { occurredAt: true }, orderBy: { occurredAt: 'desc' }, take: 1 },
           },
         },
@@ -61,6 +67,7 @@ export class CourierOutcomesRepository {
           deliveredAt: s.events[0]?.occurredAt ?? null,
           codAmount: num(s.codAmount),
           currencyCode: s.currencyCode,
+          shippingFee: num(s.shippingFeeAmount),
         })),
       })),
     };

@@ -1,8 +1,12 @@
-import { orderLineEconomicsService } from './modules/costs/index.js';
+import { courierReturnChargeService, orderLineEconomicsService } from './modules/costs/index.js';
 import { registerDemoDatasetStep } from './modules/demo/demo.service.js';
 import { findingsService } from './modules/intelligence/index.js';
 import './finding-sources.js';
 
+// The demo database has no worker, so a returned parcel's courier fee becomes its return-shipping cost here (AHM-266).
+registerDemoDatasetStep(async () => {
+  for (let pass = 0; pass < 50; pass++) if ((await courierReturnChargeService.sweep(500)) === 0) break;
+});
 // The demo database has no worker, so its per-line economics (behind every product profit) are built once when it is seeded.
 registerDemoDatasetStep(async () => {
   for (let pass = 0; pass < 50; pass++) if ((await orderLineEconomicsService.sweep(500)) === 0) break;

@@ -25,6 +25,10 @@ export const ADS_DECISION_CONFIG = {
   stableRoasFloor: 0.9,
   /** Provider ROAS this far from Metrico's order-value ROAS lowers confidence. */
   providerGapLowersConfidence: 0.3,
+  /** This share of the credited orders brought back by the courier is worth saying in the decision (AHM-266). */
+  returnedOrdersMaterialShare: 0.1,
+  /** This share of the counted orders still with the courier lowers confidence: their outcome is not final (AHM-266). */
+  stillMovingLowersConfidence: 0.2,
   /** No decision within this many days of an edit to the campaign (a budget or bid change restarts learning). */
   minDaysSinceEdit: 3,
   /** A campaign must hold at least this share of ad spend before a "fill in your costs" prompt is raised for it. */
