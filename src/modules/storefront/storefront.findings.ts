@@ -6,7 +6,7 @@
  *  - a source with plenty of sessions and no purchase at all, while the store's other sources do convert.
  * Observed behaviour shows where the funnel changes, not why.
  */
-import type { RecommendationDraft, RecommendationLimitation } from '../intelligence/index.js';
+import { moneyRange, unknownMoney, type DecisionDraft, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
 import type { FunnelDay, FunnelSourceGroup, FunnelStages } from './storefront.model.js';
 import { funnelRates } from './storefront.model.js';
 
@@ -19,6 +19,20 @@ export const SPIKE_POINTS = 0.15;
 export const SPIKE_FLOOR = 0.4;
 export const MIN_SOURCE_SESSIONS = 100;
 export const MIN_STORE_PURCHASES = 10;
+/**
+ * The low end of a storefront amount is half the estimate. Two reasons, both stated in the basis: the newest days can look
+ * worse until their orders are linked, and a source may convert below the store's average.
+ */
+export const STOREFRONT_LOW_END_SHARE = 0.5;
+
+/** What one order leaves before ad spend, so lost orders can be priced. Null when the contribution is not known. */
+export interface OrderEconomics {
+  currency: string;
+  contributionPerOrder: number;
+  /** PARTIAL when some orders have no known cost, so the figure is the known part and understates. */
+  state: 'KNOWN' | 'PARTIAL';
+  days: number;
+}
 
 export interface StorefrontFindingInput {
   /** Complete days, oldest first, covering at least the recent and baseline windows. */
@@ -26,6 +40,7 @@ export interface StorefrontFindingInput {
   /** The same baseline period grouped by source. */
   sources: FunnelSourceGroup[];
   range: { from: string; to: string };
+  economics?: OrderEconomics | null;
 }
 
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
@@ -45,6 +60,24 @@ const sum = (days: FunnelDay[]): FunnelStages =>
 
 const OBSERVED: RecommendationLimitation = { code: 'OBSERVED_NOT_CAUSAL', message: 'Observed pixel behaviour shows where the funnel changed, not why.' };
 const LINK_LAG: RecommendationLimitation = { code: 'ORDER_LINK_LAG', message: 'A session can take a little while to be linked to its order, so the newest days can look worse than they are.' };
+
+const WEEK = 7;
+const orderWording = (e: OrderEconomics) => `${Math.round(e.contributionPerOrder)} ${e.currency} left per order after product cost, shipping and fees (last ${e.days} days)`;
+
+function pricedOrNot(economics: OrderEconomics | null | undefined, lostOrdersPerWeek: number, haircutReason: string, how: string): NonNullable<DecisionDraft['moneyAtStake']> {
+  if (!economics) return unknownMoney('What one order leaves after its costs is not known yet, so the lost orders cannot be priced. Fill in your product costs.');
+  if (economics.contributionPerOrder <= 0) return unknownMoney('Orders currently leave nothing after product cost, shipping and fees, so lost orders cannot be priced.');
+  const expected = Math.round(lostOrdersPerWeek * economics.contributionPerOrder);
+  return moneyRange({
+    low: Math.round(expected * STOREFRONT_LOW_END_SHARE),
+    expected,
+    high: expected,
+    currency: economics.currency,
+    horizonDays: WEEK,
+    partial: economics.state === 'PARTIAL',
+    basis: `${how} × ${orderWording(economics)}. The low end is half of that: ${haircutReason}.`,
+  });
+}
 
 export function storefrontFindingDrafts(input: StorefrontFindingInput): RecommendationDraft[] {
   const drafts: RecommendationDraft[] = [];
@@ -70,6 +103,7 @@ export function storefrontFindingDrafts(input: StorefrontFindingInput): Recommen
     if (recentStarts >= MIN_RECENT_CHECKOUTS && baselineStarts >= MIN_BASELINE_CHECKOUTS && recent.checkoutDropOff !== null && baseline.checkoutDropOff !== null) {
       const points = recent.checkoutDropOff - baseline.checkoutDropOff;
       if (recent.checkoutDropOff >= SPIKE_FLOOR && points >= SPIKE_POINTS) {
+        const lostPerWeek = (recentStarts / SPIKE_RECENT_DAYS) * WEEK * points;
         drafts.push({
           ...base,
           ruleId: 'storefront_checkout_dropoff_spike',
@@ -77,7 +111,13 @@ export function storefrontFindingDrafts(input: StorefrontFindingInput): Recommen
           severity: points >= 0.3 ? 'HIGH' : 'MEDIUM',
           title: 'More shoppers are leaving at checkout',
           summary: `${pct(recent.checkoutDropOff)} of the checkouts started in the last ${SPIKE_RECENT_DAYS} days did not reach a purchase, against ${pct(baseline.checkoutDropOff)} over the ${SPIKE_BASELINE_DAYS} days before.`,
-          suggestedAction: 'Check checkout, payment methods and shipping options for something that changed, then compare again after the next daily sync.',
+          suggestedAction: `Test a purchase through checkout now and fix what fails: payment methods, shipping options and discount codes changed or broke in the last ${SPIKE_RECENT_DAYS} days. About ${lostPerWeek.toFixed(1)} extra orders a week are walking away at ${pct(recent.checkoutDropOff)} drop-off versus ${pct(baseline.checkoutDropOff)} before.`,
+          decision: {
+            action: 'FIX_CHECKOUT',
+            moneyAtStake: pricedOrNot(input.economics, lostPerWeek, 'the newest days can look worse until their orders are linked to sessions', `${lostPerWeek.toFixed(1)} extra orders a week lost (${recentStarts} checkouts in ${SPIKE_RECENT_DAYS} days ≈ ${Math.round((recentStarts / SPIKE_RECENT_DAYS) * WEEK)} a week × ${Math.round(points * 100)} points more drop-off)`),
+            because: [{ domain: 'FUNNEL', summary: `${pct(recent.checkoutDropOff)} of started checkouts did not purchase in the last ${SPIKE_RECENT_DAYS} days, against ${pct(baseline.checkoutDropOff)} over the ${SPIKE_BASELINE_DAYS} days before.`, evidenceKeys: ['checkoutDropOffRate', 'baselineCheckoutDropOffRate', 'checkoutStartSessions'] }],
+            reviewAfterDays: 3,
+          },
           impactScore: clamp01(points * 2),
           confidenceScore: 0.7,
           urgencyScore: 0.7,
@@ -104,6 +144,10 @@ export function storefrontFindingDrafts(input: StorefrontFindingInput): Recommen
     for (const source of input.sources) {
       if (source.channel === null || source.channel === 'UNKNOWN') continue;
       if (source.sessions < MIN_SOURCE_SESSIONS || source.purchaseSessions !== 0) continue;
+      const otherSessions = input.sources.filter((g) => g !== source).reduce((t, g) => t + g.sessions, 0);
+      const storeConversion = otherSessions > 0 ? storePurchases / otherSessions : 0;
+      const weeklySessions = (source.sessions / Math.max(1, input.days.length)) * WEEK;
+      const lostOrdersPerWeek = weeklySessions * storeConversion;
       drafts.push({
         ...base,
         ruleId: 'storefront_source_sessions_no_purchases',
@@ -112,7 +156,14 @@ export function storefrontFindingDrafts(input: StorefrontFindingInput): Recommen
         severity: source.paid && source.sessions >= 300 ? 'MEDIUM' : 'LOW',
         title: `${source.label} sends visitors but no purchases`,
         summary: `${source.label} brought ${source.sessions} sessions in the last ${input.days.length} days, ${source.addToCartSessions} added to cart and ${source.checkoutStartedSessions} started checkout, and none ended in a purchase the pixel could link.`,
-        suggestedAction: 'Check where this traffic lands and whether the offer matches it, before sending more of it.',
+        suggestedAction: `Open the landing page ${source.label} sends people to and make the offer match the ad${source.paid ? ', or pause its spend until it does' : ''}: ${source.sessions} sessions in ${input.days.length} days gave ${source.addToCartSessions} add-to-carts and no purchase, while your other sources convert at ${pct(storeConversion)}.`,
+        decision: {
+          action: 'FIX_LANDING',
+          target: { type: 'CHANNEL', id: source.key, name: source.label },
+          moneyAtStake: pricedOrNot(input.economics, lostOrdersPerWeek, 'this source may convert below the rest of your traffic', `${source.sessions} sessions in ${input.days.length} days ≈ ${Math.round(weeklySessions)} a week × ${pct(storeConversion)} usual conversion of your other sources`),
+          because: [{ domain: 'FUNNEL', summary: `${source.sessions} sessions, ${source.addToCartSessions} added to cart, ${source.checkoutStartedSessions} started checkout, none purchased.`, evidenceKeys: ['sessions', 'addToCartSessions', 'checkoutStartSessions', 'purchaseSessions'] }],
+          reviewAfterDays: 7,
+        },
         impactScore: clamp01(source.sessions / 500),
         confidenceScore: 0.6,
         urgencyScore: 0.4,

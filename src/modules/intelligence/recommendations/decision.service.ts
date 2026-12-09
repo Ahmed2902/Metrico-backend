@@ -128,8 +128,8 @@ function entityDraft(input: {
     summary: input.signal.conclusion,
     suggestedAction:
       severity === 'HIGH'
-        ? 'Hold further scaling and investigate the deterioration before changing budget.'
-        : 'Review this entity and its comparison-period evidence before changing budget.',
+        ? `Hold ${input.item.entity.name}'s budget where it is and do not scale it: ${input.signal.conclusion} If the next 7 days do not recover, cut the budget back to the earlier level.`
+        : `Keep ${input.item.entity.name}'s budget flat for 7 days: ${input.signal.conclusion}`,
     impactScore: severityScore(severity),
     confidenceScore: evidenceScore(evidenceQuality),
     urgencyScore: severity === 'HIGH' ? 0.85 : severity === 'MEDIUM' ? 0.6 : 0.35,
@@ -259,8 +259,7 @@ function productDraft(input: {
       title: 'Overstock meets weak observed demand',
       summary:
         'Trusted inventory evidence shows elevated stock while current product sales velocity is zero.',
-      suggestedAction:
-        'Review merchandising and demand-generation strategy before committing additional inventory.',
+      suggestedAction: 'Stop ordering more of this product until it sells: stock is elevated and it had no sales in the current window. Run a promotion or bundle to move it.',
       impactScore: 0.65,
       urgencyScore: 0.5,
       attributionPrecision: 'SHOPIFY_COMMERCE',
@@ -288,7 +287,7 @@ function productDraft(input: {
       severity: 'HIGH',
       title: 'Mapped paid demand exceeds product contribution',
       summary: 'Shopify contribution after exact mapped paid spend is negative.',
-      suggestedAction: 'Reduce or investigate mapped paid demand before scaling this product.',
+      suggestedAction: `Cut the ad spend mapped to this product${spend !== null ? ` (${Math.round(spend)} in this window)` : ''}: its contribution after that spend is negative. Do not scale it until the price, cost or ad targeting changes.`,
       impactScore: 0.9,
       urgencyScore: 0.8,
       evidence: {
@@ -322,8 +321,7 @@ function productDraft(input: {
       title: 'Profitable product has low mapped paid support',
       summary:
         'Shopify contribution is positive, trusted inventory is healthy, and exact mapped paid spend is zero or a small fraction of that contribution.',
-      suggestedAction:
-        'Review whether limited paid support is intentional; validate demand and constraints before any budget increase.',
+      suggestedAction: `Raise this product's ad budget in a small test (up to 20%) and compare after 7 days: it earns ${Math.round(input.item.current.commerce.contributionBeforeAds ?? 0)} before ads and only ${Math.round(spend ?? 0)} is spent on it.`,
       impactScore: 0.45,
       urgencyScore: 0.3,
       evidence: {
@@ -358,8 +356,7 @@ function productDraft(input: {
       title: 'Paid product demand meets weak on-site conversion',
       summary:
         'The product has mapped paid demand and observed storefront views but a low view-to-cart rate; this is correlation evidence, not proof that advertising caused the weakness.',
-      suggestedAction:
-        'Review product-page offer and landing experience before increasing paid support.',
+      suggestedAction: `Fix the product page before increasing paid support: only ${Math.round((pixel.metrics.viewToCartRate ?? 0) * 1000) / 10}% of ${pixel.metrics.productViewSessions} product-view sessions add to cart. Test the price, first photo and delivery promise.`,
       impactScore: 0.65,
       urgencyScore: 0.55,
       attributionPrecision: 'FIRST_PARTY_OBSERVED',

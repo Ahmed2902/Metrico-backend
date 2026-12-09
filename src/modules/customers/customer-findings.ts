@@ -69,7 +69,7 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
         severity: drop >= 0.15 ? 'HIGH' : drop >= 0.08 ? 'MEDIUM' : 'LOW',
         title: 'Fewer customers are buying again',
         summary: `The repeat rate fell from ${Math.round(previous.repeatRate * 100)}% to ${Math.round(period.repeatRate * 100)}% against the previous period.`,
-        suggestedAction: 'Look at what changed for returning customers: product availability, shipping, discounts and follow-up.',
+        suggestedAction: `Send a follow-up offer to customers whose last order was more than 30 days ago, and restock or fix shipping on the products they bought: the repeat rate fell from ${Math.round(previous.repeatRate * 100)}% to ${Math.round(period.repeatRate * 100)}% (${Math.round(drop * 100)} points).`,
         impactScore: clamp01(relative),
         confidenceScore: 0.75,
         urgencyScore: 0.5,
@@ -94,8 +94,8 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
 
   // 2 and 3. A first-order channel or product whose customers are worth much more than the rest.
   const dimensions = [
-    { ruleId: 'customers_channel_ltv_better', groups: input.breakdowns.channel, skip: UNATTRIBUTED, noun: 'first-order channel', action: 'Look at what brings these customers in and whether you can bring more of them.' },
-    { ruleId: 'customers_product_ltv_better', groups: input.breakdowns.firstProduct, skip: NO_PRODUCT, noun: 'first product', action: 'Look at whether this product can lead your ads and your first-order offers.' },
+    { ruleId: 'customers_channel_ltv_better', groups: input.breakdowns.channel, skip: UNATTRIBUTED, noun: 'first-order channel', action: (label: string, multiple: number) => `Test up to 20% more budget on "${label}" and compare repeat orders after 30 days: customers who first came from it have spent ${multiple} times as much each as the rest.` },
+    { ruleId: 'customers_product_ltv_better', groups: input.breakdowns.firstProduct, skip: NO_PRODUCT, noun: 'first product', action: (label: string, multiple: number) => `Lead your ads and first-order offers with "${label}": customers whose first order included it have spent ${multiple} times as much each as the rest.` },
   ] as const;
   for (const dimension of dimensions) {
     const measured = dimension.groups.filter((g) => g.customers >= MIN_GROUP_CUSTOMERS && g.revenuePerCustomer !== null);
@@ -120,7 +120,7 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
       severity: 'LOW',
       title: `Customers from one ${dimension.noun} are worth much more`,
       summary: `Customers whose first order came from "${best.group.label}" have spent ${round(best.multiple, 1)} times as much each as the others so far.`,
-      suggestedAction: dimension.action,
+      suggestedAction: dimension.action(best.group.label, round(best.multiple, 1)),
       impactScore: clamp01((best.multiple - 1) / 3),
       confidenceScore: 0.6,
       urgencyScore: 0.2,
@@ -164,7 +164,7 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
           severity: gap / mean >= 0.4 ? 'MEDIUM' : 'LOW',
           title: 'A new group of customers is coming back less often',
           summary: `${Math.round(now.retention! * 100)}% of customers who first bought in ${latest.cohort} ordered again in month ${m}, against ${Math.round(mean * 100)}% for the three cohorts before.`,
-          suggestedAction: 'Compare how these customers were acquired with the earlier groups: channel, product and discount.',
+          suggestedAction: `Split the ${latest.cohort} customers by first channel, first product and discount code in Customers and stop whichever source is new to this group: ${Math.round(now.retention! * 100)}% reordered by month ${m} against ${Math.round(mean * 100)}% for the three groups before.`,
           impactScore: clamp01(gap / mean),
           confidenceScore: 0.65,
           urgencyScore: 0.4,

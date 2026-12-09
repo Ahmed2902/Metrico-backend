@@ -75,3 +75,34 @@ If a rule produces a result with no registration, generation keeps the rest, log
 ## Owner step
 
 Apply migration `20261217000000_findings` (two tables, two enums, one trigger).
+
+## Wording and money audit (AHM-253)
+
+Every `suggestedAction` now names an entity and a number, or starts with a concrete verb. `tests/lint/suggested-action-wording.test.ts` fails if one starts with Inspect, Review, Check, Investigate, Look at, Compare, Consider or Use the unless it is a template carrying computed values. Product-screen copy in `src/modules/commerce` is not a finding and is outside the test.
+
+Amounts are weekly unless the basis says otherwise. An amount that cannot be worked out is Unknown with the reason, never 0.
+
+| Rule | Before | After | Amount at stake |
+| --- | --- | --- | --- |
+| `inventory_stockout_before_restock` | "Reorder now and consider protecting what is left…" | "Order at least N units of X today. Stock runs out on D, K days before an order could arrive." | days empty × units a day × what a unit leaves after product cost. Unknown without a unit margin. |
+| `inventory_reorder_now` | "Place a reorder with your supplier…" | "Order at least N units of X by D." | The same, if the order waits the whole safety buffer. |
+| `inventory_ads_on_low_stock` | "Protect the stock before scaling…" | "Do not raise spend on ads for X… Order stock today, or cut that spend." | Daily mapped ad spend × days the stock is gone. Unknown while stock still lasts until a reorder could arrive. |
+| `inventory_slow_moving_value` | "Review the slow-moving products…" | "Stop reordering A, B, C and run a promotion or bundle to free up N." | Cost tied up in slow stock (cash, not a loss). |
+| `storefront_checkout_dropoff_spike` | "Check checkout, payment methods…" | "Test a purchase through checkout now and fix what fails… about N extra orders a week are walking away." | extra orders lost a week × what an order leaves. Low end is half. |
+| `storefront_source_sessions_no_purchases` | "Check where this traffic lands…" | "Open the landing page S sends people to and make the offer match the ad…" | weekly sessions × the other sources' conversion × what an order leaves. Low end is half. |
+| `money_margin_below_target` | "Open the Money screen and look at which cost line moved most." | "Bring (cost line) down: it takes N% of net revenue, up from M%." | gap in points × revenue, as a week. |
+| `money_shipping_loss_rising` | "Compare what customers pay for shipping with what it costs you…" | "Charge about N more per order for shipping, or renegotiate your courier rate." | the shipping loss, as a week. |
+| `money_payment_fees_unknown`, `money_cost_coverage_low` | "Add a fee rule…" / "Add costs for your best-selling products first." | Counts of the lines that have none. | Unknown, and says what to fill in. |
+| `money_cost_outgrowing_revenue` | "Check what changed in (cost)…" | "Bring (cost) back in line with sales: it grew N% while revenue moved M%." | extra cost over the revenue pace, as a week. |
+| `money_margin_sustained_decline`, `money_ad_cost_share_rising`, `money_product_cost_share_rising` | Open the Money screen / check which campaigns / check for supplier price rises | A named lever with the movement in points. | movement × the latest week's revenue. |
+| `refund_rate_deterioration` | "Inspect products and orders driving the increase…" | "List the products with the most refunds and pause ads or promotions on them…" | points above the comparison × order value, as a week. |
+| `discount_dependency_deterioration` | "Review promotion mix and contribution…" | "Stop extending or deepening discounts and bring them back toward N%." | extra points × order value, as a week. |
+| `returning_customer_deterioration`, `mapping_coverage_degraded` | Review retention offers / review unmapped ads | "Send a win-back offer to customers whose last order was over 30 days ago…" / "Confirm the product for your highest-spend unmapped ads…" | Unknown: needs lifetime value, or the product links. |
+| Storefront behaviour rules (cart, checkout, view-to-cart, store, product, landing) | Inspect / Investigate / Review | A fix named per stage with the rates. | Unknown: these read behaviour, not order economics. The two storefront rules above price the same drop. |
+| Delivery health (5 rules) | Check the connection… | "Reconnect P and send a test purchase today…", with the counts. Decision `FIX_TRACKING`. | Unknown: a broken signal has no figure of its own. |
+| `provider_first_party_purchase_gap` | Review attribution settings… | "Make the two counts agree before trusting either…" Decision `FIX_TRACKING`. | Unknown. |
+| `ads_roas_sustained_decline`, `ads_cost_per_purchase_sustained_rise` | Look at which campaigns / check audience saturation | "Hold budgets where they are and cut the campaigns on the Ads page below break-even…" | Unknown: platform revenue, not profit. Per-campaign profit is on the Ads page (AHM-251). |
+| Customer rules (4) | Look at / compare | A named test or follow-up with the numbers. | Not priced here. |
+| Legacy Meta rules (`campaign_efficiency_deterioration`, `creative_fatigue_symptoms`, `underexposed_commerce_winner`, `paid_commerce_exposure_mismatch`, `provider_roas_margin_trap`, `inventory_spend_conflict`, `shared_exposure_inventory_conflict`, `unified_*`) | Review / investigate / consider | "Hold this campaign's budget where it is…", "Cut the ad spend mapped to this product…", and so on, with the numbers each rule already has. | Not priced here. The ad rules from AHM-251 price campaigns. |
+
+Rule ids and finding keys are unchanged: the same condition updates the same row.
