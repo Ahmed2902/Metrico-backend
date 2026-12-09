@@ -1,7 +1,9 @@
+import { customersService, ltvAdjusted, type CustomersService, type RetentionRead } from '../customers/index.js';
 import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
 import type { FindingDraftSource, RecommendationDraft } from '../intelligence/index.js';
 import { logger } from '../../lib/logger.js';
 import { adviceTrustService, applyAdviceTrust, trackingUntrustedDraft, type AdviceTrustService } from './advice-trust.js';
+import { lowRetentionDraft } from './campaign-retention-rules.js';
 import { adsDecisionDrafts, type AdsWeek, type CampaignDecisionInput, type DecisionWindow } from './ads-decisions.js';
 import { ADS_DECISION_CONFIG } from './ads-decision.config.js';
 import type { AdsProvider } from './ads-labels.js';
@@ -17,6 +19,12 @@ interface LoaderDeps {
   entities: Pick<UnifiedPaidEntityService, 'list'>;
   breakEven: Pick<BreakEvenService, 'forEntities'>;
   stores: Pick<AdsRepository, 'storeSettings'>;
+  retention: Pick<CustomersService, 'campaignRetention'>;
+}
+
+function ltvCampaign(retention: RetentionRead, campaignKey: string, spend: number, minNewCustomers: number) {
+  const newCustomers = retention.campaigns.find((c) => c.campaign === campaignKey)?.newCustomersLast7Days ?? null;
+  return ltvAdjusted(retention, campaignKey, { spend, newCustomers: newCustomers !== null && newCustomers >= minNewCustomers ? newCustomers : null });
 }
 
 /** The campaigns the decision rules judge, with the two weeks of results behind each (shared with the stock × ads rules, AHM-258). */
@@ -87,6 +95,16 @@ export async function loadCampaignDecisionInputs(storeId: string, now: Date, dep
     };
   };
 
+  // What the customers each campaign won do after the first order. A failed read leaves the line out, never the decisions.
+  let retention: RetentionRead | null = null;
+  try {
+    retention = await (deps.retention ?? customersService).campaignRetention(storeId);
+  } catch (error) {
+    logger.warn({ err: error, storeId }, 'Campaign retention not read; decisions carry no customer line');
+  }
+  const EVIDENCE_PROVIDER: Record<AdsProvider, string> = { META: 'META', TIKTOK: 'TIKTOK', GOOGLE_ADS: 'GOOGLE' };
+  const MIN_NEW_CUSTOMERS_FOR_COST = 5;
+
   const inputs: CampaignDecisionInput[] = [];
   for (const entry of items) {
     const cur = currentBe.get(entry.entity.id);
@@ -108,6 +126,7 @@ export async function loadCampaignDecisionInputs(storeId: string, now: Date, dep
       previous,
       breakEven: cur.breakEven,
       spendShare: totalSpend > 0 && entry.currency === store.currencyCode ? current.spend / totalSpend : null,
+      ltv: retention ? ltvCampaign(retention, `${EVIDENCE_PROVIDER[entry.entity.account.provider as AdsProvider]}:${entry.entity.providerEntityId}`, current.spend, MIN_NEW_CUSTOMERS_FOR_COST) : null,
     });
   }
   return { inputs, window: decisionWindow, currentRange: { from: window.current.from, to: window.current.to } };
@@ -150,6 +169,8 @@ export function createAdsDecisionFindingSource(
           drafts.push(...kept);
         } else {
           drafts.push(...made.map((draft) => applyAdviceTrust(draft, verdict, config.trust)));
+          const retention = lowRetentionDraft(input, decisionWindow);
+          if (retention) drafts.push(retention);
         }
       } catch (error) {
         logger.warn({ err: error, storeId, campaignId: input.id }, 'Ad decision skipped for one campaign');

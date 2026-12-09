@@ -8,6 +8,7 @@
  */
 import { changeOf, moneyRange, unknownMoney, type DecisionBecause, type DecisionDraft, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
 import type { BreakEven } from '../business-performance/index.js';
+import type { LtvAdjusted } from '../customers/index.js';
 import type { AdsProvider } from './ads-labels.js';
 import { ADS_DECISION_CONFIG, type AdsDecisionConfig } from './ads-decision.config.js';
 import type { AttributedTrust } from './break-even.service.js';
@@ -47,6 +48,11 @@ export interface CampaignDecisionInput {
   breakEven: BreakEven;
   /** This campaign's share of all ad spend in the current week. */
   spendShare: number | null;
+  /**
+   * What the customers it won do after the first order (AHM-261). A second line beside break-even: it adds a reason to a CUT or
+   * SCALE and never changes a threshold, a number or whether a rule fires. Absent or not READY means nothing is said.
+   */
+  ltv?: LtvAdjusted | null;
 }
 
 export interface DecisionWindow {
@@ -133,6 +139,15 @@ function evidenceFor(input: CampaignDecisionInput, extra: Record<string, unknown
 }
 
 const becauseAds = (text: string): DecisionBecause => ({ domain: 'ADS', summary: text, evidenceKeys: ['current.creditedRoas', 'comparison.creditedRoas', 'current.spend', 'current.creditedOrders'] });
+/** The LTV line as a reason, only when customer data is captured and the sample is large enough. Never the headline. */
+export function becauseCustomers(input: CampaignDecisionInput): DecisionBecause[] {
+  const ltv = input.ltv;
+  if (!ltv || ltv.state !== 'READY' || ltv.repeatRate === null || ltv.horizonDays === null) return [];
+  const rate = `${Math.round(ltv.repeatRate * 100)}% of its customers ordered again within ${ltv.horizonDays} days`;
+  const versus = ltv.repeatRateVsStore !== null ? ` (${ltv.repeatRateVsStore >= 0 ? '' : '−'}${Math.round(Math.abs(ltv.repeatRateVsStore) * 100)}% ${ltv.repeatRateVsStore >= 0 ? 'more' : 'fewer'} than the store average)` : '';
+  const payback = ltv.paybackState === 'WITHIN_HORIZON' && ltv.paybackDays !== null ? `, paying back its cost per customer in about ${ltv.paybackDays} days` : ltv.paybackState === 'BEYOND_HORIZON' ? `, not yet paying back its cost per customer within ${ltv.horizonDays} days` : '';
+  return [{ domain: 'CUSTOMERS', summary: `First-order break-even stays the headline. Beside it: ${rate}${versus}${payback}. Observed over ${ltv.customers} customers, not a forecast.`, evidenceKeys: ['ltv.repeatRate', 'ltv.repeatRateVsStore', 'ltv.paybackDays'] }];
+}
 const becauseMargin = (input: CampaignDecisionInput): DecisionBecause => ({
   domain: 'MARGIN',
   summary: `After product cost, shipping, fees and returns, these products keep ${Math.round((input.breakEven.marginRatio ?? 0) * 100)}% of revenue, so the ads must return at least ${input.breakEven.roas ?? 'more than the margin allows'} to break even.`,
@@ -184,7 +199,7 @@ export function belowBreakEvenDraft(input: CampaignDecisionInput, window: Decisi
         action: 'CUT',
         change: budgetChange(input, 1),
         moneyAtStake: moneyRange({ low, expected: loss, high, currency: input.storeCurrency, horizonDays: 7, basis: 'Spend minus the margin on the revenue Metrico credited, over 7 days, at the current pace; the range is the better and worse of the last two weeks.' }),
-        because: [becauseMargin(input), becauseAds(`${PROVIDER_LABEL[input.provider]} spend of ${money(input.current.spend, input.storeCurrency)} returned ${cur.roas} in credited revenue per ${input.storeCurrency} spent.`)],
+        because: [becauseMargin(input), becauseAds(`${PROVIDER_LABEL[input.provider]} spend of ${money(input.current.spend, input.storeCurrency)} returned ${cur.roas} in credited revenue per ${input.storeCurrency} spent.`), ...becauseCustomers(input)],
         reviewAfterDays: config.reviewAfterDays,
       },
     };
@@ -217,7 +232,7 @@ export function belowBreakEvenDraft(input: CampaignDecisionInput, window: Decisi
       action: 'CUT',
       change,
       moneyAtStake: moneyRange({ low, expected: current * share, high, currency: input.storeCurrency, horizonDays: 7, basis: `Weekly loss at the current pace (spend minus the margin on credited revenue), times the ${Math.round(share * 100)}% cut; the range is the better and worse of the last two weeks.` }),
-      because: [becauseAds(`Credited ROAS was ${cur.roas} and ${prev.roas} in the last two weeks, against break-even ${breakEvenRoas}.`), becauseMargin(input)],
+      because: [becauseAds(`Credited ROAS was ${cur.roas} and ${prev.roas} in the last two weeks, against break-even ${breakEvenRoas}.`), becauseMargin(input), ...becauseCustomers(input)],
       reviewAfterDays: config.reviewAfterDays,
     },
   };
@@ -258,7 +273,7 @@ export function headroomDraft(input: CampaignDecisionInput, window: DecisionWind
       action: 'SCALE',
       change,
       moneyAtStake: moneyRange({ low: Math.max(0, low), expected: Math.max(0, expected), high: Math.max(0, high), currency: input.storeCurrency, horizonDays: 7, basis: 'Extra weekly contribution if the return holds as spend rises. It usually falls as spend grows, so plan on the low figure.' }),
-      because: [becauseAds(`Credited ROAS was ${cur.roas} and ${prev.roas} in the last two weeks, against break-even ${be.roas}.`), becauseMargin(input)],
+      because: [becauseAds(`Credited ROAS was ${cur.roas} and ${prev.roas} in the last two weeks, against break-even ${be.roas}.`), becauseMargin(input), ...becauseCustomers(input)],
       reviewAfterDays: config.reviewAfterDays,
     },
   };

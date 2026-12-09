@@ -5,7 +5,7 @@
  * customers. A missing number never becomes a guess. Lifetime value here is observed so far, not predicted, and
  * the draft says so.
  */
-import type { RecommendationDraft, RecommendationLimitation } from '../intelligence/index.js';
+import { unknownMoney, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
 import { NO_PRODUCT, UNATTRIBUTED, type BreakdownGroup, type Cohort, type PeriodMetrics } from './customer-aggregates.js';
 
 export const CUSTOMER_RULE_VERSION = '1';
@@ -20,6 +20,10 @@ const COHORT_PREVIOUS = 3;
 const COHORT_MAX_MONTH = 3;
 const COHORT_RELATIVE_GAP = 0.2;
 const COHORT_MIN_POINTS = 0.03;
+const PRODUCT_RETENTION_MIN_CUSTOMERS = 30;
+const PRODUCT_RETENTION_MIN_BASELINE = 100;
+const PRODUCT_RETENTION_MULTIPLE = 1.5;
+const PRODUCT_RETENTION_MIN_POINTS = 0.08;
 
 export type CustomerCourierMode = 'NO_COURIER' | 'COURIER_CONNECTED_OUTCOMES_PENDING';
 
@@ -140,6 +144,51 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
         multiple: round(best.multiple, 2),
       },
     });
+  }
+
+  // 3b. A first product whose customers come back much more often: lead the ads with it (AHM-261). Stock gates it: a RESTOCK on the
+  // same product outranks this SCALE, so it is never pushed into an empty shelf.
+  {
+    const measured = input.breakdowns.firstProduct.filter((g) => g.key !== NO_PRODUCT && g.customers >= PRODUCT_RETENTION_MIN_CUSTOMERS && g.repeatRate !== null);
+    let best: { group: BreakdownGroup; baseline: number } | null = null;
+    for (const group of measured) {
+      const others = input.breakdowns.firstProduct.filter((g) => g.key !== group.key && g.repeatRate !== null);
+      const customers = others.reduce((t, g) => t + g.customers, 0);
+      if (customers < PRODUCT_RETENTION_MIN_BASELINE) continue;
+      const baseline = others.reduce((t, g) => t + g.repeatRate! * g.customers, 0) / customers;
+      if (baseline <= 0) continue;
+      if (group.repeatRate! >= baseline * PRODUCT_RETENTION_MULTIPLE && group.repeatRate! - baseline >= PRODUCT_RETENTION_MIN_POINTS && (!best || group.repeatRate! / baseline > best.group.repeatRate! / best.baseline)) best = { group, baseline };
+    }
+    if (best) {
+      const pctOf = (v: number) => `${Math.round(v * 100)}%`;
+      drafts.push({
+        ...base,
+        ruleId: 'customers_first_product_retention',
+        externalEntityId: best.group.key,
+        entityName: best.group.label,
+        severity: 'LOW',
+        title: `Customers who first buy ${best.group.label} come back`,
+        summary: `${pctOf(best.group.repeatRate!)} of the ${best.group.customers} customers whose first order included "${best.group.label}" ordered again, against ${pctOf(best.baseline)} of everyone else.`,
+        suggestedAction: `Lead your ads and first-order offers with "${best.group.label}": ${pctOf(best.group.repeatRate!)} of the customers who start with it reorder, against ${pctOf(best.baseline)} for the rest.`,
+        decision: {
+          action: 'SCALE',
+          target: { type: 'PRODUCT', id: best.group.key, name: best.group.label },
+          moneyAtStake: unknownMoney('The extra repeat orders from leading with this product are not priced: how many more customers an ad would start with it is not known.'),
+          because: [{ domain: 'CUSTOMERS', summary: `${pctOf(best.group.repeatRate!)} of its first-time customers ordered again, against ${pctOf(best.baseline)} for the rest, over ${best.group.customers} customers.`, evidenceKeys: ['repeatRate', 'baselineRepeatRate', 'customers'] }],
+          reviewAfterDays: 30,
+        },
+        impactScore: clamp01((best.group.repeatRate! / best.baseline - 1) / 3),
+        confidenceScore: 0.55,
+        urgencyScore: 0.2,
+        evidenceQuality: 'MEDIUM',
+        limitations: [...limitations, { code: 'LTV_OBSERVED_NOT_PREDICTED', message: 'Repeat behaviour is what customers have done so far, not a prediction. Older customers have had longer to come back.' }],
+        observationStart: day(`${period.range.to.slice(0, 4)}-01-01`),
+        observationEnd: day(period.range.to, true),
+        comparisonStart: null,
+        comparisonEnd: null,
+        evidence: { currency: input.currency, source: 'CUSTOMER_AGGREGATES', customers: best.group.customers, repeatRate: best.group.repeatRate, baselineRepeatRate: round(best.baseline) },
+      });
+    }
   }
 
   // 4. The newest cohort retains worse than the three before it.

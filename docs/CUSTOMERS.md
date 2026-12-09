@@ -78,3 +78,13 @@ Four rules in the Advisor, area `CUSTOMERS`, from the same read over the last 90
 | `customers_cohort_retaining_worse` | The newest cohort (20 or more customers) retained 20% or more, and 3 points or more, worse than the mean of the three cohorts before it, at the latest month (1 to 3) it has fully lived through. | Fewer than four cohorts of 20 customers, or a month not yet complete. |
 
 Lifetime value in the two LTV rules is observed so far, not predicted, and the draft carries the limitation `LTV_OBSERVED_NOT_PREDICTED`. With a courier connected each draft also carries `COURIER_OUTCOMES_PENDING`.
+
+## By acquiring campaign (AHM-261)
+
+`GET /v1/stores/:storeId/customers/campaigns` (money capability) and `customersService.campaignRetention(storeId)` return repeat behaviour for the customers each paid campaign won, beside the store's own. Setup is the same as above: nothing is returned until `SHOPIFY_ORDER_CUSTOMER_SYNC=true`, the `read_customers` scope and protected customer data approval are in place and order history is re-synced; before that the state is `NOT_CAPTURED` and no campaign line is shown.
+
+- A customer is tied to a campaign by the winning touch of Metrico's first-party attribution on their verified first order (`OrderAttributionEvidence`, paid, current version). Instagram is Meta. Organic and unattributed first orders belong to no campaign but count in the store baseline.
+- Repeat rate and contribution per customer are read at 30, 60 and 90 days after the first order, only over customers whose first order is at least that old. A campaign needs 30 such customers and the store 100 before a rate is shown.
+- `ltvAdjusted` adds the cost of winning a customer and a payback time. It sits beside break-even on ad decisions and changes nothing in them. See docs/ADVISOR_FEED.md.
+- Privacy is unchanged: aggregates only. The result carries no customer key, name, email or order id (tested).
+
