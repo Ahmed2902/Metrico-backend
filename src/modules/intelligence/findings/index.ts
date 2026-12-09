@@ -9,3 +9,6 @@ export { findingStatusService, FindingStatusService } from './finding-status.ser
 export { effectiveStatus, statusChangeSchema, EFFECTIVE_STATUSES, DISMISS_REASONS } from './finding-status.js';
 export type { EffectiveStatus, UserStatus, DismissReason, StatusChange } from './finding-status.js';
 export type { StoredFinding, StatusEvent } from './findings.repository.js';
+export { FINDING_DECISION_ACTIONS, DECISION_DOMAINS } from './decision.types.js';
+export type { DecisionBecause, DecisionBlocker, DecisionChange, DecisionDomain, DecisionDraft, DecisionMoneyAtStake, DecisionTarget, FindingDecision, FindingDecisionAction } from './decision.types.js';
+export { changeOf, moneyRange, unknownMoney, decisionPrecedence, resolveDecisionPrecedence } from './decision.js';

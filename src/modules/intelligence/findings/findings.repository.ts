@@ -21,6 +21,8 @@ export type StatusEvent = { id: string; fromStatus: UserStatus; toStatus: UserSt
 function toStored(row: Prisma.FindingGetPayload<object>): StoredFinding {
   return {
     ...(row.payload as unknown as Finding),
+    // Rows stored before decisions existed have no field.
+    decision: (row.payload as unknown as Partial<Finding>).decision ?? null,
     firstSeenAt: row.firstSeenAt.toISOString(),
     lastSeenAt: row.lastSeenAt.toISOString(),
     status: row.status,

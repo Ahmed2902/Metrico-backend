@@ -1,4 +1,7 @@
 import type { RecommendationCategory, RecommendationDraft, RecommendationEntityType } from '../intelligence.types.js';
+import type { FindingDecision } from './decision.types.js';
+
+export type { FindingDecision } from './decision.types.js';
 
 /** Where a finding belongs in the product. Delivery stays empty until the courier projects add rules. */
 export type FindingArea = 'ADS' | 'PRODUCTS' | 'MONEY' | 'DELIVERY' | 'CUSTOMERS' | 'DATA_QUALITY';
@@ -61,6 +64,11 @@ export interface Finding {
   explanation: { summary: string; steps: string[] };
   /** What the merchant could do, as advice. Null when the rule gives none. Metrico never acts on an ad platform. */
   suggestion: string | null;
+  /**
+   * What to do, to which named entity, by how much, and what it is worth (AHM-250). Null when the rule gives no decision.
+   * Rows stored before decisions existed have no field at all; the repository reads them as null.
+   */
+  decision: FindingDecision | null;
   impact: FindingImpact;
   confidence: { level: FindingConfidence; score: number; limitations: Array<{ code: string; message: string }> };
   evidence: EvidenceItem[];

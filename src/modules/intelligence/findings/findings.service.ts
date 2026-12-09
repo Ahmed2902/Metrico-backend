@@ -6,6 +6,7 @@ import { loadEntityNames } from '../recommendations/recommendation-lifecycle.ser
 import { recommendationLifecycleRepository } from '../recommendations/recommendation-lifecycle.repository.js';
 import { recommendationHasRequiredEvidence } from '../recommendations/recommendation-public-contract.js';
 import { findingRegistry } from './default-registry.js';
+import { resolveDecisionPrecedence } from './decision.js';
 import type { FindingRegistry } from './finding-registry.js';
 import type { Finding, FindingArea } from './finding.types.js';
 import { FindingsRepository } from './findings.repository.js';
@@ -68,7 +69,8 @@ export class FindingsService {
       if (!finding) unregistered.add(draft.ruleId);
       else if (!findings.has(finding.id)) findings.set(finding.id, finding);
     }
-    return { findings: [...findings.values()], unregisteredRules: [...unregistered].sort() };
+    // One decision per entity: the higher-precedence decision keeps it, the others stay as plain findings (AHM-250).
+    return { findings: resolveDecisionPrecedence([...findings.values()]), unregisteredRules: [...unregistered].sort() };
   }
 
   async generate(storeId: string, now = this.now()) {

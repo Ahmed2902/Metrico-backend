@@ -15,13 +15,35 @@ Status: **Implemented + tested** (unit and DB tests). No provider call is involv
 | `ruleId`, `ruleVersion`, `category`, `severity` | From the rule |
 | `subject` | `{ type, id, name }`. `id` is null for the whole store |
 | `title`, `why` | The rule's title and summary |
-| `impact` | `{ amount, currency, state, score }`. `amount` is **Unknown (null)** today: no rule computes money at stake, and it is never estimated or set to 0. `score` is the rule's 0 to 1 ordering score |
+| `impact` | `{ amount, currency, state, score }`. `amount` is the decision's expected money at stake when the rule worked it out, otherwise **Unknown (null)**, never estimated or set to 0. `score` is the rule's 0 to 1 ordering score |
+| `decision` | Optional, null for rules that give none (see Decisions below) |
 | `confidence` | `{ level HIGH/MEDIUM/LOW, score, limitations[] }` |
 | `evidence[]` | `{ key, label, value, unit, state, source }`. `state` is `KNOWN`, `PARTIAL` or `UNKNOWN`. A missing number has `value: null` and `UNKNOWN`. Values that depend on partly mapped ad spend or partly known product cost are `PARTIAL` |
 | `nextCheck` | What to look at next, in plain words |
 | `freshness` | Observation and comparison window plus when it was evaluated |
 | `courierMode` | `none` or `bosta`, the courier connection the store had when it was generated |
 | `firstSeenAt`, `lastSeenAt` | Real history, kept across days |
+
+## Decisions (AHM-250, project 12)
+
+A finding can carry a `decision`: what to do, to which named entity, by how much, and what it is worth. It is advice only, there is no field for an action on an ad platform. Rows stored before decisions existed read as `decision: null`. The decision lives in the stored JSON body, so it needed no migration.
+
+`src/modules/intelligence/findings/decision.types.ts`
+
+| Field | Meaning |
+| --- | --- |
+| `action` | `CUT`, `SCALE`, `HOLD`, `RESTOCK`, `FIX_CREATIVE`, `FIX_LANDING`, `FIX_CHECKOUT`, `FILL_COSTS`, `FIX_TRACKING` |
+| `target` | `{ type, id, name }`. Defaults to the finding's subject. `id` is null for the whole store |
+| `change` | `{ metric, from, to, percent, unit, currency }` or null, for example daily budget 50 to 35 (`percent` -0.3). `percent` is null when either side is unknown or `from` is 0 |
+| `moneyAtStake` | `{ low, expected, high, currency, state, horizonDays, basis }`. `low` is the conservative end and is what ranking uses. `UNKNOWN` carries no numbers and `basis` says what is missing. `PARTIAL` means an input was missing and the amount covers only what was measured |
+| `because[]` | One `{ domain, summary, evidenceKeys[] }` per contributing domain: `ADS`, `STOCK`, `MARGIN`, `FUNNEL`, `CREATIVE`, `CUSTOMERS`, `TRACKING` |
+| `blockedBy[]` | `{ code, message }`, for example product cost missing |
+| `reviewAfterDays` | When to check whether it worked |
+| `alsoConsidered[]` | Lower-precedence decisions on the same target, kept as a note |
+
+**One decision per entity.** When several rules decide on the same target, the highest precedence keeps the decision: `FIX_TRACKING`, `FILL_COSTS`, `RESTOCK`, `HOLD`, `FIX_CHECKOUT`, `FIX_LANDING`, `FIX_CREATIVE`, `CUT`, `SCALE`. Equal precedence goes to the larger conservative amount, then arrival order. The losing findings stay as ordinary findings (same id, same history) with their decision removed, and appear in the winner's `alsoConsidered`.
+
+A rule gives a decision by returning `decision` on its `RecommendationDraft`, built with `moneyRange`, `unknownMoney` and `changeOf` from `findings/decision.ts`. The registry fills the target and the currency.
 
 ## Registry
 
