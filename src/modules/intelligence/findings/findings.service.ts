@@ -80,6 +80,16 @@ export class FindingsService {
     return { ...counts, total: findings.length, unregisteredRules };
   }
 
+  /**
+   * One run for a store that has no worker (the demo): generate, then record the run so the feed does not ask for another.
+   * Never schedules anything.
+   */
+  async generateOnce(storeId: string, now = this.now()) {
+    const result = await this.generate(storeId, now);
+    await this.repository.markGenerated(storeId, now, result.total);
+    return result;
+  }
+
   courierMode(storeId: string) {
     return this.repository.courierMode(storeId);
   }

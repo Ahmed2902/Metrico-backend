@@ -3,13 +3,14 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { canViewMoney } from '../stores/index.js';
 import { statusChangeSchema } from '../intelligence/index.js';
 import { advisorFeedService, feedQuerySchema, findingParamsSchema, topQuerySchema } from './advisor-feed.service.js';
 
 // Mounted under /v1/stores/:storeId/findings. Any member reads and triages; only owners and admins close the courier prompt.
 export const advisorFeedRouter = Router({ mergeParams: true });
-advisorFeedRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+advisorFeedRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 
 advisorFeedRouter.get('/', async (req, res) => {
   res.json(await advisorFeedService.feed(req.context.storeId!, feedQuerySchema.parse(req.query), canViewMoney(req.context.role)));

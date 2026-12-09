@@ -29,10 +29,11 @@ export async function readDemoCatalog(
   };
 }
 
-const demoDatasetSteps: Array<() => Promise<unknown>> = [];
+export type DemoDatasetStep = (dataset: { storeId: string; now: Date }) => Promise<unknown>;
+const demoDatasetSteps: DemoDatasetStep[] = [];
 
-/** Registers work to run inside a freshly seeded demo dataset (the demo layer cannot import the modules that own it). */
-export function registerDemoDatasetStep(step: () => Promise<unknown>): void {
+/** Registers work to run inside a freshly seeded demo dataset (the demo layer cannot import the modules that own it). Steps run in the order they were registered. */
+export function registerDemoDatasetStep(step: DemoDatasetStep): void {
   demoDatasetSteps.push(step);
 }
 
@@ -83,7 +84,7 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) 
     );
     // The demo database has no worker, so steps registered by the app (such as building per-line economics) run once here.
     await demoContext.run({ client }, async () => {
-      for (const step of demoDatasetSteps) await step();
+      for (const step of demoDatasetSteps) await step({ storeId: catalog.store.id, now });
     });
     return { client, close };
   } catch (error) {

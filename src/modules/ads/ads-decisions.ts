@@ -324,8 +324,11 @@ export function fillInputsDraft(input: CampaignDecisionInput, window: DecisionWi
 
 /** Every decision that applies to one campaign. */
 export function adsDecisionDrafts(input: CampaignDecisionInput, window: DecisionWindow, config: AdsDecisionConfig = ADS_DECISION_CONFIG): RecommendationDraft[] {
-  return [belowBreakEvenDraft, headroomDraft, spendWithoutPurchasesDraft, fillInputsDraft].flatMap((rule) => {
+  // A campaign with no orders at all is told so once, plainly. It is not also described as "below break-even".
+  const noPurchases = spendWithoutPurchasesDraft(input, window, config);
+  const rules = noPurchases ? [headroomDraft, fillInputsDraft] : [belowBreakEvenDraft, headroomDraft, fillInputsDraft];
+  return [...rules.flatMap((rule) => {
     const draft = rule(input, window, config);
     return draft ? [draft] : [];
-  });
+  }), ...(noPurchases ? [noPurchases] : [])];
 }

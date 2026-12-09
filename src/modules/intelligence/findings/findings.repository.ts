@@ -142,6 +142,12 @@ export class FindingsRepository {
     return prisma.findingGeneration.findUnique({ where: { storeId }, select: { status: true, lastSucceededAt: true, requestedAt: true } });
   }
 
+  /** Records a finished run without a worker claim, for a store that is generated once and never scheduled (the demo). */
+  async markGenerated(storeId: string, now: Date, findingCount: number): Promise<void> {
+    const data = { status: 'IDLE' as const, lastSucceededAt: now, lastFindingCount: findingCount, requestedAt: null, retryAt: null, lastError: null };
+    await prisma.findingGeneration.upsert({ where: { storeId }, create: { storeId, ...data }, update: data });
+  }
+
   async requestRecompute(storeId: string, at: Date): Promise<void> {
     await prisma.findingGeneration.upsert({ where: { storeId }, create: { storeId, requestedAt: at }, update: { requestedAt: at } });
   }

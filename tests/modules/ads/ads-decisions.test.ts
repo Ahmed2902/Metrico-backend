@@ -141,4 +141,8 @@ describe('adsDecisionDrafts', () => {
   it('returns nothing for a campaign that is simply fine', () => {
     expect(adsDecisionDrafts(campaign({ current: weekOf(7000, 2.1, 40), previous: weekOf(7000, 2.1, 40) }), window)).toEqual([]);
   });
+  it('tells a campaign with no orders at all once, as spend without purchases, not also as below break-even', () => {
+    const none = campaign({ current: weekOf(7000, 0, 0, { providerConversions: 0 }), previous: weekOf(6000, 0, 0, { providerConversions: 0 }) });
+    expect(adsDecisionDrafts(none, window).map((draft) => draft.ruleId)).toEqual(['ads_spend_without_purchases']);
+  });
 });

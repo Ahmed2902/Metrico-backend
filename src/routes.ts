@@ -1,9 +1,9 @@
 import './outcome-measurers.js';
+import './finding-sources.js';
+import './demo-dataset-steps.js';
 import { restrictMoneyResponse } from './middleware/money-access.middleware.js';
 import { setupStatusRouter } from './modules/setup-status/index.js';
 import { demoRouter } from './modules/demo/demo.routes.js';
-import { registerDemoDatasetStep } from './modules/demo/demo.service.js';
-import { orderLineEconomicsService } from './modules/costs/index.js';
 import { rejectDemoMutations } from './modules/demo/demo.middleware.js';
 import { advertisingReconciliationRouter } from './modules/advertising/reconciliation/advertising-reconciliation.routes.js';
 import { conversionDeliveryRouter } from './modules/conversion-delivery/conversion-delivery.routes.js';
@@ -51,11 +51,6 @@ import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 import { recordAudit } from './modules/audit/audit.middleware.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
-
-// The demo database has no worker, so its per-line economics (behind every product profit) are built once when it is seeded.
-registerDemoDatasetStep(async () => {
-  for (let pass = 0; pass < 50; pass++) if ((await orderLineEconomicsService.sweep(500)) === 0) break;
-});
 
 const router = Router();
 router.use(rejectDemoMutations);

@@ -2,9 +2,27 @@
 
 Use the **Live Data / Demo Data** control above the workspace. If there are no campaigns, the same control is offered as **Explore demo data**. Sync at least one Shopify product and variant first. No TikTok account, credentials, campaigns, or advertising payment method are needed.
 
-The demo includes four TikTok campaigns, eight ad groups, sixteen ads, and 185 days of deterministic daily delivery and conversions. It also simulates Shopify sales, product costs, inventory, and storefront funnel aggregates so existing product economics and recommendation rules have complete inputs. Use a reporting period of up to 90 days for complete comparison history. Provider-specific unsupported capabilities (such as normalized TikTok creative retention) remain honestly unavailable.
+The demo includes five TikTok campaigns, five ad groups, ten ads, and 60 days of deterministic daily delivery and conversions. It also simulates Shopify sales, product costs, inventory, and storefront funnel aggregates so existing product economics and recommendation rules have complete inputs. Use a reporting period of up to 30 days for complete comparison history. Provider-specific unsupported capabilities (such as normalized TikTok creative retention) remain honestly unavailable.
 
-Product and variant identities come from the currently authorized store's synchronized Shopify catalog (up to six products and two variants each). Thus the Metrico test store uses its actual Shopify IDs; production stores never read another tenant's catalog. Product names, handles, variant prices and SKUs are copied; ad identities, sales, costs and inventory are simulated. Revenue shown in demo mode is simulated commerce evidence, not real Shopify revenue.
+Product and variant identities come from the currently authorized store's synchronized Shopify catalog (up to four products and one variant each). Thus the Metrico test store uses its actual Shopify IDs; production stores never read another tenant's catalog. Product names, handles, variant prices and SKUs are copied; ad identities, sales, costs and inventory are simulated. Revenue shown in demo mode is simulated commerce evidence, not real Shopify revenue.
+
+## The decision story (AHM-256)
+
+The demo is built so each part of the Advisor shows a real decision, produced by the same rules a live store runs. When the demo database is seeded, the finding sources run once over it (`src/demo-dataset-steps.ts`), so the feed, "Top recommendations" and a finding's detail all read stored findings, never fixtures. The demo seeds the costs a merchant would have set up (a flat shipping cost, one card fee rule, product costs for three of the four products) so every break-even is Known, except where the story says otherwise.
+
+| Campaign | Product | What it shows | Decision |
+|---|---|---|---|
+| Prospecting · Best sellers | products 1 and 2 | ROAS about 4.2 against a break-even near 1.8, steady for two weeks, 14 credited orders a week | `SCALE` (raise the budget, capped at 20%) |
+| Retargeting · Creative fatigue | products 2 and 1 | ROAS fell to about 0.85 two weeks ago; frequency 4.8 and falling click-through | `CUT` (`ads_below_break_even`) |
+| Catalog · Low stock | product 3 (one unit left) | ROAS about 2.0: above break-even, not enough headroom to scale | none from ads; the inventory rules raise `RESTOCK` and `HOLD` for the product because an ad is sending traffic to it |
+| Catalog · Costs missing | product 4 (no cost) | sells well, but the margin cannot be known | `FILL_COSTS` (money Unknown, never a guess) |
+| Prospecting · No purchases | products 1 and 2 | spend and no orders in two weeks | `CUT` (`ads_spend_without_purchases`), told once and not also as "below break-even" |
+
+Each order the pixel "sold" carries first-party attribution evidence naming its campaign and ad, so credited orders and Metrico's ROAS are real reads, not copies of the platform numbers. Only one purchase in eight has its 35 visits materialized (so the visitor journeys stay explorable while the demo stays small); the storefront funnel counts exactly those.
+
+Not yet in the story: weak-hook and fatigue creatives (phase C) and a campaign with a checkout drop-off (phase D). They are added by AHM-259, AHM-260 and AHM-264 and extend this fixture.
+
+Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with `X-Metrico-Data-Mode: demo`. Changing a finding's status is rejected like every other write. The demo store has no courier, so courier-only rules do not run; the decisions above do not depend on one.
 
 ## Boundaries
 
@@ -19,7 +37,7 @@ Product and variant identities come from the currently authorized store's synchr
 
 ## Covered read surfaces
 
-Overview; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
+Overview; Advisor findings and Top recommendations; Ads decisions and break-even; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
 
 The business brief and findings remain driven by the existing analytics and deterministic rules. Raw browser session/event replay is not manufactured. Empty weekly archives and unsupported provider capabilities remain empty rather than claiming a simulated capability the live application does not offer.
 
