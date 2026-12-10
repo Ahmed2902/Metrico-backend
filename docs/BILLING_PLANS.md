@@ -27,7 +27,9 @@ Two plans, both charged through Shopify App Pricing. Prices and flags live in on
 | Cross-channel findings | No | Yes | `CROSS_CHANNEL_INTELLIGENCE` (`crossChannelIntelligence`) |
 
 Routes behind `PRODUCT_ADS`: analytics `/ads`, `/creatives`, `/ad-exposure`, `/product-ads`, `/tiktok-monitor`,
-`/advertising/unified/ads`, `/advertising/unified/creatives`; Meta and TikTok `/ads`.
+`/advertising/unified/ads`, `/advertising/unified/creatives`; Meta and TikTok `/ads`; the Ads module's `GET /ads/ads` and
+`GET /ads/ads/:id`; and the MCP tool `metrico_get_ads` with `view=ads`. The Ads module's overview, campaigns, groups, trend
+and regions are open to every plan.
 
 Before 2026-12-10 Essentials was commerce-only: ad spend, ROAS and every paid-media section were removed from its
 analytics responses, and Meta/TikTok campaign reads needed Pro. That response filtering is gone. Ad spend, ROAS and

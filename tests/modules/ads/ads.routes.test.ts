@@ -5,11 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 import type * as AdsServiceModule from '../../../src/modules/ads/ads.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), overview: vi.fn(), entityList: vi.fn(), regions: vi.fn(), trend: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), requireEntitlement: vi.fn(), overview: vi.fn(), entityList: vi.fn(), regions: vi.fn(), trend: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
-  billingService: { requireActive: mocks.requireActive },
+  billingService: { requireActive: mocks.requireActive, requireEntitlement: mocks.requireEntitlement },
 }));
 vi.mock('../../../src/modules/ads/ads.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof AdsServiceModule>()),
@@ -17,6 +17,7 @@ vi.mock('../../../src/modules/ads/ads.service.js', async (importOriginal) => ({
 }));
 
 import { app } from '../../../src/app.js';
+import { AppError } from '../../../src/errors/app-error.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
 const token = (storeId: string) => issueAccessToken(randomUUID(), [{ storeId, role: 'MEMBER' }]);
@@ -26,6 +27,7 @@ const entity = randomUUID();
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
+  mocks.requireEntitlement.mockResolvedValue({ accessActive: true });
   for (const fn of [mocks.overview, mocks.entityList, mocks.regions, mocks.trend]) fn.mockResolvedValue({ contractVersion: '1' });
 });
 
@@ -59,6 +61,20 @@ describe('Ads routes (AHM-194)', () => {
     expect(mocks.trend).toHaveBeenCalledWith(store, expect.objectContaining({ days: 14, provider: 'GOOGLE_ADS' }));
     for (const path of ['groups/not-a-uuid', 'trend?days=0', 'trend?from=2026-03-01', 'trend?provider=BING']) {
       expect((await request(app).get(`/v1/stores/${store}/ads/${path}`).set('authorization', auth)).status, path).toBe(400);
+    }
+  });
+
+  it('keep individual ads for Pro and leave the rest open on Essentials', async () => {
+    const auth = `Bearer ${await token(store)}`;
+    const refused = new AppError('Pro only', 403, 'PLAN_UPGRADE_REQUIRED');
+    mocks.requireEntitlement.mockRejectedValue(refused);
+    for (const path of ['ads', `ads/${entity}`]) {
+      expect((await request(app).get(`/v1/stores/${store}/ads/${path}`).set('authorization', auth)).status, path).toBe(403);
+    }
+    expect(mocks.entityList).not.toHaveBeenCalled();
+    expect(mocks.requireEntitlement).toHaveBeenCalledWith(store, 'PRODUCT_ADS');
+    for (const path of ['overview', 'campaigns', `campaigns/${entity}`, 'groups', `groups/${entity}`, 'trend?days=7', 'regions']) {
+      expect((await request(app).get(`/v1/stores/${store}/ads/${path}`).set('authorization', auth)).status, path).toBe(200);
     }
   });
 
