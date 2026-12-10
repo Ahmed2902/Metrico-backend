@@ -1,3 +1,4 @@
+import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 
 const CHUNK = 2_000;
@@ -10,6 +11,8 @@ export interface OrderCustomerRow {
   channel: string | null;
   /** The product with the largest line on the order. */
   firstProduct: { id: string; name: string } | null;
+  /** The paid campaign Metrico credited the order to, `PROVIDER:platformCampaignId`. Null for organic or unattributed orders. */
+  campaign: string | null;
 }
 
 const clean = (value: unknown): string | null => {
@@ -28,6 +31,7 @@ export class CustomersRepository {
     const out = new Map<string, OrderCustomerRow>();
     for (let i = 0; i < orderIds.length; i += CHUNK) {
       const ids = orderIds.slice(i, i + CHUNK);
+      const campaigns = await this.campaigns(storeId, ids);
       const orders = await prisma.order.findMany({
         where: { storeId, id: { in: ids } },
         select: {
@@ -47,8 +51,24 @@ export class CustomersRepository {
           customerOrderIndex: o.customerOrderIndex,
           channel: clean(touches[0]?.utmSource),
           firstProduct: top?.productId ? { id: top.productId, name: top.title.slice(0, 120) } : null,
+          campaign: campaigns.get(o.id) ?? null,
         });
       }
+    }
+    return out;
+  }
+
+  /** The paid campaign of each order's winning touch in Metrico's first-party attribution. Meta and Instagram are one platform. */
+  private async campaigns(storeId: string, orderIds: string[]): Promise<Map<string, string>> {
+    const rows = await prisma.$queryRaw<Array<{ orderId: string; provider: string | null; campaign: string | null }>>(Prisma.sql`
+      SELECT e."orderId", e."provider", e."touches" -> e."winningIndex" ->> 'campaignExternalId' AS campaign
+      FROM "OrderAttributionEvidence" e
+      WHERE e."storeId" = ${storeId}::uuid AND e."orderId" = ANY(${orderIds}::uuid[]) AND e."supersededAt" IS NULL
+        AND e."state" = 'ATTRIBUTED' AND e."paid" = TRUE AND e."winningIndex" IS NOT NULL`);
+    const out = new Map<string, string>();
+    for (const row of rows) {
+      if (!row.provider || !row.campaign) continue;
+      out.set(row.orderId, `${row.provider === 'INSTAGRAM' ? 'META' : row.provider}:${row.campaign}`);
     }
     return out;
   }

@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { AttributionRow, FunnelRow, RawSession, RawTimelineEvent } from './storefront.model.js';
+import type { CampaignFunnelRead } from './funnel-chain.js';
 
 const num = (v: bigint | number | Prisma.Decimal | null | undefined) => Number(v ?? 0);
 
@@ -64,6 +65,51 @@ export class StorefrontRepository {
       sessions: num(r.sessions), productViewSessions: num(r.pv), addToCartSessions: num(r.atc), cartViewSessions: num(r.cv),
       checkoutStartedSessions: num(r.cs), checkoutCompletedSessions: num(r.cc), purchaseSessions: num(r.ps), purchaseOrders: num(r.po),
     }));
+  }
+
+  /**
+   * Sessions grouped by the ad campaign of their first touch that carries a campaign id (AHM-260), with each stage counted once
+   * per session. `paidSessions` is every session whose first touch was a paid click, `campaignSessions` how many of those
+   * carry a campaign id, so the caller can tell how much of the paid traffic the join covers.
+   */
+  async campaignFunnel(storeId: string, from: Date, to: Date): Promise<CampaignFunnelRead> {
+    const [rows, [totals]] = await Promise.all([
+      prisma.$queryRaw<Array<{ provider: string; campaign: string; sessions: bigint; pv: bigint; atc: bigint; cs: bigint; cc: bigint }>>(Prisma.sql`
+        SELECT t.provider, t.campaign,
+          COUNT(*) AS sessions,
+          COUNT(*) FILTER (WHERE s."productViewCount" > 0) AS pv,
+          COUNT(*) FILTER (WHERE s."addToCartCount" > 0) AS atc,
+          COUNT(*) FILTER (WHERE s."checkoutStartedAt" IS NOT NULL) AS cs,
+          COUNT(*) FILTER (WHERE s."checkoutCompletedAt" IS NOT NULL) AS cc
+        FROM "StorefrontSession" s
+        JOIN LATERAL (
+          SELECT CASE WHEN "metaCampaignExternalId" IS NOT NULL THEN 'META' ELSE 'TIKTOK' END AS provider,
+                 COALESCE("metaCampaignExternalId", "tiktokCampaignExternalId") AS campaign
+          FROM "StorefrontSessionTouch"
+          WHERE "sessionId" = s."id" AND ("metaCampaignExternalId" IS NOT NULL OR "tiktokCampaignExternalId" IS NOT NULL)
+          ORDER BY "ordinal" ASC LIMIT 1
+        ) t ON TRUE
+        WHERE s."storeId" = ${storeId}::uuid AND s."startedAt" BETWEEN ${from} AND ${to}
+        GROUP BY 1, 2`),
+      prisma.$queryRaw<Array<{ paid: bigint; linked: bigint }>>(Prisma.sql`
+        SELECT COUNT(*) AS paid, COUNT(*) FILTER (WHERE x.linked) AS linked
+        FROM (
+          SELECT EXISTS (SELECT 1 FROM "StorefrontSessionTouch" c WHERE c."sessionId" = s."id" AND (c."metaCampaignExternalId" IS NOT NULL OR c."tiktokCampaignExternalId" IS NOT NULL)) AS linked,
+                 COALESCE((SELECT "acquisitionPaid" FROM "StorefrontSessionTouch" f WHERE f."sessionId" = s."id" ORDER BY f."ordinal" ASC LIMIT 1), FALSE) AS first_paid
+          FROM "StorefrontSession" s
+          WHERE s."storeId" = ${storeId}::uuid AND s."startedAt" BETWEEN ${from} AND ${to}
+        ) x
+        WHERE x.first_paid OR x.linked`),
+    ]);
+    return {
+      rows: rows.map((r) => ({
+        provider: r.provider === 'META' ? ('META' as const) : ('TIKTOK' as const),
+        campaignExternalId: r.campaign,
+        sessions: num(r.sessions), productViewSessions: num(r.pv), addToCartSessions: num(r.atc), checkoutStartedSessions: num(r.cs), checkoutCompletedSessions: num(r.cc),
+      })),
+      paidSessions: num(totals?.paid),
+      campaignSessions: num(totals?.linked),
+    };
   }
 
   /** Genuine Shopify orders created in the window, and how many of them have a linked pixel session. */

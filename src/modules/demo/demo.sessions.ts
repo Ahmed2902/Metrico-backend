@@ -11,6 +11,8 @@ export type DemoSessionPurchase = {
   orderId: string;
   shopifyOrderId: string;
   processedAt: Date;
+  /** The ad campaign this order's paid visits came from (provider id), so its sessions carry the campaign. */
+  campaignExternalId?: string;
   product: {
     productId: string;
     variantId: string;
@@ -116,6 +118,7 @@ export async function seedDemoSessions(
         referrerUrl,
         utmSource,
         utmMedium,
+        tiktokCampaignExternalId: source === "TIKTOK" ? (purchase.campaignExternalId ?? null) : null,
       });
       if (productViewCount)
         products.push({
@@ -178,4 +181,89 @@ export async function seedDemoSessions(
     client.storefrontSessionProduct.createMany({ data }),
   );
   await batches(events, (data) => client.storefrontEvent.createMany({ data }));
+}
+
+/**
+ * Paid traffic per campaign over the last complete days, so the funnel chain (AHM-260) has sessions to read. Each campaign gets
+ * the same number of visits a day; the healthy ones behave like a store with a working funnel, and one campaign loses most
+ * visitors before they reach a product (its landing page is the problem, not its ad). Same totals go into the store behaviour
+ * rollup (see `campaignTrafficTotals`) so the session list and the rollup agree.
+ */
+export const CAMPAIGN_TRAFFIC_DAYS = 14;
+export type DemoCampaignTraffic = { campaignExternalId: string; perDay: number; productViews: number; addToCarts: number; checkoutStarts: number; checkoutCompletes: number };
+
+export function campaignTrafficTotals(plan: DemoCampaignTraffic[]) {
+  return plan.reduce(
+    (t, c) => ({ sessions: t.sessions + c.perDay, productViews: t.productViews + c.productViews, addToCarts: t.addToCarts + c.addToCarts, checkoutStarts: t.checkoutStarts + c.checkoutStarts, checkoutCompletes: t.checkoutCompletes + c.checkoutCompletes }),
+    { sessions: 0, productViews: 0, addToCarts: 0, checkoutStarts: 0, checkoutCompletes: 0 },
+  );
+}
+
+/** One day's visits for each campaign in the plan, at midday UTC so they land on that store-local day in any timezone. */
+export async function seedDemoCampaignTraffic(
+  client: PrismaClient,
+  store: { id: string; myshopifyDomain: string },
+  plan: DemoCampaignTraffic[],
+  dates: string[],
+  now: Date,
+  id: (key: string) => string,
+) {
+  const sessions: Prisma.StorefrontSessionCreateManyInput[] = [];
+  const touches: Prisma.StorefrontSessionTouchCreateManyInput[] = [];
+  const retentionExpiresAt = new Date(now.getTime() + 90 * 86_400_000);
+  const landingPageUrl = `https://${store.myshopifyDomain}/`;
+  for (const date of dates) {
+    const midday = new Date(`${date}T12:00:00Z`);
+    for (const campaign of plan) {
+      for (let index = 0; index < campaign.perDay; index++) {
+        const key = `campaign-traffic:${campaign.campaignExternalId}:${date}:${index}`;
+        const sessionId = id(`session:${key}`);
+        const startedAt = new Date(midday.getTime() + index * 60_000);
+        const endedAt = new Date(startedAt.getTime() + 120_000);
+        const viewed = index < campaign.productViews;
+        const carted = index < campaign.addToCarts;
+        const started = index < campaign.checkoutStarts;
+        const completed = index < campaign.checkoutCompletes;
+        sessions.push({
+          id: sessionId,
+          storeId: store.id,
+          browserSessionId: `demo-${sessionId}`,
+          anonymousVisitorId: `demo-${id(`visitor:${index}`)}`,
+          startedAt,
+          endedAt,
+          lastSourceReceivedAt: endedAt,
+          eventCount: 1 + (viewed ? 1 : 0) + (carted ? 1 : 0) + (started ? 1 : 0) + (completed ? 1 : 0),
+          pageViewCount: 1 + (viewed ? 1 : 0),
+          productViewCount: viewed ? 1 : 0,
+          addToCartCount: carted ? 1 : 0,
+          checkoutStartedAt: started ? endedAt : null,
+          checkoutCompletedAt: completed ? endedAt : null,
+          orderLinkStatus: "NONE",
+          landingPageUrl,
+          retentionExpiresAt,
+          materializedAt: now,
+          rollupDirtyAt: now,
+          behaviorRolledUpAt: now,
+          behaviorRolledStartedAt: startedAt,
+          attributionRolledUpAt: now,
+          attributionRolledStartedAt: startedAt,
+        });
+        touches.push({
+          sessionId,
+          ordinal: 0,
+          eventAt: startedAt,
+          source: "UTM",
+          landingPageUrl,
+          utmSource: "tiktok",
+          utmMedium: "paid_social",
+          tiktokCampaignExternalId: campaign.campaignExternalId,
+        });
+      }
+    }
+  }
+  for (let offset = 0; offset < sessions.length; offset += 100) {
+    await client.storefrontSession.createMany({ data: sessions.slice(offset, offset + 100) });
+    await client.storefrontSessionTouch.createMany({ data: touches.slice(offset, offset + 100) });
+    await setImmediate();
+  }
 }

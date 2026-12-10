@@ -5,3 +5,6 @@ export { StorefrontRepository } from './storefront.repository.js';
 export { createStorefrontFindingSource, storefrontFindingSource } from './storefront.source.js';
 export { storefrontFindingDrafts } from './storefront.findings.js';
 export * from './storefront.model.js';
+export { buildChains, chainDrafts, FUNNEL_CHAIN_CONFIG } from './funnel-chain.js';
+export type { CampaignChain, CampaignFunnelRead, CampaignFunnelRow, ChainStep, ChainStage } from './funnel-chain.js';
+export { createFunnelChainFindingSource, funnelChainFindingSource, loadCampaignChains } from './funnel-chain.source.js';

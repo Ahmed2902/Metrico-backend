@@ -15,6 +15,7 @@ import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
 import { breakEvenService } from '../../../src/modules/ads/index.js';
 import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
+import { storefrontService } from '../../../src/modules/storefront/index.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
 // The demo store tells one story on purpose (docs/DEMO_DATA_MODE.md). This boots it and checks that each part of the story
@@ -126,11 +127,34 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(fill?.decision?.moneyAtStake?.state).toBe('UNKNOWN');
   });
 
-  it('flags spend with no purchases once, without also calling it below break-even', async () => {
+  it('fixes the landing page of the campaign that buys nothing instead of cutting an ad that is fine (AHM-260)', async () => {
     const findings = await active(scenario);
-    const none = decisionFor(findings, 'ads_spend_without_purchases', 'Demo · Prospecting · No purchases');
-    expect(none?.decision?.action).toBe('CUT');
+    const fix = decisionFor(findings, 'funnel_first_broken_stage', 'Demo · Prospecting · No purchases');
+    expect(fix?.decision?.action).toBe('FIX_LANDING');
+    expect(fix?.decision?.target?.type).toBe('CAMPAIGN');
+    expect(fix?.decision?.because.map((b) => b.domain)).toEqual(['FUNNEL', 'ADS']);
+    expect(fix?.why).toContain('Cutting the budget would not fix it.');
+    // The cut stays on record as considered, but the campaign has one decision and it is not the cut. It is also not called below break-even.
+    expect(fix?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('ads_spend_without_purchases');
+    const spend = findings.find((f) => f.ruleId === 'ads_spend_without_purchases' && f.subject.name === 'Demo · Prospecting · No purchases');
+    expect(spend?.decision ?? null).toBeNull();
     expect(findings.filter((f) => f.ruleId === 'ads_below_break_even' && f.decision?.target?.name === 'Demo · Prospecting · No purchases')).toEqual([]);
+  });
+
+  it('judges no other demo campaign broken, because their funnels look alike (AHM-260)', async () => {
+    const funnel = (await active(scenario)).filter((f) => f.ruleId.startsWith('funnel_'));
+    expect(funnel.map((f) => f.subject.name)).toEqual(['Demo · Prospecting · No purchases']);
+  });
+
+  it('reads the chain from ad to purchase for every campaign with enough visits, naming the landing page as the first break (AHM-260)', async () => {
+    const read = await inDemo(scenario, () => storefrontService.campaignChains(storeId));
+    expect(read.state).toBe('READY');
+    expect(read.linkedShare).toBeGreaterThan(0.9);
+    const none = read.chains.find((c) => c.name === 'Demo · Prospecting · No purchases')!;
+    expect(none.firstBroken).toBe('LANDING');
+    expect(none.adHealthy).toBe(true);
+    expect(none.steps.map((s) => s.stage)).toEqual(['AD', 'LANDING', 'CART', 'CHECKOUT', 'PURCHASE']);
+    expect(read.chains.filter((c) => c.firstBroken === 'LANDING' || c.firstBroken === 'CART' || c.firstBroken === 'CHECKOUT' || c.firstBroken === 'PURCHASE').map((c) => c.name)).toEqual(['Demo · Prospecting · No purchases']);
   });
 
   it('does not scale or cut the campaign that sits between break-even and headroom', async () => {

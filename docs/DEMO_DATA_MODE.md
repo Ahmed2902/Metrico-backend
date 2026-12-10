@@ -16,11 +16,11 @@ The demo is built so each part of the Advisor shows a real decision, produced by
 | Retargeting · Creative fatigue | products 2 and 1 | ROAS fell to about 0.85 two weeks ago; frequency 4.8 and falling click-through | `CUT` (`ads_below_break_even`) |
 | Catalog · Low stock | product 3 (one unit left) | ROAS about 2.0: above break-even, not enough headroom to scale | none from ads; the inventory rules raise `RESTOCK` and `HOLD` for the product because an ad is sending traffic to it |
 | Catalog · Costs missing | product 4 (no cost) | sells well, but the margin cannot be known | `FILL_COSTS` (money Unknown, never a guess) |
-| Prospecting · No purchases | products 1 and 2 | spend and no orders in two weeks | `CUT` (`ads_spend_without_purchases`), told once and not also as "below break-even" |
+| Prospecting · No purchases | products 1 and 2 | spend and no orders in two weeks; its ad is fine (clicked like the others) but only about one visitor in five reaches a product page | `FIX_LANDING` (`funnel_first_broken_stage`). The `CUT` from `ads_spend_without_purchases` stays on record as considered, because the landing page, not the ad, is what to fix (AHM-260) |
 
 Each order the pixel "sold" carries first-party attribution evidence naming its campaign and ad, so credited orders and Metrico's ROAS are real reads, not copies of the platform numbers. Only one purchase in eight has its 35 visits materialized (so the visitor journeys stay explorable while the demo stays small); the storefront funnel counts exactly those.
 
-Not yet in the story: weak-hook and fatigue creatives (phase C) and a campaign with a checkout drop-off (phase D). They are added by AHM-259, AHM-260 and AHM-264 and extend this fixture.
+The funnel chain (AHM-260) reads each campaign's visits. The demo seeds 15 paid visits a day for each of the five campaigns over the last 14 days; four behave like a working funnel and "No purchases" loses most visitors before a product page. The same visits are added to the store's daily behaviour rollup, so the session list and the rollup agree. These visits carry a campaign id but no order link; the funnel's last stage is "the pixel saw checkout complete", not "an order was linked". Customers (AHM-261) are not seeded in the demo: customer identity needs `SHOPIFY_ORDER_CUSTOMER_SYNC`, so the campaign retention line shows `NOT_CAPTURED` there, which is the honest state.
 
 ### Two scenarios: without and with a courier
 

@@ -5,6 +5,7 @@ import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { orderValues, moneyService, type MoneyService } from '../business-performance/index.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { CustomersRepository } from './customers.repository.js';
+import { buildRetention, CAMPAIGN_RETENTION_CONFIG } from './campaign-retention.js';
 import { addMonths, buildBreakdown, buildCohorts, channelOf, periodMetrics, productOf, type CustomerOrderFact } from './customer-aggregates.js';
 
 export const CUSTOMERS_CONTRACT_VERSION = 1;
@@ -30,6 +31,25 @@ export class CustomersService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  /**
+   * Repeat behaviour of the customers each paid campaign won, beside the store's own (AHM-261). Aggregates only: no customer key,
+   * name or order leaves this method. NOT_CAPTURED when no order carries a customer (customer sync is off).
+   */
+  async campaignRetention(storeId: string) {
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const from = addDateDays(today, -(CAMPAIGN_RETENTION_CONFIG.windowDays - 1));
+    const level = await this.money.orderLevel(storeId, from, today, store.currencyCode);
+    const attributes = await this.repository.rows(storeId, level.rows.map((r) => r.orderId));
+    const facts: CustomerOrderFact[] = level.rows.map((r) => {
+      const a = attributes.get(r.orderId);
+      const values = orderValues(r.money);
+      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, campaign: a?.campaign ?? null };
+    });
+    return { ...buildRetention(facts, today), currency: store.currencyCode, truncated: level.truncated };
+  }
+
   async read(storeId: string, query: CustomersQuery) {
     const store = await this.repository.storeSettings(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
@@ -50,7 +70,7 @@ export class CustomersService {
     const facts: CustomerOrderFact[] = level.rows.map((r) => {
       const a = attributes.get(r.orderId);
       const values = orderValues(r.money);
-      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null };
+      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, campaign: a?.campaign ?? null };
     });
 
     const keyed = facts.filter((f) => f.customerKey !== null).length;

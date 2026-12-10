@@ -125,3 +125,24 @@ describe('the findings source', () => {
     await expect(createCustomerFindingSource({ customers: service as never })('store-1')).rejects.toThrow('db down');
   });
 });
+
+describe('customers_first_product_retention (AHM-261)', () => {
+  const product = (key: string, customers: number, repeatRate: number | null): BreakdownGroup => ({ ...group(key, customers, 100), repeatRate });
+
+  it('suggests leading ads with a first product whose customers reorder far more, as a SCALE on that product', () => {
+    const drafts = customerFindingDrafts(input({ breakdowns: { channel: [], firstProduct: [product('p1', 60, 0.5), product('p2', 100, 0.2), product('p3', 80, 0.22)] } }));
+    const d = drafts.find((x) => x.ruleId === 'customers_first_product_retention')!;
+    expect(d.decision).toMatchObject({ action: 'SCALE', target: { type: 'PRODUCT', id: 'p1', name: 'p1' } });
+    expect(d.decision!.moneyAtStake!.state).toBe('UNKNOWN');
+    expect(d.summary).toContain('50%');
+  });
+
+  it('is silent for a small group, a small baseline, a small gap or an unknown rate', () => {
+    const rule = (groups: BreakdownGroup[]) => ids(input({ breakdowns: { channel: [], firstProduct: groups } })).includes('customers_first_product_retention');
+    expect(rule([product('p1', 20, 0.6), product('p2', 200, 0.2)])).toBe(false);
+    expect(rule([product('p1', 60, 0.6), product('p2', 60, 0.2)])).toBe(false);
+    expect(rule([product('p1', 60, 0.25), product('p2', 200, 0.2)])).toBe(false);
+    expect(rule([product('p1', 60, null), product('p2', 200, 0.2)])).toBe(false);
+    expect(rule([product('NO_PRODUCT', 60, 0.6), product('p2', 200, 0.2)])).toBe(false);
+  });
+});

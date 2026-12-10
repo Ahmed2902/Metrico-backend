@@ -32,6 +32,8 @@ export interface CustomerOrderFact {
   /** First-touch attribution source, where Metrico kept one. */
   channel: string | null;
   firstProduct: { id: string; name: string } | null;
+  /** The paid campaign the order was credited to, `PROVIDER:platformCampaignId`. Null for an organic or unattributed order. */
+  campaign?: string | null;
 }
 
 export interface Sum {
