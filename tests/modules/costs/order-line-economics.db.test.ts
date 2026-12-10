@@ -89,7 +89,7 @@ describeDatabase('Product profit from the canonical per-line economics (AHM-241)
   it('is Unknown, never a free cost, while a line has no row yet', async () => {
     const s = await setup();
     const current = await read(s.storeId);
-    expect(current).toMatchObject({ cogs: null, costCoverage: 0, contributionBeforeAds: null });
+    expect(current).toMatchObject({ cogs: null, costCoverage: 0, contributionBeforeAds: null, marginPct: null });
   });
 
   it('equals the Money statement for the same period', async () => {
@@ -98,7 +98,7 @@ describeDatabase('Product profit from the canonical per-line economics (AHM-241)
     const current = await read(s.storeId);
     const money = await statement(s.storeId);
     // A: net revenue 360, cost 3x50 less 1 restocked = 100. B: 100 and 20. Product: 460 revenue, 120 cost.
-    expect(current).toMatchObject({ netProductRevenue: 460, cogs: 120, costCoverage: 1, contributionBeforeAds: 340 });
+    expect(current).toMatchObject({ netProductRevenue: 460, cogs: 120, costCoverage: 1, contributionBeforeAds: 340, marginPct: 73.91 });
     expect(money.total.revenue.netRevenue.amount).toBe(current.netProductRevenue);
     expect(money.total.costs.cogs.amount).toBe(current.cogs);
   });
@@ -119,11 +119,11 @@ describeDatabase('Product profit from the canonical per-line economics (AHM-241)
 
     await costs.setOverride(s.storeId, null, { scopeType: 'VARIANT', scopeId: s.variantA.id, amount: 70, effectiveFrom: d('2026-03-01') });
     // The old rows are older than the change: they are not used, so the profit is Unknown, not the old 340.
-    expect(await read(s.storeId)).toMatchObject({ cogs: null, contributionBeforeAds: null });
+    expect(await read(s.storeId)).toMatchObject({ cogs: null, contributionBeforeAds: null, marginPct: null });
 
     await economics.ensureWindow(s.storeId, d('2026-03-05', '00:00:00'), d('2026-03-06', '23:59:59'));
     // A: 3 x 70 less 1 restocked = 140. B: 20. Revenue unchanged at 460.
-    expect(await read(s.storeId)).toMatchObject({ cogs: 160, contributionBeforeAds: 300 });
+    expect(await read(s.storeId)).toMatchObject({ cogs: 160, contributionBeforeAds: 300, marginPct: 65.22 });
   });
 
   it('changes with a custom COGS item and matches the statement', async () => {

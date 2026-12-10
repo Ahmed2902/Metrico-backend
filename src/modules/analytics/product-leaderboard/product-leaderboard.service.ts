@@ -3,6 +3,8 @@ import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import {
   emptyProductMetrics,
   productEconomics,
+  productMarginPct,
+  withMargin,
   metricChanges,
   totalProductMetrics,
   type ProductMetrics,
@@ -19,7 +21,21 @@ import { orderLineEconomicsService } from '../../costs/index.js';
 import { ProductLeaderboardReadRepository } from './product-leaderboard.read.repository.js';
 
 
-export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number };
+/**
+ * How the leaderboard is ordered. A product whose profit or margin is Unknown (a cost is missing) always comes after every
+ * product whose figure is known, whichever way the list is sorted: Unknown is never treated as 0 or as the lowest margin.
+ */
+export const PRODUCT_LEADERBOARD_SORTS = ['REVENUE', 'CONTRIBUTION', 'MARGIN_LOW', 'MARGIN_HIGH'] as const;
+export type ProductLeaderboardSort = (typeof PRODUCT_LEADERBOARD_SORTS)[number];
+
+const SORT_METRIC: Record<ProductLeaderboardSort, string> = {
+  REVENUE: 'NET_PRODUCT_REVENUE',
+  CONTRIBUTION: 'CONTRIBUTION_BEFORE_ADS',
+  MARGIN_LOW: 'MARGIN_PCT_ASCENDING',
+  MARGIN_HIGH: 'MARGIN_PCT_DESCENDING',
+};
+
+export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sort?: ProductLeaderboardSort };
 
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 
@@ -82,12 +98,33 @@ export class ProductLeaderboardService {
       this.productRepository.getCatalogProductCount(storeId),
     ]);
     const productById = new Map(products.map((product) => [product.id, product] as const));
+    const sort = query.sort ?? 'REVENUE';
+    const sortKey = (productId: string): number | null => {
+      const metrics = current.get(productId) ?? emptyProductMetrics();
+      if (sort === 'CONTRIBUTION') return metrics.contributionBeforeAds;
+      if (sort === 'MARGIN_LOW' || sort === 'MARGIN_HIGH') {
+        return productMarginPct(metrics.contributionBeforeAds, metrics.netProductRevenue);
+      }
+      return metrics.netProductRevenue;
+    };
     const rankedIds = candidateIds
       .filter((productId) => productById.has(productId))
       .sort((leftId, rightId) => {
         const left = current.get(leftId) ?? emptyProductMetrics();
         const right = current.get(rightId) ?? emptyProductMetrics();
+        const leftKey = sortKey(leftId);
+        const rightKey = sortKey(rightId);
+        // Unknown (null) goes after every known figure, in either direction.
+        if (leftKey === null && rightKey !== null) return 1;
+        if (leftKey !== null && rightKey === null) return -1;
+        const byKey =
+          leftKey === null || rightKey === null
+            ? 0
+            : sort === 'MARGIN_LOW'
+              ? leftKey - rightKey
+              : rightKey - leftKey;
         return (
+          byKey ||
           right.netProductRevenue - left.netProductRevenue ||
           right.netUnits - left.netUnits ||
           right.orderCount - left.orderCount ||
@@ -96,6 +133,13 @@ export class ProductLeaderboardService {
           )
         );
       });
+    const unknownMarginProducts = rankedIds.filter(
+      (productId) =>
+        productMarginPct(
+          (current.get(productId) ?? emptyProductMetrics()).contributionBeforeAds,
+          (current.get(productId) ?? emptyProductMetrics()).netProductRevenue,
+        ) === null,
+    ).length;
     const rankedIdSet = new Set(rankedIds);
     const currentTotals = totalProductMetrics(
       [...current.entries()]
@@ -114,14 +158,16 @@ export class ProductLeaderboardService {
       methodology: 'SHOPIFY_PRODUCT_ORDER_COHORT_NET_OF_LINKED_REFUNDS',
       ranking: {
         scope: 'STORE_WIDE_WINDOW_ACTIVITY',
-        metric: 'NET_PRODUCT_REVENUE',
+        metric: SORT_METRIC[sort],
+        sort,
         limit: query.limit,
         windowActiveProducts: rankedIds.length,
+        unknownMarginProducts,
         catalogProducts,
       },
       totals: {
-        current: currentTotals,
-        comparison: comparisonTotals,
+        current: withMargin(currentTotals),
+        comparison: withMargin(comparisonTotals),
         change: metricChanges(currentTotals, comparisonTotals),
       },
       items: rankedIds.slice(0, query.limit).map((productId, index) => {
@@ -130,8 +176,8 @@ export class ProductLeaderboardService {
         return {
           rank: index + 1,
           product: productById.get(productId)!,
-          current: currentMetrics,
-          comparison: comparisonMetrics,
+          current: withMargin(currentMetrics),
+          comparison: withMargin(comparisonMetrics),
           change: metricChanges(currentMetrics, comparisonMetrics),
         };
       }),

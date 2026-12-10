@@ -1,5 +1,5 @@
 import { lineAdjustment } from '../../shopify/index.js';
-import { productEconomics } from '../metrics/product-contribution.js';
+import { productEconomics, withMargin } from '../metrics/product-contribution.js';
 import { readLineEconomicsFacts } from '../read/line-economics.read.repository.js';
 import { AppError } from '../../../errors/app-error.js';
 import { storeDate } from '../../../lib/store-dates.js';
@@ -248,8 +248,8 @@ export class CommerceAnalyticsService {
           const comparisonMetrics = comparison.get(product.id) ?? emptyProductMetrics();
           return {
             product,
-            current: currentMetrics,
-            comparison: comparisonMetrics,
+            current: withMargin(currentMetrics),
+            comparison: withMargin(comparisonMetrics),
             change: metricChanges(currentMetrics, comparisonMetrics),
           };
         }),
@@ -277,8 +277,8 @@ export class CommerceAnalyticsService {
         const comparisonMetrics = comparison.get(product.id) ?? emptyProductMetrics();
         return {
           product,
-          current: currentMetrics,
-          comparison: comparisonMetrics,
+          current: withMargin(currentMetrics),
+          comparison: withMargin(comparisonMetrics),
           change: metricChanges(currentMetrics, comparisonMetrics),
         };
       }),
@@ -313,8 +313,8 @@ export class CommerceAnalyticsService {
         ...product,
         collections: product.collections.map((item) => item.collection),
       },
-      current,
-      comparison,
+      current: withMargin(current),
+      comparison: withMargin(comparison),
       change: metricChanges(current, comparison),
       daily: dailyProduct(split.current, store.currencyCode),
     };

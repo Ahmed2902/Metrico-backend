@@ -172,8 +172,10 @@ describe('ProductLeaderboardService', () => {
     expect(result.ranking).toEqual({
       scope: 'STORE_WIDE_WINDOW_ACTIVITY',
       metric: 'NET_PRODUCT_REVENUE',
+      sort: 'REVENUE',
       limit: 2,
       windowActiveProducts: 3,
+      unknownMarginProducts: 3,
       catalogProducts: 5,
     });
     expect(result.items.map((item) => [item.rank, item.product.id])).toEqual([
@@ -183,5 +185,64 @@ describe('ProductLeaderboardService', () => {
     expect(result.totals.current.netProductRevenue).toBe(400);
     expect(result.totals.current.netUnits).toBe(8);
     expect(result.totals.comparison.netProductRevenue).toBe(800);
+  });
+});
+
+
+describe('ProductLeaderboardService sort and margin (AHM-267)', () => {
+  const row = (productId: string, revenue: number, cogs: number, covered: number, relevant = 2) => ({
+    period: 'CURRENT',
+    productId,
+    orderCount: 2,
+    soldUnits: relevant,
+    refundedUnits: 0,
+    productRevenue: revenue,
+    refunds: 0,
+    rawCogs: cogs,
+    costCoveredUnits: covered,
+    costRelevantUnits: relevant,
+    factRevenueNet: revenue,
+    revenueUnknownLines: 0,
+  });
+  const run = async (sort?: 'REVENUE' | 'CONTRIBUTION' | 'MARGIN_LOW' | 'MARGIN_HIGH') => {
+    // Alpha: 40% margin. Beta: loses money (-20%). Comparison-only product has no cost, so its margin is Unknown.
+    const commerce = {
+      getProductEconomicsAggregates: vi.fn().mockResolvedValue([
+        row(productA, 1000, 600, 2),
+        row(productB, 500, 600, 2),
+        row(productC, 5000, 0, 0),
+      ]),
+    } as unknown as CommerceAnalyticsReadRepository;
+    const service = new ProductLeaderboardService(analyticsRepository(), commerce, productRepository());
+    return service.read(storeId, { from: '2026-08-20', to: '2026-09-18', days: 30, limit: 10, sort }, new Date('2026-09-18T12:00:00.000Z'));
+  };
+  const titles = (result: Awaited<ReturnType<typeof run>>) => result.items.map((item) => item.product.title);
+
+  it('ranks by revenue by default and puts the margin beside each product', async () => {
+    const result = await run();
+    expect(titles(result)).toEqual(['Comparison only', 'Alpha', 'Beta']);
+    expect(result.items.map((item) => item.current.marginPct)).toEqual([null, 40, -20]);
+    expect(result.ranking).toMatchObject({ metric: 'NET_PRODUCT_REVENUE', sort: 'REVENUE', unknownMarginProducts: 1 });
+  });
+
+  it('lists the lowest margin first and leaves an Unknown margin last, not first', async () => {
+    const result = await run('MARGIN_LOW');
+    expect(titles(result)).toEqual(['Beta', 'Alpha', 'Comparison only']);
+    expect(result.ranking.metric).toBe('MARGIN_PCT_ASCENDING');
+  });
+
+  it('lists the highest margin first and still leaves an Unknown margin last', async () => {
+    expect(titles(await run('MARGIN_HIGH'))).toEqual(['Alpha', 'Beta', 'Comparison only']);
+  });
+
+  it('sorts by contribution with Unknown last', async () => {
+    const result = await run('CONTRIBUTION');
+    expect(titles(result)).toEqual(['Alpha', 'Beta', 'Comparison only']);
+    expect(result.items.map((item) => item.current.contributionBeforeAds)).toEqual([400, -100, null]);
+  });
+
+  it('does not turn the margin into a period-over-period change', async () => {
+    const result = await run();
+    expect(result.items[0]?.change).not.toHaveProperty('marginPct');
   });
 });
