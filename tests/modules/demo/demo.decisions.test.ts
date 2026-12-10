@@ -12,7 +12,7 @@ import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.j
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
 import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
-import { breakEvenService } from '../../../src/modules/ads/index.js';
+import { adsService, breakEvenService } from '../../../src/modules/ads/index.js';
 import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
 import { storefrontService } from '../../../src/modules/storefront/index.js';
@@ -352,5 +352,33 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
     expect(high.items[0]?.current.marginPct).toBe(65);
     expect(high.items.at(-1)?.current.marginPct).toBeNull();
     expect(high.ranking.unknownMarginProducts).toBe(1);
+  });
+});
+
+// Launch check (AHM-231): the same period gives the same number on every screen. Home reads the Money statement, so Home = Money by
+// construction; this pins Money = Ads for spend and Money = Products for revenue, in both scenarios.
+describe.each(SCENARIOS)('the %s demo store gives one number per period across Money, Ads and Products (AHM-231)', (scenario) => {
+  const day = (offset: number) => new Date(now.getTime() - offset * 86_400_000).toISOString().slice(0, 10);
+  const from = day(29);
+  const to = day(0);
+
+  it('reports the same ad spend on Money and on Ads', async () => {
+    const [money, ads] = await inDemo(scenario, () =>
+      Promise.all([moneyService.read(storeId, moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false' })), adsService.overview(storeId, { from, to, days: 30 })]),
+    );
+    const moneySpend = money.total.adSpend as { amount: number | null; state: string };
+    const adsSpend = (ads as unknown as { spend: { amount: number | null } }).spend;
+    expect(moneySpend.amount).not.toBeNull();
+    expect(adsSpend.amount).toBe(moneySpend.amount);
+  });
+
+  it('reports the same net product revenue on Money and on Products', async () => {
+    const [money, products] = await inDemo(scenario, () =>
+      Promise.all([
+        moneyService.read(storeId, moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false' })),
+        productLeaderboardService.read(storeId, { from, to, days: 30, limit: 20, sort: 'REVENUE' } as never, now),
+      ]),
+    );
+    expect(products.totals.current.netProductRevenue).toBe(money.total.revenue.netRevenue.amount);
   });
 });
