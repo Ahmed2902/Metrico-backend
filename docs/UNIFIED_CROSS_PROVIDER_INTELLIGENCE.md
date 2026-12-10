@@ -60,7 +60,7 @@ List reads additionally accept `page>=1` and `limit=1..100`.
 
 `accountId` is validated against the current store's merchant-selected account set and against the requested provider. Cross-store, unselected, or provider-mismatched accounts fail closed.
 
-Advertising-channel entitlements are enforced in the shared provider scope, not only at the HTTP/MCP edge. Pro may evaluate all selected providers. Essentials `provider=ALL` narrows to its selected/sole advertising channel; explicit access to another provider/account fails through the canonical billing boundary, and a multi-connected Essentials store with no chosen channel must select one first.
+Advertising-channel entitlements are enforced in the shared provider scope, not only at the HTTP/MCP edge. Every plan may evaluate all connected providers. For a plan with a channel limit (none today), `provider=ALL` narrows to its selected/sole advertising channel; explicit access to another provider/account fails through the canonical billing boundary, and a multi-connected Essentials store with no chosen channel must select one first.
 
 ### 1. Advertising overview
 

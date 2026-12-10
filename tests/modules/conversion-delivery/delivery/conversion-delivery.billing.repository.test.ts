@@ -8,7 +8,7 @@ const stores: string[] = [];
 afterEach(async () => { for (const id of stores.splice(0)) await prisma.store.delete({ where: { id } }); });
 
 describeDatabase('Conversion delivery effective billing claims', () => {
-  it('claims all providers in an Essentials Shopify trial, then only the selected provider after trial expiry', async () => {
+  it('claims all providers for an Essentials Shopify subscription in and after the trial, and none once it expires', async () => {
     const now = new Date();
     const unique = randomUUID();
     const store = await prisma.store.create({ data: { shopifyShopId: unique,
@@ -31,7 +31,7 @@ describeDatabase('Conversion delivery effective billing claims', () => {
     expect(rows.every(row => row.attempts === 0)).toBe(true);
     await prisma.storeSubscription.update({ where: { storeId: store.id }, data: { trialEndsAt: now, essentialsAdProvider: 'META' } });
     const paidClaims = await repository.claimDue(10, now);
-    expect(paidClaims.filter(c => c.storeId === store.id).map(c => c.provider)).toEqual(['META']);
+    expect(paidClaims.filter(c => c.storeId === store.id).map(c => c.provider).sort()).toEqual(['GOOGLE_ADS', 'META', 'TIKTOK']);
     await prisma.storeSubscription.update({ where: { storeId: store.id }, data: { status: 'EXPIRED' } });
     expect((await repository.claimDue(10, now)).filter(c => c.storeId === store.id)).toHaveLength(0);
   });

@@ -20,7 +20,7 @@ import {
 export { V1_TRIAL_DAYS } from './billing.catalog.js';
 export type { V1AdProvider, V1BillingPlan } from './billing.catalog.js';
 export type V1Entitlement =
-  | 'ADVERTISING_ANALYTICS'
+  | 'PRODUCT_ADS'
   | 'READ_ONLY_MCP'
   | 'MULTI_AD_CHANNEL'
   | 'CROSS_CHANNEL_INTELLIGENCE'
@@ -181,9 +181,9 @@ export class BillingService {
 
   async selectEssentialsAdProvider(storeId: string, provider: V1AdProvider) {
     const billing = await this.requireActive(storeId);
-    if (billing.effectivePlan !== 'ESSENTIALS') {
+    if (billing.entitlements.maxAdChannels === null) {
       throw new AppError(
-        'A single-channel selection is only required on Essentials.',
+        'Your plan includes every advertising channel, so no selection is needed.',
         409,
         'PLAN_CHANNEL_SELECTION_NOT_REQUIRED',
       );
@@ -260,15 +260,17 @@ export class BillingService {
   async requireEntitlement(storeId: string, entitlement: V1Entitlement) {
     const billing = await this.requireActive(storeId);
     const allowed =
-      entitlement === 'ADVERTISING_ANALYTICS'
+      entitlement === 'PRODUCT_ADS'
         ? billing.entitlements.productAds
         : entitlement === 'READ_ONLY_MCP'
           ? billing.entitlements.readOnlyMcp
-          : entitlement === 'MULTI_AD_CHANNEL' || entitlement === 'CROSS_CHANNEL_INTELLIGENCE'
+          : entitlement === 'MULTI_AD_CHANNEL'
             ? billing.entitlements.maxAdChannels === null || billing.entitlements.maxAdChannels > 1
-            : entitlement === 'VISITOR_JOURNEYS'
-              ? billing.entitlements.visitorJourneys
-              : billing.entitlements.advancedAttribution;
+            : entitlement === 'CROSS_CHANNEL_INTELLIGENCE'
+              ? billing.entitlements.crossChannelIntelligence
+              : entitlement === 'VISITOR_JOURNEYS'
+                ? billing.entitlements.visitorJourneys
+                : billing.entitlements.advancedAttribution;
     if (!allowed) {
       const portal = await this.portal(storeId);
       throw new AppError('This feature requires the Pro plan.', 403, 'PLAN_UPGRADE_REQUIRED', {

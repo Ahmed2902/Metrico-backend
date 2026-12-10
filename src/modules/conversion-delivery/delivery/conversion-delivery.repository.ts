@@ -845,12 +845,8 @@ export class ConversionDeliveryRepository {
               (sub."provider" = 'INTERNAL' AND sub."status" = 'TRIALING')
               OR (sub."provider" = 'SHOPIFY' AND sub."status" = 'ACTIVE')
             ))
-            OR sub."selectedPlan" = 'PRO'
-            OR (
-              sub."selectedPlan" = 'ESSENTIALS'
-              AND sub."essentialsAdProvider" IS NOT NULL
-              AND sub."essentialsAdProvider"::text = d."provider"::text
-            )
+            -- Every plan includes every configured provider (billing.catalog: serverSideConversions).
+            OR sub."selectedPlan" IN ('ESSENTIALS', 'PRO')
           )
         ORDER BY d."nextAttemptAt" ASC, d."createdAt" ASC, d."id" ASC
         LIMIT ${limit}
