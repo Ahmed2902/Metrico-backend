@@ -59,7 +59,7 @@ Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with
 
 ## Covered read surfaces
 
-Overview; Advisor findings and Top recommendations; Ads decisions and break-even; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
+Overview; Advisor findings and Top recommendations; inventory reads including the forecast (days of cover, lead time, reorder date), which the stock x ads panel uses; Ads decisions and break-even; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
 
 The business brief and findings remain driven by the existing analytics and deterministic rules. Raw browser session/event replay is not manufactured. Empty weekly archives and unsupported provider capabilities remain empty rather than claiming a simulated capability the live application does not offer.
 

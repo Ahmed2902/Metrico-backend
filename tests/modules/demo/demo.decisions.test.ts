@@ -7,6 +7,7 @@ import { errorHandler } from '../../../src/middleware/error-handler.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
+import { inventoryRouter } from '../../../src/modules/inventory/inventory.routes.js';
 import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index.js';
 import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
@@ -380,5 +381,30 @@ describe.each(SCENARIOS)('the %s demo store gives one number per period across M
       ]),
     );
     expect(products.totals.current.netProductRevenue).toBe(money.total.revenue.netRevenue.amount);
+  });
+});
+
+describe('the demo store serves the inventory forecast over HTTP, which the stock x ads panel reads', () => {
+  it.each(SCENARIOS)('reads days of cover per variant in the %s scenario and keeps writes read-only', async (scenario) => {
+    vi.spyOn(demoService, 'acquireDemoDataset').mockImplementation(async (_storeId, requested = 'no-courier') => ({ client: datasets[requested].client, release() {} }));
+    const token = await issueAccessToken(demoId('user:OWNER'), [{ storeId, role: 'OWNER' }]);
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.context = {};
+      next();
+    });
+    app.use(rejectDemoMutations);
+    app.use('/v1/stores/:storeId/inventory', inventoryRouter);
+    app.use(errorHandler);
+
+    const response = await request(app).get(`/v1/stores/${storeId}/inventory/forecast`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').set('X-Metrico-Demo-Scenario', scenario);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.dataMode.scenario).toBe(scenario);
+    expect(response.body.items.length).toBeGreaterThanOrEqual(5);
+
+    const write = await request(app).patch(`/v1/stores/${storeId}/inventory/locations/x`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').send({ countsTowardStock: false });
+    expect(write.status).toBe(409);
+    expect(write.body.error.code).toBe('DEMO_READ_ONLY');
   });
 });
