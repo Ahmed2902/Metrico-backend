@@ -13,3 +13,6 @@ deploy/*.env
 deploy/backup.recipient
 deploy/backup.status*
 deploy/backups/
+
+# Local release records
+.local-release/
