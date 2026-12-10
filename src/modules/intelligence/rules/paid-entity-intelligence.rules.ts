@@ -65,7 +65,7 @@ function efficiencyDeteriorationRule(
     externalEntityId: evidence.externalEntityId,
     title: `${identity.label} efficiency weakened while spend increased`,
     summary: `This ${identity.label.toLowerCase()} received more spend while provider-reported ROAS or CPA materially weakened versus the comparison period.`,
-    suggestedAction: `Hold further scaling and inspect ${identity.context} before increasing spend.`,
+    suggestedAction: `Hold this ${identity.label.toLowerCase()}'s budget where it is: spend rose ${Math.round((spendChange ?? 0) * 100)}% while ${roasChange !== null && roasChange <= -0.25 ? `ROAS moved ${Math.round(roasChange * 100)}%` : `cost per purchase rose ${Math.round((cpaChange ?? 0) * 100)}%`}. If the next 7 days do not recover, cut it back to the earlier level.`,
     impactScore: clamp01(Math.max(evidence.spendShare, 0.1)),
     confidenceScore: clamp01(0.62 + support * 0.25 + (ctrChange !== null ? 0.08 : 0)),
     urgencyScore: clamp01(0.55 + magnitude * 0.45),

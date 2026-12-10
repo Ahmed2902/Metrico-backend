@@ -61,6 +61,7 @@ function brainReads(items = [finding('fnd_' + 'a'.repeat(32), 'inventory_low_sto
   const brain = { read: vi.fn().mockResolvedValue(brainRead()) };
   const feed = {
     feed: vi.fn().mockResolvedValue({ items, total: items.length, counts: { OPEN: items.length }, courierMode: 'OFF', context: { goals: {} } }),
+    top: vi.fn().mockResolvedValue({ totalWithDecision: 0, items: [] }),
     detail: vi.fn().mockResolvedValue({ id: 'x', context: { seasons: [{ id: 's1' }, { id: 's2' }], goals: null }, seasonIds: ['s1'], history: [] }),
   };
   const planning = { brainSection: vi.fn().mockResolvedValue({ leadTimeDays: 21, safetyBufferDays: 10, defaultSupplier: 'Acme Textiles', merchantConfirmed: true, overrides: [] }) };
@@ -93,6 +94,21 @@ describe('Brain MCP tools', () => {
     expect(out).toMatchObject({ total: 4, returned: 1, goalsSet: false, more: { nextPage: 2 } });
     expect(out.items[0]).toMatchObject({ ruleId: 'inventory_low_stock', impact: { amount: null } });
     expect(feed.feed).toHaveBeenCalledWith(storeId, expect.objectContaining({ status: 'OPEN', pageSize: 1, page: 1 }));
+  });
+
+  it('returns the same ranked decisions as the API, five by default, and rejects more than ten (AHM-252)', async () => {
+    const { reads, feed } = brainReads();
+    const decision = { action: 'CUT', target: { type: 'CAMPAIGN', id: 'c', name: 'Spring' }, moneyAtStake: { low: 100, expected: 150, high: 200, currency: 'EGP', state: 'KNOWN' } };
+    const api = { totalWithDecision: 7, items: [1, 2].map((rank) => ({ rank, pricing: 'PRICED', rankReason: `Ranked ${rank}`, finding: { ...finding('fnd_' + String(rank).repeat(32), 'ads_below_break_even'), decision } })) };
+    feed.top.mockResolvedValue(api);
+    const exec = new BrainMcpToolExecutor(reads);
+    const out = (await exec.call(storeId, 'metrico_get_top_recommendations', {})) as { items: Array<{ id: string; rank: number; decision: unknown }>; total: number; more: unknown };
+    expect(feed.top).toHaveBeenCalledWith(storeId, { limit: 5 });
+    expect(out.items.map((i) => [i.rank, i.id])).toEqual(api.items.map((i) => [i.rank, i.finding.id]));
+    expect(out.items[0]!.decision).toEqual(decision);
+    expect(out.total).toBe(7);
+    expect(out.more).not.toBeNull();
+    expect(() => exec.call(storeId, 'metrico_get_top_recommendations', { limit: 11 })).toThrow();
   });
 
   it('links the merchant restock settings into the Brain context (AHM-198)', async () => {

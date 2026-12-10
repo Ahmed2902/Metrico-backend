@@ -108,6 +108,7 @@ export class UnifiedPaidEntityRepository {
             startsAt: true,
             endsAt: true,
             providerCreatedAt: true,
+            providerUpdatedAt: true,
             account: { select: accountSelect },
           },
         }),
@@ -134,6 +135,7 @@ export class UnifiedPaidEntityRepository {
             startsAt: row.startsAt?.toISOString() ?? null,
             endsAt: row.endsAt?.toISOString() ?? null,
             createdAtProvider: row.providerCreatedAt?.toISOString() ?? null,
+            updatedAtProvider: row.providerUpdatedAt?.toISOString() ?? null,
           },
         })),
       };

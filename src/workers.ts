@@ -15,14 +15,10 @@ import { pixelService } from './modules/pixel/pixel.service.js';
 import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.service.js';
 import { fxService } from './modules/fx/fx.service.js';
-import { orderLineEconomicsService } from './modules/costs/index.js';
-import { adsTrendFindingSource } from './modules/analytics/index.js';
-import { moneyFindingSource } from './modules/business-performance/index.js';
-import { customerFindingSource } from './modules/customers/index.js';
-import { deliveryHealthFindingSource } from './modules/delivery-health/index.js';
-import { storefrontFindingSource } from './modules/storefront/index.js';
-import { findingsService } from './modules/intelligence/index.js';
-import { inventoryFindingSource } from './modules/inventory/index.js';
+import { courierReturnChargeService, orderLineEconomicsService } from './modules/costs/index.js';
+import './outcome-measurers.js';
+import './finding-sources.js';
+import { findingOutcomeService, findingsService } from './modules/intelligence/index.js';
 import { reconciliationService } from './modules/reconciliation/reconciliation.service.js';
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
@@ -34,16 +30,6 @@ import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.se
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
 // durable signal; failed deliveries retain their explicit retry deadline. Reporting reconciliation
 // and retention maintenance are the only daily schedules.
-// Money findings read the Money in & out statement, which lives above the intelligence layer, so they plug in here.
-findingsService.registerSource(moneyFindingSource);
-// Four-week ad channel trends from the daily series the Ads graphs read (AHM-247).
-findingsService.registerSource(adsTrendFindingSource);
-findingsService.registerSource(customerFindingSource);
-findingsService.registerSource(deliveryHealthFindingSource);
-findingsService.registerSource(storefrontFindingSource);
-// Stock-risk and slow-moving findings from the forecast and valuation (AHM-201); also stores each day's forecast for the trend (AHM-199).
-findingsService.registerSource(inventoryFindingSource);
-
 const workers = new WorkSignals(
   {
     shopifySync: async () => (await shopifyService.processManualSyncQueue(2)).claimed > 0,
@@ -115,11 +101,15 @@ const workers = new WorkSignals(
         take: 500,
       });
       for (const { storeId } of couriers) await shipmentLinkService.matchPending(storeId, 100);
+      // A parcel that came back with a courier fee becomes a return-shipping cost, once (AHM-266).
+      await courierReturnChargeService.sweep(200);
       await cleanupExternalPayloads(prisma);
       await pixelService.cleanupExpiredEvents();
       await pixelJourneyService.repairDirtySessions(500);
       await pixelJourneyService.cleanupExpiredSessions();
       await reportDeliveryAlerts();
+      // Did the cut, raise or restock work? Reads the numbers for decisions whose review day has passed (AHM-254).
+      await findingOutcomeService.processDue(50);
       // Emails Owners and Admins about connections that are stale, paused, need reconnecting or failed to import (once a day each).
       await syncAlertsService.processDaily();
       logger.debug('Completed daily retention maintenance');

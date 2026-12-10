@@ -111,8 +111,15 @@ export class ShippingCostService {
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
       if (page.length === 0) break;
+      // A store on courier fees reads the shipments behind each order. Without them every such order would be Unknown, as it was before this was found on the courier demo.
+      const needsCourier = page.some((o) => settingAt(settings, o.shopifyCreatedAt)?.source === 'COURIER');
+      const shipments = needsCourier ? await this.courierFees.shipmentsByOrder(storeId, page.map((o) => o.id)) : null;
       for (const order of page)
-        rows.push({ ...this.resolveRow(order, settings, store.currencyCode), orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone), orderCurrency: order.currencyCode ?? store.currencyCode });
+        rows.push({
+          ...this.resolveRow(order, settings, store.currencyCode, shipments?.get(order.id) ?? (shipments ? [] : undefined)),
+          orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone),
+          orderCurrency: order.currencyCode ?? store.currencyCode,
+        });
       cursor = page[page.length - 1]!.id;
       if (rows.length >= MAX_ORDERS) {
         truncated = true;

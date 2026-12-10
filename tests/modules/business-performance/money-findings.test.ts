@@ -1,3 +1,4 @@
+import type { DecisionDraft } from '../../../src/modules/intelligence/index.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { buildMoneyStatement, knownValue, measure, unknownValue, type DayMoney, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
@@ -185,5 +186,57 @@ describe('Money history findings (sustained weekly trends)', () => {
     const unknown = weeks([300, 350, 400, 450], [1000, 2000, 3000, 4000]);
     unknown[2] = { ...unknown[2]!, statement: buildMoneyStatement({ from: '2026-03-16', to: '2026-03-16', groupBy: 'month', orders: many(20, { cogsUnit: unknownValue() }), days: [day('2026-03-16')], noAdChannels: true }).total };
     expect(ids(withHistory(unknown))).not.toContain('money_product_cost_share_rising');
+  });
+});
+
+describe('Money findings: decisions and money at stake (AHM-253)', () => {
+  const decisionOf = (d: { decision?: unknown } | undefined) => (d as unknown as { decision: DecisionDraft }).decision;
+  const find = (drafts: ReturnType<typeof moneyFindingDrafts>, ruleId: string) => drafts.find((d) => d.ruleId === ruleId)!;
+
+  it('prices a margin gap as the missing points × revenue, as a week, and names the cost line to cut', () => {
+    // Net profit 580 of 1050 per order = 55.24%; target 60 → gap 4.76 points × 21,000 revenue base over 1 day × 7
+    const draft = find(moneyFindingDrafts(input({ goals: { targetMarginPercent: 60 } })), 'money_margin_below_target');
+    expect(decisionOf(draft).action).toBe('CUT');
+    expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'KNOWN', currency: 'EGP', horizonDays: 7 });
+    expect(decisionOf(draft).moneyAtStake?.expected).toBeCloseTo(((60 - (580 / 1050) * 100) / 100) * 21_000 * 7, -1);
+    expect(decisionOf(draft).target?.type).toBe('COST_LINE');
+    expect(draft.suggestedAction).toMatch(/^Bring .* down: it takes \d+% of net revenue/);
+  });
+
+  it('prices a rising shipping loss as the weekly loss and says what to charge per order', () => {
+    const drafts = moneyFindingDrafts(input({ total: statement(many(20, { shippingCost: knownValue(120) })), comparison: { range: { from: '2026-02-28', to: '2026-03-01' }, total: statement(many(20, { shippingCost: knownValue(60) })) } }));
+    const draft = find(drafts, 'money_shipping_loss_rising');
+    // 70 lost per order × 20 orders = 1,400 over one day → 9,800 a week
+    expect(decisionOf(draft).moneyAtStake?.expected).toBe(9800);
+    expect(draft.suggestedAction).toMatch(/^Charge about 70 EGP more per order for shipping/);
+  });
+
+  it('keeps missing fees and missing costs Unknown, and says what to fill in', () => {
+    const fees = statement([...many(10), ...many(10, { paymentFeesEstimated: unknownValue() })]);
+    const feeDraft = find(moneyFindingDrafts(input({ total: fees })), 'money_payment_fees_unknown');
+    expect(decisionOf(feeDraft)).toMatchObject({ action: 'FILL_COSTS', moneyAtStake: { state: 'UNKNOWN', low: null, expected: null } });
+    expect(decisionOf(feeDraft).blockedBy).toMatchObject([{ code: 'PAYMENT_FEES_UNKNOWN' }]);
+
+    const costs = statement([...many(8), ...many(12, { cogsUnit: unknownValue() })]);
+    const costDraft = find(moneyFindingDrafts(input({ total: costs })), 'money_cost_coverage_low');
+    expect(decisionOf(costDraft)).toMatchObject({ action: 'FILL_COSTS', moneyAtStake: { state: 'UNKNOWN' } });
+    expect(costDraft.suggestedAction).toMatch(/^Add the product cost for the 12 sold lines/);
+  });
+
+  it('prices a cost that outgrows revenue as the extra cost over what it would be at the revenue pace', () => {
+    const drafts = moneyFindingDrafts(input({ total: statement(many(20, { cogsUnit: knownValue(600) })), comparison: { range: { from: '2026-02-28', to: '2026-03-01' }, total: statement(many(20, { cogsUnit: knownValue(400) })) } }));
+    const draft = find(drafts, 'money_cost_outgrowing_revenue');
+    // COGS 12,000 vs 8,000; revenue flat → 4,000 extra over one day = 28,000 a week
+    expect(decisionOf(draft).moneyAtStake?.expected).toBe(28_000);
+    expect(decisionOf(draft).target).toMatchObject({ id: 'cogs' });
+  });
+
+  it('prices a margin trend as the movement × the latest week’s revenue and names no vague verb', () => {
+    const weekStatement = (cogs: number) => buildMoneyStatement({ from: '2026-03-02', to: '2026-03-02', groupBy: 'month', orders: many(20, { cogsUnit: knownValue(cogs) }), days: [day('2026-03-02')], noAdChannels: true }).total;
+    const history = [300, 350, 400, 450].map((cogs, i) => ({ from: `2026-03-${String(2 + i * 7).padStart(2, '0')}`, to: `2026-03-${String(8 + i * 7).padStart(2, '0')}`, statement: weekStatement(cogs) }));
+    const draft = find(moneyFindingDrafts(input({ history })), 'money_product_cost_share_rising');
+    // COGS share of net revenue goes from 30% to 45% → 15 points × 20,000 net revenue = 3,000 a week
+    expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'KNOWN', expected: 3000, horizonDays: 7 });
+    expect(draft.suggestedAction).toMatch(/^Raise prices on your best sellers or renegotiate supplier cost: /);
   });
 });

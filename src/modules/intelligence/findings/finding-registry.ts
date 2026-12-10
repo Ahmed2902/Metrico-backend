@@ -1,4 +1,5 @@
 import type { RecommendationDraft } from '../intelligence.types.js';
+import { resolveDecision } from './decision.js';
 import { evidenceItems } from './evidence-items.js';
 import { findingId, subjectKey } from './finding-id.js';
 import { explainFinding } from './finding-explanation.js';
@@ -49,6 +50,8 @@ export class FindingRegistry {
     const name = draft.entityName ?? (subjectId ? context.names?.get(`${draft.entityType}:${subjectId}`) ?? null : null);
     const evaluatedAt = context.now.toISOString();
     const evidence = evidenceItems(draft);
+    const subject = { type: draft.entityType, id: subjectId ?? (subjectKey(draft) || null), name };
+    const decision = draft.decision ? resolveDecision(draft.decision, { type: subject.type, id: subject.id, name: subject.name }, currency) : null;
     return {
       id: findingId(context.storeId, draft),
       area: descriptor.area,
@@ -56,13 +59,16 @@ export class FindingRegistry {
       ruleVersion: draft.ruleVersion,
       category: draft.category,
       severity: draft.severity,
-      subject: { type: draft.entityType, id: subjectId ?? (subjectKey(draft) || null), name },
+      subject,
       title: draft.title,
       why: draft.summary,
       explanation: explainFinding(draft, descriptor, evidence),
       suggestion: draft.suggestedAction ? draft.suggestedAction : null,
-      // No rule computes money at stake yet. It stays Unknown rather than being estimated or set to 0.
-      impact: { amount: null, currency, state: 'UNKNOWN', score: draft.impactScore },
+      decision,
+      // Money at stake comes only from a rule that worked it out (its decision). Otherwise it stays Unknown, never 0.
+      impact: decision && decision.moneyAtStake.state !== 'UNKNOWN'
+        ? { amount: decision.moneyAtStake.expected, currency: decision.moneyAtStake.currency ?? currency, state: decision.moneyAtStake.state, score: draft.impactScore }
+        : { amount: null, currency, state: 'UNKNOWN', score: draft.impactScore },
       confidence: { level: draft.evidenceQuality, score: draft.confidenceScore, limitations: draft.limitations.map((l) => ({ code: l.code, message: l.message })) },
       evidence,
       nextCheck: descriptor.nextCheck,

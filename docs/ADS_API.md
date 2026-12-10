@@ -28,6 +28,15 @@ Range: `days` (1 to 365, default 30, ending today in the store's timezone) or `f
 
 Google Ads video is read for ads and campaigns that run video (views, view rate, quartiles per impression). It appears in the creative analysis, not in `/trend`. Google does not give a 3-second hook, frequency or per-conversion-action breakdown; those stay Unknown with the reason in `dataQuality.capabilityGaps`.
 
+## Break-even (AHM-249)
+
+Every item of the campaign, ad group and ad lists carries `breakEven` (or `null` when it could not be read, never a failure of the list):
+
+- `breakEven`: `{ roas, cpa, marginRatio, state, coveredSpendShare, neverBreaksEven, productsUsed, missing[], basis }`. `marginRatio` is contribution before ads per 1 of product net revenue: the linked products' margin (net revenue minus product cost, from the canonical per-line economics) minus the store's other variable costs (shipping, payment fees, return loss, other costs, net of shipping charged) taken from the Money statement of the same 90 days. `roas` is `1 / marginRatio`. `cpa` is average order revenue × `marginRatio`, in the store currency. It is `null`, never 0, when anything it needs is Unknown, and `missing[]` says what (`PRODUCT_COST_MISSING`, `NO_MAPPED_PRODUCTS`, `UNMAPPED_SPEND`, `VARIABLE_COSTS_MISSING`, `FEW_ORDERS`, ...). `neverBreaksEven` is true when the margin is zero or negative.
+- Only merchant-confirmed or confidence 0.8+ product links count. `coveredSpendShare` is the share of the entity's spend on ads with such a link: 90%+ can be KNOWN, 50% to 90% is PARTIAL, below 50% is Unknown.
+- `attributed`: what the Metrico pixel credits to this entity (current attribution evidence, paid winning touch): `orders`, `roas` (product net revenue ÷ spend, the basis break-even is on), `orderValueRoas` (order totals ÷ spend, the basis platforms report on), the platform's `providerRoas`, and `roasGap` between the two. `state` is `UNKNOWN`, with no zero, when the pixel credited no order to any paid ad in the window.
+- `roasVsBreakEven`: Metrico ROAS ÷ break-even ROAS − 1. Negative means the entity loses money before fixed costs.
+
 ## Regions
 
 - Orders and order value per Egyptian governorate from the order's matched region. An order with no region, or a key that is not a known governorate, is in `unknownRegion`; it is never guessed into a governorate. Cancelled and test orders are left out.

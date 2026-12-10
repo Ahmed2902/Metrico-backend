@@ -1,3 +1,4 @@
+import type { DecisionDraft } from '../../../src/modules/intelligence/index.js';
 import { describe, expect, it } from 'vitest';
 
 import type { Forecast } from '../../../src/modules/inventory/forecast.model.js';
@@ -121,5 +122,63 @@ describe('High stock value with low velocity (AHM-201)', () => {
       { slow: { variants: 5, units: 300, value: 40_000, shareOfValue: null } },
     ];
     for (const over of below) expect(run({ slowMoving: slow(over) }), JSON.stringify(over)).toEqual([]);
+  });
+});
+
+describe('Inventory findings: decisions and money at stake (AHM-253)', () => {
+  const margin = { amount: 100, currency: 'EGP' };
+  const decisionOf = (d: ReturnType<typeof run>[number] | undefined) => (d as unknown as { decision: DecisionDraft }).decision;
+
+  it('prices a stock-out as the days empty × units a day × what a unit leaves', () => {
+    const [draft] = run({ forecasts: [fact('a', { unitContribution: margin }, stockout)] });
+    // lead 14 days, 10 days of cover → 4 days empty × 2 a day × 100
+    expect(decisionOf(draft).action).toBe('RESTOCK');
+    expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'KNOWN', low: 800, expected: 800, high: 800, currency: 'EGP' });
+    expect(decisionOf(draft).change).toMatchObject({ metric: 'Units to order', from: 0, to: 28, unit: 'UNITS' });
+    expect(draft!.suggestedAction).toMatch(/^Order at least 28 units of Product a \(Large\) today/);
+  });
+
+  it('is PARTIAL when the lead time is only a starting value', () => {
+    const [draft] = run({ forecasts: [fact('a', { unitContribution: margin }, { ...stockout, planning: { leadTimeDays: 14, safetyBufferDays: 7, merchantConfirmed: false, coverDays: 21 } })] });
+    expect(decisionOf(draft).moneyAtStake?.state).toBe('PARTIAL');
+  });
+
+  it('prices reorder-now as the margin lost if the order waits the whole safety buffer', () => {
+    const [draft] = run({ forecasts: [fact('a', { unitContribution: margin }, reorder)] });
+    // wait 7 days, 14-day lead, 10 days of cover → 11 days empty × 2 × 100
+    expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'KNOWN', expected: 2200 });
+    expect(draft!.suggestedAction).toMatch(/^Order at least 28 units of Product a \(Large\) by/);
+  });
+
+  it('leaves the amount Unknown, and says what is missing, when the unit margin is not known', () => {
+    const [draft] = run({ forecasts: [fact('a', {}, stockout)] });
+    expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'UNKNOWN', low: null, expected: null });
+    expect(decisionOf(draft).moneyAtStake?.basis).toMatch(/product cost/);
+    expect(decisionOf(draft).blockedBy).toMatchObject([{ code: 'UNIT_MARGIN_UNKNOWN' }]);
+  });
+
+  it('prices ads on low stock as the daily mapped spend × the days the stock is gone', () => {
+    const drafts = run({ forecasts: [fact('a', {}, stockout)], spend: [spend('p-a')] });
+    const ads = drafts.find((d) => d.ruleId === 'inventory_ads_on_low_stock');
+    // 500 over 7 days = 71.43 a day × 4 days
+    expect(decisionOf(ads).action).toBe('HOLD');
+    expect(decisionOf(ads).moneyAtStake).toMatchObject({ state: 'KNOWN', expected: 285.71, currency: 'EGP' });
+  });
+
+  it('leaves ads-on-low-stock Unknown when stock still lasts until a reorder could arrive', () => {
+    const drafts = run({ forecasts: [fact('a', {}, reorder)], spend: [spend('p-a')] });
+    const ads = drafts.find((d) => d.ruleId === 'inventory_ads_on_low_stock');
+    expect(decisionOf(ads).moneyAtStake?.state).toBe('UNKNOWN');
+  });
+
+  it('shows the value tied up in slow stock as the amount, and names what to stop reordering', () => {
+    const [draft] = run({ slowMoving: slow() });
+    expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'KNOWN', expected: 40_000, currency: 'EGP' });
+    expect(draft!.suggestedAction).toMatch(/^Stop reordering Winter coat/);
+  });
+
+  it('marks slow-stock value PARTIAL when only part of the stock has a cost', () => {
+    const [draft] = run({ slowMoving: slow({ totalValue: { amount: 100_000, state: 'PARTIAL' }, unitCoverage: 0.85 }) });
+    expect(decisionOf(draft).moneyAtStake?.state).toBe('PARTIAL');
   });
 });

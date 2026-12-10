@@ -182,8 +182,7 @@ export function campaignEfficiencyRule(evidence: CampaignEvidence): Recommendati
     title: 'Campaign efficiency weakened while spend increased',
     summary:
       'Observed spend increased versus the comparison period while provider-reported efficiency weakened.',
-    suggestedAction:
-      'Review campaign delivery, audiences and creatives before increasing spend further.',
+    suggestedAction: `Hold this campaign's budget where it is: spend rose ${Math.round((spendChange ?? 0) * 100)}% while ${roasWeak ? `ROAS moved ${Math.round((roasChange ?? 0) * 100)}%` : `cost per purchase rose ${Math.round((cpaChange ?? 0) * 100)}%`}. If the next 7 days do not recover, cut the budget back to the earlier level.`,
     impactScore: parts.impactScore,
     urgencyScore: parts.urgencyScore,
     ...context,
@@ -293,8 +292,7 @@ export function creativeFatigueRule(evidence: CreativeEvidence): RecommendationD
     title: 'Creative shows historical fatigue symptoms',
     summary:
       'Repeat exposure increased while click-through and conversion efficiency weakened versus the comparison period.',
-    suggestedAction:
-      'Review or rotate this creative and compare the replacement against the current historical baseline.',
+    suggestedAction: `Replace this creative with a new one and keep the old one running beside it for a week: click-through moved ${Math.round((signals.changes.ctr ?? 0) * 100)}% and cost per purchase moved ${Math.round((signals.changes.cpa ?? 0) * 100)}%.`,
     impactScore: parts.impactScore,
     urgencyScore: parts.urgencyScore,
     ...context,
@@ -354,7 +352,7 @@ export function underexposedProductRule(
     title: 'Strong commerce contribution with relatively low mapped paid exposure',
     summary:
       'This product represents a larger share of Shopify revenue than its share of high-confidence mapped Meta spend.',
-    suggestedAction: 'Consider a controlled paid-traffic test rather than an automatic budget increase.',
+    suggestedAction: `Run a small paid test for this product for 7 days before raising any budget: it is ${Math.round(evidence.revenueShare * 100)}% of your revenue but only ${Math.round(evidence.mappedSpendShare * 100)}% of mapped ad spend.`,
     impactScore: parts.impactScore,
     urgencyScore: parts.urgencyScore,
     ...context,
@@ -416,7 +414,7 @@ export function paidCommerceMismatchRule(
     title: 'Paid exposure is high relative to observed commerce contribution',
     summary:
       'High-confidence mapped Meta spend represents a materially larger share than this product contributes to Shopify revenue.',
-    suggestedAction: 'Investigate traffic fit, product offer and landing experience before increasing exposure.',
+    suggestedAction: `Do not add budget to the ads for this product: they take ${Math.round(evidence.mappedSpendShare * 100)}% of mapped spend for ${Math.round(evidence.revenueShare * 100)}% of revenue. Move budget to products that earn their share, or fix this product's landing page first.`,
     impactScore: parts.impactScore,
     urgencyScore: parts.urgencyScore,
     ...context,
@@ -476,7 +474,7 @@ export function marginTrapRule(
     title: 'Strong provider ROAS does not translate into contribution after ads',
     summary:
       'Meta-attributed return looks positive, but observed product cost and mapped ad spend leave contribution after ads at or below zero.',
-    suggestedAction: 'Review product economics before treating provider ROAS as a scaling signal.',
+    suggestedAction: `Do not scale this product's ads on provider ROAS${evidence.providerRoas !== null ? ` of ${round(evidence.providerRoas)}` : ''}: after product cost and mapped ad spend it leaves ${round(evidence.contributionAfterAds, 2)} ${evidence.currency}. Raise the price or cut its spend.`,
     impactScore: parts.impactScore,
     urgencyScore: parts.urgencyScore,
     ...context,
@@ -529,7 +527,7 @@ export function inventorySpendConflictRule(
     title: 'Paid exposure is supporting a product at its reorder point',
     summary:
       'Trusted Shopify inventory and recent observed unit velocity place current stock at or below the merchant-configured reorder point while mapped Meta spend remains active.',
-    suggestedAction: 'Protect inventory or confirm replenishment before aggressive paid scaling.',
+    suggestedAction: `Order stock today and keep this product's ad budget flat until it arrives: ${evidence.stockAvailable ?? 'little'} units are left${evidence.recentUnitsPerDay ? ` at ${round(evidence.recentUnitsPerDay)} a day` : ''}, at or below the reorder point.`,
     impactScore: parts.impactScore,
     urgencyScore: parts.urgencyScore,
     ...context,
@@ -631,8 +629,7 @@ export function sharedExposureInventoryRule(
         : 'Multi-product ad includes products at their reorder point',
     summary:
       'Trusted Shopify inventory shows one or more promoted products at or below the merchant-configured reorder point while Meta spend remains active.',
-    suggestedAction:
-      'Review the affected products and replenishment plan before increasing this shared ad exposure. Do not infer spend per product from the shared ad total.',
+    suggestedAction: `Order stock for the ${affected.length} affected product${affected.length === 1 ? '' : 's'} and keep this ad's budget flat until it arrives. Do not infer spend per product from the shared ad total.`,
     impactScore: clamp01(Math.max(0.2, evidence.sharedAdSpend > 0 ? 0.55 : 0)),
     urgencyScore: urgency,
     ...context,

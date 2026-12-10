@@ -1,4 +1,5 @@
 import { adsFindingRules } from './domains/ads.findings.js';
+import { courierFindingRules } from './domains/courier.findings.js';
 import { customerFindingRules } from './domains/customers.findings.js';
 import { dataQualityFindingRules } from './domains/data-quality.findings.js';
 import { deliveryHealthFindingRules } from './domains/delivery-health.findings.js';
@@ -13,6 +14,7 @@ export function buildDefaultFindingRegistry(): FindingRegistry {
     ...adsFindingRules,
     ...productFindingRules,
     ...moneyFindingRules,
+    ...courierFindingRules,
     ...customerFindingRules,
     ...dataQualityFindingRules,
     ...deliveryHealthFindingRules,

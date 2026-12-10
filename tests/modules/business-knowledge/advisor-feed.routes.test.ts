@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), feed: vi.fn(), detail: vi.fn(), changeStatus: vi.fn(), dismiss: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), feed: vi.fn(), top: vi.fn(), detail: vi.fn(), changeStatus: vi.fn(), dismiss: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
@@ -12,7 +12,7 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
 }));
 vi.mock('../../../src/modules/business-knowledge/advisor-feed.service.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  advisorFeedService: { feed: mocks.feed, detail: mocks.detail, changeStatus: mocks.changeStatus, dismissCourierPrompt: mocks.dismiss },
+  advisorFeedService: { feed: mocks.feed, top: mocks.top, detail: mocks.detail, changeStatus: mocks.changeStatus, dismissCourierPrompt: mocks.dismiss },
 }));
 
 import { app } from '../../../src/app.js';
@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
   mocks.feed.mockResolvedValue({ items: [] });
+  mocks.top.mockResolvedValue({ items: [] });
   mocks.detail.mockResolvedValue({ id });
   mocks.changeStatus.mockResolvedValue({ id });
   mocks.dismiss.mockResolvedValue({ dismissed: true });
@@ -50,6 +51,18 @@ describe('Advisor feed routes (AHM-176)', () => {
     expect((await request(app).get(`${base}?area=NOPE`).set('authorization', auth)).status).toBe(400);
     expect((await request(app).get(`${base}?status=RESOLVEDISH`).set('authorization', auth)).status).toBe(400);
     expect((await request(app).get(`${base}?pageSize=500`).set('authorization', auth)).status).toBe(400);
+  });
+
+  it('serves the top recommendations before the finding-id route, with a limit of 1 to 10', async () => {
+    const auth = `Bearer ${await token(store, 'MEMBER')}`;
+    expect((await request(app).get(`${base}/top`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.top).toHaveBeenLastCalledWith(store, { limit: 5 }, true);
+    expect(mocks.detail).not.toHaveBeenCalled();
+    await request(app).get(`${base}/top?limit=10`).set('authorization', auth);
+    expect(mocks.top).toHaveBeenLastCalledWith(store, { limit: 10 }, true);
+    expect((await request(app).get(`${base}/top?limit=11`).set('authorization', auth)).status).toBe(400);
+    expect((await request(app).get(`${base}/top?limit=0`).set('authorization', auth)).status).toBe(400);
+    expect((await request(app).get(`${base}/top`)).status).toBe(401);
   });
 
   it('serves the evidence for one finding and rejects a malformed id', async () => {

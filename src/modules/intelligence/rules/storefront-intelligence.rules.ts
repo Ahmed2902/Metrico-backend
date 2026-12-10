@@ -1,3 +1,5 @@
+import { unknownMoney } from '../findings/decision.js';
+import type { DecisionDraft } from '../findings/decision.types.js';
 import type {
   RecommendationDraft,
   RecommendationSeverity,
@@ -35,6 +37,20 @@ function entityType(evidence: StorefrontBehaviorEvidence): 'STORE' | 'PRODUCT' |
   return evidence.dimension;
 }
 
+const pctText = (value: number) => `${Math.round(value * 1000) / 10}%`;
+const NEEDS_ECONOMICS = 'This rule does not know what one order leaves after costs, so the money lost is not worked out here. The storefront funnel rules price the same drop where they can.';
+
+/** A funnel-fix decision. The amount stays Unknown here: these rules read behaviour, not order economics. */
+function funnelDecision(action: 'FIX_CHECKOUT' | 'FIX_LANDING', evidence: StorefrontBehaviorEvidence, summary: string, keys: string[]): DecisionDraft {
+  return {
+    action,
+    target: { type: evidence.dimension === 'STORE' ? 'STORE' : evidence.dimension === 'PRODUCT' ? 'PRODUCT' : 'LANDING_PAGE', id: evidence.entityId, name: evidence.dimension === 'STORE' ? null : evidence.name },
+    moneyAtStake: unknownMoney(NEEDS_ECONOMICS),
+    because: [{ domain: 'FUNNEL', summary, evidenceKeys: keys }],
+    reviewAfterDays: 7,
+  };
+}
+
 function base(input: {
   evidence: StorefrontBehaviorEvidence;
   category: RecommendationDraft['category'];
@@ -42,6 +58,7 @@ function base(input: {
   title: string;
   summary: string;
   suggestedAction: string;
+  decision?: DecisionDraft;
   severity: RecommendationSeverity;
   sample: number;
   comparisonSample: number;
@@ -66,6 +83,7 @@ function base(input: {
     title: input.title,
     summary: input.summary,
     suggestedAction: input.suggestedAction,
+    ...(input.decision ? { decision: input.decision } : {}),
     impactScore: clamp01(input.impact),
     confidenceScore: support.score,
     urgencyScore: clamp01(input.urgency),
@@ -113,7 +131,8 @@ export function cartAbandonmentDeteriorationRule(
     ruleId: 'cart_abandonment_deterioration',
     title: 'Cart abandonment increased materially',
     summary: 'A larger share of observed cart-view sessions failed to reach a linked Shopify purchase than in the comparison period.',
-    suggestedAction: 'Inspect cart-to-checkout and checkout completion before changing acquisition spend.',
+    suggestedAction: `Fix the step after the cart before buying more traffic: ${pctText(current)} of cart sessions did not buy, up from ${pctText(previous)}. Test the cart-to-checkout button, shipping cost reveal and payment options on mobile.`,
+    decision: funnelDecision('FIX_CHECKOUT', evidence, `${pctText(current)} of cart-view sessions did not reach a purchase, up from ${pctText(previous)}.`, ['abandonmentRatePointChange']),
     severity: severity(points, 0.18),
     sample: evidence.current.cartViewSessions,
     comparisonSample: evidence.comparison.cartViewSessions,
@@ -153,7 +172,8 @@ export function checkoutAbandonmentDeteriorationRule(
     ruleId: 'checkout_abandonment_deterioration',
     title: 'Checkout completion weakened',
     summary: 'Observed checkout starts are reaching a linked valid Shopify purchase less often than in the comparison period.',
-    suggestedAction: 'Investigate checkout friction, payment failures and shipping/offer changes before pushing more traffic.',
+    suggestedAction: `Place a test order now and fix what fails before pushing more traffic: ${pctText(current)} of started checkouts did not complete, up from ${pctText(previous)}. Try each payment method and each shipping option.`,
+    decision: funnelDecision('FIX_CHECKOUT', evidence, `${pctText(current)} of started checkouts were abandoned, up from ${pctText(previous)}.`, ['abandonmentRatePointChange']),
     severity: severity(points, 0.15),
     sample: evidence.current.checkoutStartSessions,
     comparisonSample: evidence.comparison.checkoutStartSessions,
@@ -198,7 +218,8 @@ export function viewToCartDeteriorationRule(
     ruleId: 'view_to_cart_deterioration',
     title: 'Product views are turning into carts less often',
     summary: 'Observed product-view sessions are progressing to add-to-cart materially less often than in the comparison period.',
-    suggestedAction: 'Review the product offer and product-page experience before increasing traffic.',
+    suggestedAction: `Fix the product pages before increasing traffic: only ${pctText(current)} of product views reach an add-to-cart, down from ${pctText(previous)}. Check price, photos, stock label and delivery promise on your top products.`,
+    decision: funnelDecision('FIX_LANDING', evidence, `${pctText(current)} of product-view sessions added to cart, down from ${pctText(previous)}.`, ['viewToCartPointChange']),
     severity: severity(Math.abs(points), 0.08),
     sample: evidence.current.productViewSessions,
     comparisonSample: evidence.comparison.productViewSessions,
@@ -240,7 +261,8 @@ export function storefrontConversionDeteriorationRule(
     ruleId: 'storefront_conversion_deterioration',
     title: 'Storefront purchase conversion weakened',
     summary: 'A smaller share of observed sessions reached a linked Shopify purchase than in the comparison period.',
-    suggestedAction: 'Use the funnel breakdown to identify whether the loss is before cart, in cart, or during checkout.',
+    suggestedAction: `Fix the ${evidence.current.largestFunnelDropStage ? String(evidence.current.largestFunnelDropStage).toLowerCase().replace(/_/g, ' ') : 'biggest'} step first: it loses ${evidence.current.largestFunnelDropRate === null ? 'the most' : pctText(evidence.current.largestFunnelDropRate)} of sessions. Store conversion is ${pctText(current)}, down from ${pctText(previous)}.`,
+    decision: funnelDecision('FIX_CHECKOUT', evidence, `Linked purchase rate is ${pctText(current)}, down from ${pctText(previous)}.`, ['linkedPurchaseRatePointChange']),
     severity: severity(Math.abs(points), 0.025),
     sample: evidence.current.sessions,
     comparisonSample: evidence.comparison.sessions,
@@ -291,7 +313,8 @@ export function productConversionDeteriorationRule(
     ruleId: 'product_conversion_deterioration',
     title: `${evidence.name} is converting worse than its recent baseline`,
     summary: 'Observed product sessions are reaching linked Shopify purchases materially less often than in the comparison period.',
-    suggestedAction: 'Inspect product-page engagement, cart progression, inventory and offer changes before adding traffic.',
+    suggestedAction: `Fix ${evidence.name} before adding traffic to it: its purchase rate is ${pctText(current)}, down from ${pctText(previous)}. Check its price, stock and offer against the week before.`,
+    decision: funnelDecision('FIX_LANDING', evidence, `${evidence.name} converts at ${pctText(current)}, down from ${pctText(previous)}.`, ['linkedPurchaseRatePointChange']),
     severity: severity(Math.abs(points), 0.04),
     sample: evidence.current.productViewSessions,
     comparisonSample: evidence.comparison.productViewSessions,
@@ -326,7 +349,8 @@ export function highTrafficLowConversionProductRule(
     ruleId: 'high_traffic_low_conversion_product',
     title: `${evidence.name} attracts attention but converts weakly`,
     summary: 'This product has substantial observed product-view traffic but a very low linked Shopify purchase rate.',
-    suggestedAction: 'Investigate product-page intent, offer clarity, inventory and downstream checkout progression before buying more traffic.',
+    suggestedAction: `Stop buying traffic to ${evidence.name} until its page converts: ${currentViews} product views gave a ${pctText(purchaseRate)} purchase rate. Rewrite the offer and first photo, then compare after the next 150 views.`,
+    decision: funnelDecision('FIX_LANDING', evidence, `${currentViews} product views, ${pctText(purchaseRate)} linked purchase rate.`, ['productViewSessions', 'linkedPurchaseRate']),
     severity: currentViews >= 500 && purchaseRate <= 0.01 ? 'HIGH' : 'MEDIUM',
     sample: currentViews,
     comparisonSample: Math.max(currentViews, evidence.comparison.productViewSessions),
@@ -374,7 +398,8 @@ export function landingPageQualityDeteriorationRule(
     ruleId: 'landing_page_quality_deterioration',
     title: 'A high-traffic landing route is converting worse',
     summary: `${evidence.name} is producing fewer linked purchases per observed session than in the comparison period.`,
-    suggestedAction: 'Inspect the landing experience and downstream product engagement before sending more traffic to this route.',
+    suggestedAction: `Fix ${evidence.name} before sending more traffic to it: visitors who land there buy at ${pctText(current)}, down from ${pctText(previous)}. Make the offer match the ad that sends them.`,
+    decision: funnelDecision('FIX_LANDING', evidence, `${evidence.name} converts at ${pctText(current)}, down from ${pctText(previous)}.`, ['linkedPurchaseRatePointChange']),
     severity: severity(Math.abs(points), 0.04),
     sample: evidence.current.sessions,
     comparisonSample: evidence.comparison.sessions,

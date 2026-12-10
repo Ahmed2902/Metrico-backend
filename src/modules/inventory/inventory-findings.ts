@@ -11,7 +11,7 @@
  *   inventory_ads_on_low_stock          mapped ad spend is running on a product whose stock is about to run out
  *   inventory_slow_moving_value         a large share of the stock's value will take a long time to sell
  */
-import type { RecommendationDraft, RecommendationLimitation } from '../intelligence/index.js';
+import { changeOf, moneyRange, unknownMoney, type DecisionDraft, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
 import type { Forecast } from './forecast.model.js';
 
 export const INVENTORY_RULE_VERSION = '1';
@@ -32,6 +32,8 @@ export interface ForecastFact {
   variant: { displayName: string | null; title: string | null };
   unitsLast28: number;
   forecast: Forecast;
+  /** What one unit leaves after its product cost (before shipping, fees and ads), in the store currency. Null when it has too few costed sales. */
+  unitContribution?: { amount: number; currency: string } | null;
 }
 
 export interface ProductSpend {
@@ -102,6 +104,7 @@ function variantEvidence(item: ForecastFact) {
     safetyBufferDays: f.planning.safetyBufferDays,
     forecastConfidence: f.confidence!.level,
     leadTimeConfirmed: f.planning.merchantConfirmed,
+    ...(item.unitContribution ? { unitContribution: round(item.unitContribution.amount), currency: item.unitContribution.currency } : {}),
   };
 }
 
@@ -111,6 +114,107 @@ function atRisk(item: ForecastFact): 'STOCKOUT_BEFORE_RESTOCK' | 'REORDER_NOW' |
   if (item.forecast.stockOutBeforeRestock === true) return 'STOCKOUT_BEFORE_RESTOCK';
   if (item.forecast.status === 'REORDER_NOW') return 'REORDER_NOW';
   return null;
+}
+
+/** Days a variant would sit empty if an order is placed `delayDays` from now: the order arrives after the lead time, stock lasts `daysOfCover`. */
+export function daysOutOfStock(f: Forecast, delayDays: number): number {
+  if (f.daysOfCover === null) return 0;
+  return Math.max(0, round(delayDays + f.planning.leadTimeDays - f.daysOfCover));
+}
+
+/** Margin lost while a variant is empty: days out × units a day × what each unit leaves. Null when the unit margin is unknown. */
+function marginAtRisk(item: ForecastFact, days: number): number | null {
+  const margin = item.unitContribution;
+  if (!margin || margin.amount <= 0 || item.forecast.unitsPerDay === null) return null;
+  return round(days * item.forecast.unitsPerDay * margin.amount);
+}
+
+const MISSING_MARGIN = 'What one unit leaves after its product cost is not known yet (too few sales with a known cost), so the margin at risk cannot be worked out. Fill in the product cost.';
+
+/** The units to order: enough to cover the lead time plus the safety buffer at the current pace, which is the reorder point. */
+function unitsToOrder(f: Forecast): number {
+  return Math.max(1, f.reorderPoint ?? Math.ceil(f.unitsPerDay! * (f.planning.leadTimeDays + f.planning.safetyBufferDays)));
+}
+
+function restockDecision(item: ForecastFact, delayDays: number, delayWording: string): DecisionDraft {
+  const f = item.forecast;
+  const days = daysOutOfStock(f, delayDays);
+  const margin = marginAtRisk(item, days);
+  const currency = item.unitContribution?.currency ?? null;
+  const units = unitsToOrder(f);
+  const lead = f.planning.leadTimeDays;
+  const partial = !f.planning.merchantConfirmed;
+  const money =
+    margin !== null && currency !== null
+      ? moneyRange({
+          low: margin,
+          expected: margin,
+          high: margin,
+          currency,
+          horizonDays: Math.max(1, Math.ceil(delayDays + lead)),
+          partial,
+          basis: `${days} days empty (${delayWording}, ${lead}-day lead time, ${f.daysOfCover} days of cover) × ${round(f.unitsPerDay!)} units a day × ${round(item.unitContribution!.amount)} ${currency} left per unit after product cost. Assumes the missed orders do not come back later${partial ? '; the lead time is a Metrico starting value, not yours' : ''}.`,
+        })
+      : days === 0
+        ? unknownMoney('At the current pace the stock lasts until a new order could arrive, so no sales are lost unless the order is late.')
+        : unknownMoney(MISSING_MARGIN);
+  return {
+    action: 'RESTOCK',
+    change: changeOf({ metric: 'Units to order', from: 0, to: units, unit: 'UNITS' }),
+    moneyAtStake: money,
+    because: [
+      { domain: 'STOCK', summary: `${f.stock!.available} units cover ${f.daysOfCover} days at ${round(f.unitsPerDay!)} a day; a reorder takes ${lead} days to arrive.`, evidenceKeys: ['stockAvailable', 'daysOfCover', 'leadTimeDays', 'unitsPerDay'] },
+      ...(item.unitContribution ? [{ domain: 'MARGIN' as const, summary: `Each unit leaves ${round(item.unitContribution.amount)} ${item.unitContribution.currency} after product cost.`, evidenceKeys: ['unitContribution'] }] : []),
+    ],
+    blockedBy: item.unitContribution ? [] : [{ code: 'UNIT_MARGIN_UNKNOWN', message: MISSING_MARGIN }],
+    reviewAfterDays: 7,
+  };
+}
+
+/** Hold ad spend on a product that is about to run out: the spend that would land on an empty shelf is what is at stake. */
+function adsOnLowStockDecision(soonest: ForecastFact, spend: ProductSpend, variantsAtRisk: number, critical: boolean): DecisionDraft {
+  const days = daysOutOfStock(soonest.forecast, 0);
+  const daily = spend.spend! / spend.windowDays;
+  const lead = soonest.forecast.planning.leadTimeDays;
+  const money =
+    critical && days > 0
+      ? moneyRange({
+          low: round(daily * days),
+          expected: round(daily * days),
+          high: round(daily * days),
+          currency: spend.currency,
+          horizonDays: Math.max(1, Math.ceil(lead)),
+          partial: !spend.merchantConfirmed || !soonest.forecast.planning.merchantConfirmed,
+          basis: `${round(daily)} ${spend.currency} a day of mapped ad spend × ${days} days the stock is gone before a reorder could arrive. Assumes spend stays at the last ${spend.windowDays} days' pace.`,
+        })
+      : unknownMoney('The stock lasts until a new order could arrive at the current pace, so ad spend is only wasted if the order is late.');
+  return {
+    action: 'HOLD',
+    moneyAtStake: money,
+    because: [
+      { domain: 'STOCK', summary: `${variantsAtRisk} variant(s) are at or below the reorder point${critical ? ' and will run out before a reorder could arrive' : ''}.`, evidenceKeys: ['variantsAtRisk', 'daysOfCover', 'leadTimeDays'] },
+      { domain: 'ADS', summary: `Ads mapped to this product spent ${round(spend.spend!)} ${spend.currency} in the last ${spend.windowDays} days.`, evidenceKeys: ['mappedSpend', 'mappedAdCount'] },
+    ],
+    reviewAfterDays: 7,
+  };
+}
+
+/** Slow stock: the cost tied up is the amount. It is money sitting still, not a loss, and the basis says so. */
+function slowMovingDecision(slow: SlowMovingFact, share: number): DecisionDraft {
+  return {
+    action: 'HOLD',
+    moneyAtStake: moneyRange({
+      low: round(slow.slow.value),
+      expected: round(slow.slow.value),
+      high: round(slow.slow.value),
+      currency: slow.currency,
+      horizonDays: slow.slowMovingDays,
+      partial: slow.totalValue.state === 'PARTIAL',
+      basis: `Cost of ${slow.slow.units} slow-moving units across ${slow.slow.variants} variants (${Math.round(share * 100)}% of the stock value). It is cash tied up, not a loss, unless the stock never sells.`,
+    }),
+    because: [{ domain: 'STOCK', summary: `${Math.round(share * 100)}% of the stock value has more than ${slow.slowMovingDays} days of cover or no sales in 28 days.`, evidenceKeys: ['slowMovingValue', 'slowMovingShareOfValue', 'slowMovingDays'] }],
+    reviewAfterDays: 14,
+  };
 }
 
 export function inventoryFindingDrafts(input: InventoryFindingInput): RecommendationDraft[] {
@@ -138,7 +242,8 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
         entityName: name(item),
         title: 'Stock will run out before a new order could arrive',
         summary: `At ${round(f.unitsPerDay!)} units a day, the ${f.stock!.available} units in stock last about ${f.daysOfCover} days, and a reorder placed today takes ${f.planning.leadTimeDays} days to arrive.`,
-        suggestedAction: 'Reorder now and consider protecting what is left (slower paid push, or a waitlist), then confirm the real arrival date with your supplier.',
+        suggestedAction: `Order at least ${unitsToOrder(f)} units of ${name(item)} today. Stock runs out ${f.stockOutDate ? `on ${f.stockOutDate}` : `in about ${f.daysOfCover} days`}, ${daysOutOfStock(f, 0)} days before an order placed today could arrive (${f.planning.leadTimeDays}-day lead time). Confirm the real arrival date with your supplier.`,
+        decision: restockDecision(item, 0, 'ordered today'),
         impactScore: clamp01(0.5 + Math.min(0.4, item.unitsLast28 / 200)),
         confidenceScore: CONFIDENCE_SCORE[confidence],
         urgencyScore: urgent ? 0.95 : 0.8,
@@ -158,7 +263,8 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
         entityName: name(item),
         title: 'Time to reorder',
         summary: `Available plus incoming stock (${f.stock!.position} units) is at or below the reorder point of ${f.reorderPoint} units, which covers the ${f.planning.leadTimeDays}-day lead time and the ${f.planning.safetyBufferDays}-day safety buffer at the current pace.`,
-        suggestedAction: 'Place a reorder with your supplier. The reorder point is your sales pace times lead time plus safety buffer.',
+        suggestedAction: `Order at least ${unitsToOrder(f)} units of ${name(item)} by ${f.reorderDate ?? 'today'}. That covers the ${f.planning.leadTimeDays}-day lead time plus the ${f.planning.safetyBufferDays}-day safety buffer at ${round(f.unitsPerDay!)} units a day.`,
+        decision: restockDecision(item, f.planning.safetyBufferDays, `ordered ${f.planning.safetyBufferDays} days from now, using up the safety buffer`),
         impactScore: clamp01(0.35 + Math.min(0.4, item.unitsLast28 / 200)),
         confidenceScore: CONFIDENCE_SCORE[confidence],
         urgencyScore: 0.65,
@@ -197,7 +303,8 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
       entityName: soonest.product.title,
       title: 'Ads are sending traffic to a product that is about to run out',
       summary: `${risky.length} of this product's variants (${Math.round((riskyUnits / totalUnits) * 100)}% of its recent units) are at or below the reorder point${critical ? ' and will run out before a reorder could arrive' : ''}, while ads mapped to it spent ${round(spend.spend)} ${spend.currency} in the last ${spend.windowDays} days.`,
-      suggestedAction: 'Protect the stock before scaling this product’s ads: reorder, or slow the spend until stock is confirmed.',
+      suggestedAction: `Do not raise spend on ads for ${soonest.product.title}. ${risky.length} of its variants run out${soonest.forecast.daysOfCover !== null ? ` in about ${soonest.forecast.daysOfCover} days` : ''}, and ads mapped to it spent ${round(spend.spend)} ${spend.currency} in the last ${spend.windowDays} days. Order stock today, or cut that spend until the order arrives.`,
+      decision: adsOnLowStockDecision(soonest, spend, risky.length, critical),
       impactScore: clamp01(0.55 + Math.min(0.3, riskyUnits / 300)),
       confidenceScore: confidence === 'HIGH' ? 0.9 : 0.75,
       urgencyScore: critical ? 0.95 : 0.8,
@@ -236,7 +343,8 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
       externalEntityId: null,
       title: 'A large share of your stock value is slow-moving',
       summary: `${Math.round(share * 100)}% of the stock value (${round(slow.slow.value)} ${slow.currency}, ${slow.slow.units} units over ${slow.slow.variants} variants) has more than ${slow.slowMovingDays} days of cover or no sales in 28 days.`,
-      suggestedAction: 'Review the slow-moving products: a promotion or bundle, stop reordering, or confirm the stock is seasonal.',
+      suggestedAction: `Stop reordering ${slow.topProducts.slice(0, 3).map((p) => p.title).join(', ') || 'the slow-moving products'} and run a promotion or bundle on them to free up ${round(slow.slow.value)} ${slow.currency} tied up in slow stock (${Math.round(share * 100)}% of your stock value). Skip this if the stock is seasonal.`,
+      decision: slowMovingDecision(slow, share),
       impactScore: clamp01(0.3 + share * 0.5),
       confidenceScore: partial ? 0.7 : 0.85,
       urgencyScore: 0.35,

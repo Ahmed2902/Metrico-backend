@@ -257,15 +257,15 @@ describe('isolated demo through production repositories and rules', () => {
 
   it('preserves Shopify identities and contains no billing, credentials, or deliveries', async () =>
     demo(async () => {
-      expect(await prisma.product.count()).toBe(3);
-      expect(await prisma.productVariant.count()).toBe(3);
-      expect(await prisma.order.count()).toBe(30);
-      expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1000);
-      expect(await prisma.tikTokInsightDaily.count()).toBeLessThanOrEqual(1000);
+      expect(await prisma.product.count()).toBe(4);
+      expect(await prisma.productVariant.count()).toBe(4);
+      expect(await prisma.order.count()).toBeGreaterThan(100);
+      expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1500);
+      expect(await prisma.tikTokInsightDaily.count()).toBeLessThanOrEqual(1500);
       const mappings = await prisma.advertisingProductMapping.findMany({
         include: { variant: true, product: true },
       });
-      expect(mappings).toHaveLength(6);
+      expect(mappings).toHaveLength(10);
       expect(
         mappings.every(
           (m) =>
@@ -298,12 +298,12 @@ describe('isolated demo through production repositories and rules', () => {
         },
         now,
       );
-      expect(campaigns.items).toHaveLength(3);
+      expect(campaigns.items).toHaveLength(5);
       const spend = campaigns.items.reduce((sum, item) => sum + (item.current.spend ?? 0), 0);
       expect(spend).toBeGreaterThan(0);
       expect(spend).toBeCloseTo(overview.providerEvidence[0]!.current.spend!, 2);
       expect(spend).toBeCloseTo(monitor.summary.currencies[0]!.spend, 2);
-      expect(monitor.counts).toEqual({ campaigns: 3, groups: 3, ads: 6 });
+      expect(monitor.counts).toEqual({ campaigns: 5, groups: 5, ads: 10 });
       expect(overview.providerEvidence[0]!.current.providerRoas).toBeGreaterThan(0);
     }));
   it('keeps simultaneous live and demo query contexts separate', async () => {
@@ -315,7 +315,7 @@ describe('isolated demo through production repositories and rules', () => {
       }),
       prisma.product.count(),
     ]);
-    expect(simulated).toBe(3);
+    expect(simulated).toBe(4);
     expect(live).toBe(77);
     expect(liveCount).toHaveBeenCalledTimes(1);
     liveCount.mockRestore();
@@ -540,7 +540,7 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(foreign.body.pagination.total).toBe(0);
     const searched = await get('advertising/unified/ads?search=Customer%20review&limit=1&page=2');
     expect(searched.status).toBe(200);
-    expect(searched.body.pagination.total).toBe(3);
+    expect(searched.body.pagination.total).toBe(5);
     expect(searched.body.items[0].entity.name).toContain('Customer review');
   });
   it('distinguishes expired product links and searches the bounded Shopify catalog', async () => {
@@ -562,7 +562,7 @@ describe('demo HTTP boundary across analytics pages', () => {
       expect(review.body.items[0].entity.id).toBe(mapping.adId);
       expect(review.body.items[0].entity.metadata.productLinks).toEqual([]);
       const linked = await get('advertising/unified/ads?linkState=LINKED');
-      expect(linked.body.pagination.total).toBe(5);
+      expect(linked.body.pagination.total).toBe(9);
       const catalog = await get('products/catalog?search=product%201&limit=1');
       expect(catalog.status).toBe(200);
       expect(catalog.body.pagination.total).toBe(1);

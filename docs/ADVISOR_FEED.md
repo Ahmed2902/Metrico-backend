@@ -64,3 +64,50 @@ Apply migration `20261218000000_finding_status` (columns on `Finding`, one table
 
 - The "connect a courier" prompt is a note, not a finding. It stays in `items` (last) but is **not** counted in `total`, so a store with no courier and nothing to flag has `total: 0`. The Advisor is fully usable without a courier.
 - `generation` says whether findings have been generated yet: `{ status, lastSucceededAt }`. When `lastSucceededAt` is null the first run has not finished; reading the feed asks for one, so the first visit starts it instead of waiting for the daily run. Show "Checking your store" rather than "all clear" in that case.
+
+## Top recommendations (AHM-252)
+
+`GET /v1/stores/:storeId/findings/top?limit=5` (limit 1 to 10, default 5) returns the decisions that matter most, for the Home card. MCP tool: `metrico_get_top_recommendations` (same list; `limit` the same).
+
+- **Which findings:** open (New or Seen; not dismissed, done, snoozed or resolved) and carrying a `decision`. The generator already keeps one decision per entity (precedence in `docs/FINDINGS.md`).
+- **Order:** priced decisions in the store currency by `decision.moneyAtStake.low` (the conservative end), highest first; then priced decisions in any other currency, one currency at a time (amounts in different currencies are never compared or added); then decisions that cannot be priced yet, by severity then confidence. Ties break on confidence, severity, then id.
+- **Each item:** `rank`, `pricing` (`PRICED` or `UNPRICED`), `rankReason` (for example "Ranked first: at least 900 EGP a week at stake, medium confidence."; an unpriced item says "can't price this yet") and `finding` (the same summary the feed returns, including `decision`).
+- **Viewers:** the same rule as the feed: findings about money are not returned at all. The rest keep their action and target; every amount in `decision`, `impact` and `rankReason` is removed. The MCP tool is money-only, so a Viewer's AI client is refused.
+
+## Did the advice work (AHM-254)
+
+When a merchant marks a **CUT**, **SCALE** or **RESTOCK** decision as Done, Metrico remembers what the numbers looked like and checks again once the review date has passed. Other actions are not measured.
+
+- **Baseline.** On the change to Done a row is written to `FindingOutcome` with the numbers for the days before: the same number of days as the result window, from 7 to 28 (the decision's `reviewAfterDays`, default 7). The Done day is left out of both windows. Marking Done again while a review is waiting does not add a row; marking it Done again after the review starts a new one. If the numbers cannot be read, the row is still written and the review will say it cannot judge.
+- **Review.** The daily maintenance run reads the same numbers for the days after, on the first store-local day the whole window is complete, and writes the verdict. A review that cannot read its numbers retries daily and is closed as inconclusive after two weeks.
+- **Numbers read.** CUT and SCALE: the campaign's spend, Metrico-credited orders and return, break-even return and profit after ads, plus profit after ads and return across all the store's campaigns (needs at least half of the spend to have a known return and margin). RESTOCK: units sold, days with stock captured, days with nothing available (from the daily stock snapshots).
+- **Verdicts.**
+  - CUT: spend fell at least 10%. `WORKED` if profit after ads across all campaigns held or rose (within 5% of earlier spend) and the credited return held (within 2%). `DID_NOT_WORK` if profit fell by more.
+  - SCALE: spend rose at least 5%. `WORKED` if the credited return stayed within 15% of before and profit after ads rose. `DID_NOT_WORK` if the return fell more, or profit did not rise.
+  - RESTOCK: `WORKED` if it was never out of stock on the days captured and units sold stayed within 10%. `DID_NOT_WORK` if it ran out on any day.
+  - `INCONCLUSIVE` when the advice does not look followed (spend did not move), when a number is Unknown (costs missing), when stock was captured on fewer than half the days, when another decision on the same target was marked Done in the period, or when the campaign was edited again more than two days after the decision. The summary says which.
+- **Where it shows.** Every finding in the feed, in `top` and in the detail carries `outcome`: `null` until a decision is marked Done, then `{ verdict, action, summary, doneOn, reviewOn, measuredAt, before: { window, values, currency }, after }`. `verdict` is `PENDING` until the review has run, and `after` is `null` until then.
+- **Viewers.** CUT and SCALE outcomes carry spend and profit, so they are `null` for the Viewer role. A RESTOCK outcome is units only and stays.
+- **Retention.** Numbers only, no personal data. Rows are deleted with their finding and their store.
+
+## Tracking-trust gate and discount rule (AHM-255)
+
+**Gate.** Before the ads decision source emits a CUT or SCALE, it asks `AdviceTrustService` whether the numbers can be trusted for that provider. The answer is TRUSTED, DEGRADED or UNTRUSTED, with reason codes.
+
+- UNTRUSTED (ad account needs reconnecting, pixel unavailable or its rollup failing, or too few orders reach us in the last 7 days): CUT and SCALE for that provider are dropped and counted in `heldDecisions`. FILL_COSTS is kept. One `ads_tracking_untrusted` finding with a FIX_TRACKING decision is emitted, targeting `AD_ACCOUNT:<provider>`. It carries no money amounts.
+- DEGRADED (stale sync, stale pixel, some failures or late deliveries): decisions stay, confidence drops and a TRACKING_DEGRADED limitation is added.
+- Unknown delivery health counts as trusted and sets `deliveryKnown: false`. It never lowers confidence.
+- The delivery-health FIX_TRACKING finding uses the same target, so precedence keeps one card per provider.
+
+**Discount rule.** `margin_discount_below_break_even` looks at the last 28 days of orders that used exactly one discount code, grouped by code and product (at least 10 orders). When the code loses money, or earns less per order than the blended ad cost per order, it recommends HOLD with the deepest discount that still works, or "stop offering" when none does. Weekly money is PARTIAL when the variable-cost ratio is unknown. When fewer than 80% of lines have a known cost, `margin_discount_costs_unknown` asks for costs instead (FILL_COSTS, unknown money). Automatic discounts and multi-code orders are not covered.
+
+## Parcels the courier brings back (AHM-266)
+
+For a store that ships cash on delivery through a courier, an ad is judged on orders that were kept, not on every order placed.
+
+- **Return fee as a cost.** A return leg (return to sender, or a customer return pickup) that has come back, with a courier fee and a currency, becomes one `RETURN_SHIPPING` return-loss cost, source `BOSTA_CHARGE`, recognised on the day the courier says it came back. The event id is `courier-return-fee:<shipment id>`, so the sweep is safe to repeat. A leg with no fee or no currency records nothing: it stays missing. The sweep (`CourierReturnChargeService`) runs with the daily maintenance run.
+- **Break-even by product.** The Money statement's return loss is shared over products in proportion to the return loss recorded on each product's own orders (an order's cost is split over its lines by revenue), so a product the courier brings back often keeps a lower margin and a higher break-even ROAS. The total still equals the statement. With no return loss recorded on any product's orders it is spread evenly, as before. The campaign's `breakEven.basis` says the return loss is taken per product.
+- **Credited orders.** An order the courier brought back (refused and sent back, or delivered and then returned by the customer) is not counted in `attributed.orders` or `attributed.roas`, and is counted in `attributed.returnedOrders`. `attributed.orderValueRoas`, the platform-comparable number, still counts every credited order so the gap to the platform's ROAS is not distorted. `attributed.stillMovingShare` is the share of counted orders whose parcel is still moving.
+- **Limitations on ad decisions.** `COURIER_RETURNS_EXCLUDED` when 10% or more of the credited orders came back. `COURIER_OUTCOME_NOT_FINAL` when 20% or more of the counted orders are still moving; it also lowers confidence by 0.1. Both thresholds are in `ads-decision.config.ts`.
+- **Finding `delivery_product_refusal_loss`** (area DELIVERY, courier stores only, hidden from Viewers). A product with at least 10 finished orders, refused at least 15% of the time and at least 1.5 times the store average (store needs 30 finished orders in the last 60 days). It names the product, the rate against the store, and the courier fees paid on those parcels (a minimum when some parcels gave no fee). It has no `decision`: no action in the decision set means "confirm these orders by phone".
+- **Not covered.** Revenue and per-product gross margin still count a refused order's sale; only ad crediting leaves it out. The courier does not say why a parcel was refused.

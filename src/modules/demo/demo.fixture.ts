@@ -3,6 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
+import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoSessions, type DemoSessionPurchase } from './demo.sessions.js';
 
 // Only explicitly selected catalog fields cross from live storage into the simulation.
@@ -35,7 +36,15 @@ export function demoId(key: string) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 const round = (n: number) => Math.round(n * 100) / 100;
-export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now = new Date()) {
+const DEMO_GATEWAY_KEY = 'card';
+const DEMO_COD_GATEWAY_KEY = 'cash_on_delivery';
+/** One purchase in this many has its visits materialized (35 each); the rest are orders and ad results only. */
+const SESSION_EVERY = 8;
+/**
+ * `no-courier` is a store with Shopify and ads only. `courier` adds a connected courier with a shipment for every order, so the
+ * delivery, cash-on-delivery and return numbers (and what depends on them) come from simulated parcels, not from a fixture.
+ */
+export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now = new Date(), scenario: DemoScenario = 'no-courier') {
   const s = catalog.store;
   const id = (key: string) => demoId(`${s.id}:${key}`);
   const today = storeDate(now, s.ianaTimezone);
@@ -140,6 +149,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       handle: 'demo-featured',
     },
   });
+  // The fourth product has no cost on purpose: the campaign that sells it shows the "fill in your costs" card (AHM-256).
+  const noCostIndex = catalog.products.length > 3 ? 3 : -1;
   const variants: Array<{
     productId: string;
     variantId: string;
@@ -192,15 +203,16 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           inventoryQuantity: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
         },
       });
-      await client.variantCost.create({
-        data: {
-          variantId: v.id,
-          amount: round(price * (index === 3 ? 0.83 : 0.35)),
-          currency: s.currencyCode,
-          source: 'MANUAL',
-          effectiveFrom: start,
-        },
-      });
+      if (index !== noCostIndex)
+        await client.variantCost.create({
+          data: {
+            variantId: v.id,
+            amount: round(price * 0.35),
+            currency: s.currencyCode,
+            source: 'MANUAL',
+            effectiveFrom: start,
+          },
+        });
       const item = await client.inventoryItem.create({
         data: {
           id: id(`inventory:${v.id}`),
@@ -224,13 +236,61 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const dailyBudget = round(
     (variants.reduce((sum, item) => sum + item.price, 0) / variants.length) * 0.5,
   );
-  const lowStockVariants = variants.filter(
-    (item) => item.productId === catalog.products[Math.min(2, catalog.products.length - 1)]!.id,
-  );
-  const scenarios = [
-    'Prospecting · Best sellers',
-    'Retargeting · Creative fatigue',
-    'Catalog · Low stock',
+  const averagePrice = variants.reduce((sum, item) => sum + item.price, 0) / variants.length;
+  // What a merchant would have set up: a flat shipping cost per order and one card fee rule. Without them every campaign would
+  // say its break-even is unknown, so the demo seeds them and the decisions can be judged.
+  const flatShipping = Math.max(1, round(averagePrice * 0.05));
+  // With a courier the courier's own fee on each parcel is the shipping cost; without one the merchant's flat rule is.
+  await client.shippingCostSetting.create({
+    data:
+      scenario === 'courier'
+        ? { storeId: s.id, source: 'COURIER', effectiveFrom: start }
+        : { storeId: s.id, source: 'MERCHANT_RULE', defaultAmount: flatShipping, currencyCode: s.currencyCode, effectiveFrom: start },
+  });
+  await client.paymentFeeRule.create({
+    data: {
+      storeId: s.id,
+      gatewayKey: DEMO_GATEWAY_KEY,
+      displayName: 'Card payments',
+      version: 1,
+      percent: 2.9,
+      fixedAmount: round(averagePrice * 0.005),
+      currencyCode: s.currencyCode,
+      effectiveFrom: start,
+    },
+  });
+  // Cash on delivery moves no card money: the courier charges its own collection fee, which sits on the shipment.
+  if (scenario === 'courier')
+    await client.paymentFeeRule.create({
+      data: {
+        storeId: s.id,
+        gatewayKey: DEMO_COD_GATEWAY_KEY,
+        displayName: 'Cash on delivery',
+        version: 1,
+        percent: 0,
+        fixedAmount: 0,
+        currencyCode: s.currencyCode,
+        effectiveFrom: start,
+      },
+    });
+  const productAt = (index: number) => catalog.products[Math.min(index, catalog.products.length - 1)]!;
+  const variantsOf = (...indexes: number[]) => {
+    const ids = new Set(indexes.map((index) => productAt(index).id));
+    return variants.filter((item) => ids.has(item.productId));
+  };
+  // One campaign per story. `ordersPerDay` is per ad; spend follows from it and the ROAS the story needs (0 ROAS means it sells nothing).
+  const scenarios: Array<{
+    name: string;
+    products: number[];
+    ordersPerDay: number;
+    roas: (recent: boolean) => number;
+    fatigue?: boolean;
+  }> = [
+    { name: 'Prospecting · Best sellers', products: [0, 1], ordersPerDay: 1, roas: () => 4.2 },
+    { name: 'Retargeting · Creative fatigue', products: [1, 0], ordersPerDay: 0.7, roas: (recent) => (recent ? 0.85 : 3.4), fatigue: true },
+    { name: 'Catalog · Low stock', products: [2], ordersPerDay: 0.5, roas: () => 2 },
+    { name: 'Catalog · Costs missing', products: [noCostIndex >= 0 ? noCostIndex : 0], ordersPerDay: 0.5, roas: () => 3 },
+    { name: 'Prospecting · No purchases', products: [0, 1], ordersPerDay: 0.6, roas: () => 0 },
   ];
   const adRows: Array<{
     id: string;
@@ -241,7 +301,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   }> = [];
   for (let c = 0; c < scenarios.length; c++) {
     const campaignId = id(`campaign:${c}`);
-    const name = `Demo · ${scenarios[c]}`;
+    const name = `Demo · ${scenarios[c]!.name}`;
     await client.advertisingCampaign.create({
       data: {
         id: campaignId,
@@ -297,8 +357,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         },
       });
       for (let a = 0; a < 2; a++) {
-        const candidates = c === 2 ? lowStockVariants : variants;
-        const product = candidates[(c * 2 + g + a) % candidates.length]!;
+        const candidates = variantsOf(...scenarios[c]!.products);
+        const product = candidates[a % candidates.length]!;
         const adId = id(`ad:${c}:${g}:${a}`);
         const adName = `Demo · ${product.title} · ${a === 0 ? 'Product story' : 'Customer review'}`;
         const landingPageUrl = `https://${s.myshopifyDomain}/products/${catalog.products.find((p) => p.id === product.productId)?.handle ?? ''}?variant=${product.shopifyVariantId.split('/').at(-1)}`;
@@ -378,6 +438,12 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const behavior: Prisma.StorefrontBehaviorDailyCreateManyInput[] = [];
   const attribution: Prisma.StorefrontAttributionDailyCreateManyInput[] = [];
   const sessionPurchases: DemoSessionPurchase[] = [];
+  const gateways: Prisma.OrderPaymentGatewayCreateManyInput[] = [];
+  const credits: Prisma.OrderAttributionEvidenceCreateManyInput[] = [];
+  const carry = new Map<string, number>();
+  const courierOrders: DemoCourierOrder[] = [];
+  const productIndexOf = new Map(catalog.products.map((product, index) => [product.id, index]));
+  let orderSequence = 0;
   for (let day = oldestDay; day >= 0; day--) {
     const dateText = addDateDays(today, -day);
     const date = new Date(`${dateText}T00:00:00Z`);
@@ -398,27 +464,18 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     const productPurchases = new Map<string, number>();
     for (const [i, ad] of adRows.entries()) {
       const recent = day < 30;
+      const story = scenarios[ad.scenario]!;
+      const roas = story.roas(recent);
       const wave = 1 + Math.sin((oldestDay - day) * 0.71 + i) * 0.12;
-      const roas =
-        ad.scenario === 0
-          ? recent
-            ? 4.2
-            : 2.8
-          : ad.scenario === 1
-            ? recent
-              ? 0.85
-              : 3.4
-            : ad.scenario === 2
-              ? 3.6
-              : 0.65;
-      const selectedForSale = day % 2 === 0 && i === Math.floor(day / 2) % adRows.length;
-      const conversions = selectedForSale && day % 6 !== 0 ? 1 : 0;
+      // Orders arrive at a steady rate per ad (the remainder carries to the next day), and spend is what that rate costs at the story's ROAS.
+      const owed = (carry.get(ad.id) ?? i * 0.37 % 1) + story.ordersPerDay;
+      const conversions = roas > 0 ? Math.floor(owed) : 0;
+      carry.set(ad.id, owed - Math.floor(owed));
       const conversionValue = round(ad.product.price * conversions);
-      const spend = round((conversionValue || ad.product.price * 0.025) / roas);
-      const impressions = BigInt(Math.round(200 * wave * (ad.scenario === 1 && recent ? 1.35 : 1)));
-      const clicks = BigInt(
-        Math.round(Number(impressions) * (ad.scenario === 1 && recent ? 0.006 : 0.018)),
-      );
+      const spend = round((story.ordersPerDay * ad.product.price) / (roas > 0 ? roas : 2));
+      const fatigued = story.fatigue === true && recent;
+      const impressions = BigInt(Math.round(800 * wave * (fatigued ? 1.35 : 1)));
+      const clicks = BigInt(Math.round(Number(impressions) * (fatigued ? 0.006 : 0.018)));
       const row = {
         accountId,
         campaignId: ad.campaignId,
@@ -431,7 +488,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         clicks,
         conversions,
         conversionValue,
-        frequency: ad.scenario === 1 && recent ? 4.8 : 1.6,
+        frequency: fatigued ? 4.8 : 1.6,
         syncedAt: now,
       };
       metrics.push({ ...row, metricKey: `demo:${ad.id}:${dateText}`, level: 'AD' });
@@ -474,15 +531,16 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         total.conversionValue += conversionValue;
         aggregate.set(key, total);
       }
-      // Separate simulated commerce evidence includes organic sales; never reuse provider totals as revenue.
-      const sales = selectedForSale ? 1 : 0;
-      for (let n = 0; n < sales; n++) {
+      // Separate simulated commerce evidence: the orders the ad sold, each credited to it by the pixel. Never reuse provider totals as revenue.
+      for (let n = 0; n < conversions; n++) {
+        const sequence = orderSequence++;
         const orderId = id(`order:${dateText}:${i}:${n}`);
+        // Midday in the store's timezone, but never later than now: an order cannot be placed in the future.
         const processedAt = new Date(
-          startOfStoreDate(dateText, s.ianaTimezone).getTime() +
-            12 * 3600000 +
-            i * 60000 +
-            n * 1000,
+          Math.min(
+            startOfStoreDate(dateText, s.ianaTimezone).getTime() + 12 * 3600000 + i * 60000 + n * 1000,
+            now.getTime() - (i + 1) * 60000 - n * 1000,
+          ),
         );
         orders.push({
           id: orderId,
@@ -495,29 +553,66 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           currentTotalAmount: ad.product.price,
           currentSubtotalAmount: ad.product.price,
           currentTotalDiscountsAmount: 0,
+          // The demo store ships free, so what customers paid for shipping is known to be nothing.
+          currentShippingAmount: 0,
           currentSubtotalLineItemsQuantity: 1,
           displayFinancialStatus: 'PAID',
           displayFulfillmentStatus: 'FULFILLED',
-          customerOrderIndex: day % 6 === 0 ? 2 : 1,
+          customerOrderIndex: sequence % 6 === 0 ? 2 : 1,
           sourceName: 'web',
           rawJson: { demo: true },
         });
-        sessionPurchases.push({
-          key: `${dateText}:${i}:${n}`,
-          recent,
+        // With a courier most customers pay on delivery, as they do in the markets couriers like Bosta serve.
+        const cod = scenario === 'courier' && sequence % 10 < 7;
+        gateways.push({
+          storeId: s.id,
           orderId,
-          shopifyOrderId: `demo-order-${dateText}-${i}-${n}`,
-          processedAt,
-          product: {
-            ...ad.product,
-            handle: catalog.products.find((product) => product.id === ad.product.productId)?.handle ?? null,
-          },
+          gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY,
+          gatewayName: cod ? 'Cash on delivery' : 'Card payments',
+          amount: ad.product.price,
+        });
+        if (scenario === 'courier')
+          courierOrders.push({
+            orderId,
+            name: `Demo #${dateText}-${i}-${n}`,
+            processedAt,
+            price: ad.product.price,
+            productIndex: productIndexOf.get(ad.product.productId) ?? 0,
+            cod,
+            sequence,
+          });
+        credits.push({
+          storeId: s.id,
+          orderId,
+          version: 1,
+          model: 'LAST_PAID_TOUCH',
+          modelVersion: 1,
+          lookbackDays: 7,
+          reason: 'INITIAL',
+          orderPlacedAt: processedAt,
+          computedAt: processedAt,
+          state: 'ATTRIBUTED',
+          channel: 'PAID_SOCIAL',
+          provider: 'TIKTOK',
+          paid: true,
+          basis: 'LAST_PAID_TOUCH',
+          touchCount: 1,
+          winningIndex: 0,
+          touches: [
+            {
+              provider: 'TIKTOK',
+              campaignExternalId: `demo-campaign-${ad.scenario}`,
+              adGroupExternalId: `demo-group-${ad.scenario}-0`,
+              adExternalId: `demo-ad-${ad.scenario}-0-${adRows.filter((row) => row.scenario === ad.scenario).indexOf(ad)}`,
+            },
+          ],
+          inputHash: createHash('sha256').update(orderId).digest('hex'),
         });
         lines.push({
           orderId,
           productId: ad.product.productId,
           variantId: ad.product.variantId,
-          shopifyLineItemId: `demo-line-${i}-${n}`,
+          shopifyLineItemId: `demo-line-${i}-${dateText}-${n}`,
           shopifyProductId: ad.product.shopifyProductId,
           shopifyVariantId: ad.product.shopifyVariantId,
           title: ad.product.title,
@@ -529,12 +624,26 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           discountedUnitPriceAfterAllDiscounts: ad.product.price,
           totalDiscount: 0,
         });
+        // Only some purchases get their 35 visits materialized; the funnel below counts exactly those, so the two always agree.
+        if (sequence % SESSION_EVERY === 0) {
+          sessionPurchases.push({
+            key: `${dateText}:${i}:${n}`,
+            recent,
+            orderId,
+            shopifyOrderId: `demo-order-${dateText}-${i}-${n}`,
+            processedAt,
+            product: {
+              ...ad.product,
+              handle: catalog.products.find((product) => product.id === ad.product.productId)?.handle ?? null,
+            },
+          });
+          purchaseCount += 1;
+          productPurchases.set(
+            ad.product.productId,
+            (productPurchases.get(ad.product.productId) ?? 0) + 1,
+          );
+        }
       }
-      purchaseCount += sales;
-      productPurchases.set(
-        ad.product.productId,
-        (productPurchases.get(ad.product.productId) ?? 0) + sales,
-      );
     }
     for (const [key, total] of aggregate) {
       metrics.push({
@@ -632,6 +741,9 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(native, (data) => client.tikTokInsightDaily.createMany({ data }));
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
+  await batches(gateways, (data) => client.orderPaymentGateway.createMany({ data }));
+  if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, start, id, flatShipping);
+  await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);
   await batches(behavior, (data) => client.storefrontBehaviorDaily.createMany({ data }));
   await batches(attribution, (data) => client.storefrontAttributionDaily.createMany({ data }));

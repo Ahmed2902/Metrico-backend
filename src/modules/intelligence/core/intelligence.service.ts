@@ -251,8 +251,8 @@ export class IntelligenceService {
     }
 
     for (const result of [
-      refundRateDeteriorationRule(commerceHealth, decisionWindow),
-      discountDependencyDeteriorationRule(commerceHealth, decisionWindow),
+      refundRateDeteriorationRule(commerceHealth, decisionWindow, store.currencyCode),
+      discountDependencyDeteriorationRule(commerceHealth, decisionWindow, store.currencyCode),
       returningCustomerDeteriorationRule(commerceHealth, decisionWindow),
     ]) {
       if (result) recommendations.push(result);

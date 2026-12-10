@@ -1,3 +1,4 @@
+import type { DecisionDraft } from './findings/decision.types.js';
 export interface HistoricalMetrics {
   spend: number;
   impressions: number;
@@ -241,6 +242,8 @@ export interface RecommendationDraft {
   comparisonEnd: Date | null;
   evidence: Record<string, unknown>;
   blockers?: Record<string, unknown>;
+  /** What to do, to which entity, by how much and what it is worth (AHM-250). Optional: older rules give none. */
+  decision?: DecisionDraft;
 }
 
 export interface RecommendationDecisionMetadata {

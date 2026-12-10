@@ -1,0 +1,206 @@
+import { setImmediate } from 'node:timers/promises';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+
+export type DemoScenario = 'no-courier' | 'courier';
+export const DEMO_SCENARIOS: readonly DemoScenario[] = ['no-courier', 'courier'];
+
+/** An order the simulated store sold, as the courier simulation needs to know it. */
+export type DemoCourierOrder = {
+  orderId: string;
+  name: string;
+  processedAt: Date;
+  price: number;
+  /** Position of the product in the demo catalog. Product 2 comes back far more often than the rest, on purpose. */
+  productIndex: number;
+  cod: boolean;
+  sequence: number;
+};
+
+type Status = 'CREATED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'DELIVERY_FAILED' | 'RETURN_IN_PROGRESS' | 'RETURNED';
+type Pathway = 'DELIVERED' | 'REFUSED' | 'CUSTOMER_RETURN';
+
+const HOUR = 3_600_000;
+/** Where parcels go. Upper Egypt takes longer, costs more and fails more often. */
+const CITIES = [
+  { city: 'Cairo', zone: 'Nasr City', share: 0.34, feeFactor: 1, extraRefusal: 0 },
+  { city: 'Giza', zone: 'Dokki', share: 0.2, feeFactor: 1, extraRefusal: 0 },
+  { city: 'Alexandria', zone: 'Smouha', share: 0.18, feeFactor: 1.15, extraRefusal: 0.02 },
+  { city: 'Mansoura', zone: 'Downtown', share: 0.12, feeFactor: 1.2, extraRefusal: 0.03 },
+  { city: 'Assiut', zone: 'Downtown', share: 0.16, feeFactor: 1.5, extraRefusal: 0.16 },
+] as const;
+
+/** Repeatable "random" number in [0, 1) for one order and purpose, so the same store always tells the same story. */
+function unit(sequence: number, salt: number): number {
+  let x = (Math.imul(sequence + 1, 2654435761) ^ Math.imul(salt + 7, 40503)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 2246822519) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 3266489917) >>> 0;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
+
+function pick<T extends { share: number }>(items: readonly T[], value: number): T {
+  let total = 0;
+  for (const item of items) {
+    total += item.share;
+    if (value < total) return item;
+  }
+  return items[items.length - 1]!;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** Share of parcels a customer refuses or cannot be reached for. Product 2 is the problem product of the story. */
+export function refusalRate(productIndex: number, extra: number, cod: boolean): number {
+  const base = productIndex === 1 ? 0.24 : 0.05;
+  return Math.min(0.6, base + extra + (cod ? 0.02 : 0));
+}
+
+type Step = { status: Status; afterHours: number };
+
+function timeline(pathway: Pathway, jitter: number): { forward: Step[]; back: Step[]; kind: 'RETURN_TO_SENDER' | 'CUSTOMER_RETURN' | null } {
+  const toDoor: Step[] = [
+    { status: 'CREATED', afterHours: 0 },
+    { status: 'IN_TRANSIT', afterHours: 26 },
+    { status: 'OUT_FOR_DELIVERY', afterHours: 50 + jitter },
+  ];
+  if (pathway === 'REFUSED') {
+    return {
+      forward: [...toDoor, { status: 'DELIVERY_FAILED', afterHours: 56 + jitter }],
+      back: [
+        { status: 'RETURN_IN_PROGRESS', afterHours: 80 + jitter },
+        { status: 'RETURNED', afterHours: 128 + jitter },
+      ],
+      kind: 'RETURN_TO_SENDER',
+    };
+  }
+  const delivered = [...toDoor, { status: 'DELIVERED' as const, afterHours: 54 + jitter }];
+  if (pathway === 'CUSTOMER_RETURN') {
+    return {
+      forward: delivered,
+      back: [
+        { status: 'CREATED', afterHours: 54 + jitter + 96 },
+        { status: 'IN_TRANSIT', afterHours: 54 + jitter + 120 },
+        { status: 'RETURNED', afterHours: 54 + jitter + 168 },
+      ],
+      kind: 'CUSTOMER_RETURN',
+    };
+  }
+  return { forward: delivered, back: [], kind: null };
+}
+
+/**
+ * Seeds a Bosta connection and one linked shipment for every simulated order, with the outcomes, fees, cash on delivery and
+ * return legs a store with a courier would have. Product 2 is refused far more than the others and Assiut costs more and fails
+ * more, so the delivery rules have something real to find. Nothing here is a fixture of a result: only parcels, events and fees.
+ */
+export async function seedDemoCourier(
+  client: PrismaClient,
+  store: { id: string; currencyCode: string },
+  orders: DemoCourierOrder[],
+  now: Date,
+  start: Date,
+  id: (key: string) => string,
+  flatFee: number,
+) {
+  const connection = await client.courierConnection.create({
+    data: {
+      id: id('courier'),
+      storeId: store.id,
+      provider: 'BOSTA',
+      status: 'ACTIVE',
+      credentialCiphertext: 'DEMO_NO_CREDENTIALS',
+      externalAccountId: 'demo-bosta-account',
+      lastSyncedAt: now,
+      lastSyncStatus: 'SUCCEEDED',
+      createdAt: start,
+    },
+  });
+  const shipments: Prisma.CourierShipmentCreateManyInput[] = [];
+  const events: Prisma.CourierShipmentEventCreateManyInput[] = [];
+  const links: Prisma.CourierShipmentOrderLinkCreateManyInput[] = [];
+  const inspections: Prisma.ReturnInspectionCreateManyInput[] = [];
+
+  for (const order of orders) {
+    const place = pick(CITIES, unit(order.sequence, 1));
+    const refused = unit(order.sequence, 2) < refusalRate(order.productIndex, place.extraRefusal, order.cod);
+    const customerReturn = !refused && unit(order.sequence, 3) < 0.03;
+    const pathway: Pathway = refused ? 'REFUSED' : customerReturn ? 'CUSTOMER_RETURN' : 'DELIVERED';
+    const jitter = Math.round(unit(order.sequence, 4) * 40) + (place.feeFactor > 1.4 ? 24 : 0);
+    const plan = timeline(pathway, jitter);
+    const fee = round(flatFee * place.feeFactor);
+    const codFee = order.cod ? round(Math.max(0.5, order.price * 0.01)) : 0;
+    const at = (step: Step) => new Date(order.processedAt.getTime() + step.afterHours * HOUR);
+    const seen = (steps: Step[]) => steps.filter((step) => at(step) <= now);
+
+    const addLeg = (leg: 'forward' | 'back', kind: 'FORWARD' | 'RETURN_TO_SENDER' | 'CUSTOMER_RETURN', steps: Step[]) => {
+      const happened = seen(steps);
+      if (happened.length === 0) return null;
+      const last = happened.at(-1)!;
+      const shipmentId = id(`shipment:${order.orderId}:${leg}`);
+      shipments.push({
+        id: shipmentId,
+        storeId: store.id,
+        courierConnectionId: connection.id,
+        provider: 'BOSTA',
+        providerShipmentId: `demo-bosta-${order.sequence}-${leg}`,
+        trackingNumber: `${8_000_000 + order.sequence * 3 + (leg === 'forward' ? 0 : 1)}`,
+        merchantReference: order.name,
+        kind,
+        rawType: kind === 'FORWARD' ? 'SEND' : kind === 'RETURN_TO_SENDER' ? 'RTO' : 'CRP',
+        status: last.status,
+        rawState: last.status,
+        statusOccurredAt: at(last),
+        codAmount: kind === 'FORWARD' && order.cod ? order.price : null,
+        currencyCode: store.currencyCode,
+        shippingFeeAmount: fee,
+        codFeeAmount: kind === 'FORWARD' ? codFee : 0,
+        destinationCity: place.city,
+        destinationZone: place.zone,
+        providerCreatedAt: order.processedAt,
+        providerUpdatedAt: at(last),
+        linkedOrderId: order.orderId,
+        lastSeenAt: now,
+      });
+      for (const step of happened)
+        events.push({
+          storeId: store.id,
+          shipmentId,
+          occurredAt: at(step),
+          rawType: kind,
+          rawState: step.status,
+          status: step.status,
+          source: 'WEBHOOK',
+          evidence: {},
+        });
+      if (leg === 'forward')
+        links.push({
+          storeId: store.id,
+          shipmentId,
+          orderId: order.orderId,
+          action: 'LINKED',
+          method: 'AUTO_EXACT',
+          evidence: { reference: order.name },
+          createdAt: order.processedAt,
+        });
+      return last.status;
+    };
+
+    const forwardStatus = addLeg('forward', 'FORWARD', plan.forward);
+    if (plan.kind && forwardStatus && (forwardStatus === 'DELIVERED' || forwardStatus === 'DELIVERY_FAILED')) {
+      const backStatus = addLeg('back', plan.kind, plan.back);
+      // Goods that came back are inspected a few days later; most are fit to resell.
+      if (backStatus === 'RETURNED' && unit(order.sequence, 5) < 0.8)
+        inspections.push({ storeId: store.id, orderId: order.orderId, condition: unit(order.sequence, 6) < 0.85 ? 'RECOVERABLE' : 'LOST' });
+    }
+  }
+
+  async function batches<T>(rows: T[], write: (data: T[]) => Promise<unknown>) {
+    for (let i = 0; i < rows.length; i += 50) {
+      await write(rows.slice(i, i + 50));
+      await setImmediate();
+    }
+  }
+  await batches(shipments, (data) => client.courierShipment.createMany({ data }));
+  await batches(events, (data) => client.courierShipmentEvent.createMany({ data }));
+  await batches(links, (data) => client.courierShipmentOrderLink.createMany({ data }));
+  await batches(inspections, (data) => client.returnInspection.createMany({ data }));
+}

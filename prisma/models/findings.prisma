@@ -58,6 +58,7 @@ model Finding {
 
   store  Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
   events FindingStatusEvent[]
+  outcomes FindingOutcome[]
 
   @@unique([storeId, key])
   @@index([storeId, status, area])
@@ -109,4 +110,43 @@ model FindingStatusEvent {
   finding Finding @relation(fields: [findingId], references: [id], onDelete: Cascade)
 
   @@index([storeId, findingId, createdAt])
+}
+
+enum FindingOutcomeVerdict {
+  PENDING
+  WORKED
+  DID_NOT_WORK
+  INCONCLUSIVE
+}
+
+/// Did the advice work (AHM-254)? One row per decision a person marked Done: a CUT, SCALE or RESTOCK. The baseline is
+/// read when it is marked Done; the result is read once the review date has passed. Numbers only, no personal data.
+model FindingOutcome {
+  id         String                @id @default(uuid()) @db.Uuid
+  storeId    String                @db.Uuid
+  findingId  String                @db.Uuid
+  action     String                @db.VarChar(20)
+  targetType String                @db.VarChar(40)
+  targetId   String?               @db.VarChar(200)
+  targetName String?               @db.VarChar(200)
+  /// Store-local dates. The baseline window ends the day before Done; the result window starts the day after.
+  doneOn     DateTime              @db.Date
+  windowDays Int
+  /// The first store-local day on which the whole result window is complete.
+  reviewOn   DateTime              @db.Date
+  doneAt     DateTime
+  baseline   Json
+  result     Json?
+  verdict    FindingOutcomeVerdict @default(PENDING)
+  summary    String?               @db.VarChar(500)
+  note       String?               @db.VarChar(300)
+  measuredAt DateTime?
+  createdAt  DateTime              @default(now())
+
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  finding Finding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, findingId, doneAt])
+  @@index([verdict, reviewOn])
+  @@index([storeId, targetType, targetId, doneAt])
 }

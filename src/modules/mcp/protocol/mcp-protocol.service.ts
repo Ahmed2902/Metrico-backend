@@ -148,6 +148,8 @@ export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'metrico_get_ads',
   'metrico_get_top_creatives',
   'metrico_get_creative_analysis',
+  // Ranked by money, and every line says what it is worth.
+  'metrico_get_top_recommendations',
 ]);
 
 const PUBLISHED_TOOLS = MCP_TOOLS.map((tool) => ({

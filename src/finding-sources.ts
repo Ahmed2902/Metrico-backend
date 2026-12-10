@@ -1,0 +1,31 @@
+import { adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
+import { adsTrendFindingSource } from './modules/analytics/index.js';
+import { discountFindingSource, moneyFindingSource } from './modules/business-performance/index.js';
+import { customerFindingSource } from './modules/customers/index.js';
+import { deliveryHealthFindingSource, deliveryHealthService } from './modules/delivery-health/index.js';
+import { findingsService } from './modules/intelligence/index.js';
+import { courierProductFindingSource } from './modules/shipments/index.js';
+import { inventoryFindingSource } from './modules/inventory/index.js';
+import { storefrontFindingSource } from './modules/storefront/index.js';
+
+/**
+ * Where the finding sources that sit above the intelligence layer plug in. The worker generates findings daily and the demo
+ * dataset generates them once when it is seeded, so both processes import this file.
+ */
+// Money findings read the Money in & out statement, which lives above the intelligence layer, so they plug in here.
+findingsService.registerSource(moneyFindingSource);
+// Discount codes that cost more than the sale earns, from orders that used one code (AHM-255).
+findingsService.registerSource(discountFindingSource);
+// Four-week ad channel trends from the daily series the Ads graphs read (AHM-247).
+findingsService.registerSource(adsTrendFindingSource);
+// Cut / scale / stop decisions per campaign from break-even and what the pixel credits (AHM-251).
+// Delivery health imports from ads, so the ad advice gate gets its reader here rather than importing it (AHM-255).
+adviceTrustService.useDeliveryHealth(deliveryHealthService);
+findingsService.registerSource(adsDecisionFindingSource);
+findingsService.registerSource(customerFindingSource);
+findingsService.registerSource(deliveryHealthFindingSource);
+findingsService.registerSource(storefrontFindingSource);
+// Stock-risk and slow-moving findings from the forecast and valuation (AHM-201); also stores each day's forecast for the trend (AHM-199).
+findingsService.registerSource(inventoryFindingSource);
+// Products the courier brings back far more often than the store average (AHM-266).
+findingsService.registerSource(courierProductFindingSource);

@@ -16,3 +16,5 @@ export type { ValuationQuery } from './valuation.service.js';
 export * from './valuation.model.js';
 export { inventoryFindingSource, createInventoryFindingSource, INVENTORY_SPEND_DAYS, INVENTORY_SPEND_PRODUCTS } from './inventory-findings.source.js';
 export { inventoryFindingDrafts, INVENTORY_RULE_VERSION } from './inventory-findings.js';
+export { inventoryOutcomeMeasurer, createInventoryOutcomeMeasurer, PrismaStockOutcomeReader } from './inventory-outcome.measurer.js';
+export type { StockOutcomeReader } from './inventory-outcome.measurer.js';

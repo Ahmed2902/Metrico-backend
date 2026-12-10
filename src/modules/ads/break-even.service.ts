@@ -1,0 +1,209 @@
+import { isDemoData } from '../../lib/data-mode.js';
+import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import {
+  moneyQuerySchema,
+  moneyService,
+  productContribution,
+  rollUpBreakEven,
+  variableCostRatio,
+  type BreakEven,
+  type MoneyService,
+  type ProductContribution,
+  type ProductEconomics,
+} from '../business-performance/index.js';
+import { adChannelOfAcquisition, type AdsProvider } from './ads-labels.js';
+import { AdsRepository } from './ads.repository.js';
+import { BreakEvenRepository, type AttributedResultRow, type BreakEvenEntityKind, type EntityAdLinkRow } from './break-even.repository.js';
+
+/** The costs behind a product margin are read over this window: long enough to be steady, short enough to follow price and cost changes. */
+export const BREAK_EVEN_ECONOMICS_DAYS = 90;
+const CACHE_MS = 60_000;
+const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
+
+export interface BreakEvenEntityInput {
+  id: string;
+  providerEntityId: string;
+  provider: AdsProvider;
+  currency: string | null;
+  /** The entity's spend in the window, in its account currency. */
+  spend: number | null;
+  providerRoas: number | null;
+}
+
+/** What Metrico's own pixel credits to this entity, next to what the platform reports. A different basis, said so. */
+export interface AttributedTrust {
+  /** UNKNOWN when the pixel credited no order to any paid ad in the window, so an entity's zero cannot be told from "no evidence". */
+  state: 'KNOWN' | 'PARTIAL' | 'UNKNOWN';
+  orders: number | null;
+  /** Product net revenue of the credited orders ÷ spend. The basis break-even is on. */
+  roas: number | null;
+  /** Order totals ÷ spend. The basis ad platforms report on (includes tax and shipping). */
+  orderValueRoas: number | null;
+  providerRoas: number | null;
+  /** Credited orders the courier brought back (refused, or returned after delivery). They are not counted in `orders` or `roas` (AHM-266). */
+  returnedOrders?: number;
+  /** Share of `orders` whose parcel is still moving, so their outcome is not final yet. Null without orders. */
+  stillMovingShare?: number | null;
+  /** Provider ROAS ÷ Metrico order-value ROAS − 1. Positive means the platform reports more than Metrico can credit. */
+  roasGap: number | null;
+  note: string;
+}
+
+export interface EntityBreakEven {
+  breakEven: BreakEven;
+  attributed: AttributedTrust;
+  /** Metrico ROAS ÷ break-even ROAS − 1. Negative means the entity loses money before fixed costs. Null when either is unknown. */
+  roasVsBreakEven: number | null;
+}
+
+interface StoreInputs {
+  currency: string;
+  variable: ReturnType<typeof variableCostRatio>;
+  products: Map<string, ProductContribution>;
+}
+
+/**
+ * Break-even for ad entities (AHM-249): the margin of the products an ad sells, worked from the merchant's real costs,
+ * and what Metrico can credit to the ad itself. Advice only; nothing here acts on an ad platform.
+ */
+export class BreakEvenService {
+  private readonly cache = new Map<string, { at: number; value: Promise<StoreInputs> }>();
+
+  constructor(
+    private readonly repository: BreakEvenRepository = new BreakEvenRepository(),
+    private readonly stores: Pick<AdsRepository, 'storeSettings'> = new AdsRepository(),
+    private readonly money: Pick<MoneyService, 'read'> = moneyService,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /** Store-wide inputs, shared by every entity of a request and kept for a minute. */
+  private storeInputs(storeId: string): Promise<StoreInputs> {
+    // A demo store reads its own throwaway database, and the same store id can be shown with different data (the courier and
+    // no-courier scenarios), so its inputs are never kept.
+    if (isDemoData()) return this.loadStoreInputs(storeId);
+    const cached = this.cache.get(storeId);
+    const at = this.now().getTime();
+    if (cached && at - cached.at < CACHE_MS) return cached.value;
+    const value = this.loadStoreInputs(storeId);
+    this.cache.set(storeId, { at, value });
+    value.catch(() => this.cache.delete(storeId));
+    return value;
+  }
+
+  private async loadStoreInputs(storeId: string): Promise<StoreInputs> {
+    const store = await this.stores.storeSettings(storeId);
+    if (!store) throw new Error('Store not found');
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const window = dateWindow(addDateDays(today, -(BREAK_EVEN_ECONOMICS_DAYS - 1)), today, store.ianaTimezone);
+    const [statement, economics, returnLoss] = await Promise.all([
+      this.money.read(storeId, moneyQuerySchema.parse({ days: BREAK_EVEN_ECONOMICS_DAYS, groupBy: 'month', compare: 'false' })),
+      this.repository.productEconomics(storeId, window.instantFrom, window.instantTo),
+      this.repository.productReturnLoss(storeId, window.instantFrom, window.instantTo),
+    ]);
+    // Return loss is carried by the products that came back, not spread evenly (AHM-266). The statement's total return loss is
+    // shared over the products in proportion to the return loss recorded on their own orders, so the sum still equals the
+    // statement. With no return loss recorded on any product's orders there is nothing to share by, and it is spread evenly.
+    const recorded = [...returnLoss.values()].reduce((sum, amount) => sum + amount, 0);
+    const perProduct = recorded > 0;
+    const variable = variableCostRatio(statement.total, { returnLossPerProduct: perProduct });
+    const statementLoss = statement.total.costs.returnLoss.knownAmount;
+    const withLoss = (row: ProductEconomics): ProductEconomics => ({ ...row, returnLoss: perProduct ? statementLoss * ((returnLoss.get(row.productId) ?? 0) / recorded) : 0 });
+    return { currency: store.currencyCode, variable, products: new Map(economics.map((row: ProductEconomics) => [row.productId, productContribution(withLoss(row), variable)])) };
+  }
+
+  /** What each product leaves per 1 of its revenue before ads, with the return loss it carries (AHM-266). For tests and for surfaces that rank products. */
+  async productContributions(storeId: string): Promise<Map<string, ProductContribution>> {
+    return (await this.storeInputs(storeId)).products;
+  }
+
+  /**
+   * One result per entity id. `window` is the ads window the spend and credited orders are read for (store dates), so the
+   * numbers match the entity list shown beside them.
+   */
+  async forEntities(storeId: string, kind: BreakEvenEntityKind, entities: BreakEvenEntityInput[], window: { from: string; to: string }): Promise<Map<string, EntityBreakEven>> {
+    const out = new Map<string, EntityBreakEven>();
+    if (entities.length === 0) return out;
+    const store = await this.stores.storeSettings(storeId);
+    if (!store) return out;
+    const range = dateWindow(window.from, window.to, store.ianaTimezone);
+    const [inputs, links, attributed] = await Promise.all([
+      this.storeInputs(storeId),
+      this.repository.entityAdLinks(storeId, kind, entities.map((e) => e.id), range.instantFrom, range.instantTo),
+      this.repository.attributedResults(storeId, range.instantFrom, range.instantTo, store.currencyCode),
+    ]);
+    const linksByEntity = new Map<string, EntityAdLinkRow[]>();
+    for (const link of links) linksByEntity.set(link.entityId, [...(linksByEntity.get(link.entityId) ?? []), link]);
+    const creditedAnywhere = attributed.reduce((sum, row) => sum + row.creditedOrders, 0);
+
+    for (const entity of entities) {
+      const rows = linksByEntity.get(entity.id) ?? [];
+      const breakEven = this.breakEvenFor(entity, rows, inputs);
+      const attributedTrust = this.attributedFor(kind, entity, attributed, creditedAnywhere, inputs.currency);
+      const vs = attributedTrust.roas !== null && breakEven.roas !== null ? round(attributedTrust.roas / breakEven.roas - 1) : null;
+      out.set(entity.id, { breakEven, attributed: attributedTrust, roasVsBreakEven: vs });
+    }
+    return out;
+  }
+
+  private breakEvenFor(entity: BreakEvenEntityInput, rows: EntityAdLinkRow[], inputs: StoreInputs): BreakEven {
+    const mappedProductIds = new Set(rows.flatMap((row) => (row.productId ? [row.productId] : [])));
+    const products = [...mappedProductIds].flatMap((id) => {
+      const contribution = inputs.products.get(id);
+      return contribution ? [contribution] : [];
+    });
+    const adIds = new Set(rows.map((row) => row.adId));
+    const adSpend = new Map<string, { spend: number; mapped: boolean; hasRows: boolean }>();
+    for (const row of rows) {
+      const current = adSpend.get(row.adId) ?? { spend: row.spend, mapped: false, hasRows: row.hasSpendRows };
+      adSpend.set(row.adId, { ...current, mapped: current.mapped || row.productId !== null });
+    }
+    const anySpendRows = [...adSpend.values()].some((ad) => ad.hasRows);
+    const adSum = [...adSpend.values()].reduce((sum, ad) => sum + ad.spend, 0);
+    const total = entity.spend !== null && entity.spend > 0 ? Math.max(entity.spend, adSum) : adSum;
+    const coveredSpend = [...adSpend.values()].filter((ad) => ad.mapped).reduce((sum, ad) => sum + ad.spend, 0);
+    const spend = adIds.size > 0 && anySpendRows && total > 0 ? { covered: coveredSpend, total } : null;
+
+    const result = rollUpBreakEven({ products, mappedProductCount: mappedProductIds.size, spend, variable: inputs.variable });
+    // The CPA is in the store currency. An ad account in another currency gets the ratio but no CPA.
+    if (entity.currency !== null && entity.currency !== inputs.currency && result.cpa !== null) {
+      return { ...result, cpa: null, missing: [...result.missing, { code: 'AD_SPEND_BY_AD_UNAVAILABLE', message: `Break-even cost per order is worked in ${inputs.currency}; this ad account uses ${entity.currency}.` }] };
+    }
+    return result;
+  }
+
+  private attributedFor(kind: BreakEvenEntityKind, entity: BreakEvenEntityInput, rows: AttributedResultRow[], creditedAnywhere: number, storeCurrency: string): AttributedTrust {
+    const empty = (note: string): AttributedTrust => ({ state: 'UNKNOWN', orders: null, roas: null, orderValueRoas: null, providerRoas: entity.providerRoas, roasGap: null, note });
+    if (entity.currency !== null && entity.currency !== storeCurrency) return empty(`Metrico credits orders in ${storeCurrency}; this ad account uses ${entity.currency}, so the two are not compared.`);
+    if (creditedAnywhere === 0) return empty('The Metrico pixel credited no order to any paid ad in this window, so there is no first-party result to compare.');
+    if (entity.spend === null || entity.spend <= 0) return empty('This entity has no spend in the window.');
+
+    const matches = rows.filter((row) => {
+      if (adChannelOfAcquisition(row.provider) !== entity.provider) return false;
+      const external = kind === 'CAMPAIGN' ? row.campaignExternalId : kind === 'GROUP' ? row.adGroupExternalId : row.adExternalId;
+      return external === entity.providerEntityId;
+    });
+    const orders = matches.reduce((sum, row) => sum + row.orders, 0);
+    const returnedOrders = matches.reduce((sum, row) => sum + row.returnedOrders, 0);
+    const movingOrders = matches.reduce((sum, row) => sum + row.movingOrders, 0);
+    const orderValue = matches.reduce((sum, row) => sum + row.orderValue, 0);
+    const withRevenue = matches.reduce((sum, row) => sum + row.ordersWithNetRevenue, 0);
+    const netRevenue = matches.reduce((sum, row) => sum + (row.netRevenue ?? 0), 0);
+    const orderValueRoas = round(orderValue / entity.spend);
+    const roas = orders === 0 ? 0 : withRevenue === 0 ? null : round(netRevenue / entity.spend);
+    const state: AttributedTrust['state'] = orders > 0 && withRevenue < orders ? 'PARTIAL' : 'KNOWN';
+    const gap = entity.providerRoas !== null && orderValueRoas > 0 ? round(entity.providerRoas / orderValueRoas - 1) : null;
+    return {
+      state,
+      orders,
+      roas,
+      orderValueRoas,
+      providerRoas: entity.providerRoas,
+      returnedOrders,
+      stillMovingShare: orders > 0 ? round(movingOrders / orders) : null,
+      roasGap: gap,
+      note: 'Metrico counts Shopify orders its own pixel credited to this ad, leaving out parcels the courier brought back. The platform counts what it reports. The two use different attribution, so a gap is expected; a large one lowers confidence.',
+    };
+  }
+}
+
+export const breakEvenService = new BreakEvenService();

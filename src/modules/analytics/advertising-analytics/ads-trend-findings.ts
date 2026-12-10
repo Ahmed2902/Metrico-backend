@@ -5,7 +5,7 @@
  * channel got worse every week, so a single bad week or a lucky good one cannot raise them. The numbers are what the
  * ad platform reports (not Shopify truth), and a week with a missing figure is Unknown and breaks the run.
  */
-import type { RecommendationDraft } from '../../intelligence/index.js';
+import { unknownMoney, type RecommendationDraft } from '../../intelligence/index.js';
 
 export const ADS_TREND_RULE_VERSION = '1';
 export const ADS_TREND_WEEKS = 4;
@@ -79,7 +79,8 @@ export function adsTrendDrafts(input: { channels: AdsTrendChannel[] }): Recommen
           severity: drop >= 0.4 ? 'HIGH' : 'MEDIUM',
           title: `${label} return on ad spend has fallen every week`,
           summary: `${label} ROAS went from ${round(roas[0]!, 2)} to ${round(roas[roas.length - 1]!, 2)} over ${weeks.length} weeks (down ${Math.round(drop * 100)}%), lower every week, as reported by the platform.`,
-          suggestedAction: 'Look at which campaigns and creatives lost efficiency, and whether spend grew faster than sales.',
+          suggestedAction: `Hold ${label} budgets where they are and cut the campaigns on the Ads page that return less than break-even: platform-reported ROAS fell from ${round(roas[0]!, 2)} to ${round(roas[roas.length - 1]!, 2)}, about ${Math.round(weeks[weeks.length - 1]!.spend * (roas[0]! - roas[roas.length - 1]!))} ${channel.currency} a week less reported revenue on last week's spend.`,
+          decision: { action: 'HOLD', target: { type: 'AD_ACCOUNT', id: null, name: label }, moneyAtStake: unknownMoney('The platform reports revenue, not profit, and Metrico does not credit it. Profit at stake is worked out per campaign on the Ads page.'), because: [{ domain: 'ADS', summary: `${label} ROAS fell every week for ${weeks.length} weeks.`, evidenceKeys: ['firstWeek.roas', 'latestWeek.roas', 'movement.totalDropShare'] }], reviewAfterDays: 7 },
           impactScore: clamp01(drop / 0.5),
           confidenceScore: 0.75,
           urgencyScore: drop >= 0.4 ? 0.7 : 0.5,
@@ -106,7 +107,8 @@ export function adsTrendDrafts(input: { channels: AdsTrendChannel[] }): Recommen
           severity: rise >= 0.5 ? 'HIGH' : 'MEDIUM',
           title: `${label} cost per purchase has risen every week`,
           summary: `Each ${label} purchase cost ${round(cpa[0]!, 2)} four weeks ago and ${round(cpa[cpa.length - 1]!, 2)} last week (up ${Math.round(rise * 100)}%), higher every week, as reported by the platform.`,
-          suggestedAction: 'Check audience saturation, creative age and recent bid or budget changes.',
+          suggestedAction: `Hold ${label} budgets where they are and replace the creatives that have run longest: cost per purchase rose from ${round(cpa[0]!, 2)} to ${round(cpa[cpa.length - 1]!, 2)} ${channel.currency}, about ${Math.round((cpa[cpa.length - 1]! - cpa[0]!) * (weeks[weeks.length - 1]!.purchases ?? 0))} ${channel.currency} a week more for last week's purchases.`,
+          decision: { action: 'HOLD', target: { type: 'AD_ACCOUNT', id: null, name: label }, moneyAtStake: unknownMoney('The extra cost per purchase is platform-reported and says nothing about margin. Profit at stake is worked out per campaign on the Ads page.'), because: [{ domain: 'ADS', summary: `${label} cost per purchase rose every week for ${weeks.length} weeks.`, evidenceKeys: ['firstWeek.cpa', 'latestWeek.cpa', 'movement.totalRiseShare'] }], reviewAfterDays: 7 },
           impactScore: clamp01(rise / 0.75),
           confidenceScore: 0.75,
           urgencyScore: rise >= 0.5 ? 0.7 : 0.5,

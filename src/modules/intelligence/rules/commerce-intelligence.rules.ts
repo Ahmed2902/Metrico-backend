@@ -1,3 +1,5 @@
+import { moneyRange, unknownMoney } from '../findings/decision.js';
+import type { DecisionDraft } from '../findings/decision.types.js';
 import type {
   CommerceHealthEvidence,
   ProductEvidence,
@@ -20,6 +22,20 @@ function relativeChange(current: number | null, comparison: number | null): numb
   return (current - comparison) / Math.abs(comparison);
 }
 
+const DAY_MS = 86_400_000;
+type CommerceWindow = { currentStart: Date; currentEnd: Date; comparisonStart: Date; comparisonEnd: Date };
+const windowDays = (window: CommerceWindow) => Math.max(1, Math.round((window.currentEnd.getTime() - window.currentStart.getTime()) / DAY_MS));
+const perWeek = (amount: number, days: number) => Math.round((amount * 7) / days);
+const pct = (value: number) => `${Math.round(value * 1000) / 10}%`;
+const amountText = (value: number, currency: string | null) => `${Math.round(value).toLocaleString('en-US')}${currency ? ` ${currency}` : ''}`;
+
+/** A weekly amount worked out from the period's own order totals: one known figure. Unknown when the store currency is not known. */
+function weeklyMoney(amountForPeriod: number, days: number, currency: string | null, basis: string): NonNullable<DecisionDraft['moneyAtStake']> {
+  if (currency === null) return unknownMoney('The store currency is not known here, so the amount cannot be shown.');
+  const weekly = perWeek(amountForPeriod, days);
+  return moneyRange({ low: weekly, expected: weekly, high: weekly, currency, horizonDays: 7, basis });
+}
+
 function pointChange(current: number | null, comparison: number | null): number | null {
   if (current === null || comparison === null) return null;
   return current - comparison;
@@ -30,6 +46,7 @@ function storeRecommendation(input: {
   title: string;
   summary: string;
   suggestedAction: string;
+  decision?: DecisionDraft;
   severity: 'MEDIUM' | 'HIGH';
   confidenceScore: number;
   impactScore: number;
@@ -48,6 +65,7 @@ function storeRecommendation(input: {
     title: input.title,
     summary: input.summary,
     suggestedAction: input.suggestedAction,
+    ...(input.decision ? { decision: input.decision } : {}),
     impactScore: clamp01(input.impactScore),
     confidenceScore: clamp01(input.confidenceScore),
     urgencyScore: clamp01(input.urgencyScore),
@@ -64,7 +82,8 @@ function storeRecommendation(input: {
 
 export function refundRateDeteriorationRule(
   evidence: CommerceHealthEvidence,
-  window: { currentStart: Date; currentEnd: Date; comparisonStart: Date; comparisonEnd: Date },
+  window: CommerceWindow,
+  currency: string | null = null,
 ): RecommendationDraft | null {
   const current = evidence.current.refundRate;
   const comparison = evidence.comparison.refundRate;
@@ -87,7 +106,13 @@ export function refundRateDeteriorationRule(
     ruleId: 'refund_rate_deterioration',
     title: 'Refund pressure increased materially',
     summary: 'Refunded value represents a larger share of observed Shopify order value than in the comparison period.',
-    suggestedAction: 'Inspect products and orders driving the increase before treating gross demand as healthy growth.',
+    suggestedAction: `List the products with the most refunds this period and pause ads or promotions on them until the cause is fixed: refunds are ${pct(current)} of order value against ${pct(comparison)} before, about ${amountText(perWeek(points * evidence.current.orderValue, windowDays(window)), currency)} a week above your usual level.`,
+    decision: {
+      action: 'HOLD',
+      moneyAtStake: weeklyMoney(points * evidence.current.orderValue, windowDays(window), currency, `${pct(points)} points more refunds than the comparison period × ${amountText(evidence.current.orderValue, currency)} of order value over ${windowDays(window)} days, as a week.`),
+      because: [{ domain: 'MARGIN', summary: `Refunded value is ${pct(current)} of order value, up from ${pct(comparison)}.`, evidenceKeys: ['refundRatePointChange', 'current.refundRate', 'comparison.refundRate'] }],
+      reviewAfterDays: 14,
+    },
     severity: points >= 0.08 ? 'HIGH' : 'MEDIUM',
     confidenceScore: Math.min(0.92, 0.7 + Math.min(evidence.current.orders, evidence.comparison.orders) / 1_000),
     impactScore: Math.max(current, points * 2),
@@ -105,7 +130,8 @@ export function refundRateDeteriorationRule(
 
 export function discountDependencyDeteriorationRule(
   evidence: CommerceHealthEvidence,
-  window: { currentStart: Date; currentEnd: Date; comparisonStart: Date; comparisonEnd: Date },
+  window: CommerceWindow,
+  currency: string | null = null,
 ): RecommendationDraft | null {
   const current = evidence.current.discountRate;
   const comparison = evidence.comparison.discountRate;
@@ -126,7 +152,13 @@ export function discountDependencyDeteriorationRule(
     ruleId: 'discount_dependency_deterioration',
     title: 'Sales are relying more heavily on discounts',
     summary: 'Discount value increased as a share of observed Shopify order value versus the comparison period.',
-    suggestedAction: 'Review promotion mix and contribution before extending or deepening discounts.',
+    suggestedAction: `Stop extending or deepening discounts and bring them back toward ${pct(comparison)} of order value: they are ${pct(current)} now, about ${amountText(perWeek(points * evidence.current.orderValue, windowDays(window)), currency)} a week more given away than before.`,
+    decision: {
+      action: 'HOLD',
+      moneyAtStake: weeklyMoney(points * evidence.current.orderValue, windowDays(window), currency, `${pct(points)} points more discount than the comparison period × ${amountText(evidence.current.orderValue, currency)} of order value over ${windowDays(window)} days, as a week.`),
+      because: [{ domain: 'MARGIN', summary: `Discounts are ${pct(current)} of order value, up from ${pct(comparison)}.`, evidenceKeys: ['discountRatePointChange', 'current.discountRate', 'comparison.discountRate'] }],
+      reviewAfterDays: 14,
+    },
     severity: points >= 0.1 ? 'HIGH' : 'MEDIUM',
     confidenceScore: Math.min(0.9, 0.68 + Math.min(evidence.current.orders, evidence.comparison.orders) / 1_000),
     impactScore: Math.max(current, points * 2),
@@ -172,7 +204,13 @@ export function returningCustomerDeteriorationRule(
     ruleId: 'returning_customer_deterioration',
     title: 'Returning-customer order share weakened',
     summary: 'Returning orders make up a materially smaller share of classified Shopify orders than in the comparison period.',
-    suggestedAction: 'Review retention offers, replenishment cadence and returning-customer product demand before increasing acquisition pressure.',
+    suggestedAction: `Send a win-back or replenishment offer to customers who last bought more than 30 days ago, and hold acquisition spend increases until it recovers: returning customers are ${pct(current)} of orders, down from ${pct(comparison)}.`,
+    decision: {
+      action: 'HOLD',
+      moneyAtStake: unknownMoney('This is an order classification, not a cohort. What a returning customer is worth (their lifetime value) is not worked out here, so the amount at stake is unknown.'),
+      because: [{ domain: 'CUSTOMERS', summary: `Returning customers are ${pct(current)} of classified orders, down from ${pct(comparison)}.`, evidenceKeys: ['returningSharePointChange', 'current.returningOrderShare', 'comparison.returningOrderShare'] }],
+      reviewAfterDays: 14,
+    },
     severity: points <= -0.2 ? 'HIGH' : 'MEDIUM',
     confidenceScore: Math.min(0.9, 0.72 + Math.min(currentKnown, comparisonKnown) / 1_000),
     impactScore: 0.45 + Math.min(0.35, Math.abs(points)),
@@ -225,7 +263,7 @@ export function inventoryRunwayRiskRule(
     externalEntityId: evidence.externalEntityId,
     title: 'Observed stock runway is getting short',
     summary: 'Trusted Shopify inventory and recent observed unit velocity place current stock at or below the merchant-configured reorder point even without mapped paid-spend pressure.',
-    suggestedAction: 'Confirm replenishment or protect availability before demand exhausts current stock.',
+    suggestedAction: `Order at least ${Math.max(1, shortfall)} more units today: ${evidence.stockAvailable} in stock is at or below the reorder point of ${reorderPoint} (${evidence.recentUnitsPerDay.toFixed(1)} units a day × ${planning.restockLeadTimeDays}-day lead time${planning.lowStockThreshold > 0 ? ` + ${planning.lowStockThreshold} low-stock threshold` : ''}).`,
     impactScore: clamp01(Math.max(0.25, evidence.revenueShare)),
     confidenceScore: 0.82,
     urgencyScore: urgency,
@@ -268,7 +306,14 @@ export function mappingCoverageDegradedRule(input: {
     externalEntityId: null,
     title: 'A material share of Meta spend is not mapped to products',
     summary: 'Metrico cannot make complete product-level paid-demand comparisons while mapping coverage is low.',
-    suggestedAction: 'Review high-spend unmapped ads and confirm their product or collection targets.',
+    suggestedAction: `Confirm the product for your highest-spend unmapped ads: only ${Math.round(input.mappingCoverage * 100)}% of ${Math.round(input.totalMetaSpend).toLocaleString('en-US')} of Meta spend is mapped to a product, so product-level decisions cannot be made for the rest.`,
+    decision: {
+      action: 'FILL_COSTS',
+      moneyAtStake: unknownMoney(`${Math.round((1 - input.mappingCoverage) * 100)}% of Meta spend cannot be judged against product margin until its ads are linked to products.`),
+      because: [{ domain: 'ADS', summary: `Only ${Math.round(input.mappingCoverage * 100)}% of Meta spend is mapped to products.`, evidenceKeys: ['mappingCoverage', 'unmappedCoverage', 'totalMetaSpend'] }],
+      blockedBy: [{ code: 'AD_MAPPING_LOW', message: 'Most Meta spend is not linked to a product.' }],
+      reviewAfterDays: 7,
+    },
     impactScore: clamp01(1 - input.mappingCoverage),
     confidenceScore: 0.95,
     urgencyScore: severe ? 0.8 : 0.6,

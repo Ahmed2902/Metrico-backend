@@ -6,6 +6,7 @@ import { loadEntityNames } from '../recommendations/recommendation-lifecycle.ser
 import { recommendationLifecycleRepository } from '../recommendations/recommendation-lifecycle.repository.js';
 import { recommendationHasRequiredEvidence } from '../recommendations/recommendation-public-contract.js';
 import { findingRegistry } from './default-registry.js';
+import { resolveDecisionPrecedence } from './decision.js';
 import type { FindingRegistry } from './finding-registry.js';
 import type { Finding, FindingArea } from './finding.types.js';
 import { FindingsRepository } from './findings.repository.js';
@@ -68,7 +69,8 @@ export class FindingsService {
       if (!finding) unregistered.add(draft.ruleId);
       else if (!findings.has(finding.id)) findings.set(finding.id, finding);
     }
-    return { findings: [...findings.values()], unregisteredRules: [...unregistered].sort() };
+    // One decision per entity: the higher-precedence decision keeps it, the others stay as plain findings (AHM-250).
+    return { findings: resolveDecisionPrecedence([...findings.values()]), unregisteredRules: [...unregistered].sort() };
   }
 
   async generate(storeId: string, now = this.now()) {
@@ -76,6 +78,16 @@ export class FindingsService {
     if (unregisteredRules.length > 0) logger.warn({ storeId, unregisteredRules }, 'Advisor rules produced results with no Finding registration');
     const counts = await this.repository.sync(storeId, findings, now);
     return { ...counts, total: findings.length, unregisteredRules };
+  }
+
+  /**
+   * One run for a store that has no worker (the demo): generate, then record the run so the feed does not ask for another.
+   * Never schedules anything.
+   */
+  async generateOnce(storeId: string, now = this.now()) {
+    const result = await this.generate(storeId, now);
+    await this.repository.markGenerated(storeId, now, result.total);
+    return result;
   }
 
   courierMode(storeId: string) {

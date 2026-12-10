@@ -8,7 +8,7 @@
  * Margin means net profit margin: net profit divided by (net revenue + shipping charged). That is the statement's own
  * revenue base, so the percentage can be checked against the Money screen by hand.
  */
-import type { RecommendationDraft, RecommendationLimitation } from '../intelligence/index.js';
+import { moneyRange, unknownMoney, type DecisionDraft, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
 import type { Line, Statement } from './money-statement.js';
 
 export const MONEY_RULE_VERSION = '1';
@@ -46,6 +46,34 @@ const revenueBase = (s: Statement) => {
   return net === null || shipping === null ? null : net + shipping;
 };
 const ratioKnown = (line: Line) => (line.coverage && line.coverage.total > 0 ? line.coverage.known / line.coverage.total : null);
+
+const DAY_MS = 86_400_000;
+/** Days in an inclusive date range. */
+const spanDays = (range: { from: string; to: string }) => Math.max(1, Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / DAY_MS) + 1);
+/** A period total as a weekly figure at the same pace. */
+const perWeek = (amount: number, days: number) => Math.round((amount * 7) / days);
+const money = (value: number, currency: string) => `${Math.round(value).toLocaleString('en-US')} ${currency}`;
+
+/** A weekly amount worked out straight from the Money statement, so it is a single known figure (low = expected = high). */
+function weeklyAmount(amount: number, currency: string, basis: string): NonNullable<DecisionDraft['moneyAtStake']> {
+  return moneyRange({ low: amount, expected: amount, high: amount, currency, horizonDays: 7, basis });
+}
+
+/** The cost line that takes the biggest share of net revenue, or the one that grew most against the previous period. */
+function biggestCostLine(current: Statement, previous: Statement | null): { key: string; label: string; share: number; previousShare: number | null } | null {
+  const revenue = known(current.revenue.netRevenue);
+  if (revenue === null || revenue <= 0) return null;
+  const previousRevenue = previous ? known(previous.revenue.netRevenue) : null;
+  const rows = COST_CATEGORIES.flatMap((category) => {
+    const cost = known(category.pick(current));
+    if (cost === null) return [];
+    const before = previous && previousRevenue !== null && previousRevenue > 0 ? known(category.pick(previous)) : null;
+    return [{ key: category.key, label: category.label, share: cost / revenue, previousShare: before === null ? null : before / previousRevenue! }];
+  });
+  if (rows.length === 0) return null;
+  const moved = rows.filter((r) => r.previousShare !== null).sort((a, b) => b.share - b.previousShare! - (a.share - a.previousShare!));
+  return moved[0] && moved[0].share - moved[0].previousShare! > 0 ? moved[0] : rows.sort((a, b) => b.share - a.share)[0]!;
+}
 
 const COST_CATEGORIES: Array<{ key: string; label: string; pick: (s: Statement) => Line }> = [
   { key: 'cogs', label: 'Product cost (COGS)', pick: (s) => s.costs.cogs },
@@ -89,7 +117,21 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
         severity: margin < 0 || gap >= 20 ? 'HIGH' : gap >= 10 ? 'MEDIUM' : 'LOW',
         title: 'Net margin is below your target',
         summary: `Net margin is ${round(margin, 1)}% against your target of ${target}%.`,
-        suggestedAction: 'Open the Money screen and look at which cost line moved most.',
+        suggestedAction: (() => {
+          const line = biggestCostLine(s, input.comparison?.total ?? null);
+          return `${line ? `Bring ${line.label.toLowerCase()} down: it takes ${Math.round(line.share * 100)}% of net revenue${line.previousShare !== null ? `, up from ${Math.round(line.previousShare * 100)}%` : ''}. ` : ''}Closing the ${round(gap, 1)}-point gap to your ${target}% target is worth about ${money(((gap / 100) * revBase * 7) / spanDays(input.range), input.currency)} a week.`;
+        })(),
+        decision: (() => {
+          const line = biggestCostLine(s, input.comparison?.total ?? null);
+          const weekly = perWeek((gap / 100) * revBase, spanDays(input.range));
+          return {
+            action: 'CUT',
+            target: line ? { type: 'COST_LINE', id: line.key, name: line.label } : { type: 'STORE', id: null, name: null },
+            moneyAtStake: weeklyAmount(weekly, input.currency, `${round(gap, 1)} points between your ${round(margin, 1)}% net margin and your ${target}% target × ${money(revBase, input.currency)} revenue over ${spanDays(input.range)} days, as a week.`),
+            because: [{ domain: 'MARGIN', summary: `Net margin is ${round(margin, 1)}% against a ${target}% target.`, evidenceKeys: ['marginPercent', 'targetMarginPercent', 'gapPoints'] }],
+            reviewAfterDays: 14,
+          } satisfies DecisionDraft;
+        })(),
         impactScore: clamp01(gap / Math.max(target, 10)),
         confidenceScore: 0.9,
         urgencyScore: margin < 0 ? 0.9 : 0.5,
@@ -116,7 +158,14 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
           severity: loss >= revBase * 0.05 ? 'HIGH' : 'MEDIUM',
           title: 'You are losing more on shipping',
           summary: previousLoss === 0 ? 'Shipping now costs you more than customers pay for it. Last period it did not.' : `The shipping loss grew ${Math.round(rose * 100)}% against the previous period.`,
-          suggestedAction: 'Compare what customers pay for shipping with what it costs you, by region.',
+          suggestedAction: `Charge about ${money(loss / Math.max(1, s.orders), input.currency)} more per order for shipping, or renegotiate your courier rate: you lose ${money(loss / Math.max(1, s.orders), input.currency)} on shipping for every order, ${money(perWeek(loss, spanDays(input.range)), input.currency)} a week.`,
+          decision: {
+            action: 'CUT',
+            target: { type: 'COST_LINE', id: 'shippingCost', name: 'Shipping cost' },
+            moneyAtStake: weeklyAmount(perWeek(loss, spanDays(input.range)), input.currency, `Shipping cost minus what customers paid for shipping over ${spanDays(input.range)} days (${money(loss, input.currency)}), as a week. Last period the loss was ${money(previousLoss, input.currency)}.`),
+            because: [{ domain: 'MARGIN', summary: `Shipping costs ${money(loss, input.currency)} more than customers pay for it this period.`, evidenceKeys: ['shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost'] }],
+            reviewAfterDays: 14,
+          },
           impactScore: clamp01(loss / revBase / 0.05),
           confidenceScore: 0.8,
           urgencyScore: 0.5,
@@ -139,7 +188,14 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
       severity: unknownShare >= 0.5 ? 'HIGH' : 'MEDIUM',
       title: 'Payment fees are unknown for some orders',
       summary: `${Math.round(unknownShare * 100)}% of the payment fees in this period could not be worked out, so profit is shown as unknown.`,
-      suggestedAction: 'Add a fee rule for each payment gateway your orders use.',
+      suggestedAction: `Add a fee rule for each payment gateway your orders use: ${Math.round(unknownShare * 100)}% of this period's fee lines (${(s.costs.paymentFees.coverage?.total ?? 0) - (s.costs.paymentFees.coverage?.known ?? 0)} of ${s.costs.paymentFees.coverage?.total ?? 0}) have no fee, so profit stays unknown.`,
+      decision: {
+        action: 'FILL_COSTS',
+        moneyAtStake: unknownMoney('Profit cannot be worked out until every payment fee is known, so the amount at stake is unknown. Add a fee rule for each gateway.'),
+        because: [{ domain: 'MARGIN', summary: `${Math.round(unknownShare * 100)}% of payment fees could not be worked out.`, evidenceKeys: ['unknownShare', 'costCoverage', 'feeLines'] }],
+        blockedBy: [{ code: 'PAYMENT_FEES_UNKNOWN', message: 'No fee rule matches these orders.' }],
+        reviewAfterDays: 7,
+      },
       impactScore: clamp01(unknownShare),
       confidenceScore: 0.9,
       urgencyScore: 0.4,
@@ -159,7 +215,14 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
       severity: cogsCoverage < 0.5 ? 'HIGH' : 'MEDIUM',
       title: 'Many products have no cost, so profit is unknown',
       summary: `Only ${Math.round(cogsCoverage * 100)}% of the sold lines have a product cost. Metrico does not guess the rest.`,
-      suggestedAction: 'Add costs for your best-selling products first.',
+      suggestedAction: `Add the product cost for the ${(s.costs.cogs.coverage?.total ?? 0) - (s.costs.cogs.coverage?.known ?? 0)} sold lines that have none (${Math.round((1 - cogsCoverage) * 100)}% of ${s.costs.cogs.coverage?.total ?? 0}), best-selling products first. Until then profit and break-even ROAS stay unknown.`,
+      decision: {
+        action: 'FILL_COSTS',
+        moneyAtStake: unknownMoney('Profit and break-even ROAS cannot be worked out until the product costs are filled in, so the amount at stake is unknown.'),
+        because: [{ domain: 'MARGIN', summary: `Only ${Math.round(cogsCoverage * 100)}% of the sold lines have a product cost.`, evidenceKeys: ['costCoverage', 'lines', 'linesWithCost'] }],
+        blockedBy: [{ code: 'PRODUCT_COST_MISSING', message: 'Product costs are missing for part of what was sold.' }],
+        reviewAfterDays: 7,
+      },
       impactScore: clamp01(1 - cogsCoverage),
       confidenceScore: 0.95,
       urgencyScore: 0.5,
@@ -191,7 +254,14 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
             severity: gap >= 0.4 ? 'HIGH' : 'MEDIUM',
             title: `${category.label} is growing faster than revenue`,
             summary: `${category.label} grew ${Math.round(growth * 100)}% while net revenue ${revenueGrowth >= 0 ? `grew ${Math.round(revenueGrowth * 100)}%` : `fell ${Math.round(-revenueGrowth * 100)}%`}.`,
-            suggestedAction: `Check what changed in ${category.label.toLowerCase()} this period.`,
+            suggestedAction: `Bring ${category.label.toLowerCase()} back in line with sales: it grew ${Math.round(growth * 100)}% while revenue moved ${Math.round(revenueGrowth * 100)}%, which costs ${money(perWeek(cost - before * (1 + revenueGrowth), spanDays(input.range)), input.currency)} a week more than it should.`,
+            decision: {
+              action: 'CUT',
+              target: { type: 'COST_LINE', id: category.key, name: category.label },
+              moneyAtStake: weeklyAmount(perWeek(cost - before * (1 + revenueGrowth), spanDays(input.range)), input.currency, `${category.label} this period (${money(cost, input.currency)}) minus what it would be if it had grown with revenue (${money(before * (1 + revenueGrowth), input.currency)}), as a week.`),
+              because: [{ domain: 'MARGIN', summary: `${category.label} grew ${Math.round(growth * 100)}% against revenue's ${Math.round(revenueGrowth * 100)}%.`, evidenceKeys: ['cost', 'previousCost', 'netRevenue', 'previousNetRevenue'] }],
+              reviewAfterDays: 14,
+            },
             impactScore: clamp01(gap / 0.5),
             confidenceScore: 0.8,
             urgencyScore: 0.4,
@@ -221,7 +291,8 @@ type TrendRule = {
   ratio: (s: Statement) => number | null;
   label: string;
   leaf: string;
-  action: string;
+  /** The cost line this trend is about, and what to do to it (a verb phrase naming the lever). */
+  lever: { key: string; label: string; verb: string };
 };
 
 const share = (part: (s: Statement) => Line) => (s: Statement) => {
@@ -242,7 +313,7 @@ const TREND_RULES: TrendRule[] = [
     },
     label: 'Net margin',
     leaf: 'marginRatio',
-    action: 'Open the Money screen and compare the cost lines week by week to find the one that moved.',
+    lever: { key: 'margin', label: 'Net margin', verb: 'Find the cost line that grew and bring it back down' },
   },
   {
     ruleId: 'money_ad_cost_share_rising',
@@ -251,7 +322,7 @@ const TREND_RULES: TrendRule[] = [
     ratio: share((s) => s.adSpend),
     label: 'Ad spend as a share of net revenue',
     leaf: 'adSpendShare',
-    action: 'Check which campaigns grew their spend without growing sales, then decide where to cut.',
+    lever: { key: 'adSpend', label: 'Ad spend', verb: 'Cut the campaigns that return less than break-even (see the Ads page) until ad spend grows no faster than sales' },
   },
   {
     ruleId: 'money_product_cost_share_rising',
@@ -260,7 +331,7 @@ const TREND_RULES: TrendRule[] = [
     ratio: share((s) => s.costs.cogs),
     label: 'Product cost as a share of net revenue',
     leaf: 'productCostShare',
-    action: 'Check for supplier price rises, new discounts, or a shift to lower-margin products.',
+    lever: { key: 'cogs', label: 'Product cost (COGS)', verb: 'Raise prices on your best sellers or renegotiate supplier cost' },
   },
 ];
 
@@ -287,6 +358,9 @@ function moneyTrendDrafts(args: {
     if (steps < TREND_MIN_WEEKS - 1 || total < TREND_MIN_MOVE) continue;
     const first = recent[0]!;
     const last = recent[recent.length - 1]!;
+    // Margin moves on the revenue base (net + shipping); the cost shares move on net revenue. The latest week is the weekly scale.
+    const lastBase = rule.ruleId === 'money_margin_sustained_decline' ? revenueBase(last.statement) : known(last.statement.revenue.netRevenue);
+    const weeklyLoss = lastBase === null || lastBase <= 0 ? null : Math.round(total * lastBase);
     const weeksEvidence: Record<string, Record<string, number>> = {};
     recent.forEach((w, i) => {
       weeksEvidence[`ending_${w.to.replace(/-/g, '_')}`] = { [rule.leaf]: round(series[i]!, 4), orders: w.statement.orders };
@@ -302,7 +376,17 @@ function moneyTrendDrafts(args: {
       severity: total >= 0.1 ? 'HIGH' : 'MEDIUM',
       title: rule.title,
       summary: `${rule.label} went from ${Math.round(series[0]! * 1000) / 10}% to ${Math.round(series[series.length - 1]! * 1000) / 10}% over ${recent.length} weeks, worse every week.`,
-      suggestedAction: rule.action,
+      suggestedAction: `${rule.lever.verb}: ${rule.label.toLowerCase()} went from ${Math.round(series[0]! * 1000) / 10}% to ${Math.round(series[series.length - 1]! * 1000) / 10}%, which costs about ${weeklyLoss === null ? 'an unknown amount' : money(weeklyLoss, args.input.currency)} a week against ${first.from}.`,
+      decision: {
+        action: 'CUT',
+        target: { type: 'COST_LINE', id: rule.lever.key, name: rule.lever.label },
+        moneyAtStake:
+          weeklyLoss === null
+            ? unknownMoney('The latest week has no known revenue base, so the weekly loss cannot be worked out.')
+            : weeklyAmount(weeklyLoss, args.input.currency, `${Math.round(total * 1000) / 10} points × ${money(lastBase!, args.input.currency)} of revenue in the latest week (${last.from} to ${last.to}), against the level in the week of ${first.from}.`),
+        because: [{ domain: 'MARGIN', summary: `${rule.label} moved ${Math.round(total * 1000) / 10} points the wrong way over ${recent.length} weeks, every week.`, evidenceKeys: ['firstWeek', 'latestWeek', 'movement.totalPoints'] }],
+        reviewAfterDays: 14,
+      },
       impactScore: clamp01(total / 0.15),
       confidenceScore: 0.8,
       urgencyScore: total >= 0.1 ? 0.7 : 0.5,

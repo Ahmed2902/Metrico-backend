@@ -1,3 +1,4 @@
+import { unknownMoney } from '../findings/decision.js';
 import type { RecommendationDraft } from '../intelligence.types.js';
 
 export function providerFirstPartyPurchaseGapRule(input: {
@@ -37,8 +38,13 @@ export function providerFirstPartyPurchaseGapRule(input: {
     title: 'Provider and first-party purchase attribution differ materially',
     summary:
       'Meta provider-reported purchases and Metrico first-party Meta-touched Shopify purchase journeys differ materially in the same reporting window.',
-    suggestedAction:
-      'Review attribution settings, tracking coverage and journey evidence before comparing the two purchase counts as if they used the same attribution model.',
+    suggestedAction: `Make the two counts agree before trusting either: Meta reports ${input.providerPurchases} purchases and Metrico's pixel links ${input.firstPartyMetaPurchaseJourneys} (${Math.round(relativeGap * 100)}% apart). Confirm the pixel fires on the order confirmation page and set Meta to the same 7-day click window. Until then do not compare the two as one model.`,
+    decision: {
+      action: 'FIX_TRACKING',
+      moneyAtStake: unknownMoney('Ad decisions rest on purchase counts. How much of a wrong decision costs depends on which count is right, which this gap cannot say.'),
+      because: [{ domain: 'TRACKING', summary: `Meta reports ${input.providerPurchases} purchases, the pixel links ${input.firstPartyMetaPurchaseJourneys}.`, evidenceKeys: ['providerPurchases', 'firstPartyMetaPurchaseJourneys'] }],
+      reviewAfterDays: 7,
+    },
     impactScore: Math.min(1, relativeGap),
     confidenceScore: Math.min(0.9, 0.72 + Math.min(input.metaTouchedSessions / 5_000, 1) * 0.18),
     urgencyScore: Math.min(1, 0.45 + relativeGap * 0.6),

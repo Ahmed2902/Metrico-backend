@@ -11,3 +11,5 @@ export { shipmentDetailService, ShipmentDetailService } from './shipment-detail.
 export { courierOutcomesService, CourierOutcomesService } from './courier-outcomes.service.js';
 export { summariseCourierOutcomes, COURIER_OUTCOME_MIN_GROUP } from './courier-outcomes.js';
 export type { CourierOutcomeSummary, GroupOutcome, OutcomeOrder, OutcomeShipment, RateValue } from './courier-outcomes.js';
+export { courierProductFindingSource, createCourierProductFindingSource, COURIER_PRODUCT_FINDINGS_DAYS } from './courier-product-findings.source.js';
+export { courierProductFindingDrafts } from './courier-product-findings.js';

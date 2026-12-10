@@ -1,3 +1,4 @@
+import type { DecisionDraft } from '../../../src/modules/intelligence/index.js';
 import { describe, expect, it } from 'vitest';
 
 import { storefrontFindingDrafts, type StorefrontFindingInput } from '../../../src/modules/storefront/storefront.findings.js';
@@ -68,5 +69,47 @@ describe('registry', () => {
   it('registers both rules', () => {
     const registry = buildDefaultFindingRegistry();
     for (const ruleId of ['storefront_checkout_dropoff_spike', 'storefront_source_sessions_no_purchases']) expect(registry.describe(ruleId), ruleId).toMatchObject({ domain: 'storefront' });
+  });
+});
+
+describe('decisions and money at stake (AHM-253)', () => {
+  const economics = { currency: 'EGP', contributionPerOrder: 100, state: 'KNOWN' as const, days: 30 };
+  const decisionOf = (d: { decision?: unknown } | undefined) => (d as unknown as { decision: DecisionDraft }).decision;
+  const spiking = (_: string, i: number): Day => (i >= 14 ? { checkouts: 10, purchases: 3 } : { checkouts: 10, purchases: 7 });
+
+  it('prices a checkout spike as the extra orders lost a week × what an order leaves', () => {
+    const [d] = storefrontFindingDrafts({ ...input(spiking), economics });
+    // 30 checkouts in 3 days = 70 a week × 40 points more drop-off = 28 orders a week × 100
+    expect(decisionOf(d).action).toBe('FIX_CHECKOUT');
+    expect(decisionOf(d).moneyAtStake?.expected).toBeCloseTo(2800, 0);
+    expect(decisionOf(d).moneyAtStake?.low).toBeCloseTo(1400, 0);
+    expect(decisionOf(d).moneyAtStake).toMatchObject({ state: 'KNOWN', currency: 'EGP', horizonDays: 7 });
+    expect(d!.suggestedAction).toMatch(/^Test a purchase through checkout now/);
+  });
+
+  it('is PARTIAL when only part of the orders have a known contribution', () => {
+    const [d] = storefrontFindingDrafts({ ...input(spiking), economics: { ...economics, state: 'PARTIAL' } });
+    expect(decisionOf(d).moneyAtStake?.state).toBe('PARTIAL');
+  });
+
+  it('leaves the checkout amount Unknown, and says why, without order economics', () => {
+    const [d] = storefrontFindingDrafts(input(spiking));
+    expect(decisionOf(d).moneyAtStake).toMatchObject({ state: 'UNKNOWN', low: null, expected: null });
+    expect(decisionOf(d).moneyAtStake?.basis).toMatch(/costs/);
+  });
+
+  it('leaves the amount Unknown when an order leaves nothing', () => {
+    const [d] = storefrontFindingDrafts({ ...input(spiking), economics: { ...economics, contributionPerOrder: -5 } });
+    expect(decisionOf(d).moneyAtStake?.state).toBe('UNKNOWN');
+  });
+
+  it('prices a source with no purchases at its sessions × the other sources’ conversion × what an order leaves', () => {
+    const drafts = storefrontFindingDrafts({ ...input(() => ({ checkouts: 10, purchases: 7, sessions: 100 }), [{ sessions: 320, addToCartSessions: 40, checkoutStartedSessions: 12 }]), economics });
+    const d = drafts.find((x) => x.ruleId === 'storefront_source_sessions_no_purchases')!;
+    const weekly = (320 / 17) * 7;
+    const conversion = (7 * 17) / (100 * 17);
+    expect(decisionOf(d)).toMatchObject({ action: 'FIX_LANDING', target: { type: 'CHANNEL', name: 'Meta ads' } });
+    expect(decisionOf(d).moneyAtStake?.expected).toBeCloseTo(weekly * conversion * 100, 0);
+    expect(d.suggestedAction).toMatch(/^Open the landing page Meta ads sends people to/);
   });
 });

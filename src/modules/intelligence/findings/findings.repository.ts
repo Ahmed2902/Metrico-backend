@@ -21,6 +21,8 @@ export type StatusEvent = { id: string; fromStatus: UserStatus; toStatus: UserSt
 function toStored(row: Prisma.FindingGetPayload<object>): StoredFinding {
   return {
     ...(row.payload as unknown as Finding),
+    // Rows stored before decisions existed have no field.
+    decision: (row.payload as unknown as Partial<Finding>).decision ?? null,
     firstSeenAt: row.firstSeenAt.toISOString(),
     lastSeenAt: row.lastSeenAt.toISOString(),
     status: row.status,
@@ -95,7 +97,7 @@ export class FindingsRepository {
   }
 
   /** Sets the status and writes the audit row in one transaction. Returns null when the finding is not in this store. */
-  async setStatus(storeId: string, key: string, change: { status: UserStatus; reason?: DismissReason; note?: string; snoozedUntil?: Date }, actorUserId: string | null, now: Date): Promise<{ before: UserStatus; after: StoredFinding } | null> {
+  async setStatus(storeId: string, key: string, change: { status: UserStatus; reason?: DismissReason; note?: string; snoozedUntil?: Date }, actorUserId: string | null, now: Date): Promise<{ before: UserStatus; after: StoredFinding; rowId: string } | null> {
     return prisma.$transaction(async (tx) => {
       const current = await tx.finding.findUnique({ where: { storeId_key: { storeId, key } } });
       if (!current) return null;
@@ -104,7 +106,7 @@ export class FindingsRepository {
         data: { userStatus: change.status, dismissReason: change.status === 'DISMISSED' ? (change.reason ?? null) : null, statusNote: change.note ?? null, snoozedUntil: change.status === 'SNOOZED' ? (change.snoozedUntil ?? null) : null, statusChangedAt: now, statusChangedByUserId: actorUserId },
       });
       await tx.findingStatusEvent.create({ data: { storeId, findingId: current.id, fromStatus: current.userStatus, toStatus: change.status, reason: change.status === 'DISMISSED' ? (change.reason ?? null) : null, note: change.note ?? null, snoozedUntil: change.status === 'SNOOZED' ? (change.snoozedUntil ?? null) : null, actorUserId, createdAt: now } });
-      return { before: current.userStatus, after: toStored(updated) };
+      return { before: current.userStatus, after: toStored(updated), rowId: current.id };
     });
   }
 
@@ -138,6 +140,12 @@ export class FindingsRepository {
   /** Where finding generation stands for a store; null when no row exists yet. */
   async generationState(storeId: string): Promise<{ status: string; lastSucceededAt: Date | null; requestedAt: Date | null } | null> {
     return prisma.findingGeneration.findUnique({ where: { storeId }, select: { status: true, lastSucceededAt: true, requestedAt: true } });
+  }
+
+  /** Records a finished run without a worker claim, for a store that is generated once and never scheduled (the demo). */
+  async markGenerated(storeId: string, now: Date, findingCount: number): Promise<void> {
+    const data = { status: 'IDLE' as const, lastSucceededAt: now, lastFindingCount: findingCount, requestedAt: null, retryAt: null, lastError: null };
+    await prisma.findingGeneration.upsert({ where: { storeId }, create: { storeId, ...data }, update: data });
   }
 
   async requestRecompute(storeId: string, at: Date): Promise<void> {

@@ -3,6 +3,7 @@ import { unifiedProductAdsService, type FindingDraftSource, type UnifiedProductA
 import { logger } from '../../lib/logger.js';
 import { forecastService, type ForecastService } from './forecast.service.js';
 import { inventoryFindingDrafts, isEvidenceEnough, type ForecastFact, type InventoryFindingInput, type ProductSpend, type SlowMovingFact } from './inventory-findings.js';
+import { InventoryMarginRepository, UNIT_MARGIN_DAYS } from './inventory-margin.repository.js';
 import { valuationService, type ValuationService } from './valuation.service.js';
 
 /** Days of mapped ad spend that count as "ads are running now". */
@@ -14,6 +15,7 @@ interface Deps {
   forecast?: Pick<ForecastService, 'compute' | 'capture'>;
   valuation?: Pick<ValuationService, 'read'>;
   productAds?: Pick<UnifiedProductAdsService, 'detail'>;
+  margins?: Pick<InventoryMarginRepository, 'unitContribution'>;
 }
 
 type ValuationRead = Awaited<ReturnType<ValuationService['read']>>;
@@ -50,14 +52,28 @@ export function createInventoryFindingSource(deps: Deps = {}): FindingDraftSourc
   const forecast = deps.forecast ?? forecastService;
   const valuation = deps.valuation ?? valuationService;
   const productAds = deps.productAds ?? unifiedProductAdsService;
+  const margins = deps.margins ?? new InventoryMarginRepository();
   return async (storeId, now) => {
     const computed = await forecast.compute(storeId, { includeNoDemand: false });
     // The trend capture is a side effect: a failure is logged and never fails the findings run.
     await forecast.capture(storeId, computed).catch((err: unknown) => logger.warn({ err, storeId }, 'Inventory forecast capture failed'));
     const c = computed.facts.context;
-    const facts: ForecastFact[] = computed.items.map((i) => ({ variantId: i.variantId, product: { id: i.product.id, title: i.product.title }, variant: { displayName: i.variant.displayName, title: i.variant.title }, unitsLast28: i.unitsLast28, forecast: i.forecast }));
-
     const valued = await valuation.read(storeId, { groupBy: 'product', onlySlowMoving: 'true', sort: 'value_desc', limit: 100 });
+    // What each unit leaves after its product cost, so a stock-out can be priced. A read failure leaves the amounts Unknown, not the findings out.
+    const unitMargins = new Map(
+      (await margins.unitContribution(storeId, valued.asOf.currency, new Date(now.getTime() - UNIT_MARGIN_DAYS * 86_400_000), now).catch((err: unknown) => {
+        logger.warn({ err, storeId }, 'Inventory findings: unit margins not read; amounts stay Unknown');
+        return [];
+      })).map((m) => [m.variantId, m.amount]),
+    );
+    const facts: ForecastFact[] = computed.items.map((i) => ({
+      variantId: i.variantId,
+      product: { id: i.product.id, title: i.product.title },
+      variant: { displayName: i.variant.displayName, title: i.variant.title },
+      unitsLast28: i.unitsLast28,
+      forecast: i.forecast,
+      unitContribution: unitMargins.has(i.variantId) ? { amount: unitMargins.get(i.variantId)!, currency: valued.asOf.currency } : null,
+    }));
 
     // Products with a confident stock risk, best sellers first, and the ad spend mapped to each.
     const atRiskProducts = new Map<string, number>();
