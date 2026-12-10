@@ -1,0 +1,53 @@
+enum PaymentGatewayProvider {
+  PAYMOB
+  KASHIER
+}
+
+/// One connected payment gateway per store and provider (AHM-269). The secret is the value the gateway signs
+/// its webhooks with (Paymob HMAC secret, Kashier Payment API Key). Encrypted, never logged or returned.
+model PaymentGatewayConnection {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  storeId              String                 @db.Uuid
+  provider             PaymentGatewayProvider
+  status               ConnectionStatus       @default(ACTIVE)
+  credentialCiphertext String
+  /// Random path token of the webhook URL we give the merchant. Unique, replaced on disconnect.
+  webhookToken         String                 @unique
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  store        Store                       @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  transactions PaymentGatewayTransaction[]
+
+  @@unique([storeId, provider])
+}
+
+/// A verified gateway event. Money facts only: no card holder, card number or customer data is stored.
+model PaymentGatewayTransaction {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  storeId               String                 @db.Uuid
+  connectionId          String                 @db.Uuid
+  provider              PaymentGatewayProvider
+  providerTransactionId String
+  merchantOrderRef      String?
+  /// PAID, PENDING, FAILED, REFUNDED or VOIDED, as the gateway reports it.
+  status                String                 @db.VarChar(16)
+  kind                  String                 @db.VarChar(32)
+  amount                Decimal?               @db.Decimal(20, 6)
+  currencyCode          String?                @db.VarChar(3)
+  /// Null means the gateway did not report a fee (Unknown), never zero.
+  feeAmount             Decimal?               @db.Decimal(20, 6)
+  occurredAt            DateTime
+  /// MATCHED, UNMATCHED or AMBIGUOUS, from an exact match of merchantOrderRef to the Shopify order.
+  matchStatus           String                 @db.VarChar(12)
+  orderId               String?                @db.Uuid
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  store      Store                    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  connection PaymentGatewayConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, provider, providerTransactionId])
+  @@index([storeId, orderId])
+  @@index([storeId, occurredAt])
+}

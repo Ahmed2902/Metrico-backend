@@ -262,6 +262,8 @@ model Store {
   returnLossCosts                 ReturnLossCost[]
   shippingCostSettings            ShippingCostSetting[]
   courierRateCards                CourierRateCard[]
+  paymentGatewayConnections       PaymentGatewayConnection[]
+  paymentGatewayTransactions      PaymentGatewayTransaction[]
   orderRegions                    OrderRegion[]
   paymentFeeRules                 PaymentFeeRule[]
   orderPaymentGateways            OrderPaymentGateway[]

@@ -156,7 +156,7 @@ describe('every store router has an answer to "who may see money here"', () => {
   /** Money by nature: a Viewer is refused before any data is read. */
   const REFUSED = new Set(['business-performance', 'ads', 'creatives', 'geo', 'advertising/reconciliation', 'costs']);
   /** Everything else is scrubbed on the way out by restrictMoneyResponse; listing it here records that someone decided. */
-  const SCRUBBED = new Set(['demo', 'billing', 'integrations/shopify', 'integrations', 'analytics', 'pixel', 'commerce', 'delivery', 'shipments', 'orders', 'data-quality', 'reports', 'exports', 'report-links', 'report-schedules', 'saved-views', 'ai-connections', 'regions', 'integrations/meta/beta-access', 'integrations/meta', 'integrations/tiktok', 'integrations/google-ads', 'integrations/bosta', 'intelligence', 'conversion-delivery', 'attribution', 'feature-flags', 'customers', 'event-delivery', 'tracking', 'inventory', 'business-brain', 'findings', 'audit', 'sync-health', 'members', 'team', 'setup']);
+  const SCRUBBED = new Set(['demo', 'billing', 'integrations/shopify', 'integrations', 'analytics', 'pixel', 'commerce', 'delivery', 'shipments', 'orders', 'data-quality', 'reports', 'exports', 'report-links', 'report-schedules', 'saved-views', 'ai-connections', 'regions', 'integrations/meta/beta-access', 'integrations/meta', 'integrations/tiktok', 'integrations/google-ads', 'integrations/bosta', 'integrations/payment-gateways', 'intelligence', 'conversion-delivery', 'attribution', 'feature-flags', 'customers', 'event-delivery', 'tracking', 'inventory', 'business-brain', 'findings', 'audit', 'sync-health', 'members', 'team', 'setup']);
 
   it('lists every router, so a new one forces a decision', () => {
     expect(mounted.length).toBeGreaterThan(30);

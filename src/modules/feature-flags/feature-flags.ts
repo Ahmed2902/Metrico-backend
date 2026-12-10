@@ -1,6 +1,7 @@
 /** Store-scoped rollout flags (AHM-69). Only registered keys exist; anything else is off. */
 export const ROLLOUT_KEYS = [
   'bosta-integration',
+  'payment-gateways',
   'inventory-read',
   'frontend-read-path',
 ] as const;
