@@ -123,7 +123,7 @@ function dayFacts(provider: AnalysisProvider, row: AdDayRow) {
       addToCart: actionValue(pm.actions, ADD_TO_CART),
       initiateCheckout: actionValue(pm.actions, CHECKOUT),
       plays: metricTotal(video.plays),
-      hookViews: actionValue(pm.actions, THREE_SECOND_PLAYS),
+      hookViews: metricTotal(video.sec3) ?? actionValue(pm.actions, THREE_SECOND_PLAYS),
       holdViews: metricTotal(video.thruplay),
       p25: metricTotal(video.p25),
       p50: metricTotal(video.p50),
@@ -212,9 +212,9 @@ export function aggregateAdFacts(provider: AnalysisProvider, rows: AdDayRow[]): 
   return facts;
 }
 
-const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
-const ratio = (part: number | null, whole: number | null) => (part === null || whole === null || whole <= 0 ? null : round(part / whole));
-const per = (spend: number, count: number | null) => (count === null || count <= 0 || spend <= 0 ? null : round(spend / count, 2));
+export const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
+export const ratio = (part: number | null, whole: number | null) => (part === null || whole === null || whole <= 0 ? null : round(part / whole));
+export const per = (spend: number, count: number | null) => (count === null || count <= 0 || spend <= 0 ? null : round(spend / count, 2));
 
 export const VIDEO_DEFINITIONS: Record<AnalysisProvider, { hook: string | null; hold: string | null; hookSeconds: number | null; holdLabel: string | null; retentionBase: 'PLAYS' | 'IMPRESSIONS'; views?: string; retention?: string }> = {
   META: { hook: '3-second video plays divided by impressions', hold: 'ThruPlays (15 seconds, or the whole video if shorter) divided by 3-second video plays', hookSeconds: 3, holdLabel: 'ThruPlays', retentionBase: 'PLAYS' },
@@ -252,7 +252,7 @@ export interface VideoAnalysis {
   largestDrop: { stage: RetentionStage; rate: number } | null;
 }
 
-function videoAnalysis(provider: AnalysisProvider, f: AdFacts): VideoAnalysis {
+export function videoAnalysis(provider: AnalysisProvider, f: AdFacts): VideoAnalysis {
   const defs = VIDEO_DEFINITIONS[provider];
   const v = f.video;
   const base = { definitions: { hook: defs.hook, hold: defs.hold, views: defs.views ?? null, retention: defs.retention ?? (defs.retentionBase === 'PLAYS' ? 'Share of plays that reached each point of the video' : null) }, retentionBase: defs.retentionBase };

@@ -1,4 +1,5 @@
 import { costCoverageIsComplete } from '../../analytics-core/index.js';
+import { unknownMoney } from '../findings/decision.js';
 import type {
   CampaignEvidence,
   CreativeEvidence,
@@ -297,6 +298,15 @@ export function creativeFatigueRule(evidence: CreativeEvidence): RecommendationD
     urgencyScore: parts.urgencyScore,
     ...context,
     ...windowFields(evidence),
+    // One card per creative with the creative rules (AHM-263): the rule keeps its key and gains a decision on the same target.
+    decision: {
+      action: 'FIX_CREATIVE',
+      change: null,
+      moneyAtStake: unknownMoney('How much a replacement creative would earn cannot be worked out before it runs. The amount at risk is this creative’s spend.'),
+      because: [{ domain: 'CREATIVE', summary: 'Repeat exposure rose while click-through and efficiency fell against the comparison period.', evidenceKeys: ['changes.frequency', 'changes.ctr', 'changes.cpa'] }],
+      blockedBy: [],
+      reviewAfterDays: 7,
+    },
     evidence: {
       source: 'META_PROVIDER_ATTRIBUTION',
       currency: evidence.currency,

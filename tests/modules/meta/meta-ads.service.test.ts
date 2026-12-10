@@ -78,6 +78,7 @@ function build(options?: { badAdSetParent?: boolean; empty?: boolean }) {
   let collectionIndex = 0;
   const apiService = {
     getAdAccount: vi.fn().mockResolvedValue(accountProfile),
+    getVideoLengths: vi.fn().mockResolvedValue(new Map<string, number>()),
     collectGraphPages: vi.fn().mockImplementation(async () => collections[collectionIndex++]),
   } as unknown as MetaApiService;
   const canonicalProjection = {
@@ -91,6 +92,44 @@ function build(options?: { badAdSetParent?: boolean; empty?: boolean }) {
     service: new MetaAdsService(repository, apiService, canonicalProjection),
   };
 }
+
+describe('MetaAdsService video length', () => {
+  const videoCreative = { ...creative, video_id: 'vid_1' };
+
+  function withVideo(lengths: () => Promise<Map<string, number>>) {
+    const built = build();
+    (built.apiService.collectGraphPages as ReturnType<typeof vi.fn>)
+      .mockReset()
+      .mockResolvedValueOnce([campaign])
+      .mockResolvedValueOnce([{ ...adSet, campaign_id: 'cmp_1' }])
+      .mockResolvedValueOnce([videoCreative])
+      .mockResolvedValueOnce([ad]);
+    (built.apiService.getVideoLengths as ReturnType<typeof vi.fn>).mockImplementation(lengths);
+    return built;
+  }
+
+  it('stores the video length on the creative payload when Meta reports one', async () => {
+    const { repository, service } = withVideo(async () => new Map([['vid_1', 21.4]]));
+
+    await service.syncSelectedAccount(context, 'act_101');
+
+    expect(repository.upsertCreative).toHaveBeenCalledWith(
+      'local-account',
+      expect.objectContaining({ id: 'creative_1', videoLengthSeconds: 21.4 }),
+    );
+  });
+
+  it('keeps the length Unknown, and the sync going, when the length read fails', async () => {
+    const { repository, service } = withVideo(async () => {
+      throw new Error('graph down');
+    });
+
+    await expect(service.syncSelectedAccount(context, 'act_101')).resolves.toBeDefined();
+
+    const payload = (repository.upsertCreative as ReturnType<typeof vi.fn>).mock.calls[0]![1];
+    expect(payload).not.toHaveProperty('videoLengthSeconds');
+  });
+});
 
 describe('MetaAdsService', () => {
   it('persists a complete hierarchy snapshot and soft-deletes only after all provider reads succeed', async () => {

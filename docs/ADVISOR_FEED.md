@@ -119,6 +119,25 @@ The `stock-ads` module reads each campaign's spend by product (the same ad links
 
 Thresholds are in `STOCK_ADS_CONFIG` (`src/modules/stock-ads/stock-ads.ts`).
 
+## Creative decisions (AHM-259, AHM-263)
+
+Platform numbers only: no frame analysis and no AI. Each creative has one read (`GET /v1/stores/:storeId/creatives/reads`, money viewers only; code in `src/modules/creatives/creative-read-model.ts`) built from four whole store-local weeks ending yesterday: spend and share of its platform's creative spend, click rate, CPM, frequency, age, hook rate (Meta 3-second plays ÷ impressions, TikTok 2-second views ÷ impressions), hold rate (ThruPlays or 6-second views ÷ hook views), the checkpoints curve, and a weekly series. The 3-second plays are stored as `videoMetrics.sec3` from Meta's `video_view` action. The video length comes from a best-effort Graph read (`GET /?ids=…&fields=length`, 50 videos per call) saved on the creative payload and projected as `providerData.videoLengthSeconds`; a failed read never fails the sync. With the length known the curve is in seconds and the biggest drop says between which seconds; without it the curve stays shares of the video and the seconds are `null`. Meta's 15-second plays are not requested: no documented insights field was confirmed.
+
+**Evidence.** HIGH, MEDIUM or LOW with the reasons in `evidence.limits`. LOW (under 1,000 impressions, or under 100 plays for a video, or no video metrics) gets no finding. MEDIUM: length unknown, age unknown or under 7 days, or a missing hook count. Every video finding carries the limit "Based on checkpoints the platform reports, not a second-by-second view."
+
+**Baseline.** The median of the store's own other creatives with the same product (a single confirmed product), platform, objective and media, each with evidence above LOW, when there are at least three. Otherwise the creative's own earlier weeks (at least two with enough impressions). Otherwise no finding: nothing is compared with an invented benchmark. Weak is below 75% of the baseline; strong is at least 120%.
+
+| Rule | Action | When |
+| --- | --- | --- |
+| `creative_hook_weak` | FIX_CREATIVE | hook rate weak |
+| `creative_body_weak` | FIX_CREATIVE | hook at or above baseline, hold rate weak; names the seconds of the biggest drop when the length is known |
+| `creative_cta_weak` | FIX_CREATIVE | hook and hold at or above baseline (or an image), click rate weak |
+| `creative_fatigue` | FIX_CREATIVE | frequency up each of three weeks and at least 20% over the first, while click rate (or hook rate) fell at least 20%; every week needs 1,000 impressions. One card: it replaces the three funnel rules for that creative |
+| `creative_spend_concentration` | FIX_CREATIVE | one creative at least 14 days old carries 70% or more of its platform's creative spend; never beside another finding on the same creative |
+| `creative_winner_scale` | SCALE | hook at least 120% of baseline, hold and click at or above, and at least 10 orders credited by the Metrico pixel in the week (the same minimum as the campaign raise); never when the product would run out before a reorder, and `STOCK_UNKNOWN` is added when its stock is not known |
+
+The funnel rules are one chain: a creative is judged at the first stage that fails, never twice. Money at stake is Unknown on all of them (what a better creative earns cannot be worked out in advance). `creative_fatigue_symptoms` and `video_retention_deterioration` keep their keys and now carry a FIX_CREATIVE decision on the same creative, so the decision precedence shows one card with the others as "also considered". Thresholds are in `CREATIVE_RULES_CONFIG` (`src/modules/creatives/creative-rules.ts`).
+
 ## Parcels the courier brings back (AHM-266)
 
 For a store that ships cash on delivery through a courier, an ad is judged on orders that were kept, not on every order placed.

@@ -117,6 +117,25 @@ describe('MetaInsightsRepository creative snapshot provenance', () => {
     expect(canonicalMetricUpsert).toHaveBeenCalledTimes(1);
   });
 
+  it('stores 3-second plays from the video_view action, and leaves them Unknown when Meta sent none', async () => {
+    const repository = new MetaInsightsRepository();
+    const withPlays = metaInsightRowSchema.parse({
+      ...row(),
+      actions: [
+        { action_type: 'link_click', value: '9' },
+        { action_type: 'video_view', value: '420' },
+      ],
+    });
+
+    await repository.upsertDailyInsight(input({ row: withPlays }));
+    await repository.upsertDailyInsight(input());
+
+    const withWrite = insightUpsert.mock.calls[0]![0];
+    expect(withWrite.create.videoMetrics.sec3).toEqual([{ action_type: 'video_view', value: '420' }]);
+    const without = insightUpsert.mock.calls[1]![0];
+    expect(without.create.videoMetrics.sec3).toBeNull();
+  });
+
   it('finalizes only a previously tracked null snapshot after the reporting day completes', async () => {
     const repository = new MetaInsightsRepository();
 

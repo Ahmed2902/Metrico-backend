@@ -134,8 +134,15 @@ describe('decision on a Finding (AHM-250)', () => {
     return draft;
   };
 
-  it('has decision null and unknown impact for a rule that gives no decision', () => {
+  it('gives the creative fatigue rule a FIX_CREATIVE decision on its creative, keeping its key (AHM-263)', () => {
     const finding = registry.toFinding(draftFor(), context)!;
+    expect(finding.ruleId).toBe('creative_fatigue_symptoms');
+    expect(finding.decision).toMatchObject({ action: 'FIX_CREATIVE', target: { type: 'CREATIVE', id: 'creative-local' }, moneyAtStake: { state: 'UNKNOWN' } });
+  });
+
+  it('has decision null and unknown impact for a rule that gives no decision', () => {
+    const { decision: _decision, ...withoutDecision } = draftFor();
+    const finding = registry.toFinding(withoutDecision, context)!;
     expect(finding.decision).toBeNull();
     expect(finding.impact).toMatchObject({ amount: null, state: 'UNKNOWN' });
   });

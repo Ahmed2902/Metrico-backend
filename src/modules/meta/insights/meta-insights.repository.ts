@@ -183,7 +183,11 @@ export class MetaInsightsRepository {
     ]);
     const date = new Date(`${input.row.date_start}T00:00:00.000Z`);
     const rawJson = input.row as unknown as Prisma.InputJsonValue;
+    // 3-second plays are reported by Meta as the `video_view` action. Keep them next to the other video fields so a
+    // reader never has to know that; a day without that action stays null (Unknown), never 0.
+    const threeSecondPlays = input.row.actions.filter((action) => action.action_type === 'video_view');
     const videoMetrics = {
+      sec3: threeSecondPlays.length > 0 ? threeSecondPlays : null,
       thruplay: input.row.video_thruplay_watched_actions ?? null,
       avgTime: input.row.video_avg_time_watched_actions ?? null,
       p25: input.row.video_p25_watched_actions ?? null,

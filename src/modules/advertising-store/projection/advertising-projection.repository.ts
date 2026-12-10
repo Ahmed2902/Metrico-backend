@@ -160,7 +160,8 @@ export class AdvertisingProjectionRepository {
             'templateUrl', c."templateUrl",
             'templateUrlSpec', c."templateUrlSpec",
             'urlTags', c."urlTags",
-            'instagramPermalinkUrl', c."instagramPermalinkUrl"
+            'instagramPermalinkUrl', c."instagramPermalinkUrl",
+            'videoLengthSeconds', c."rawJson"->'videoLengthSeconds'
           )),
           c."rawJson", c."metaCreatedAt", c."metaUpdatedAt", c."deletedAt", c."createdAt", c."updatedAt"
         FROM "MetaCreative" c

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 import type * as CreativesServiceModule from '../../../src/modules/creatives/creatives.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), top: vi.fn(), analysis: vi.fn(), detail: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), top: vi.fn(), analysis: vi.fn(), detail: vi.fn(), reads: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
@@ -13,7 +13,7 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
 }));
 vi.mock('../../../src/modules/creatives/creatives.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof CreativesServiceModule>()),
-  creativesService: { topCreatives: mocks.top, analysis: mocks.analysis, analysisDetail: mocks.detail },
+  creativesService: { topCreatives: mocks.top, analysis: mocks.analysis, analysisDetail: mocks.detail, creativeReads: mocks.reads },
 }));
 
 import { app } from '../../../src/app.js';
@@ -28,6 +28,7 @@ beforeEach(() => {
   mocks.top.mockResolvedValue({ items: [] });
   mocks.analysis.mockResolvedValue({ items: [] });
   mocks.detail.mockResolvedValue({ item: {} });
+  mocks.reads.mockResolvedValue({ items: [] });
 });
 
 describe('Top creatives route (AHM-190)', () => {
@@ -76,5 +77,24 @@ describe('Creative analysis routes (AHM-242)', () => {
     expect((await request(app).get(`/v1/stores/${store}/creatives/analysis/${adId}`).set('authorization', auth)).status).toBe(200);
     expect(mocks.detail).toHaveBeenCalledWith(store, adId, { days: 14, limit: 25 });
     expect((await request(app).get(`/v1/stores/${store}/creatives/analysis/not-a-uuid`).set('authorization', auth)).status).toBe(400);
+  });
+});
+
+describe('Per-creative reads route (AHM-259)', () => {
+  it('needs a session and a store membership, and is for people who may see money', async () => {
+    expect((await request(app).get(`/v1/stores/${store}/creatives/reads`)).status).toBe(401);
+    expect((await request(app).get(`/v1/stores/${randomUUID()}/creatives/reads`).set('authorization', `Bearer ${await token(store)}`)).status).toBe(404);
+    const viewer = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'VIEWER' }]);
+    expect((await request(app).get(`/v1/stores/${store}/creatives/reads`).set('authorization', `Bearer ${viewer}`)).status).toBe(403);
+    expect(mocks.reads).not.toHaveBeenCalled();
+  });
+
+  it('reads 25 by default, passes a limit through and rejects a bad one', async () => {
+    const auth = `Bearer ${await token(store)}`;
+    expect((await request(app).get(`/v1/stores/${store}/creatives/reads`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.reads).toHaveBeenLastCalledWith(store, { limit: 25 });
+    expect((await request(app).get(`/v1/stores/${store}/creatives/reads?limit=10`).set('authorization', auth)).status).toBe(200);
+    expect(mocks.reads).toHaveBeenLastCalledWith(store, { limit: 10 });
+    for (const q of ['limit=0', 'limit=61']) expect((await request(app).get(`/v1/stores/${store}/creatives/reads?${q}`).set('authorization', auth)).status).toBe(400);
   });
 });
