@@ -58,7 +58,7 @@ The requirement-by-requirement review is `docs/SHOPIFY_APP_STORE_REVIEW.md` (dat
 | --- | --- | --- |
 | Privacy (compliance) webhooks verified by HMAC and processed | Verified in code | `src/modules/shopify/webhook/shopify-webhook.service.ts`, `src/modules/shopify/privacy/`. A live delivery from Shopify is still to be seen: Owner. |
 | Protected customer data approval | Owner | `docs/CUSTOMERS.md` owner steps. |
-| Listing copy, screenshots, screencast, support and emergency contacts, privacy policy URL | Owner | Existing listing docs still describe a TikTok-only launch and old screen names; rewrite before submission. |
+| Listing copy, screenshots, screencast, support and emergency contacts, privacy policy URL | Owner | Listing docs now name Meta Ads, TikTok Ads and Google Ads (Beta); the Partner form text, screencast and reviewer instructions still need the owner to update and record them. |
 | Reviewer credentials and instructions | Owner | Template exists; needs real values. |
 | Real install, token exchange and embedded behaviour inside Shopify | Owner | Review items 1.1.1, 2.2.3, 2.3.x. |
 | Decide which ad channels are live at launch (Meta manual Tester beta, TikTok, Google Ads Beta) | Owner | Locked rule: no Meta role-invitation writes. |

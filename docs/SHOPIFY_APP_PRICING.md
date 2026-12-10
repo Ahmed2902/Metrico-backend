@@ -4,7 +4,7 @@ Metrico uses **Shopify App Pricing** for public App Store billing. Do not add St
 
 ## Launch plans
 
-Ahmed confirmed these prices and 14 trial days on both plans on 2026-10-03 (Africa/Cairo). Source catalogs already match. Actual hosted plans remain an account task; use [account setup](SHOPIFY_APP_ACCOUNT_SETUP.md) for exact value/environment mappings. Shopify determines returning-store trial eligibility.
+Ahmed set these prices and 14 trial days on both plans on 2026-12-10 (Africa/Cairo). Source catalogs already match. Actual hosted plans remain an account task; use [account setup](SHOPIFY_APP_ACCOUNT_SETUP.md) for exact value/environment mappings. Shopify determines returning-store trial eligibility.
 
 Configure these as public monthly plans in Shopify's Partner/Dev Dashboard:
 
@@ -17,32 +17,31 @@ The 14-day trial preserves the Shopify-selected plan in Metrico. An Essentials t
 
 ## Essentials
 
-One Shopify store and one supported paid-media provider at a time:
+The full product for one store, with 3 team seats and 10 top recommendations:
 
-- Shopify commerce/product/customer aggregate/inventory analytics
-- Shopify commerce/product/order/inventory analytics
-- Metrico Pixel + supported storefront sessions and funnels
-- available commerce and inventory intelligence
-- eligible consented TikTok Purchase tracking and event testing in the submitted TikTok-only launch
-
-Not included:
-
-- campaign and ad analytics (including Pro-only TikTok reporting)
-- Product × Ads
+- money statement, product margin (Unknown shown as Unknown), fill-costs and tracking fixes
+- stock and restock planning
+- Metrico Pixel, storefront sessions, funnels, visitor journeys and advanced attribution
+- campaign-level ad spend, ROAS and cut / scale / hold decisions on every connected channel (Meta Ads, TikTok Ads, Google Ads Beta)
+- server-side purchase events to every configured provider
+- weekly briefs and the session explorer
 - read-only MCP / AI assistant access
-- advanced recommendations, cross-channel intelligence and multi-session Visitor Journeys
+
+Not included: ad-level reads, creatives, ad exposure, Product × Ads and cross-channel findings.
 
 ## Pro
 
 Everything in Essentials plus:
 
-- TikTok campaign and ad analytics and supported creative evidence
-- Product × Ads mapping and inventory-aware recommendations
-- read-only MCP / AI assistant access
-- advanced attribution and multi-session Visitor Journeys where supported data exists
-- up to 50 current recommendations
+- ad-level reads, creatives and ad exposure
+- Product × Ads mapping
+- cross-channel findings
+- up to 50 top recommendations
+- 10 team seats
 
-The submitted public launch must advertise only TikTok. Meta, Google and cross-provider capabilities are not reviewer-ready until each production connection and end-to-end flow is exposed and verifiable.
+Neither plan limits the number of ad channels. The exact feature mapping and the code flags that enforce it are in [BILLING_PLANS.md](BILLING_PLANS.md), which wins if the two differ.
+
+The listing names Meta Ads, TikTok Ads and Google Ads (Beta) (Ahmed, 2026-12-10). Meta is a manual Tester beta until Meta approves the app, and Google Ads is Beta. Reviewer instructions must say how a reviewer reaches each channel ([template](SHOPIFY_REVIEWER_INSTRUCTIONS.template.md)).
 
 ## Dashboard configuration
 
@@ -100,8 +99,8 @@ Use a development/review store and verify:
 1. fresh install with no plan -> Shopify hosted pricing page;
 2. start Essentials -> eligible 14-day Essentials trial;
 3. start Pro -> eligible 14-day Pro trial;
-4. Essentials after trial -> every provider / 10 recommendations / MCP, journeys and attribution, no ad-level or cross-channel findings;
-5. Pro after trial -> every provider / 50 recommendations / ad-level, creative and cross-channel findings;
+4. Essentials after trial -> campaign-level reads on every channel / 10 recommendations / 3 seats / MCP, journeys and attribution, no ad-level or cross-channel findings;
+5. Pro after trial -> every channel / 50 recommendations / 10 seats / ad-level, creative, Product × Ads and cross-channel findings;
 6. Essentials -> Pro upgrade;
 7. Pro -> Essentials downgrade: ad-level and cross-channel reads stop, nothing is deleted, seats above 3 are chosen by the Owner;
 8. cancel at end of cycle;
