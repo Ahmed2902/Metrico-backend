@@ -1,0 +1,102 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard search",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard read",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard compact",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "code-review@claude-plugins-official": true,
+    "context7@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
+    }
+  },
+  "env": {
+    "GRAPHIFY_BACKEND": "none",
+    "GRAPHIFY_QUERY_LOG_DISABLE": "1"
+  },
+  "permissions": {
+    "deny": [
+      "mcp__claude_ai_Linear",
+      "mcp__plugin_productivity_linear",
+      "mcp__claude_ai_Supabase__restore_project",
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.*.local)",
+      "Read(./.env.production)",
+      "Read(./deploy/*.env)",
+      "Read(./deploy/*.key)",
+      "Read(./deploy/*.age)",
+      "Read(./deploy/backups/**)"
+    ],
+    "ask": [
+      "Bash(git commit:*)",
+      "PowerShell(git commit *)",
+      "Bash(git push:*)",
+      "PowerShell(git push *)",
+      "Bash(git merge:*)",
+      "PowerShell(git merge *)",
+      "Bash(git rebase:*)",
+      "PowerShell(git rebase *)",
+      "Bash(git reset:*)",
+      "PowerShell(git reset *)",
+      "Bash(gh pr:*)",
+      "PowerShell(gh pr *)",
+      "Bash(npm run prisma:migrate:deploy:*)",
+      "PowerShell(npm run prisma:migrate:deploy *)",
+      "Bash(npm run prisma:migrate:dev:*)",
+      "PowerShell(npm run prisma:migrate:dev *)",
+      "Bash(npx prisma migrate:*)",
+      "PowerShell(npx prisma migrate *)",
+      "Bash(npx prisma db:*)",
+      "PowerShell(npx prisma db *)",
+      "Bash(node scripts/deploy-azure.mjs:*)",
+      "PowerShell(node scripts/deploy-azure.mjs *)",
+      "Bash(npm run shopify:app-config:*)",
+      "PowerShell(npm run shopify:app-config *)",
+      "Bash(shopify app deploy:*)",
+      "PowerShell(shopify app deploy *)",
+      "Bash(az:*)",
+      "PowerShell(az *)",
+      "Bash(vercel:*)",
+      "PowerShell(vercel *)"
+    ]
+  }
+}

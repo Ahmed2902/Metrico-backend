@@ -13,3 +13,7 @@ deploy/*.env
 deploy/backup.recipient
 deploy/backup.status*
 deploy/backups/
+
+# Local Claude Code and Graphify output
+graphify-out/
+.claude/settings.local.json

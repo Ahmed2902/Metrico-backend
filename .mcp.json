@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "linear-readonly": {
+      "type": "http",
+      "url": "https://mcp.linear.app/mcp/readonly"
+    },
+    "graphify": {
+      "type": "stdio",
+      "command": "graphify-mcp",
+      "args": [
+        "graphify-out/graph.json"
+      ]
+    }
+  }
+}

@@ -1,0 +1,44 @@
+# Graphify exclusions. Keeps secrets, dependencies and generated output out of the local graph.
+
+# Secrets and credentials
+.env
+.env.*
+*.env
+*.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.age
+*.recipient
+*credential*.json
+*secret*.json
+*service-account*.json
+.npmrc
+
+# Dependencies, build output, generated and vendor code
+node_modules/
+vendor/
+dist/
+build/
+out/
+coverage/
+.next/
+.vercel/
+.shopify/
+*.min.js
+*.map
+*.tsbuildinfo
+package-lock.json
+pnpm-lock.yaml
+
+# Tool and agent folders
+.claude/
+.agents/
+graphify-out/
+
+# Backend specific
+src/generated/
+deploy/backups/
+deploy/backup.status*
