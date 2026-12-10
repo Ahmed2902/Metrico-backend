@@ -151,6 +151,13 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   });
   // The fourth product has no cost on purpose: the campaign that sells it shows the "fill in your costs" card (AHM-256).
   const noCostIndex = catalog.products.length > 3 ? 3 : -1;
+  // Stock tells a story per product (AHM-258): the third is nearly out, the second best seller is thin enough that a bigger ad budget
+  // would empty it before a reorder could arrive, and the fifth stopped selling and sits on stock.
+  const stockFor = (index: number) => {
+    if (index === Math.min(2, catalog.products.length - 1)) return 1;
+    if (index === 1) return 25;
+    return 40;
+  };
   const variants: Array<{
     productId: string;
     variantId: string;
@@ -172,7 +179,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           : {}),
         status: 'ACTIVE',
         tracksInventory: true,
-        totalInventory: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
+        totalInventory: stockFor(index),
         publishedAt: start,
       },
     });
@@ -200,7 +207,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           price,
           availableForSale: true,
           inventoryPolicy: 'DENY',
-          inventoryQuantity: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
+          inventoryQuantity: stockFor(index),
         },
       });
       if (index !== noCostIndex)
@@ -226,8 +233,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         data: {
           inventoryItemId: item.id,
           locationId: location.id,
-          available: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
-          onHand: index === Math.min(2, catalog.products.length - 1) ? 1 : 40,
+          available: stockFor(index),
+          onHand: stockFor(index),
           lastReconciledAt: now,
         },
       });
@@ -444,6 +451,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const courierOrders: DemoCourierOrder[] = [];
   const productIndexOf = new Map(catalog.products.map((product, index) => [product.id, index]));
   let orderSequence = 0;
+  let organicSequence = 0;
   for (let day = oldestDay; day >= 0; day--) {
     const dateText = addDateDays(today, -day);
     const date = new Date(`${dateText}T00:00:00Z`);
@@ -643,6 +651,55 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             (productPurchases.get(ad.product.productId) ?? 0) + 1,
           );
         }
+      }
+    }
+    // The fifth product sold on its own (no ads) until about five weeks ago and has not sold since: slow-moving stock with a known margin
+    // and no ad spend, which is what the overstock rule looks for (AHM-258).
+    const stalled = catalog.products.length > 4 ? variants.find((item) => item.productId === catalog.products[4]!.id) : undefined;
+    if (stalled && day >= 36 && day <= 52 && day % 4 === 0) {
+      for (let n = 0; n < 2; n++) {
+        // Numbered apart from the ad-sold orders, so adding them does not change what happens to any of those.
+        const sequence = 1_000_000 + organicSequence++;
+        const orderId = id(`order:organic:${dateText}:${n}`);
+        const processedAt = new Date(startOfStoreDate(dateText, s.ianaTimezone).getTime() + 15 * 3600000 + n * 1000);
+        orders.push({
+          id: orderId,
+          storeId: s.id,
+          shopifyOrderId: `demo-order-organic-${dateText}-${n}`,
+          name: `Demo #organic-${dateText}-${n}`,
+          shopifyCreatedAt: processedAt,
+          processedAt,
+          currencyCode: s.currencyCode,
+          currentTotalAmount: stalled.price,
+          currentSubtotalAmount: stalled.price,
+          currentTotalDiscountsAmount: 0,
+          currentShippingAmount: 0,
+          currentSubtotalLineItemsQuantity: 1,
+          displayFinancialStatus: 'PAID',
+          displayFulfillmentStatus: 'FULFILLED',
+          customerOrderIndex: 1,
+          sourceName: 'web',
+          rawJson: { demo: true },
+        });
+        const cod = scenario === 'courier' && sequence % 10 < 7;
+        gateways.push({ storeId: s.id, orderId, gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY, gatewayName: cod ? 'Cash on delivery' : 'Card payments', amount: stalled.price });
+        if (scenario === 'courier') courierOrders.push({ orderId, name: `Demo #organic-${dateText}-${n}`, processedAt, price: stalled.price, productIndex: 4, cod, sequence });
+        lines.push({
+          orderId,
+          productId: stalled.productId,
+          variantId: stalled.variantId,
+          shopifyLineItemId: `demo-line-organic-${dateText}-${n}`,
+          shopifyProductId: stalled.shopifyProductId,
+          shopifyVariantId: stalled.shopifyVariantId,
+          title: stalled.title,
+          quantity: 1,
+          currentQuantity: 1,
+          originalUnitPrice: stalled.price,
+          originalTotal: stalled.price,
+          discountedTotal: stalled.price,
+          discountedUnitPriceAfterAllDiscounts: stalled.price,
+          totalDiscount: 0,
+        });
       }
     }
     for (const [key, total] of aggregate) {

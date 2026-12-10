@@ -5,6 +5,7 @@ import { dataQualityFindingRules } from './domains/data-quality.findings.js';
 import { deliveryHealthFindingRules } from './domains/delivery-health.findings.js';
 import { moneyFindingRules } from './domains/money.findings.js';
 import { productFindingRules } from './domains/products.findings.js';
+import { stockAdsFindingRules } from './domains/stock-ads.findings.js';
 import { storefrontFindingRules } from './domains/storefront.findings.js';
 import { FindingRegistry } from './finding-registry.js';
 
@@ -19,6 +20,7 @@ export function buildDefaultFindingRegistry(): FindingRegistry {
     ...dataQualityFindingRules,
     ...deliveryHealthFindingRules,
     ...storefrontFindingRules,
+    ...stockAdsFindingRules,
   ]);
 }
 
