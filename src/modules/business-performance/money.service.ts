@@ -6,8 +6,10 @@ import { unifiedAdvertisingService, type UnifiedAdvertisingService } from '../ad
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
 import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
+import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { orderMoney } from './money-inputs.js';
+import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
 import { AD_PROVIDERS, buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
 
 export const MONEY_CONTRACT_VERSION = 1;
@@ -15,6 +17,8 @@ export const MONEY_CONTRACT_VERSION = 1;
 export const moneyQuerySchema = analyticsRangeQuerySchema.and(
   z.object({
     groupBy: z.enum(['day', 'week', 'month']).default('day'),
+    /** When revenue counts: the day the order was placed (default), the day it was delivered, or the day the courier paid it out. */
+    basis: z.enum(REVENUE_BASES).default('ORDER_PLACED'),
     compare: z
       .enum(['true', 'false'])
       .default('true')
@@ -22,6 +26,8 @@ export const moneyQuerySchema = analyticsRangeQuerySchema.and(
   }),
 );
 export type MoneyQuery = z.infer<typeof moneyQuerySchema>;
+/** A query as callers build it: the basis is optional and means ORDER_PLACED. */
+export type MoneyReadQuery = Omit<MoneyQuery, 'basis'> & { basis?: RevenueBasis };
 
 type DataQualityItem = { code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number };
 
@@ -47,6 +53,7 @@ export class MoneyService {
     private readonly operating: OperatingCostService = operatingCostService,
     private readonly advertising: UnifiedAdvertisingService = unifiedAdvertisingService,
     private readonly now: () => Date = () => new Date(),
+    private readonly outcomes: Pick<CourierOutcomesService, 'orderOutcomes'> = courierOutcomesService,
   ) {}
 
   /** Per-order money for one store-local date range: every counted order with its own figures. Cancelled, test-currency and foreign-currency orders are counted, not included. */
@@ -89,10 +96,37 @@ export class MoneyService {
     return { rows, shipping, counts: { total: orders.rows.length, cancelled, otherCurrency, counted: rows.length }, truncated: orders.truncated || shipping.truncated || fees.truncated };
   }
 
+  /** The orders of a range with money, as the chosen basis counts them (AHM-273). */
+  private async basisLevel(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string }, basis: RevenueBasis) {
+    if (basis !== 'DELIVERED') return { level: await this.orderLevel(storeId, from, to, store.currencyCode), delivered: null };
+    // Orders delivered in the range can have been placed earlier.
+    const wideFrom = addDateDays(from, -DELIVERED_LOOKBACK_DAYS);
+    const [level, outcomes] = await Promise.all([this.orderLevel(storeId, wideFrom, to, store.currencyCode), this.outcomes.orderOutcomes(storeId, { from: wideFrom, to, days: 1 })]);
+    const dims = await this.repository.orderDimensions(storeId, level.rows.map((r) => r.orderId));
+    const connectedSince = outcomes.connectedSince;
+    const basisOrders: BasisOrder[] = level.rows.map((r) => {
+      const dim = dims.get(r.orderId);
+      const found = outcomes.byOrder.get(r.orderId);
+      return {
+        orderId: r.orderId,
+        orderDate: r.date,
+        money: r.money,
+        fulfilled: dim?.fulfilled === true,
+        shipment: found ? { verified: found.verified, eventDate: found.eventAt ? storeDate(found.eventAt, store.ianaTimezone) : null } : null,
+        noShipmentExpected: connectedSince === null || (dim !== undefined && dim.createdAt < connectedSince),
+      };
+    });
+    const result = applyDeliveredBasis(basisOrders, { from, to });
+    // Each row keeps its own return-loss flags, with the day its money now counts.
+    const original = new Map(level.rows.map((r) => [r.orderId, r]));
+    const rows = result.orders.map(({ orderId, money }) => ({ orderId, date: money.date, money, returnLossUnknown: original.get(orderId)?.returnLossUnknown ?? false, returnLossRecognised: original.get(orderId)?.returnLossRecognised ?? 0 }));
+    return { level: { ...level, rows, truncated: level.truncated || outcomes.truncated }, delivered: { ...result, courierConnected: connectedSince !== null } };
+  }
+
   /** Everything the statement needs for one store-local date range. */
-  private async gather(storeId: string, from: string, to: string, currency: string) {
-    const [level, operating, ads, returnLoss] = await Promise.all([
-      this.orderLevel(storeId, from, to, currency),
+  private async gather(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string }, basis: RevenueBasis = 'ORDER_PLACED') {
+    const { level, delivered } = await this.basisLevel(storeId, from, to, store, basis);
+    const [operating, ads, returnLoss] = await Promise.all([
       this.operating.operating(storeId, { from, to, days: 1 }),
       this.advertising.dailySpend(storeId, from, to),
       this.returns.returnLossByDay(storeId, from, to),
@@ -139,7 +173,7 @@ export class MoneyService {
     if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, shipping, quality, counts, pendingReturnLoss: returnLoss.pending };
+    return { moneyOrders, days, ads, shipping, quality, counts, pendingReturnLoss: returnLoss.pending, delivered };
   }
 
   /** The store-local date range of a query, and the store's currency and timezone. */
@@ -154,10 +188,13 @@ export class MoneyService {
     return { store, from, to, length };
   }
 
-  async read(storeId: string, query: MoneyQuery) {
+  async read(storeId: string, query: MoneyReadQuery) {
+    const basis: RevenueBasis = query.basis ?? 'ORDER_PLACED';
+    const unavailable = BASIS_UNAVAILABLE[basis];
+    if (unavailable) throw new AppError(`Revenue cannot be counted by ${basis} yet. ${unavailable}`, 409, 'MONEY_BASIS_UNAVAILABLE');
     const { store, from, to, length } = await this.resolveRange(storeId, query);
 
-    const current = await this.gather(storeId, from, to, store.currencyCode);
+    const current = await this.gather(storeId, from, to, store, basis);
     const noAdChannels = current.ads.connectedProviders.length === 0 && !current.ads.blocked;
     const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels: current.ads.blocked ? null : current.ads.connectedProviders });
     total.costs.returnLoss.pendingAmount = current.pendingReturnLoss;
@@ -166,7 +203,7 @@ export class MoneyService {
     if (query.compare) {
       const prevTo = addDateDays(from, -1);
       const prevFrom = addDateDays(prevTo, -(length - 1));
-      const previous = await this.gather(storeId, prevFrom, prevTo, store.currencyCode);
+      const previous = await this.gather(storeId, prevFrom, prevTo, store, basis);
       const prevNoAds = previous.ads.connectedProviders.length === 0 && !previous.ads.blocked;
       const prevTotal = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'month', orders: previous.moneyOrders, days: previous.days, noAdChannels: prevNoAds }).total;
       comparison = {
@@ -177,13 +214,33 @@ export class MoneyService {
     }
 
     const courierConnected = current.shipping.courierConnected;
+    const onDelivered = basis === 'DELIVERED';
+    const deliveredAssumed = onDelivered && (current.delivered?.counted.assumed ?? 0) > 0;
+    const deliveredConfirmed = onDelivered && (current.delivered?.counted.courierConfirmed ?? 0) > 0;
+    if (onDelivered && current.delivered) {
+      const d = current.delivered;
+      if (d.pending.orders > 0) current.quality.push({ code: 'PENDING_DELIVERY', severity: 'INFO', message: 'These orders are not delivered yet, so they are not revenue. They are listed under Pending delivery.', count: d.pending.orders });
+      if (d.counted.withoutDeliveryDate > 0) current.quality.push({ code: 'DELIVERY_DATE_MISSING', severity: 'WARNING', message: 'The courier confirmed these deliveries without a date, so they are counted on the day the order was placed.', count: d.counted.withoutDeliveryDate });
+    }
     return {
       contractVersion: MONEY_CONTRACT_VERSION,
       range: { from, to, timezone: store.ianaTimezone },
       groupBy: query.groupBy,
       currency: store.currencyCode,
+      revenueBasis: {
+        applied: basis,
+        available: Object.fromEntries(REVENUE_BASES.map((b) => [b, !BASIS_UNAVAILABLE[b]])) as Record<RevenueBasis, boolean>,
+        unavailableReasons: BASIS_UNAVAILABLE,
+        /** Only under DELIVERED: orders placed in the range that are not delivered yet, and how delivery was decided. */
+        pendingDelivery: onDelivered && current.delivered ? current.delivered.pending : null,
+        deliveredBy: !onDelivered ? null : deliveredConfirmed && deliveredAssumed ? 'MIXED' : deliveredConfirmed ? 'COURIER_CONFIRMED' : 'ASSUMED',
+        counted: onDelivered && current.delivered ? current.delivered.counted : null,
+        lookbackDays: onDelivered ? DELIVERED_LOOKBACK_DAYS : null,
+      },
       basis: {
-        orderDate: 'Orders are dated by the day they were created in the store timezone. A refund reduces the day the order was placed.',
+        orderDate: onDelivered
+          ? `Revenue and the costs of an order are dated by the day it was delivered (courier-confirmed), or by the day it was placed when no courier covers it (Assumed). Orders placed up to ${DELIVERED_LOOKBACK_DAYS} days earlier are counted when delivered in the range. Ad spend stays on the day it was spent.`
+          : 'Orders are dated by the day they were created in the store timezone. A refund reduces the day the order was placed.',
         revenue: 'DISCOUNTED_TOTAL_EX_TAX, product lines only. Customer-paid shipping is its own line. Tax is not revenue.',
         returnLoss: 'Dated by the day each cost was confirmed. Unconfirmed costs are pending and not in net profit.',
         derived: 'netProfit = netRevenue + shippingCharged - cogs - shippingCost - paymentFees - returnLoss - otherCosts - adSpend - fixedCosts - oneOffExpenses',
@@ -193,7 +250,7 @@ export class MoneyService {
         connected: courierConnected,
         mode: (courierConnected ? 'COURIER_CONNECTED_OUTCOMES_PENDING' : 'NO_COURIER') as 'COURIER_CONNECTED_OUTCOMES_PENDING' | 'NO_COURIER',
         lineModes: {
-          revenue: 'ASSUMED_AT_ORDER_CREATION',
+          revenue: onDelivered ? (deliveredConfirmed && deliveredAssumed ? 'DELIVERED_MIXED' : deliveredConfirmed ? 'DELIVERED_COURIER_CONFIRMED' : 'DELIVERED_ASSUMED') : 'ASSUMED_AT_ORDER_CREATION',
           shippingCost: [...new Set(current.shipping.rows.map((r) => r.source))].sort(),
           paymentFees: 'ACTUAL_OR_ESTIMATED_PER_ORDER',
         },

@@ -153,7 +153,7 @@ describe('CostPerDeliveredOrderService', () => {
       resolveRange: vi.fn().mockResolvedValue({ store: { currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }, from: '2026-03-01', to: '2026-03-07', length: 7 }),
       orderLevel: vi.fn().mockResolvedValue({ rows, shipping: { courierConnected: true, rows: [] }, counts: { total: 3, cancelled: 0, otherCurrency: 0, counted: 3 }, truncated: false }),
     };
-    const outcomes = { orderOutcomes: vi.fn().mockResolvedValue({ connectedSince: opts.connectedSince, truncated: false, byOrder: new Map(opts.byOrder) }) };
+    const outcomes = { orderOutcomes: vi.fn().mockResolvedValue({ connectedSince: opts.connectedSince, truncated: false, byOrder: new Map(opts.byOrder.map(([id, verified]) => [id, { verified, eventAt: null }])) }) };
     const repository = {
       orderDimensions: vi.fn().mockResolvedValue(new Map(rows.map((r) => [r.orderId, { regionKey: 'EG-C', fulfilled: (opts.fulfilled ?? []).includes(r.orderId), products: [{ productId: 'p1', title: 'Shirt' }] }]))),
     };
