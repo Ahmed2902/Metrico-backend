@@ -16,6 +16,7 @@ import { breakEvenService } from '../../../src/modules/ads/index.js';
 import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
 import { storefrontService } from '../../../src/modules/storefront/index.js';
+import { productLeaderboardService } from '../../../src/modules/analytics/index.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
 
 // The demo store tells one story on purpose (docs/DEMO_DATA_MODE.md). This boots it and checks that each part of the story
@@ -325,5 +326,31 @@ describe('the courier demo store has real-like parcels, and the money numbers re
     expect(returned).toBeGreaterThan(0);
     expect(returned).toBeLessThan(all * 0.5);
     expect(credited.reduce((sum, row) => sum + row.orders, 0)).toBe(all - returned);
+  });
+});
+
+describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM-267)', (scenario) => {
+  const day = (offset: number) => new Date(now.getTime() - offset * 86_400_000).toISOString().slice(0, 10);
+  const leaderboard = (days: number, sort: 'REVENUE' | 'MARGIN_LOW' | 'MARGIN_HIGH') =>
+    inDemo(scenario, () => productLeaderboardService.read(storeId, { from: day(days - 1), to: day(0), days, limit: 20, sort } as never, now));
+  const marginsOf = (result: Awaited<ReturnType<typeof leaderboard>>) =>
+    Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct]));
+
+  it('shows margins that differ, Unknown for the product with no cost, and Unknown for a product that did not sell', async () => {
+    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null });
+  });
+
+  it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {
+    expect(marginsOf(await leaderboard(90, 'REVENUE'))['Product 5']).toBe(20);
+  });
+
+  it('sorts lowest margin first with Unknown always last, and highest margin first the same way', async () => {
+    const low = await leaderboard(90, 'MARGIN_LOW');
+    expect(low.items.map((item) => item.product.title).slice(0, 2)).toEqual(['Product 5', 'Product 2']);
+    expect(low.items.at(-1)?.current.marginPct).toBeNull();
+    const high = await leaderboard(90, 'MARGIN_HIGH');
+    expect(high.items[0]?.current.marginPct).toBe(65);
+    expect(high.items.at(-1)?.current.marginPct).toBeNull();
+    expect(high.ranking.unknownMarginProducts).toBe(1);
   });
 });
