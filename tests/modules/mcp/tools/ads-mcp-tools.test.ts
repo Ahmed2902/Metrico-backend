@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { AppError } from '../../../../src/errors/app-error.js';
 import { ADS_MCP_TOOLS, AdsMcpToolExecutor, adsMcpToolExecutor } from '../../../../src/modules/mcp/tools/ads-mcp-tools.js';
 import { MCP_TOOLS, McpToolExecutor } from '../../../../src/modules/mcp/tools/mcp-tools.js';
 
@@ -25,7 +26,8 @@ describe('Ads MCP tool (AHM-194)', () => {
 
   it('returns the service result unchanged for each view, using the same query schemas as REST', async () => {
     const s = service();
-    const exec = new AdsMcpToolExecutor(s as never);
+    const billing = { requireEntitlement: vi.fn().mockResolvedValue({}) };
+    const exec = new AdsMcpToolExecutor(s as never, billing as never);
     expect(await exec.call(storeId, 'metrico_get_ads', { view: 'overview', days: 14 })).toEqual({ view: 'overview' });
     expect(s.overview).toHaveBeenCalledWith(storeId, expect.objectContaining({ days: 14 }));
     expect(await exec.call(storeId, 'metrico_get_ads', { view: 'regions', from: '2026-03-01', to: '2026-03-10' })).toEqual({ view: 'regions' });
@@ -34,6 +36,21 @@ describe('Ads MCP tool (AHM-194)', () => {
     expect(s.entityList).toHaveBeenLastCalledWith(storeId, 'CAMPAIGN', expect.objectContaining({ provider: 'GOOGLE_ADS', limit: 5, page: 1 }), undefined);
     await exec.call(storeId, 'metrico_get_ads', { view: 'ads', id });
     expect(s.entityList).toHaveBeenLastCalledWith(storeId, 'AD', expect.objectContaining({ provider: 'ALL' }), id);
+    // Only the ad-level view asks for the Pro entitlement.
+    expect(billing.requireEntitlement).toHaveBeenCalledTimes(1);
+    expect(billing.requireEntitlement).toHaveBeenCalledWith(storeId, 'PRODUCT_ADS');
+  });
+
+  it('keeps ad-level reads for Pro but leaves every other view open', async () => {
+    const s = service();
+    const refuse = vi.fn().mockRejectedValue(new AppError('Pro only', 403, 'PLAN_UPGRADE_REQUIRED'));
+    const exec = new AdsMcpToolExecutor(s as never, { requireEntitlement: refuse } as never);
+    await expect(exec.call(storeId, 'metrico_get_ads', { view: 'ads' })).rejects.toMatchObject({ code: 'PLAN_UPGRADE_REQUIRED' });
+    expect(s.entityList).not.toHaveBeenCalled();
+    for (const view of ['overview', 'campaigns', 'groups', 'trend', 'regions'] as const) {
+      await expect(exec.call(storeId, 'metrico_get_ads', { view })).resolves.toBeDefined();
+    }
+    expect(refuse).toHaveBeenCalledTimes(1);
   });
 
   it('reads ad groups and the daily trend with the same schemas as REST (AHM-243)', async () => {

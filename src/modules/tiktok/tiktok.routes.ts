@@ -26,10 +26,8 @@ tiktokStoreRouter.get('/status', tiktokController.status);
 tiktokStoreRouter.post('/disconnect', allowed, tiktokController.disconnect);
 // Every other TikTok read/write is paid-provider access and must respect the selected channel.
 tiktokStoreRouter.use(requireAdProviderEntitlement('TIKTOK'));
-tiktokStoreRouter.use(
-  ['/campaigns', '/adgroups', '/adsets', '/ads', '/insights', '/mappings'],
-  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
-);
+// Campaign, ad group, insight and mapping reads are open to every plan; ad-level reads are Pro.
+tiktokStoreRouter.use(['/ads'], requireBillingEntitlement('PRODUCT_ADS'));
 
 tiktokStoreRouter.get('/tracking/manual', allowed, tiktokTrackingController.manual);
 tiktokStoreRouter.get('/tracking', allowed, tiktokTrackingController.audit);

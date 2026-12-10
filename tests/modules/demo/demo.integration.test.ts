@@ -368,11 +368,9 @@ describe('demo HTTP boundary across analytics pages', () => {
     app.use(errorHandler);
     return { app, token };
   }
-  it.each([
-    'analytics/advertising/unified/campaigns',
-    'analytics/product-ads/unified',
-    'intelligence/snapshot',
-  ])('does not let Demo unlock Pro access to %s on Essentials', async (path) => {
+  it.each(['analytics/product-ads/unified', 'analytics/advertising/unified/creatives'])(
+    'does not let Demo unlock Pro access to %s on Essentials',
+    async (path) => {
     const { app, token } = await appFixture();
     vi.spyOn(billingService, 'requireActive').mockImplementation(async () => {
       expect(isDemoData()).toBe(false);
@@ -394,7 +392,8 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe('PLAN_UPGRADE_REQUIRED');
     expect(response.body.dataMode.mode).toBe('DEMO');
-  });
+    },
+  );
   it('keeps authentication and tenant authorization before demo initialization', async () => {
     const { app, token } = await appFixture();
     const spy = vi.mocked(demoService.acquireDemoDataset);

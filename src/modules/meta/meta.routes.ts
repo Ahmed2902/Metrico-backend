@@ -23,10 +23,8 @@ metaStoreRouter.get('/status', metaController.status);
 metaStoreRouter.post('/disconnect', allowed, metaController.disconnect);
 // Every other Meta read/write is paid-provider access and must respect the selected channel.
 metaStoreRouter.use(requireAdProviderEntitlement('META'));
-metaStoreRouter.use(
-  ['/campaigns', '/adgroups', '/adsets', '/ads', '/insights', '/mappings'],
-  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
-);
+// Campaign, ad set, insight and mapping reads are open to every plan; ad-level reads are Pro.
+metaStoreRouter.use(['/ads'], requireBillingEntitlement('PRODUCT_ADS'));
 
 metaStoreRouter.get('/assets', allowed, metaController.assets);
 metaStoreRouter.get('/ad-accounts', metaController.adAccounts);

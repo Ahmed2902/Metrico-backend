@@ -269,7 +269,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_get_product_ads',
     title: 'Read Product × Ads evidence',
     description:
-      'Read the product-centric cross-domain connection between Shopify product economics and canonical mapped paid-media exposure. Optionally scope to Meta, TikTok, Google Ads, or ALL; Essentials is constrained to its selected channel by the canonical unified advertising scope. Returns mapping confidence/coverage, mapped vs shared/unmapped spend, contribution after mapped ads, and methodology. Google mappings are emitted only from deterministic Shopify-owned final URLs; PMax/Shopping shared spend is not guessed or divided across products. Never allocate shared/multi-product spend as if it were exact.',
+      'Read the product-centric cross-domain connection between Shopify product economics and canonical mapped paid-media exposure. Optionally scope to Meta, TikTok, Google Ads, or ALL; A plan with a channel limit is constrained to its selected channel by the canonical unified advertising scope (no plan has one today). Returns mapping confidence/coverage, mapped vs shared/unmapped spend, contribution after mapped ads, and methodology. Google mappings are emitted only from deterministic Shopify-owned final URLs; PMax/Shopping shared spend is not guessed or divided across products. Never allocate shared/multi-product spend as if it were exact.',
     inputSchema: schema(
       {
         provider: {

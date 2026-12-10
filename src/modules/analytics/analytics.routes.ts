@@ -1,4 +1,3 @@
-import { restrictAdvertisingResponse } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
@@ -28,23 +27,20 @@ analyticsRouter.use(
 );
 
 // Plan checks run before cached reads and inside the real billing context, including Demo.
+// Campaign-level advertising analytics are open to every plan. Ad-level, creative and
+// product × ads reads need Pro (the `productAds` entitlement).
 analyticsRouter.use(
   [
-    '/advertising',
-    '/campaigns',
-    '/adsets',
     '/ads',
     '/creatives',
     '/ad-exposure',
     '/product-ads',
     '/tiktok-monitor',
-    '/unified/home',
-    '/unified/decisions',
-    '/unified/data-quality',
+    '/advertising/unified/ads',
+    '/advertising/unified/creatives',
   ],
-  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
+  requireBillingEntitlement('PRODUCT_ADS'),
 );
-analyticsRouter.use(restrictAdvertisingResponse);
 
 analyticsRouter.get('/dashboard', dashboardController.read);
 analyticsRouter.get('/report', reportController.read);

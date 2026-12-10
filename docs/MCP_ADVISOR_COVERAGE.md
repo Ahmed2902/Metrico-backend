@@ -86,7 +86,7 @@ when it calls services below Express controllers:
 2. Store membership is checked again on each MCP request.
 3. The `/mcp` route requires an active subscription.
 4. Advanced Pixel attribution requires the existing `ADVANCED_ATTRIBUTION` entitlement.
-5. Essentials paid-media reads honor its selected single advertising provider without auto-selecting or mutating that selection from a read-only MCP request.
+5. A plan with a channel limit honors its selected advertising provider without auto-selecting or mutating that selection from a read-only MCP request. No plan has a limit today.
 6. Recommendation results are capped by the active plan's recommendation limit across dedicated recommendations, broad snapshots, search results, and MCP historical reports.
 7. No caller-supplied store identifier exists in any tool input schema.
 

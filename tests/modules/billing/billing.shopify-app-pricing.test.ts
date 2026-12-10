@@ -71,7 +71,7 @@ function remoteSubscription(
           __typename: 'FlatRatePrice',
           active: true,
           currency: 'USD',
-          amount: handle === 'stride-pro' ? '84.99' : '49.99',
+          amount: handle === 'stride-pro' ? '49.99' : '34.99',
         },
       },
     ],
@@ -150,7 +150,7 @@ describe('BillingService Shopify App Pricing verification', () => {
     });
   });
 
-  it('maps a verified $84.99 Shopify Pro subscription into active local billing state', async () => {
+  it('maps a verified $49.99 Shopify Pro subscription into active local billing state', async () => {
     const current = localSubscription();
     const client = pricingClient();
     subscriptionRepository.findUnique.mockResolvedValue(current);
@@ -198,7 +198,7 @@ describe('BillingService Shopify App Pricing verification', () => {
     });
   });
 
-  it('maps a verified $49.99 Essentials subscription by configured plan handle', async () => {
+  it('maps a verified $34.99 Essentials subscription by configured plan handle', async () => {
     const current = localSubscription({ provider: 'SHOPIFY' });
     const client = pricingClient();
     subscriptionRepository.findUnique.mockResolvedValue(current);
@@ -217,12 +217,14 @@ describe('BillingService Shopify App Pricing verification', () => {
       status: 'ACTIVE',
       accessActive: true,
       entitlements: {
-        maxAdChannels: 1,
+        maxAdChannels: null,
         recommendationLimit: 10,
-        visitorJourneys: false,
-        advancedAttribution: false,
+        productAds: false,
+        readOnlyMcp: true,
+        visitorJourneys: true,
+        advancedAttribution: true,
         crossChannelIntelligence: false,
-        serverSideConversions: 'SELECTED_PROVIDER',
+        serverSideConversions: 'ALL_CONFIGURED_PROVIDERS',
       },
     });
   });
@@ -246,10 +248,10 @@ describe('BillingService Shopify App Pricing verification', () => {
       effectivePlan: 'ESSENTIALS',
       trial: { active: true, days: 14, grantsProEntitlements: false },
       entitlements: {
-        maxAdChannels: 1,
+        maxAdChannels: null,
         recommendationLimit: 10,
         productAds: false,
-        readOnlyMcp: false,
+        readOnlyMcp: true,
       },
     });
   });
@@ -346,7 +348,7 @@ describe('BillingService Shopify App Pricing verification', () => {
       code: 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH',
       details: expect.objectContaining({
         plan: 'PRO',
-        expected: expect.objectContaining({ amount: '84.99', currency: 'USD' }),
+        expected: expect.objectContaining({ amount: '49.99', currency: 'USD' }),
       }),
     });
 
@@ -371,7 +373,7 @@ describe('BillingService Shopify App Pricing verification', () => {
               __typename: 'FlatRatePrice',
               active: true,
               currency: 'EUR',
-              amount: '49.99',
+              amount: '34.99',
             },
           },
         ],
@@ -448,8 +450,8 @@ describe('BillingService Shopify App Pricing verification', () => {
   );
 
   it.each([
-    ['stride-essentials', '49.99', 'ESSENTIALS'],
-    ['stride-pro', '84.99', 'PRO'],
+    ['stride-essentials', '34.99', 'ESSENTIALS'],
+    ['stride-pro', '49.99', 'PRO'],
     ['stride-essentials', '0.0', 'ESSENTIALS'],
     ['stride-pro', '0.0', 'PRO'],
   ] as const)(

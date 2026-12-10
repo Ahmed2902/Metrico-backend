@@ -32,7 +32,7 @@ Create or choose a real monitored support mailbox. Review policy drafts against 
 | Google Ads OAuth Client ID/secret | The Cloud project with Explorer access | Backend only |
 | Existing token-encryption key | Existing backend secret configuration | Backend only; preserve it |
 
-Only the public Shopify client ID and support mailbox are needed for the first website-only stage. Other credentials can be prepared after the public pages are live. The full backend requires Shopify App Pricing configuration to start: installation, extension and billing tests can wait, but the backend cannot start with missing pricing settings. Configure Essentials USD 49.99 and Pro USD 84.99 every 30 days, eligible 14-day trials, and copy the actual handles. See [Shopify account setup](SHOPIFY_APP_ACCOUNT_SETUP.md). Do not make up handles or substitute the OAuth client ID for the Partner App GID.
+Only the public Shopify client ID and support mailbox are needed for the first website-only stage. Other credentials can be prepared after the public pages are live. The full backend requires Shopify App Pricing configuration to start: installation, extension and billing tests can wait, but the backend cannot start with missing pricing settings. Configure Essentials USD 34.99 and Pro USD 49.99 every 30 days, eligible 14-day trials, and copy the actual handles. See [Shopify account setup](SHOPIFY_APP_ACCOUNT_SETUP.md). Do not make up handles or substitute the OAuth client ID for the Partner App GID.
 
 Provider developer apps belong to Metrico. Advertiser accounts/pixels/conversion actions belong to merchants and are only needed now if you want a test merchant setup. No campaigns or advertising spend are required for deployment.
 

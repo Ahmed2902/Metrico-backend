@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema, type AdsService } from '../../ads/index.js';
+import { billingService, type BillingService } from '../../billing/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
 /**
@@ -56,7 +57,10 @@ const input = z
 const names = new Set(ADS_MCP_TOOLS.map((t) => t.name));
 
 export class AdsMcpToolExecutor {
-  constructor(private readonly ads: Pick<AdsService, 'overview' | 'entityList' | 'regions' | 'trend'> = adsService) {}
+  constructor(
+    private readonly ads: Pick<AdsService, 'overview' | 'entityList' | 'regions' | 'trend'> = adsService,
+    private readonly billing: Pick<BillingService, 'requireEntitlement'> = billingService,
+  ) {}
 
   has(name: string) {
     return names.has(name);
@@ -69,6 +73,8 @@ export class AdsMcpToolExecutor {
     if (view === 'overview') return this.ads.overview(storeId, adsRangeSchema.parse(rest));
     if (view === 'regions') return this.ads.regions(storeId, adsRangeSchema.parse(rest));
     if (view === 'trend') return this.ads.trend(storeId, adsTrendQuerySchema.parse(rest));
+    // Individual ads are Pro, the same boundary as GET /ads/ads.
+    if (view === 'ads') await this.billing.requireEntitlement(storeId, 'PRODUCT_ADS');
     return this.ads.entityList(storeId, view === 'campaigns' ? 'CAMPAIGN' : view === 'groups' ? 'GROUP' : 'AD', adsEntityQuerySchema.parse(rest), id);
   }
 }

@@ -10,8 +10,8 @@ Configure these as public monthly plans in Shopify's Partner/Dev Dashboard:
 
 | Plan | Price | Billing | Trial |
 | --- | ---: | --- | --- |
-| Essentials | **$49.99 USD** | every 30 days | **14 days** |
-| Pro | **$84.99 USD** | every 30 days | **14 days** |
+| Essentials | **$34.99 USD** | every 30 days | **14 days** |
+| Pro | **$49.99 USD** | every 30 days | **14 days** |
 
 The 14-day trial preserves the Shopify-selected plan in Metrico. An Essentials trial receives Essentials entitlements; a Pro trial receives Pro entitlements. Shopify determines actual trial eligibility, including on reinstall.
 
@@ -48,8 +48,8 @@ The submitted public launch must advertise only TikTok. Meta, Google and cross-p
 
 1. Open the Metrico public app in the Shopify Partner/Dev Dashboard.
 2. Create/edit the public App Pricing plans.
-3. Set Essentials to exactly **49.99 USD / EVERY_30_DAYS / 14-day trial**.
-4. Set Pro to exactly **84.99 USD / EVERY_30_DAYS / 14-day trial**.
+3. Set Essentials to exactly **34.99 USD / EVERY_30_DAYS / 14-day trial**.
+4. Set Pro to exactly **49.99 USD / EVERY_30_DAYS / 14-day trial**.
 5. Record the exact plan/item handles.
 6. Set production environment values:
    - `SHOPIFY_APP_PRICING_ENABLED=true`
@@ -84,8 +84,8 @@ Recognizing a plan handle is not enough. On fresh verification Metrico also requ
 - one subscription item (the price's `active` flag describes the catalog price, not subscription activity)
 - USD
 - `EVERY_30_DAYS`
-- Essentials = `49.99`, or `0` for a Shopify-confirmed no-charge approval
-- Pro = `84.99`, or `0` for a Shopify-confirmed no-charge approval
+- Essentials = `34.99`, or `0` for a Shopify-confirmed no-charge approval
+- Pro = `49.99`, or `0` for a Shopify-confirmed no-charge approval
 
 If the Partner Dashboard still contains the old `$49/$99` configuration (or a wrong currency/period), verification fails with `SHOPIFY_PLAN_CONFIGURATION_MISMATCH` rather than silently granting access against the wrong commercial contract.
 
@@ -100,10 +100,10 @@ Use a development/review store and verify:
 1. fresh install with no plan -> Shopify hosted pricing page;
 2. start Essentials -> eligible 14-day Essentials trial;
 3. start Pro -> eligible 14-day Pro trial;
-4. Essentials after trial -> one paid provider / 10 recommendations / no advanced journeys;
-5. Pro after trial -> all providers / 50 recommendations / journeys + attribution;
+4. Essentials after trial -> every provider / 10 recommendations / MCP, journeys and attribution, no ad-level or cross-channel findings;
+5. Pro after trial -> every provider / 50 recommendations / ad-level, creative and cross-channel findings;
 6. Essentials -> Pro upgrade;
-7. Pro -> Essentials downgrade, including channel-selection behavior if multiple providers are connected;
+7. Pro -> Essentials downgrade: ad-level and cross-channel reads stop, nothing is deleted, seats above 3 are chosen by the Owner;
 8. cancel at end of cycle;
 9. canceled/expired subscription blocks paid routes and returns the Shopify plan URL;
 10. uninstall/reinstall doesn't resurrect an old paid entitlement without fresh Shopify verification.

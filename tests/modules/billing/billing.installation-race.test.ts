@@ -39,7 +39,7 @@ describeDatabase('Billing verification across installation generations', () => {
       billingPeriod: 'EVERY_30_DAYS', cancelAtEndOfCycle: false, trialEndsAt: null,
       currentBillingCycle: { startTime: oldInstalledAt.toISOString(), endTime: new Date(Date.now() + 30 * 86400_000).toISOString() },
       items: [{ handle, description: null, price: { __typename: 'FlatRatePrice', active: true,
-        currency: 'USD', amount: handle === 'stride-pro' ? '84.99' : '49.99' } }],
+        currency: 'USD', amount: handle === 'stride-pro' ? '49.99' : '34.99' } }],
       legacySubscriptionId: `gid://shopify/AppSubscription/${unique}`,
     });
     let release!: (value: ShopifyAppPricingSubscription | null) => void;
