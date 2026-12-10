@@ -106,6 +106,7 @@ export class PixelJourneyService {
       orderLinkNextAttemptAt: null,
       landingPageUrl: events[0]?.landingPageUrl ?? events[0]?.pageUrl ?? null,
       initialReferrerUrl: events[0]?.referrerUrl ?? null,
+      deviceClass: events.find((event) => event.deviceClass)?.deviceClass ?? null,
       dataQualityFlags,
       retentionExpiresAt: minDate(events.map((event) => event.retentionExpiresAt)),
       materializedAt,

@@ -456,6 +456,7 @@ export class PixelService {
       acquisitionBasis: acquisition.basis,
       acquisitionPaid: acquisition.paid,
       acquisitionVersion: acquisition.version,
+      deviceClass: context.deviceClass ?? null,
       metaClickId: attribution.metaClickId ?? null,
       googleClickId: attribution.googleClickId ?? null,
       tiktokClickId: attribution.tiktokClickId ?? null,

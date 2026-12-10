@@ -1,8 +1,9 @@
 import { BlockList, isIP } from 'node:net';
 import type { Request } from 'express';
 import { env } from '../../config/env.js';
+import { classifyDeviceClass, type DeviceClass } from './device-class.js';
 
-export type CollectorContext = { clientIp?: string };
+export type CollectorContext = { clientIp?: string; deviceClass?: DeviceClass };
 
 // Conservative public-unicast policy from IANA's special-purpose registries:
 // https://www.iana.org/assignments/iana-ipv4-special-registry/
@@ -50,4 +51,11 @@ export function collectorContext(
   if (req.headers['x-forwarded-for'] && !req.ips?.length) return {};
   const value = publicClientIp(req.ip);
   return value ? { clientIp: value } : {};
+}
+
+// Separate from collectorContext(): that function is network evidence only. This keeps just the
+// device class of the shopper's browser; the raw User-Agent is never stored.
+export function collectorDeviceClass(req: Request): DeviceClass {
+  const agent = req.headers['user-agent'];
+  return classifyDeviceClass(typeof agent === 'string' ? agent : undefined);
 }

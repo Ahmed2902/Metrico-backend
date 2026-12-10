@@ -1,4 +1,4 @@
-import { collectorContext } from './collector-context.js';
+import { collectorContext, collectorDeviceClass } from './collector-context.js';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
 import {
@@ -37,7 +37,10 @@ export class PixelController {
   ingest = async (req: Request, res: Response) => {
     try {
       const input = pixelIngestBatchSchema.parse(parseCollectorBody(req.body));
-      const result = await this.service.ingest(input, collectorContext(req));
+      const result = await this.service.ingest(input, {
+        ...collectorContext(req),
+        deviceClass: collectorDeviceClass(req),
+      });
       logger.debug(
         {
           received: result.received,
