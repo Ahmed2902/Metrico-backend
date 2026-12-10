@@ -1,4 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
+import { usageBudgetService } from '../../usage-budget/index.js';
 import { measureRequestPerformanceSpan } from '../../../observability/request-performance.js';
 import type { ShopifyRepository } from '../shopify.repository.js';
 import { SHOP_QUERY } from '../shopify.queries.js';
@@ -90,12 +91,15 @@ export class ShopifyApiService {
     query: string;
     variables?: Record<string, unknown>;
     connectionId?: string;
+    /** Store whose daily provider-read budget is charged. */
+    storeId?: string;
   }): Promise<TData> {
     const url = `https://${input.shop}/admin/api/${input.apiVersion}/graphql.json`;
     let query = input.query;
     let costFallbackUsed = false;
 
     for (let attempt = 0; attempt < SHOPIFY_REQUEST_ATTEMPTS; attempt += 1) {
+      if (input.storeId) await usageBudgetService.assertAdmitted(input.storeId, 'SHOPIFY');
       let response: Response;
       try {
         response = await measureRequestPerformanceSpan('shopify.admin_api.http', () =>
@@ -152,7 +156,7 @@ export class ShopifyApiService {
       }
 
       const envelope = shopifyGraphqlResponseSchema.safeParse(
-        await this.parseJsonResponse(response),
+        await this.parseJsonResponse(response, input.storeId),
       );
       if (!envelope.success) {
         throw new AppError(
@@ -205,9 +209,11 @@ export class ShopifyApiService {
     throw new AppError('Shopify Admin API request failed', 502, 'SHOPIFY_API_FAILED');
   }
 
-  private async parseJsonResponse(response: Response): Promise<unknown> {
+  private async parseJsonResponse(response: Response, storeId?: string): Promise<unknown> {
     try {
-      return await response.json();
+      const text = await response.text();
+      if (storeId) await usageBudgetService.record(storeId, 'SHOPIFY', text);
+      return JSON.parse(text);
     } catch {
       throw new AppError('Shopify returned an invalid JSON response', 502, 'SHOPIFY_BAD_RESPONSE');
     }

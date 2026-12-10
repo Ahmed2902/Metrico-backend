@@ -1,0 +1,42 @@
+/// One row per store per advertising channel. Everything every channel shares (OAuth credential,
+/// lifecycle, sync bookkeeping) lives here, so adding a channel is
+/// a new `AdvertisingProvider` value plus a provider module, not a new table. Provider-specific
+/// shapes (ad accounts, catalogs, campaigns) stay in their own child tables, which reference this
+/// row. `externalUserId` / `externalBusinessId` hold the provider's user and business-manager
+/// identifiers (Meta user and business, TikTok open id and business center). Which accounts and
+/// catalogs are selected is a `selected` flag on the account and catalog rows, not a list here;
+/// `settings` carries
+/// channel configuration that does not deserve a column.
+model AdConnection {
+  id                     String              @id @default(uuid()) @db.Uuid
+  storeId                String              @db.Uuid
+  provider               AdvertisingProvider
+  status                 ConnectionStatus    @default(ACTIVE)
+  externalUserId         String?
+  externalBusinessId     String?
+  accessTokenCiphertext  String
+  accessTokenExpiresAt   DateTime?
+  refreshTokenCiphertext String?
+  refreshTokenExpiresAt  DateTime?
+  scopes                 String[]            @default([])
+  apiVersion             String
+  settings               Json                @default("{}")
+  lastSyncedAt           DateTime?
+  lastSyncStatus         SyncStatus?
+  lastSyncError          String?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  store             Store                     @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  syncRuns          SyncRun[]
+  webhookDeliveries WebhookDelivery[]
+  metaAdAccounts    MetaAdAccount[]
+  metaCatalogs      MetaProductCatalog[]
+  tiktokAdvertisers TikTokAdvertiser[]
+  tiktokCatalogs    TikTokCatalog[]
+  googleCustomers   GoogleAdsCustomer[]
+  googleCheckpoints GoogleAdsSyncCheckpoint[]
+
+  @@unique([storeId, provider])
+  @@index([provider, status])
+}

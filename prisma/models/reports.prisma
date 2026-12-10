@@ -1,0 +1,185 @@
+/// Immutable report snapshots (AHM-215, 09.1). A snapshot is the finished numbers of one report for one store-local
+/// period, with their value states and the readiness of every source when it was made. It is never updated; a
+/// correction is a new row (next version) that points at the one it replaces, and both stay readable.
+
+enum ReportCompleteness {
+  COMPLETE
+  PARTIAL
+}
+
+model ReportSnapshot {
+  id               String             @id @default(uuid()) @db.Uuid
+  storeId          String             @db.Uuid
+  /// MONEY_SUMMARY, DELIVERY_SUMMARY or WEEKLY_BUSINESS_REVIEW. A string so a new report type needs no migration.
+  type             String
+  /// Store-local calendar dates, inclusive.
+  periodFrom       DateTime           @db.Date
+  periodTo         DateTime           @db.Date
+  timezone         String
+  /// 1 for the first snapshot of a type and period, then 2, 3 ... for corrections.
+  version          Int
+  supersedesId     String?            @db.Uuid
+  correctionReason String?
+  completeness     ReportCompleteness
+  /// What is missing and why: [{ section, source, state, severity, reason }]. Empty only when COMPLETE.
+  missing          Json
+  /// The readiness of every source when the report was made: [{ source, state, lastSuccessAt }].
+  sources          Json
+  /// The numbers, section by section, exactly as they were then. Withheld sections are absent, never zero.
+  content          Json
+  courierMode      String
+  /// Which cost and FX versions were in force: counts and newest timestamps, enough to see what changed later.
+  versions         Json
+  contractVersion  Int
+  createdByUserId  String?
+  createdAt        DateTime           @default(now())
+
+  store       Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  supersedes  ReportSnapshot?  @relation("ReportCorrection", fields: [supersedesId], references: [id], onDelete: NoAction)
+  corrections ReportSnapshot[] @relation("ReportCorrection")
+  publicLinks ReportPublicLink[]
+
+  @@unique([storeId, type, periodFrom, periodTo, version])
+  @@index([storeId, createdAt])
+  @@index([supersedesId])
+}
+
+/// Public, aggregate-only link to one report snapshot (AHM-218, 09.4). The token is shown once and only its SHA-256 is kept,
+/// so a database read cannot recover a working link. Expired and revoked links look the same as links that never existed.
+model ReportPublicLink {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  reportId        String    @db.Uuid
+  tokenHash       String    @unique
+  /// Null only when the owner chose a link that never expires.
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  createdByUserId String?   @db.Uuid
+  revokedByUserId String?   @db.Uuid
+  viewCount       Int       @default(0)
+  lastViewedAt    DateTime?
+  createdAt       DateTime  @default(now())
+
+  store    Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  report   ReportSnapshot     @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  accesses ReportLinkAccess[]
+
+  @@index([storeId, reportId])
+}
+
+enum ReportLinkEvent {
+  VIEWED
+  EXPIRED
+  REVOKED
+}
+
+/// What an access log keeps: when, what happened, and the country the CDN reported. No IP address, no user agent, no viewer identity.
+model ReportLinkAccess {
+  id         String          @id @default(uuid()) @db.Uuid
+  linkId     String          @db.Uuid
+  occurredAt DateTime        @default(now())
+  event      ReportLinkEvent
+  country    String?         @db.VarChar(2)
+
+  link ReportPublicLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([linkId, occurredAt])
+}
+
+enum ReportScheduleFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum ReportScheduleFormat {
+  /// A short email summary with the PDF attached.
+  EMAIL_PDF
+  /// A short email summary with a 30-day public link to the report.
+  EMAIL_LINK
+}
+
+enum ReportScheduleResult {
+  SENT
+  SENT_PARTIAL
+  FAILED
+  SKIPPED_BLOCKED
+}
+
+enum ReportDeliveryStatus {
+  PENDING
+  PROCESSING
+  DONE
+}
+
+/// A recurring email of one report type (AHM-219, 09.5). Send times are store-local wall-clock times; `nextSendAt` is the UTC instant they resolve to.
+model ReportSchedule {
+  id              String                  @id @default(uuid()) @db.Uuid
+  storeId         String                  @db.Uuid
+  reportType      String
+  frequency       ReportScheduleFrequency
+  /// 1 (Monday) to 7 (Sunday). Only for WEEKLY.
+  weekday         Int?
+  /// 1 to 31, clamped to the month's length. Only for MONTHLY.
+  dayOfMonth      Int?
+  sendHour        Int
+  sendMinute      Int
+  format          ReportScheduleFormat
+  enabled         Boolean                 @default(true)
+  nextSendAt      DateTime
+  lastRunAt       DateTime?
+  lastResult      ReportScheduleResult?
+  lastError       String?
+  lastReportId    String?                 @db.Uuid
+  createdByUserId String?                 @db.Uuid
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  store      Store                     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  recipients ReportScheduleRecipient[]
+  deliveries ReportDelivery[]
+
+  @@index([enabled, nextSendAt])
+  @@index([storeId])
+}
+
+/// Either a store member (userId, address read from the user at send time) or an outside address (email, with an unsubscribe).
+model ReportScheduleRecipient {
+  id             String    @id @default(uuid()) @db.Uuid
+  scheduleId     String    @db.Uuid
+  userId         String?   @db.Uuid
+  email          String?
+  unsubscribedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  schedule ReportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, userId])
+  @@unique([scheduleId, email])
+}
+
+/// One due send of one schedule. Created exactly once per due time (unique), retried with backoff, and kept as the history.
+model ReportDelivery {
+  id                   String               @id @default(uuid()) @db.Uuid
+  scheduleId           String               @db.Uuid
+  dueAt                DateTime
+  status               ReportDeliveryStatus @default(PENDING)
+  attempts             Int                  @default(0)
+  nextAttemptAt        DateTime
+  processingStartedAt  DateTime?
+  result               ReportScheduleResult?
+  lastError            String?
+  reportId             String?              @db.Uuid
+  periodFrom           DateTime?            @db.Date
+  periodTo             DateTime?            @db.Date
+  /// Recipient ids already emailed, so a retry never sends twice to the same person.
+  delivered            Json                 @default("[]")
+  linkId               String?              @db.Uuid
+  finishedAt           DateTime?
+  createdAt            DateTime             @default(now())
+
+  schedule ReportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, dueAt])
+  @@index([status, nextAttemptAt])
+}

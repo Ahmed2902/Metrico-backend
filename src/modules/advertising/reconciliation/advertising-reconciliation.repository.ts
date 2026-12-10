@@ -1,4 +1,12 @@
 import { Prisma, type AdvertisingProvider } from '../../../generated/prisma/client.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
+import {
+  anySelectedAccountsSelect,
+  anySelectedCatalogsSelect,
+  hasSelectedAccount,
+  selectedAccountIdsOf,
+  selectedCatalogIdsOf,
+} from '../../ad-connections/index.js';
 import { prisma } from '../../../lib/prisma.js';
 
 export type ProviderConnectionSnapshot = {
@@ -17,105 +25,36 @@ type ConfiguredConnection = {
 
 export class AdvertisingReconciliationRepository {
   async listConfiguredActiveConnections(): Promise<ConfiguredConnection[]> {
-    const [meta, tiktok, google] = await Promise.all([
-      prisma.metaConnection.findMany({
-        where: { status: 'ACTIVE' },
-        select: {
-          storeId: true,
-          selectedAdAccountIds: true,
-          selectedCatalogIds: true,
-          updatedAt: true,
-        },
-      }),
-      prisma.tikTokConnection.findMany({
-        where: { status: 'ACTIVE' },
-        select: {
-          storeId: true,
-          selectedAdvertiserIds: true,
-          selectedCatalogIds: true,
-          updatedAt: true,
-        },
-      }),
-      prisma.googleAdsConnection.findMany({
-        where: { status: 'ACTIVE' },
-        select: { storeId: true, selectedCustomerIds: true, updatedAt: true },
-      }),
-    ]);
-
-    return [
-      ...meta
-        .filter((connection) => connection.selectedAdAccountIds.length > 0)
-        .map((connection) => ({
-          storeId: connection.storeId,
-          provider: 'META' as const,
-          catalogConfigured: connection.selectedCatalogIds.length > 0,
-          updatedAt: connection.updatedAt,
-        })),
-      ...tiktok
-        .filter((connection) => connection.selectedAdvertiserIds.length > 0)
-        .map((connection) => ({
-          storeId: connection.storeId,
-          provider: 'TIKTOK' as const,
-          catalogConfigured: connection.selectedCatalogIds.length > 0,
-          updatedAt: connection.updatedAt,
-        })),
-      ...google
-        .filter((connection) => connection.selectedCustomerIds.length > 0)
-        .map((connection) => ({
-          storeId: connection.storeId,
-          provider: 'GOOGLE_ADS' as const,
-          catalogConfigured: false,
-          updatedAt: connection.updatedAt,
-        })),
-    ];
+    // Every channel shares one connection shape, so one query covers all of them.
+    const connections = await prisma.adConnection.findMany({
+      where: { status: 'ACTIVE', ...hasSelectedAccount },
+      select: { storeId: true, provider: true, ...anySelectedCatalogsSelect, updatedAt: true },
+    });
+    return connections.map((connection) => ({
+      storeId: connection.storeId,
+      provider: connection.provider,
+      catalogConfigured: selectedCatalogIdsOf(connection).length > 0,
+      updatedAt: connection.updatedAt,
+    }));
   }
 
   async connectionSnapshot(
     storeId: string,
     provider: AdvertisingProvider,
   ): Promise<ProviderConnectionSnapshot> {
-    if (provider === 'META') {
-      const connection = await prisma.metaConnection.findUnique({
-        where: { storeId },
-        select: {
-          status: true,
-          selectedAdAccountIds: true,
-          selectedCatalogIds: true,
-          updatedAt: true,
-        },
-      });
-      return {
-        status: connection?.status ?? null,
-        configured: (connection?.selectedAdAccountIds.length ?? 0) > 0,
-        catalogConfigured: (connection?.selectedCatalogIds.length ?? 0) > 0,
-        updatedAt: connection?.updatedAt ?? null,
-      };
-    }
-    if (provider === 'TIKTOK') {
-      const connection = await prisma.tikTokConnection.findUnique({
-        where: { storeId },
-        select: {
-          status: true,
-          selectedAdvertiserIds: true,
-          selectedCatalogIds: true,
-          updatedAt: true,
-        },
-      });
-      return {
-        status: connection?.status ?? null,
-        configured: (connection?.selectedAdvertiserIds.length ?? 0) > 0,
-        catalogConfigured: (connection?.selectedCatalogIds.length ?? 0) > 0,
-        updatedAt: connection?.updatedAt ?? null,
-      };
-    }
-    const connection = await prisma.googleAdsConnection.findUnique({
-      where: { storeId },
-      select: { status: true, selectedCustomerIds: true, updatedAt: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, provider),
+      select: {
+        status: true,
+        ...anySelectedAccountsSelect,
+        ...anySelectedCatalogsSelect,
+        updatedAt: true,
+      },
     });
     return {
       status: connection?.status ?? null,
-      configured: (connection?.selectedCustomerIds.length ?? 0) > 0,
-      catalogConfigured: false,
+      configured: selectedAccountIdsOf(connection).length > 0,
+      catalogConfigured: selectedCatalogIdsOf(connection).length > 0,
       updatedAt: connection?.updatedAt ?? null,
     };
   }

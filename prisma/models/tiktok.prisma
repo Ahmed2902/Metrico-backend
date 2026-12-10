@@ -18,8 +18,10 @@ enum TikTokAdTargetScope {
 model TikTokAdvertiser {
   id                 String   @id @default(uuid()) @db.Uuid
   storeId            String   @db.Uuid
-  tiktokConnectionId String   @db.Uuid
+  adConnectionId     String   @db.Uuid
   advertiserId       String
+  /// Merchant picked this advertiser for syncing and reporting.
+  selected           Boolean  @default(false)
   name               String
   status             String?
   currency           String?
@@ -34,14 +36,14 @@ model TikTokAdvertiser {
   updatedAt          DateTime @updatedAt
 
   store      Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  connection TikTokConnection @relation(fields: [tiktokConnectionId], references: [id], onDelete: Restrict)
+  connection AdConnection @relation(fields: [adConnectionId], references: [id], onDelete: Restrict)
   campaigns  TikTokCampaign[]
   adGroups   TikTokAdGroup[]
   ads        TikTokAd[]
   insights   TikTokInsightDaily[]
 
   @@unique([storeId, advertiserId])
-  @@index([tiktokConnectionId])
+  @@index([adConnectionId])
 }
 
 model TikTokCampaign {
@@ -177,8 +179,10 @@ model TikTokAd {
 model TikTokCatalog {
   id                 String   @id @default(uuid()) @db.Uuid
   storeId            String   @db.Uuid
-  tiktokConnectionId String   @db.Uuid
+  adConnectionId     String   @db.Uuid
   tiktokCatalogId    String
+  /// Merchant picked this catalog for syncing.
+  selected           Boolean  @default(false)
   name               String
   businessCenterId   String?
   catalogType        String?
@@ -192,11 +196,11 @@ model TikTokCatalog {
   updatedAt          DateTime @updatedAt
 
   store      Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  connection TikTokConnection @relation(fields: [tiktokConnectionId], references: [id], onDelete: Restrict)
+  connection AdConnection @relation(fields: [adConnectionId], references: [id], onDelete: Restrict)
   items      TikTokCatalogItem[]
 
   @@unique([storeId, tiktokCatalogId])
-  @@index([tiktokConnectionId])
+  @@index([adConnectionId])
 }
 
 model TikTokCatalogItem {

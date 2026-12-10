@@ -7,7 +7,7 @@ export function applicationCorsOptions(origins: readonly string[]): CorsOptions 
       callback(null, origin === undefined || allowed.has(origin));
     },
     credentials: true,
-    exposedHeaders: ['X-Shopify-Retry-Invalid-Session-Request', 'X-Request-Id'],
+    exposedHeaders: ['X-Shopify-Retry-Invalid-Session-Request', 'X-Request-Id', 'Content-Disposition', 'X-Export-Total'],
     maxAge: 600,
   };
 }

@@ -1,0 +1,16 @@
+export { adsService, AdsService, adsRangeSchema, adsEntityQuerySchema, adsTrendQuerySchema, ADS_CONTRACT_VERSION, MIN_DELIVERY_SAMPLE } from './ads.service.js';
+export type { AdsRange, AdsEntityQuery, AdsTrendQuery } from './ads.service.js';
+export { AdsRepository } from './ads.repository.js';
+export { providerLabel, adChannelOfAcquisition, ADS_PROVIDERS } from './ads-labels.js';
+export type { AdsProvider, ProviderLabel } from './ads-labels.js';
+export { breakEvenService, BreakEvenService, BREAK_EVEN_ECONOMICS_DAYS } from './break-even.service.js';
+export type { AttributedTrust, BreakEvenEntityInput, EntityBreakEven, CampaignProductSpend } from './break-even.service.js';
+export { adsDecisionFindingSource, createAdsDecisionFindingSource, loadCampaignDecisionInputs } from './ads-decisions.source.js';
+export type { CampaignDecisionInputs } from './ads-decisions.source.js';
+export { adsDecisionDrafts, headroomDraft, cutShare } from './ads-decisions.js';
+export type { CampaignDecisionInput, DecisionWindow, AdsWeek } from './ads-decisions.js';
+export { ADS_DECISION_CONFIG } from './ads-decision.config.js';
+export { adsOutcomeMeasurer, createAdsOutcomeMeasurer } from './ads-outcome.measurer.js';
+export { adviceTrustService, AdviceTrustService, adviceTrustFrom, applyAdviceTrust, trackingUntrustedDraft } from './advice-trust.js';
+export type { AdviceTrust, AdviceTrustLevel, TrustReason } from './advice-trust.js';
+export { lowRetentionDraft, LOW_RETENTION_CONFIG } from './campaign-retention-rules.js';

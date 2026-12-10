@@ -1,0 +1,126 @@
+import { z } from 'zod';
+
+import { AppError } from '../../errors/app-error.js';
+import { addDateDays, storeDate } from '../../lib/store-dates.js';
+import { orderValues, moneyService, type MoneyService } from '../business-performance/index.js';
+import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { CustomersRepository } from './customers.repository.js';
+import { buildRetention, CAMPAIGN_RETENTION_CONFIG } from './campaign-retention.js';
+import { addMonths, buildBreakdown, buildCohorts, channelOf, periodMetrics, productOf, type CustomerOrderFact } from './customer-aggregates.js';
+
+export const CUSTOMERS_CONTRACT_VERSION = 1;
+export const COHORT_MONTHS = 12;
+const BREAKDOWN_LIMIT = 10;
+/** Below this share of orders with a customer, the numbers are shown but flagged as partial. */
+const KEYED_SHARE_WARN = 0.95;
+
+export const customersQuerySchema = analyticsRangeQuerySchema.and(z.object({ compare: z.enum(['true', 'false']).default('true').transform((v) => v === 'true') }));
+export type CustomersQuery = z.infer<typeof customersQuerySchema>;
+
+type Quality = { code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number };
+
+/**
+ * Customer aggregates for a store (AHM-187). Customers are store-scoped hashes and never leave this service: no
+ * response carries a key, a name, an email or a phone. Computed live from orders, so a customer removed by a Shopify
+ * redaction (their orders are deleted) is gone on the next read.
+ */
+export class CustomersService {
+  constructor(
+    private readonly repository = new CustomersRepository(),
+    private readonly money: Pick<MoneyService, 'orderLevel'> = moneyService,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * Repeat behaviour of the customers each paid campaign won, beside the store's own (AHM-261). Aggregates only: no customer key,
+   * name or order leaves this method. NOT_CAPTURED when no order carries a customer (customer sync is off).
+   */
+  async campaignRetention(storeId: string) {
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const from = addDateDays(today, -(CAMPAIGN_RETENTION_CONFIG.windowDays - 1));
+    const level = await this.money.orderLevel(storeId, from, today, store.currencyCode);
+    const attributes = await this.repository.rows(storeId, level.rows.map((r) => r.orderId));
+    const facts: CustomerOrderFact[] = level.rows.map((r) => {
+      const a = attributes.get(r.orderId);
+      const values = orderValues(r.money);
+      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, campaign: a?.campaign ?? null };
+    });
+    return { ...buildRetention(facts, today), currency: store.currencyCode, truncated: level.truncated };
+  }
+
+  async read(storeId: string, query: CustomersQuery) {
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const to = query.to ?? today;
+    const from = query.from ?? addDateDays(today, -(query.days - 1));
+    if (from > to) throw new AppError('from must not be after to', 400, 'CUSTOMERS_BAD_RANGE');
+    const length = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+    const prevTo = addDateDays(from, -1);
+    const prevFrom = addDateDays(prevTo, -(length - 1));
+
+    // One read covers the period, the comparison period and the cohort months.
+    const firstCohort = addMonths(to.slice(0, 7), -COHORT_MONTHS);
+    const windowStart = [`${firstCohort}-01`, query.compare ? prevFrom : from].sort()[0]!;
+    const level = await this.money.orderLevel(storeId, windowStart, to, store.currencyCode);
+    const attributes = await this.repository.rows(storeId, level.rows.map((r) => r.orderId));
+
+    const facts: CustomerOrderFact[] = level.rows.map((r) => {
+      const a = attributes.get(r.orderId);
+      const values = orderValues(r.money);
+      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, campaign: a?.campaign ?? null };
+    });
+
+    const keyed = facts.filter((f) => f.customerKey !== null).length;
+    const keyedShare = facts.length > 0 ? keyed / facts.length : null;
+    const quality: Quality[] = [];
+    if (facts.length > 0 && keyed === 0)
+      quality.push({ code: 'CUSTOMER_ID_NOT_CAPTURED', severity: 'WARNING', message: 'Customer identity is not being collected yet, so repeat rate, cohorts and lifetime value are unavailable. New and returning orders still work.' });
+    else if (keyedShare !== null && keyedShare < KEYED_SHARE_WARN)
+      quality.push({ code: 'CUSTOMER_ID_PARTIAL', severity: 'WARNING', message: 'Some orders have no customer: guest checkouts, or orders synced before customer identity was switched on. They are left out of customer metrics.', count: facts.length - keyed });
+    if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The window has more orders than one read covers. Pick a shorter period; cohorts may be incomplete.' });
+
+    const cohortResult = buildCohorts(facts, { today, maxMonths: COHORT_MONTHS, firstCohort });
+    if (cohortResult.unverifiedFirstOrder > 0)
+      quality.push({ code: 'COHORT_FIRST_ORDER_UNVERIFIED', severity: 'INFO', message: 'Customers whose first order is older than the synced history, or has no order count from Shopify, are left out of cohorts.', count: cohortResult.unverifiedFirstOrder });
+    if (level.counts.cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out.', count: level.counts.cancelled });
+    if (level.counts.otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out.', count: level.counts.otherCurrency });
+
+    const courierConnected = level.shipping.courierConnected;
+    return {
+      contractVersion: CUSTOMERS_CONTRACT_VERSION,
+      range: { from, to, timezone: store.ianaTimezone },
+      currency: store.currencyCode,
+      identity: {
+        state: keyed === 0 ? ('NOT_CAPTURED' as const) : keyedShare !== null && keyedShare < KEYED_SHARE_WARN ? ('PARTIAL' as const) : ('CAPTURED' as const),
+        orders: facts.length,
+        ordersWithCustomer: keyed,
+        guestOrders: facts.length - keyed,
+        customersSeen: cohortResult.keyedCustomers,
+      },
+      basis: {
+        newOrReturning: "From Shopify's own order count for the customer on each order. An order with no count is Unknown, never guessed.",
+        revenue: 'Net revenue after discounts and refunds, ex-tax, the same as the Money screen. Unknown where an input is missing.',
+        contribution: 'Net revenue plus shipping charged, less product cost, shipping cost, payment fees and other costs. Before ads and return loss, which are not tied to one customer.',
+        revenueTiming: 'ASSUMED_AT_ORDER_CREATION',
+      },
+      courier: {
+        connected: courierConnected,
+        mode: courierConnected ? ('COURIER_CONNECTED_OUTCOMES_PENDING' as const) : ('NO_COURIER' as const),
+        note: courierConnected ? 'Courier-confirmed revenue does not feed customer values yet. Refused cash-on-delivery orders still count as purchases.' : 'Revenue is assumed at order creation. Connect a courier to count only delivered orders.',
+      },
+      period: periodMetrics(facts, { from, to }),
+      previous: query.compare ? periodMetrics(facts, { from: prevFrom, to: prevTo }) : null,
+      cohorts: { maxMonths: COHORT_MONTHS, firstCohort, items: cohortResult.cohorts, customersLeftOut: cohortResult.unverifiedFirstOrder },
+      breakdowns: {
+        channel: buildBreakdown(facts, channelOf, { firstCohort, limit: BREAKDOWN_LIMIT }),
+        firstProduct: buildBreakdown(facts, productOf, { firstCohort, limit: BREAKDOWN_LIMIT }),
+      },
+      dataQuality: quality,
+    };
+  }
+}
+
+export const customersService = new CustomersService();

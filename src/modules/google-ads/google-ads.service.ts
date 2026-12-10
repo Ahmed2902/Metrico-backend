@@ -1,26 +1,29 @@
 import { AppError } from '../../errors/app-error.js';
-import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
+import { advertisingWriteRepository } from '../advertising-store/index.js';
 import {
   bulkUpsertGoogleAds,
   type GoogleAdsBulkAdInput,
   type GoogleAdsBulkCreativeInput,
   type GoogleAdsBulkMetricInput,
-} from './google-ads-postgres-bulk-upsert.js';
+} from './sync/google-ads-postgres-bulk-upsert.js';
+import { integrationService, type IntegrationService } from '../integrations/index.js';
 import type { GoogleAdsRepository } from './google-ads.repository.js';
 import type {
+  GoogleAdsApiContext,
   GoogleAdsDiscoveredCustomer,
   GoogleAdsObject,
   GoogleAdsSyncStats,
 } from './google-ads.types.js';
 import {
+  GOOGLE_VIDEO_FIELDS,
   deterministicUuid,
   googleDate,
+  googleVideoMetrics,
   microsToDecimal,
   normalizeCustomerId,
   numberValue,
   stringValue,
-} from './google-ads.utils.js';
+} from './shared/google-ads.utils.js';
 import type { GoogleAdsApiService } from './shared/google-ads-api.service.js';
 import type { GoogleAdsAuthService } from './shared/google-ads-auth.service.js';
 
@@ -75,7 +78,26 @@ export class GoogleAdsService {
     private readonly repository: GoogleAdsRepository,
     private readonly auth: GoogleAdsAuthService,
     private readonly api: GoogleAdsApiService,
+    private readonly syncRuns: Pick<
+      IntegrationService,
+      'startSyncRun' | 'completeSyncRun' | 'failSyncRun'
+    > = integrationService,
   ) {}
+
+  /** Sync history is best effort: a bookkeeping failure must never fail the provider sync. */
+  private async recordSyncStart(context: GoogleAdsApiContext, mode: string) {
+    try {
+      return await this.syncRuns.startSyncRun({
+        provider: 'GOOGLE_ADS',
+        connectionId: context.connectionId,
+        resourceType: 'AdSync',
+        mode,
+        apiVersion: context.apiVersion,
+      });
+    } catch {
+      return null;
+    }
+  }
 
   startOAuthInstall(userId: string, storeId: string) {
     return this.auth.startInstall(userId, storeId);
@@ -135,6 +157,7 @@ export class GoogleAdsService {
           apiVersion: context.apiVersion,
           customerId: current.customerId,
           loginCustomerId: current.loginCustomerId,
+          storeId: context.storeId,
           query:
             'SELECT customer_client.id, customer_client.client_customer, customer_client.descriptive_name, customer_client.currency_code, customer_client.time_zone, customer_client.manager, customer_client.test_account, customer_client.status, customer_client.level FROM customer_client WHERE customer_client.level <= 1',
         });
@@ -145,6 +168,7 @@ export class GoogleAdsService {
             apiVersion: context.apiVersion,
             customerId: current.customerId,
             loginCustomerId: current.loginCustomerId,
+            storeId: context.storeId,
             query:
               'SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account, customer.status FROM customer LIMIT 1',
           })
@@ -294,6 +318,7 @@ export class GoogleAdsService {
       partial: false,
       failures: [],
     };
+    const syncRun = await this.recordSyncStart(context, mode);
     for (const customer of customers) {
       try {
         const hierarchy = await this.syncHierarchy(context, customer);
@@ -314,6 +339,7 @@ export class GoogleAdsService {
             status: 'FAILED',
             error: error.code,
           });
+          if (syncRun) await this.syncRuns.failSyncRun(syncRun.id, error).catch(() => undefined);
           throw error;
         }
         stats.partial = true;
@@ -336,6 +362,21 @@ export class GoogleAdsService {
     if (mode === 'HISTORICAL' && status === 'SUCCEEDED') {
       await this.repository.clearSyncCheckpoints(context.connectionId);
     }
+    if (syncRun) {
+      if (status === 'FAILED') {
+        await this.syncRuns
+          .failSyncRun(syncRun.id, 'Google Ads sync failed for all selected customers')
+          .catch(() => undefined);
+      } else {
+        await this.syncRuns
+          .completeSyncRun(syncRun.id, {
+            recordsRead: stats.recordsRead,
+            recordsWritten: stats.recordsWritten,
+            partial: stats.partial,
+          })
+          .catch(() => undefined);
+      }
+    }
     if (status === 'FAILED') {
       throw new AppError(
         'Google Ads sync failed for all selected customers',
@@ -356,6 +397,7 @@ export class GoogleAdsService {
       apiVersion: context.apiVersion,
       customerId: customer.customerId,
       loginCustomerId: customer.loginCustomerId,
+      storeId: context.storeId,
     };
     const [campaignRows, adGroupRows, assetGroupRows, adRows, assetRows] = await Promise.all([
       this.api.search({
@@ -389,7 +431,7 @@ export class GoogleAdsService {
     const adIds = new Set<string>();
     const creativeIds = new Set<string>();
     let written = 0;
-    await prisma.$transaction(
+    await this.repository.inTransaction(
       async (tx) => {
         for (const row of campaignRows) {
           const item = nested(row, 'campaign');
@@ -593,21 +635,11 @@ export class GoogleAdsService {
         await bulkUpsertGoogleAds(tx, { creatives });
         written += creatives.length;
 
-        await tx.advertisingCampaign.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...campaignIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
-        });
-        await tx.advertisingGroup.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...groupIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
-        });
-        await tx.advertisingAd.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...adIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
-        });
-        await tx.advertisingCreative.updateMany({
-          where: { accountId: customer.id, id: { notIn: [...creativeIds] }, deletedAt: null },
-          data: { deletedAt: new Date() },
+        await this.repository.softDeleteUnseenHierarchy(tx, customer.id, {
+          campaignIds: [...campaignIds],
+          groupIds: [...groupIds],
+          adIds: [...adIds],
+          creativeIds: [...creativeIds],
         });
       },
       { timeout: 30_000 },
@@ -634,6 +666,7 @@ export class GoogleAdsService {
       apiVersion: context.apiVersion,
       customerId: customer.customerId,
       loginCustomerId: customer.loginCustomerId,
+      storeId: context.storeId,
     };
     const completed = new Set<string>();
     if (resumable) {
@@ -657,7 +690,7 @@ export class GoogleAdsService {
         },
         {
           level: 'CAMPAIGN' as const,
-          q: `SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost, metrics.all_conversions, metrics.all_conversions_value FROM campaign WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
+          q: `SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost, metrics.all_conversions, metrics.all_conversions_value, ${GOOGLE_VIDEO_FIELDS} FROM campaign WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
         },
         {
           level: 'GROUP' as const,
@@ -669,7 +702,7 @@ export class GoogleAdsService {
         },
         {
           level: 'AD' as const,
-          q: `SELECT campaign.id, ad_group.id, ad_group_ad.ad.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost FROM ad_group_ad WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
+          q: `SELECT campaign.id, ad_group.id, ad_group_ad.ad.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.average_cpm, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion, metrics.conversions_value_per_cost, ${GOOGLE_VIDEO_FIELDS} FROM ad_group_ad WHERE segments.date BETWEEN '${chunk.from}' AND '${chunk.to}'`,
         },
       ];
       const windowStart = googleDate(chunk.from)!;
@@ -747,12 +780,13 @@ export class GoogleAdsService {
               allConversionsValue: metrics.allConversionsValue ?? null,
               attribution: 'GOOGLE_PROVIDER_REPORTED',
               primaryConversions: 'metrics.conversions',
+              ...(query.level === 'AD' || query.level === 'CAMPAIGN' ? { video: googleVideoMetrics(metrics) } : {}),
               reach: 'UNAVAILABLE_NON_ADDITIVE',
             },
             rawJson: row,
           });
         }
-        await prisma.$transaction(
+        await this.repository.inTransaction(
           async (tx) => {
             await bulkUpsertGoogleAds(tx, { metrics: metricsToWrite });
           },

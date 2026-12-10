@@ -1,46 +1,40 @@
-import { adExposureWorkspace, type AdExposureWorkspace } from '../analytics/ad-exposure.workspace.js';
-import { analyticsWorkspace, type AnalyticsWorkspace } from '../analytics/analytics.workspace.js';
+import { adExposureWorkspace, type AdExposureWorkspace } from '../analytics/index.js';
+import { analyticsWorkspace, type AnalyticsWorkspace } from '../analytics/index.js';
 import {
   collectionDetailReadService,
   type CollectionDetailReadService,
-} from '../analytics/collection-detail.read.service.js';
+} from '../analytics/index.js';
 import {
   performanceAnalyticsWorkspace,
   type PerformanceAnalyticsWorkspace,
-} from '../analytics/performance-analytics.workspace.js';
+} from '../analytics/index.js';
 import {
   productLeaderboardService,
   type ProductLeaderboardService,
-} from '../analytics/product-leaderboard.service.js';
-import { reportWorkspace, type ReportWorkspace } from '../analytics/report.workspace.js';
+} from '../analytics/index.js';
+import { reportWorkspace, type ReportWorkspace } from '../analytics/index.js';
 import {
   unifiedProductAdsIntelligenceService,
   type UnifiedProductAdsIntelligenceService,
-} from '../analytics/unified-product-ads-intelligence.service.js';
+} from '../intelligence/index.js';
 import {
   unifiedAdvertisingIntelligenceService,
   type UnifiedAdvertisingIntelligenceService,
-} from '../advertising/unified-advertising-intelligence.service.js';
-import { billingService, type BillingService } from '../billing/billing.service.js';
-import { intelligenceService, type IntelligenceService } from '../intelligence/intelligence.service.js';
-import {
-  inventoryPlanningService,
-  type InventoryPlanningService,
-} from '../intelligence/inventory-planning.service.js';
-import {
-  unifiedDecisionService,
-  type UnifiedDecisionService,
-} from '../intelligence/unified-decision.service.js';
+} from '../advertising/index.js';
+import { billingService, type BillingService } from '../billing/index.js';
+import { intelligenceService, type IntelligenceService } from '../intelligence/index.js';
+import { inventoryPlanningService, type InventoryPlanningService } from '../intelligence/index.js';
+import { unifiedDecisionService, type UnifiedDecisionService } from '../intelligence/index.js';
 import {
   pixelAttributionService,
   type PixelAttributionService,
-} from '../pixel/attribution/pixel-attribution.service.js';
+} from '../pixel/index.js';
 import {
   pixelBehaviorOverviewReadService,
   type PixelBehaviorOverviewReadService,
-} from '../pixel/behavior/pixel-behavior-overview.read.service.js';
-import { pixelBehaviorService, type PixelBehaviorService } from '../pixel/behavior/pixel-behavior.service.js';
-import { pixelHealthService, type PixelHealthService } from '../pixel/pixel-health.service.js';
+} from '../pixel/index.js';
+import { pixelBehaviorService, type PixelBehaviorService } from '../pixel/index.js';
+import { pixelHealthService, type PixelHealthService } from '../pixel/index.js';
 import { businessKnowledgeService, type BusinessKnowledgeService } from './business-knowledge.service.js';
 import {
   paidMediaEvidenceRegistry,

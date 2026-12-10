@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { prisma } from '../../../lib/prisma.js';
 import type { TikTokApiService } from '../shared/tiktok-api.service.js';
 import type { TikTokApiContext } from '../tiktok.types.js';
 import { asNumber, asRecord, asString } from '../tiktok.utils.js';
@@ -105,20 +104,7 @@ export class TikTokInsightsService {
 
         const localAds = externalAdIds.length === 0
           ? []
-          : await prisma.tikTokAd.findMany({
-              where: {
-                advertiserDbId: advertiser.id,
-                tiktokAdId: { in: externalAdIds },
-                deletedAt: null,
-              },
-              select: {
-                id: true,
-                tiktokAdId: true,
-                advertiserDbId: true,
-                campaignId: true,
-                adGroupId: true,
-              },
-            });
+          : await this.repository.findLocalAds(advertiser.id, externalAdIds);
         const adsByExternalId = new Map(localAds.map((ad) => [ad.tiktokAdId, ad] as const));
         const pending: Prisma.TikTokInsightDailyUncheckedCreateInput[] = [];
 

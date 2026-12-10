@@ -1,10 +1,15 @@
-import { checkoutProofHash } from '../../conversion-delivery/checkout-proof.js';
-import { canonicalPurchaseFacts } from '../../conversion-delivery/purchase-policy.js';
-import { verifyCartReceipt } from '../../conversion-delivery/cart-recovery.js';
-import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../pixel/pixel.privacy.js';
+import { checkoutProofHash, customerProofHash } from '../../tracking-core/index.js';
+import { canonicalPurchaseFacts } from '../../tracking-core/index.js';
+import { verifyCartReceipt } from '../../tracking-core/index.js';
+import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../tracking-core/index.js';
 import { Prisma } from '../../../generated/prisma/client.js';
+import { normaliseRegion } from '../../regions/index.js';
 import { prisma } from '../../../lib/prisma.js';
-import type { ShopifyOrderLineItem, ShopifyRefund } from './shopify-order.schema.js';
+import type {
+  ShopifyOrderLineItem,
+  ShopifyRefund,
+  ShopifyRefundTransaction,
+} from './shopify-order.schema.js';
 import type { PersistedShopifyOrder, ShopifyImportedOrder } from './shopify-order.types.js';
 
 function optionalDate(value: string | null | undefined): Date | null {
@@ -64,6 +69,9 @@ export class ShopifyOrderRepository {
         update: { ...this.orderData(storeId, order), ...(recoveryEventId ? { recoveryEventId } : {}) },
         select: { id: true },
       });
+
+      // Region only, and only when the sync asked for it: an order synced without the field leaves any earlier region alone.
+      if (order.shippingAddress !== undefined) await this.saveRegion(tx, storeId, savedOrder.id, order.shippingAddress);
 
       // Upgrade existing orders once. A later reconcile never changes frozen facts.
       const facts = canonicalPurchaseFacts(order);
@@ -203,6 +211,19 @@ export class ShopifyOrderRepository {
         select: { id: true },
       });
 
+      for (const transaction of refund.transactions ?? []) {
+        await tx.refundTransaction.upsert({
+          where: {
+            refundId_shopifyTransactionId: {
+              refundId: savedRefund.id,
+              shopifyTransactionId: transaction.id,
+            },
+          },
+          create: { refundId: savedRefund.id, ...this.transactionData(transaction) },
+          update: this.transactionData(transaction),
+        });
+      }
+
       await tx.refundLineItem.deleteMany({ where: { refundId: savedRefund.id } });
       if (refund.refundLineItems.nodes.length > 0) {
         await tx.refundLineItem.createMany({
@@ -226,6 +247,26 @@ export class ShopifyOrderRepository {
 
       return true;
     });
+  }
+
+  private async saveRegion(
+    tx: Prisma.TransactionClient,
+    storeId: string,
+    orderId: string,
+    address: NonNullable<ShopifyImportedOrder['shippingAddress']> | null,
+  ) {
+    const raw = address ?? {};
+    const region = normaliseRegion(raw);
+    const data = {
+      status: region.status,
+      method: region.method,
+      countryCode: region.countryCode,
+      regionKey: region.regionKey,
+      rawProvince: raw.province ?? null,
+      rawProvinceCode: raw.provinceCode ?? null,
+      rawCity: raw.city ?? null,
+    };
+    await tx.orderRegion.upsert({ where: { orderId }, create: { storeId, orderId, ...data }, update: data });
   }
 
   private orderData(storeId: string, order: ShopifyImportedOrder) {
@@ -255,6 +296,8 @@ export class ShopifyOrderRepository {
       currentTotalTaxAmount: moneyAmount(order.currentTotalTaxSet),
       currentTotalAmount: moneyAmount(order.currentTotalPriceSet),
       discountCodes: order.discountCodes,
+      // Only when the sync asked for it: an order synced without the field leaves any earlier key alone. A guest order has null.
+      ...(order.customer !== undefined ? { customerKey: order.customer ? customerProofHash(storeId, order.customer.id) : null } : {}),
       customerOrderIndex: journey?.customerOrderIndex ?? null,
       daysToConversion: journey?.daysToConversion ?? null,
       customerJourneyReady: journey?.ready ?? null,
@@ -268,7 +311,7 @@ export class ShopifyOrderRepository {
           utmCampaign: sanitizeAttributionValue(u?.campaign) ?? landing.utmCampaign, utmContent: sanitizeAttributionValue(u?.content) ?? landing.utmContent,
           landingPageUrl: sanitizeStorefrontUrl(v.landingPage), referrerUrl: sanitizeStorefrontUrl(v.referrerUrl) }];
       })) } : {}),
-      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary'].includes(key)))),
+      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary', 'shippingAddress', 'customer'].includes(key)))),
     };
   }
 
@@ -299,6 +342,24 @@ export class ShopifyOrderRepository {
       requiresShipping: lineItem.requiresShipping,
       restockable: lineItem.restockable,
       rawJson: asJson(lineItem),
+    };
+  }
+
+  /** Status stays exactly as Shopify reports it; shop and presentment amounts stay separate. */
+  private transactionData(transaction: ShopifyRefundTransaction) {
+    return {
+      shopifyTransactionId: transaction.id,
+      parentShopifyTransactionId: transaction.parentTransaction?.id ?? null,
+      kind: transaction.kind,
+      status: transaction.status,
+      gateway: transaction.gateway ?? null,
+      amount: moneyAmount(transaction.amountSet),
+      currencyCode: transaction.amountSet.shopMoney.currencyCode,
+      presentmentAmount: transaction.amountSet.presentmentMoney.amount,
+      presentmentCurrencyCode: transaction.amountSet.presentmentMoney.currencyCode,
+      shopifyCreatedAt: optionalDate(transaction.createdAt),
+      processedAt: optionalDate(transaction.processedAt),
+      rawJson: asJson(transaction),
     };
   }
 

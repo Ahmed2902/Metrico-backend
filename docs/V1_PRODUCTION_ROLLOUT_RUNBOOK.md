@@ -147,8 +147,10 @@ compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"
 
 [[webhooks.subscriptions]]
 uri = "/v1/integrations/shopify/webhooks"
-topics = ["app/uninstalled"]
+topics = ["app/uninstalled", "app_subscriptions/update"]
 ```
+
+`app_subscriptions/update` makes a plan change, cancellation or price change take effect straight away. Without it the plan is still corrected by the verification cache and the daily reconciliation, only later. See [BILLING_PLANS.md](BILLING_PLANS.md).
 
 ### Generate the real Web Pixel extension
 

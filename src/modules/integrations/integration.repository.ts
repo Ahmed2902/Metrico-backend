@@ -11,12 +11,11 @@ function syncRunConnectionData(
   connectionId: string,
 ): Pick<
   Prisma.SyncRunUncheckedCreateInput,
-  'shopifyConnectionId' | 'metaConnectionId' | 'tiktokConnectionId'
+  'shopifyConnectionId' | 'adConnectionId'
 > {
   return {
     shopifyConnectionId: provider === 'SHOPIFY' ? connectionId : null,
-    metaConnectionId: provider === 'META' ? connectionId : null,
-    tiktokConnectionId: provider === 'TIKTOK' ? connectionId : null,
+    adConnectionId: provider === 'SHOPIFY' ? null : connectionId,
   };
 }
 
@@ -25,8 +24,7 @@ function syncRunConnectionFilter(
   connectionId: string,
 ): Prisma.SyncRunWhereInput {
   if (provider === 'SHOPIFY') return { provider, shopifyConnectionId: connectionId };
-  if (provider === 'META') return { provider, metaConnectionId: connectionId };
-  return { provider, tiktokConnectionId: connectionId };
+  return { provider, adConnectionId: connectionId };
 }
 
 function queueKey(provider: IntegrationProviderName, connectionId: string, resourceType: string) {
@@ -39,8 +37,7 @@ function isUniqueConstraintError(error: unknown): boolean {
 
 const owningStoreInclude = {
   shopifyConnection: { select: { storeId: true } },
-  metaConnection: { select: { storeId: true } },
-  tiktokConnection: { select: { storeId: true } },
+  adConnection: { select: { storeId: true } },
 } as const;
 
 export class IntegrationRepository {
@@ -60,27 +57,18 @@ export class IntegrationRepository {
             lastSyncedAt: true,
           },
         },
-        metaConnection: {
+        adConnections: {
           select: {
             id: true,
-            status: true,
-            scopes: true,
-            apiVersion: true,
-            tokenExpiresAt: true,
-            lastSyncedAt: true,
-            adAccounts: { select: { id: true, metaAccountId: true, name: true, status: true } },
-          },
-        },
-        tiktokConnection: {
-          select: {
-            id: true,
+            provider: true,
             status: true,
             scopes: true,
             apiVersion: true,
             accessTokenExpiresAt: true,
             refreshTokenExpiresAt: true,
             lastSyncedAt: true,
-            advertisers: { select: { id: true, advertiserId: true, name: true, status: true } },
+            metaAdAccounts: { select: { id: true, metaAccountId: true, name: true, status: true } },
+            tiktokAdvertisers: { select: { id: true, advertiserId: true, name: true, status: true } },
           },
         },
       },
@@ -384,8 +372,7 @@ export class IntegrationRepository {
       where: { id: storeId },
       select: {
         shopifyConnection: { select: { id: true } },
-        metaConnection: { select: { id: true } },
-        tiktokConnection: { select: { id: true } },
+        adConnections: { select: { id: true, provider: true } },
       },
     });
   }

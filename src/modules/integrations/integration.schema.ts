@@ -7,7 +7,11 @@ import { z } from 'zod';
 export const ADVERTISING_PROVIDERS = ['META', 'TIKTOK'] as const;
 export type AdProviderName = (typeof ADVERTISING_PROVIDERS)[number];
 
-export const INTEGRATION_PROVIDERS = ['SHOPIFY', ...ADVERTISING_PROVIDERS] as const;
+/**
+ * Everything that records sync runs. Google Ads has its own connection module rather than an entry
+ * in the normalized advertising registry above, but its syncs are listed alongside the others.
+ */
+export const INTEGRATION_PROVIDERS = ['SHOPIFY', ...ADVERTISING_PROVIDERS, 'GOOGLE_ADS'] as const;
 
 export const syncRunQuerySchema = z.object({
   provider: z.enum(INTEGRATION_PROVIDERS).optional(),

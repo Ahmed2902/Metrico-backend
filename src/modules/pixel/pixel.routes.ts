@@ -1,18 +1,19 @@
-import { demoDataMiddleware } from '../demo/demo.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import {
   requireActiveSubscription,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
+} from '../billing/index.js';
+import { orderAttributionController } from './attribution/order-attribution.controller.js';
 import { pixelAttributionController } from './attribution/pixel-attribution.controller.js';
 import { pixelBehaviorController } from './behavior/pixel-behavior.controller.js';
 import { pixelEntityDetailController } from './behavior/pixel-entity-detail.controller.js';
 import { pixelJourneyController } from './journey/pixel-journey.controller.js';
-import { pixelHealthController } from './pixel-health.controller.js';
+import { pixelHealthController } from './health/pixel-health.controller.js';
 import { pixelController, parseCollectorBody } from './pixel.controller.js';
-import { authorizeCartRecovery, cartRecoverySchema } from '../conversion-delivery/cart-recovery.js';
+import { authorizeCartRecovery, cartRecoverySchema } from '../conversion-delivery/index.js';
 
 export const pixelPublicRouter = Router();
 pixelPublicRouter.post('/events', pixelController.ingest);
@@ -26,8 +27,8 @@ pixelStoreRouter.use(requireAuth, requireStoreMembership);
 
 // Installation/operational status stays visible for recovery even after a subscription expires.
 pixelStoreRouter.get('/status', pixelController.status);
-pixelStoreRouter.post('/disconnect', requireRole('OWNER', 'ADMIN'), pixelController.disconnect);
-pixelStoreRouter.get('/health', requireRole('OWNER', 'ADMIN'), pixelHealthController.read);
+pixelStoreRouter.post('/disconnect', requireCapability('manageConnections'), pixelController.disconnect);
+pixelStoreRouter.get('/health', requireCapability('manageConnections'), pixelHealthController.read);
 
 pixelStoreRouter.use(requireActiveSubscription, demoDataMiddleware);
 
@@ -39,6 +40,14 @@ pixelStoreRouter.get(
   '/journeys/:anonymousVisitorId',
   requireBillingEntitlement('VISITOR_JOURNEYS'),
   pixelJourneyController.visitorJourney,
+);
+
+// Why one order was attributed the way it was: the first-party touches, the model, and every earlier version.
+// It lists a visitor's touches across sessions, so it sits behind the same plan feature as visitor journeys.
+pixelStoreRouter.get(
+  '/orders/:orderId/attribution',
+  requireBillingEntitlement('VISITOR_JOURNEYS'),
+  orderAttributionController.read,
 );
 
 pixelStoreRouter.get('/analytics/overview', pixelBehaviorController.overview);
@@ -73,9 +82,9 @@ pixelStoreRouter.get(
   pixelAttributionController.mappingEvidence,
 );
 
-pixelStoreRouter.post('/install', requireRole('OWNER', 'ADMIN'), pixelController.install);
+pixelStoreRouter.post('/install', requireCapability('manageConnections'), pixelController.install);
 pixelStoreRouter.post(
   '/debug/validate',
-  requireRole('OWNER', 'ADMIN'),
+  requireCapability('manageConnections'),
   pixelController.debugValidate,
 );

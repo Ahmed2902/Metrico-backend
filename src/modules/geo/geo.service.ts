@@ -1,36 +1,12 @@
-import { prisma } from '../../lib/prisma.js';
+import { geoRepository, PRODUCT_LIMIT, SESSION_LIMIT } from './geo.repository.js';
 import { auditCatalogProduct, identifyAiReferral, type AiReferralSource } from './geo-readiness.js';
 
-const PRODUCT_LIMIT = 200;
-const SESSION_LIMIT = 3000;
 const SOURCES: AiReferralSource[] = ['ChatGPT', 'Perplexity', 'Gemini', 'Copilot', 'Claude', 'Other AI'];
 
 export async function geoOverview(storeId: string, days: number) {
   const to = new Date();
   const from = new Date(to.getTime() - days * 86400_000);
-  const [store, products, sessions] = await Promise.all([
-    prisma.store.findUniqueOrThrow({
-      where: { id: storeId },
-      select: { currencyCode: true, myshopifyDomain: true, primaryDomainUrl: true,
-        shopifyConnection: { select: { status: true, lastSyncedAt: true } } },
-    }),
-    prisma.product.findMany({
-      where: { storeId, deletedAt: null, status: 'ACTIVE' },
-      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-      take: PRODUCT_LIMIT + 1,
-      select: { id: true, title: true, handle: true, vendor: true, productType: true,
-        status: true, rawJson: true,
-        variants: { where: { deletedAt: null }, take: 20,
-          select: { price: true, availableForSale: true } } },
-    }),
-    prisma.storefrontSession.findMany({
-      where: { storeId, startedAt: { gte: from, lte: to } },
-      orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
-      take: SESSION_LIMIT + 1,
-      select: { orderId: true, touches: { orderBy: { ordinal: 'asc' }, take: 25,
-        select: { referrerUrl: true, utmSource: true } } },
-    }),
-  ]);
+  const [store, products, sessions] = await geoRepository.readOverviewInputs(storeId, from, to);
 
   const productTruncated = products.length > PRODUCT_LIMIT;
   const assessed = products.slice(0, PRODUCT_LIMIT).map(auditCatalogProduct);
@@ -44,10 +20,9 @@ export async function geoOverview(storeId: string, days: number) {
   });
 
   const orderIds = [...new Set(referred.flatMap((s) => s.orderId ? [s.orderId] : []))];
-  const orders = orderIds.length ? await prisma.order.findMany({
-    where: { storeId, id: { in: orderIds }, isTest: false, cancelledAt: null, currencyCode: store.currencyCode },
-    select: { id: true, currentTotalAmount: true },
-  }) : [];
+  const orders = orderIds.length
+    ? await geoRepository.findLinkedOrders(storeId, orderIds, store.currencyCode)
+    : [];
   const orderAmounts = new Map(orders.map((order) => [order.id, Number(order.currentTotalAmount ?? 0)]));
   const creditedOrders = new Set<string>();
   const bySource = SOURCES.map((source) => ({ source, observedSessions: 0, linkedOrders: 0, linkedRevenue: 0 }));

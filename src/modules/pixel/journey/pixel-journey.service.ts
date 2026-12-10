@@ -1,231 +1,16 @@
-import { classifyAcquisition } from '../acquisition.js';
 import { AppError } from '../../../errors/app-error.js';
-import type { StorefrontJourneySource } from '../pixel.types.js';
-import {
-  PixelJourneyRepository,
-  type SessionCollectionInput,
-  type SessionProductInput,
-  type SessionTouchInput,
-} from './pixel-journey.repository.js';
-
-const DEFAULT_REPAIR_BATCH = 100;
-const MAX_REPAIR_BATCH = 500;
-const DEFAULT_RETENTION_BATCH = 1_000;
-const MAX_VISITOR_SESSIONS = 100;
-const ORDER_LINK_BASE_RETRY_MS = 5 * 60_000;
-const ORDER_LINK_MAX_RETRY_MS = 6 * 60 * 60_000;
-
-type JourneyEvent = Awaited<ReturnType<PixelJourneyRepository['findSessionEvents']>>[number];
-type JourneySession = NonNullable<Awaited<ReturnType<PixelJourneyRepository['getSession']>>>;
-type SessionProductAggregate = SessionProductInput & {
-  viewCount: number;
-  addToCartCount: number;
-  removeFromCartCount: number;
-  firstSeenAt: Date;
-  lastSeenAt: Date;
-};
-type SessionCollectionAggregate = SessionCollectionInput & {
-  viewCount: number;
-  firstSeenAt: Date;
-  lastSeenAt: Date;
-};
-
-function nonEmpty(values: Array<string | null>): string[] {
-  return values.filter((value): value is string => Boolean(value));
-}
-
-function unique(values: Array<string | null>): string[] {
-  return [...new Set(nonEmpty(values))];
-}
-
-function maxDate(values: Date[]): Date {
-  return values.reduce((latest, value) => (value > latest ? value : latest));
-}
-
-function minDate(values: Date[]): Date {
-  return values.reduce((earliest, value) => (value < earliest ? value : earliest));
-}
-
-function sourceFor(event: JourneyEvent): StorefrontJourneySource {
-  if (
-    event.metaAdExternalId ||
-    event.metaAdSetExternalId ||
-    event.metaCampaignExternalId ||
-    event.metaClickId
-  ) {
-    return 'META';
-  }
-  if (event.googleClickId || event.googleBraidedClickId || event.googleWebBraidedClickId)
-    return 'GOOGLE';
-  if (event.tiktokClickId || event.tiktokCampaignExternalId || event.tiktokAdGroupExternalId || event.tiktokAdExternalId || event.tiktokCreativeExternalId) return 'TIKTOK';
-  if (
-    event.utmSource ||
-    event.utmMedium ||
-    event.utmCampaign ||
-    event.utmContent ||
-    event.utmTerm
-  ) {
-    return 'UTM';
-  }
-  if (event.referrerUrl) return 'REFERRER';
-  if (event.landingPageUrl || event.pageUrl) return 'DIRECT';
-  return 'UNKNOWN';
-}
-
-function touchSignature(event: JourneyEvent): string {
-  return JSON.stringify([
-    event.pageUrl,
-    event.referrerUrl,
-    event.landingPageUrl,
-    event.utmSource,
-    event.utmMedium,
-    event.utmCampaign,
-    event.utmContent,
-    event.utmTerm,
-    event.metaClickId,
-    event.googleClickId,
-    event.googleBraidedClickId,
-    event.googleWebBraidedClickId,
-    event.tiktokClickId,
-    event.metaCampaignExternalId,
-    event.metaAdSetExternalId,
-    event.metaAdExternalId,
-    event.tiktokCampaignExternalId,
-    event.tiktokAdGroupExternalId,
-    event.tiktokAdExternalId,
-    event.tiktokCreativeExternalId,
-
-  ]);
-}
-
-function buildRawTouches(events: JourneyEvent[]): SessionTouchInput[] {
-  const touches: SessionTouchInput[] = [];
-  let previousSignature: string | null = null;
-
-  for (const event of events) {
-    const signature = touchSignature(event);
-    if (touches.length > 0 && signature === previousSignature) continue;
-    previousSignature = signature;
-
-    const acquisition = classifyAcquisition(event);
-    touches.push({
-      ordinal: touches.length + 1,
-      eventAt: event.eventAt,
-      source: sourceFor(event),
-      acquisitionChannel: acquisition.channel,
-      acquisitionProvider: acquisition.provider,
-      acquisitionBasis: acquisition.basis,
-      acquisitionPaid: acquisition.paid,
-      acquisitionVersion: acquisition.version,
-      landingPageUrl: event.landingPageUrl,
-      referrerUrl: event.referrerUrl,
-      utmSource: event.utmSource,
-      utmMedium: event.utmMedium,
-      utmCampaign: event.utmCampaign,
-      utmContent: event.utmContent,
-      utmTerm: event.utmTerm,
-      metaClickId: event.metaClickId,
-      googleClickId: event.googleClickId,
-      googleBraidedClickId: event.googleBraidedClickId,
-      googleWebBraidedClickId: event.googleWebBraidedClickId,
-      tiktokClickId: event.tiktokClickId,
-      metaCampaignExternalId: event.metaCampaignExternalId,
-      metaAdSetExternalId: event.metaAdSetExternalId,
-      metaAdExternalId: event.metaAdExternalId,
-      tiktokCampaignExternalId: event.tiktokCampaignExternalId,
-      tiktokAdGroupExternalId: event.tiktokAdGroupExternalId,
-      tiktokAdExternalId: event.tiktokAdExternalId,
-      tiktokCreativeExternalId: event.tiktokCreativeExternalId,
-
-      metaCampaignId: null,
-      metaAdSetId: null,
-      metaAdId: null,
-      metaResolutionStatus: 'NONE',
-    });
-  }
-
-  return touches;
-}
-
-function productIdentity(event: JourneyEvent): string | null {
-  if (event.variantExternalId) return `variant:${event.variantExternalId}`;
-  if (event.productExternalId) return `product:${event.productExternalId}`;
-  return null;
-}
-
-function buildRawProducts(events: JourneyEvent[]): SessionProductAggregate[] {
-  const aggregates = new Map<string, SessionProductAggregate>();
-  for (const event of events) {
-    if (
-      event.eventName !== 'PRODUCT_VIEW' &&
-      event.eventName !== 'ADD_TO_CART' &&
-      event.eventName !== 'REMOVE_FROM_CART'
-    ) {
-      continue;
-    }
-    const identityKey = productIdentity(event);
-    if (!identityKey) continue;
-
-    const existing = aggregates.get(identityKey);
-    const row: SessionProductAggregate = existing ?? {
-      identityKey,
-      shopifyProductExternalId: event.productExternalId,
-      shopifyVariantExternalId: event.variantExternalId,
-      productId: null,
-      variantId: null,
-      resolutionStatus: 'NONE',
-      viewCount: 0,
-      addToCartCount: 0,
-      removeFromCartCount: 0,
-      firstSeenAt: event.eventAt,
-      lastSeenAt: event.eventAt,
-    };
-
-    if (!row.shopifyProductExternalId && event.productExternalId) {
-      row.shopifyProductExternalId = event.productExternalId;
-    }
-    if (event.eventName === 'PRODUCT_VIEW') row.viewCount += 1;
-    if (event.eventName === 'ADD_TO_CART') row.addToCartCount += 1;
-    if (event.eventName === 'REMOVE_FROM_CART') row.removeFromCartCount += 1;
-    if (event.eventAt < row.firstSeenAt) row.firstSeenAt = event.eventAt;
-    if (event.eventAt > row.lastSeenAt) row.lastSeenAt = event.eventAt;
-    aggregates.set(identityKey, row);
-  }
-  return [...aggregates.values()].sort((a, b) => a.firstSeenAt.getTime() - b.firstSeenAt.getTime());
-}
-
-function buildRawCollections(events: JourneyEvent[]): SessionCollectionAggregate[] {
-  const aggregates = new Map<string, SessionCollectionAggregate>();
-  for (const event of events) {
-    if (event.eventName !== 'COLLECTION_VIEW' || !event.collectionExternalId) continue;
-    const existing = aggregates.get(event.collectionExternalId);
-    const row: SessionCollectionAggregate = existing ?? {
-      shopifyCollectionExternalId: event.collectionExternalId,
-      collectionId: null,
-      resolutionStatus: 'NONE',
-      viewCount: 0,
-      firstSeenAt: event.eventAt,
-      lastSeenAt: event.eventAt,
-    };
-    row.viewCount += 1;
-    if (event.eventAt < row.firstSeenAt) row.firstSeenAt = event.eventAt;
-    if (event.eventAt > row.lastSeenAt) row.lastSeenAt = event.eventAt;
-    aggregates.set(event.collectionExternalId, row);
-  }
-  return [...aggregates.values()].sort((a, b) => a.firstSeenAt.getTime() - b.firstSeenAt.getTime());
-}
-
-function orderRetryDelayMs(attemptCount: number): number {
-  return Math.min(
-    ORDER_LINK_BASE_RETRY_MS * 2 ** Math.min(Math.max(attemptCount - 1, 0), 7),
-    ORDER_LINK_MAX_RETRY_MS,
-  );
-}
+import { orderAttributionService, type OrderAttributionService } from '../attribution/order-attribution.service.js';
+import type { StorefrontJourneySource } from '../../tracking-core/index.js';
+import { PixelJourneyRepository, type SessionCollectionInput, type SessionProductInput, type SessionTouchInput } from './pixel-journey.repository.js';
+import type { JourneySession} from './pixel-journey.helpers.js';
+import { DEFAULT_REPAIR_BATCH, DEFAULT_RETENTION_BATCH, MAX_REPAIR_BATCH, MAX_VISITOR_SESSIONS, buildRawCollections, buildRawProducts, buildRawTouches, maxDate, minDate, orderRetryDelayMs, unique } from './pixel-journey.helpers.js';
 
 export class PixelJourneyService {
   constructor(
     private readonly repository: PixelJourneyRepository = new PixelJourneyRepository(),
     private readonly now: () => Date = () => new Date(),
+    /** Keeps the per-order attribution evidence current (AHM-193). Off unless given, so unit tests need no database. */
+    private readonly orderAttribution: Pick<OrderAttributionService, 'recomputeForSession'> | null = null,
   ) {}
 
   async materializeSessions(storeId: string, browserSessionIds: string[]) {
@@ -327,7 +112,7 @@ export class PixelJourneyService {
       rollupDirtyAt: materializedAt,
     };
 
-    return this.repository.replaceSessionReadModel(
+    const result = await this.repository.replaceSessionReadModel(
       storeId,
       browserSessionId,
       repairMarker.id,
@@ -336,6 +121,24 @@ export class PixelJourneyService {
       products,
       collections,
     );
+    await this.refreshAttributionEvidence(storeId, aggregate);
+    return result;
+  }
+
+  /** A rebuilt session may carry a late touch for an order it, or the same visitor, already has. Never fails the session. */
+  private async refreshAttributionEvidence(
+    storeId: string,
+    session: { anonymousVisitorId: string | null; orderId: string | null; startedAt: Date; endedAt: Date },
+  ) {
+    if (!this.orderAttribution) return;
+    await this.orderAttribution
+      .recomputeForSession(storeId, {
+        visitorId: session.anonymousVisitorId,
+        orderId: session.orderId,
+        startedAt: session.startedAt,
+        endedAt: session.endedAt,
+      })
+      .catch(() => undefined);
   }
 
   async repairDirtySessions(limit = DEFAULT_REPAIR_BATCH) {
@@ -375,7 +178,16 @@ export class PixelJourneyService {
           order.id,
           this.now(),
         );
-        if (updated.count === 1) linked += 1;
+        if (updated.count === 1) {
+          linked += 1;
+          // The order just got its session, so its first attribution evidence can be written.
+          await this.refreshAttributionEvidence(session.storeId, {
+            anonymousVisitorId: null,
+            orderId: order.id,
+            startedAt: this.now(),
+            endedAt: this.now(),
+          });
+        }
         else stale += 1;
         continue;
       }
@@ -624,4 +436,4 @@ export class PixelJourneyService {
   }
 }
 
-export const pixelJourneyService = new PixelJourneyService();
+export const pixelJourneyService = new PixelJourneyService(undefined, undefined, orderAttributionService);

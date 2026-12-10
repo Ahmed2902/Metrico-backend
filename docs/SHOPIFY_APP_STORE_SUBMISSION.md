@@ -2,7 +2,7 @@
 
 This is the launch gate for Metrico as a public embedded Shopify app.
 
-Commercial terms are confirmed: Essentials $49.99 / Pro $84.99 USD every 30 days and 14 trial days on both plans for eligible stores, with features limited to the Shopify-selected plan. Use [account setup](SHOPIFY_APP_ACCOUNT_SETUP.md), [the protected-data application draft](SHOPIFY_PROTECTED_DATA_APPLICATION.md), and the frontend listing package. Contacts/domain remain pending; account configuration and approvals have not been performed.
+Commercial terms are confirmed: Essentials $34.99 / Pro $49.99 USD every 30 days and 14 trial days on both plans for eligible stores, with features limited to the Shopify-selected plan. Use [account setup](SHOPIFY_APP_ACCOUNT_SETUP.md), [the protected-data application draft](SHOPIFY_PROTECTED_DATA_APPLICATION.md), and the frontend listing package. Contacts/domain remain pending; account configuration and approvals have not been performed.
 
 Run first:
 
@@ -63,8 +63,8 @@ Test each webhook against production-like infrastructure. HMAC verification, dur
 
 Configure public monthly plans in Partner Dashboard:
 
-- Essentials — **$49.99 USD/month**
-- Pro — **$84.99 USD/month**
+- Essentials — **$34.99 USD/month**
+- Pro — **$49.99 USD/month**
 - 14-day eligible trial on both plans, with Essentials or Pro features matching the selected plan
 
 Confirm:

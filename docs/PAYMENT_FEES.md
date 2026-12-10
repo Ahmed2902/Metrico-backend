@@ -1,0 +1,49 @@
+# Payment fees (AHM-181, 04.3)
+
+Actual numbers where Shopify has them, clearly labelled estimates elsewhere, Unknown otherwise. Never zero by default.
+
+## Resolution per order
+
+1. **Shopify Payments, actual fee present** → source `ACTUAL`: the sum of the fee records Shopify reported for the order,
+   exactly as reported. A fee Shopify returned is a negative record and is summed as is (nothing is guessed on refunds).
+2. **Any gateway with a merchant rule** → source `ESTIMATED`: `percent` of the charged amount plus the `fixedAmount`, using
+   the rule version effective on the order date. The charged amount is the order's current total plus anything refunded
+   (gateways charge on the original payment). With several gateways, the split is used only when Shopify gave per-gateway
+   amounts, otherwise the line is Unknown (`NO_AMOUNT`).
+3. **Shopify Payments with no actual fee yet** (payouts scope not approved, or not synced) → falls back to a
+   `shopify_payments` rule if there is one (flagged `fallbackFromActual`), otherwise Unknown.
+4. **No rule** → `UNKNOWN` (`NO_RULE`). A rule of 0% and 0 is a real zero the merchant chose (for example cash on delivery).
+5. Rule currency differs from the order currency → Unknown (`CURRENCY_MISMATCH`). No conversion.
+
+6. **Cash on delivery (AHM-211).** For an order paid by a COD gateway (`cash_on_delivery_cod`, `cod`, ...), the courier's own COD collection fee on the order's delivery shipments is used when it reported one: source `COURIER` (`basis.courier` names it, for example Bosta), preferred over a merchant estimate because it is the real charge. Without a courier fee (no linked shipment, a fee not reported, an unknown or different currency) the merchant rule applies as before. Totals add `courier`.
+
+Totals: `total` is `null` while any order is Unknown; use `knownSubtotal` with the counts.
+
+## Data quality items (in `GET /payment-fees/summary`)
+
+- `GATEWAY_WITHOUT_FEE_RULE` per gateway, with the order count.
+- `SHOPIFY_PAYMENTS_FEES_ESTIMATED` when Shopify Payments orders used a rule; the message asks the merchant to approve
+  payouts access when `shopifyPaymentsActualAccess` is false (the connection's scopes lack `read_shopify_payments_payouts`).
+- `ORDER_GATEWAY_UNKNOWN` for orders with no gateway recorded.
+
+## API (under `/v1/stores/:storeId/costs/payment-fees`)
+
+`GET /rules`, `PUT /rules` (OWNER/ADMIN; `{ gatewayName, percent, fixedAmount?, currencyCode?, effectiveFrom? }`),
+`GET /rules/:gatewayKey/history`, `POST /rules/:gatewayKey/end` (OWNER/ADMIN), `GET /gateways` (gateways seen on orders and
+whether each has a rule), `GET /summary`, `GET /orders/:orderId`.
+
+## What is and is not built
+
+Implemented and tested (database and unit tests): the three tables (migration `20261213000000_payment_fees`, RLS on),
+the rules with effective dates, the resolver, the summary and Data quality items, and idempotent ingestion
+(`recordOrderGateways`, `recordActualFees`) that a Shopify sync calls.
+
+**Not built, and why:** the Shopify sync that feeds those two ingestion methods. It needs (a) the order's payment gateway
+names on the order queries and (b) the Shopify Payments balance transactions query. Neither was written because this
+session could not read Shopify's schema docs (network and tool access), and a wrong field in the order query would break
+the whole order sync. Both are Documented-by-Shopify but Needs real-account verification once written. Until then no
+order has a gateway or an actual fee, so the summary reports orders as Unknown with `ORDER_GATEWAY_UNKNOWN`, which is the
+honest state.
+
+Also needed from a human: adding `read_shopify_payments_payouts` to `SHOPIFY_SCOPES` (and the Partner Dashboard request)
+when ready; the readiness script does not require it. Metering through the usage budget applies to that sync once written.

@@ -1,21 +1,16 @@
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
-import { dashboardWorkspace, type DashboardWorkspace } from '../analytics/dashboard.workspace.js';
-import { productAdsWorkspace, type ProductAdsWorkspace } from '../analytics/product-ads.workspace.js';
-import { billingService, type BillingService } from '../billing/billing.service.js';
-import {
-  intelligenceSnapshotReadService,
-  type IntelligenceSnapshotReadService,
-} from '../intelligence/intelligence-snapshot.read.service.js';
-import {
-  recommendationLifecycleService,
-  type RecommendationLifecycleService,
-} from '../intelligence/recommendation-lifecycle.service.js';
+import { dashboardWorkspace, type DashboardWorkspace } from '../analytics/index.js';
+import { productAdsWorkspace, type ProductAdsWorkspace } from '../analytics/index.js';
+import { billingService, type BillingService } from '../billing/index.js';
+import { intelligenceSnapshotReadService, type IntelligenceSnapshotReadService } from '../intelligence/index.js';
+import { recommendationLifecycleService, type RecommendationLifecycleService } from '../intelligence/index.js';
 import {
   pixelBehaviorOverviewReadService,
   type PixelBehaviorOverviewReadService,
-} from '../pixel/behavior/pixel-behavior-overview.read.service.js';
-import { StoreRepository } from '../stores/store.repository.js';
+} from '../pixel/index.js';
+import { channelSummary } from '../ad-connections/index.js';
+import { StoreRepository } from '../stores/index.js';
 import { knowledgeCatalog } from './business-knowledge.catalog.js';
 
 type StoreReader = Pick<StoreRepository, 'findById'>;
@@ -85,8 +80,8 @@ export class BusinessKnowledgeService {
       },
       integrations: {
         shopify: store.shopifyConnection,
-        meta: store.metaConnection,
-        tiktok: store.tiktokConnection,
+        meta: channelSummary(store, 'META'),
+        tiktok: channelSummary(store, 'TIKTOK'),
         pixel: store.pixelInstallation,
       },
       knowledge: this.catalog(),

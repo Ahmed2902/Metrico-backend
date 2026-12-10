@@ -1,6 +1,6 @@
 import { readStoreDataRevision } from '../../../lib/source-data-revision.js';
 import { prisma } from '../../../lib/prisma.js';
-import { enqueueCommerceEntityPixelRepairs } from '../../pixel/pixel-source-invalidation.js';
+import { enqueueCommerceEntityPixelRepairs } from '../../tracking-core/index.js';
 import type { ShopifyCollection, ShopifyProduct, ShopifyVariant } from '../shopify.schema.js';
 import {
   bulkUpsertCollections,

@@ -2,7 +2,7 @@ import { AppError } from '../../../errors/app-error.js';
 import {
   advertisingProjectionRepository,
   type AdvertisingProjectionRepository,
-} from '../../advertising/advertising-projection.repository.js';
+} from '../../advertising-store/index.js';
 import type { MetaApiContext } from '../meta.types.js';
 import { parseMetaRecord, toJsonSafe } from '../meta.utils.js';
 import type { MetaApiService } from '../shared/meta-api.service.js';
@@ -153,9 +153,22 @@ export class MetaAdsService {
       adSetMap.set(saved.metaAdSetId, saved.id);
     }
 
+    // Best effort: a video's length helps read where viewers drop off, but a failed read must never fail the sync.
+    // A creative whose length is not known simply keeps no length.
+    const videoLengths = await this.apiService
+      .getVideoLengths(
+        context,
+        creatives.flatMap((creative) => (creative.video_id ? [creative.video_id] : [])),
+      )
+      .catch(() => new Map<string, number>());
+
     const creativeMap = new Map<string, string>();
     for (const creative of creatives) {
-      const saved = await this.repository.upsertCreative(account.id, creative);
+      const length = creative.video_id ? videoLengths.get(creative.video_id) : undefined;
+      const saved = await this.repository.upsertCreative(
+        account.id,
+        length === undefined ? creative : { ...creative, videoLengthSeconds: length },
+      );
       creativeMap.set(saved.metaCreativeId, saved.id);
     }
 

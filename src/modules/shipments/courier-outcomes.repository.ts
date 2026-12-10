@@ -1,0 +1,82 @@
+import { prisma } from '../../lib/prisma.js';
+import type { OutcomeOrder } from './courier-outcomes.js';
+
+const num = (value: { toString(): string } | null) => (value === null ? null : Number(value.toString()));
+/** The most orders one read covers. A store beyond it is told the answer is for the newest ones. */
+export const OUTCOME_ORDER_LIMIT = 5_000;
+
+export class CourierOutcomesRepository {
+  storeInfo(storeId: string) {
+    return prisma.store.findUnique({ where: { id: storeId }, select: { id: true, ianaTimezone: true } });
+  }
+
+  async storeCurrency(storeId: string): Promise<string | null> {
+    const row = await prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true } });
+    return row?.currencyCode ?? null;
+  }
+
+  async courierConnectedSince(storeId: string): Promise<Date | null> {
+    const row = await prisma.courierConnection.findFirst({
+      where: { storeId, status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    });
+    return row?.createdAt ?? null;
+  }
+
+  /** Real (non-test, not cancelled) orders created in the window, newest first, with what the courier says about them. */
+  async orders(storeId: string, from: Date, to: Date): Promise<{ orders: Array<OutcomeOrder & { regionKey: string | null }>; truncated: boolean }> {
+    const rows = await prisma.order.findMany({
+      where: { storeId, isTest: false, cancelledAt: null, shopifyCreatedAt: { gte: from, lte: to } },
+      orderBy: { shopifyCreatedAt: 'desc' },
+      take: OUTCOME_ORDER_LIMIT + 1,
+      select: {
+        id: true,
+        shopifyCreatedAt: true,
+        region: { select: { regionKey: true } },
+        lineItems: { select: { productId: true, title: true } },
+        courierShipments: {
+          select: {
+            kind: true,
+            status: true,
+            statusOccurredAt: true,
+            successorShipmentId: true,
+            codAmount: true,
+            currencyCode: true,
+            shippingFeeAmount: true,
+            events: { where: { status: 'DELIVERED' }, select: { occurredAt: true }, orderBy: { occurredAt: 'desc' }, take: 1 },
+          },
+        },
+      },
+    });
+    const truncated = rows.length > OUTCOME_ORDER_LIMIT;
+    return {
+      truncated,
+      orders: rows.slice(0, OUTCOME_ORDER_LIMIT).map((row) => ({
+        orderId: row.id,
+        orderCreatedAt: row.shopifyCreatedAt,
+        regionKey: row.region?.regionKey ?? null,
+        regionName: null,
+        products: [...new Map(row.lineItems.filter((l) => l.productId).map((l) => [l.productId!, { productId: l.productId!, title: l.title }])).values()],
+        shipments: row.courierShipments.map((s) => ({
+          kind: s.kind,
+          status: s.status,
+          statusOccurredAt: s.statusOccurredAt,
+          successorShipmentId: s.successorShipmentId,
+          everDelivered: s.events.length > 0,
+          deliveredAt: s.events[0]?.occurredAt ?? null,
+          codAmount: num(s.codAmount),
+          currencyCode: s.currencyCode,
+          shippingFee: num(s.shippingFeeAmount),
+        })),
+      })),
+    };
+  }
+
+  /** Live shipments in the window that no order has claimed yet. */
+  unmatchedShipments(storeId: string, from: Date, to: Date) {
+    return prisma.courierShipment.count({
+      where: { storeId, linkedOrderId: null, successorShipmentId: null, kind: { not: 'CASH_COLLECTION' }, status: { not: 'CANCELLED' }, createdAt: { gte: from, lte: to } },
+    });
+  }
+}

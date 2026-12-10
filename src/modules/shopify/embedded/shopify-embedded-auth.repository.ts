@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { recordExternalPayload } from '../../integrations/external-payload.js';
+import { recordExternalPayload } from '../../integrations/index.js';
+import { teamRepository } from '../../team/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import type { ShopifyShopProfile } from '../shopify.schema.js';
 import type { ShopifyAssociatedUser } from './shopify-embedded.schema.js';
@@ -24,10 +25,25 @@ function syntheticIdentityEmail(shop: string, shopifyUserId: string): string {
   return `shopify-${digest}@identity.invalid`;
 }
 
-function authoritativeRole(accountOwner: boolean): 'OWNER' | 'MEMBER' {
-  // The Shopify ID/online token gives us a trustworthy account-owner bit, but it doesn't encode
-  // Metrico's ADMIN concept. Never guess elevated permissions for staff/collaborators.
-  return accountOwner ? 'OWNER' : 'MEMBER';
+type StoreRoleName = 'OWNER' | 'ADMIN' | 'ANALYST' | 'VIEWER';
+
+/**
+ * Shopify tells us who the account owner is, and only that. Everyone else has the role the store's Owner or an Admin gave
+ * them in Metrico (Admin, Analyst or Viewer), or Analyst when nobody has chosen yet. Never guess elevated permissions for
+ * staff or collaborators, and never let a refresh quietly undo a role someone chose.
+ */
+function authoritativeRole(accountOwner: boolean, stored?: StoreRoleName | null): StoreRoleName {
+  if (accountOwner) return 'OWNER';
+  return stored === 'ADMIN' || stored === 'VIEWER' || stored === 'ANALYST' ? stored : 'ANALYST';
+}
+
+/** The name and address Shopify gives for a staff member, kept so the team list can show who they are. */
+function profileOf(associatedUser: ShopifyAssociatedUser): { email: string | null; displayName: string | null } {
+  const raw = associatedUser as Record<string, unknown>;
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const email = text(raw.email)?.toLowerCase() ?? null;
+  const name = [text(raw.first_name), text(raw.last_name)].filter(Boolean).join(' ');
+  return { email, displayName: name || null };
 }
 
 export class ShopifyEmbeddedAuthRepository {
@@ -64,11 +80,17 @@ export class ShopifyEmbeddedAuthRepository {
       data: { lastSeenAt: new Date() },
     });
 
+    const membership = await prisma.storeMembership.findUnique({
+      where: { userId_storeId: { userId: identity.userId, storeId } },
+      select: { role: true, disabledAt: true },
+    });
     return {
       userId: identity.userId,
-      role: authoritativeRole(identity.accountOwner),
+      role: authoritativeRole(identity.accountOwner, membership?.role),
       accountOwner: identity.accountOwner,
       collaborator: identity.collaborator,
+      // The owner can never be locked out of their own store.
+      disabled: Boolean(membership?.disabledAt) && !identity.accountOwner,
     };
   }
 
@@ -83,23 +105,31 @@ export class ShopifyEmbeddedAuthRepository {
     });
     if (!identity) return null;
 
-    const role = authoritativeRole(associatedUser.account_owner);
     return prisma.$transaction(async (tx) => {
+      const profile = profileOf(associatedUser);
       await tx.shopifyUserIdentity.update({
         where: { storeId_shopifyUserId: { storeId, shopifyUserId } },
         data: {
           accountOwner: associatedUser.account_owner,
           collaborator: associatedUser.collaborator,
           emailVerified: associatedUser.email_verified,
+          ...(profile.email ? { email: profile.email } : {}),
+          ...(profile.displayName ? { displayName: profile.displayName } : {}),
           lastSeenAt: new Date(),
         },
       });
-      await tx.storeMembership.upsert({
+      const existing = await tx.storeMembership.findUnique({
+        where: { userId_storeId: { userId: identity.userId, storeId } },
+        select: { role: true },
+      });
+      const role = authoritativeRole(associatedUser.account_owner, existing?.role);
+      const membership = await tx.storeMembership.upsert({
         where: { userId_storeId: { userId: identity.userId, storeId } },
         create: { userId: identity.userId, storeId, role },
         update: { role },
+        select: { disabledAt: true },
       });
-      return { userId: identity.userId, role };
+      return { userId: identity.userId, role, disabled: Boolean(membership.disabledAt) && !associatedUser.account_owner };
     });
   }
 
@@ -311,12 +341,33 @@ export class ShopifyEmbeddedAuthRepository {
         });
       }
 
-      const role = authoritativeRole(input.associatedUser.account_owner);
-      await tx.storeMembership.upsert({
+      const profile = profileOf(input.associatedUser);
+      const existing = await tx.storeMembership.findUnique({
+        where: { userId_storeId: { userId: user.id, storeId: store.id } },
+        select: { role: true },
+      });
+      let role = authoritativeRole(input.associatedUser.account_owner, existing?.role);
+      let membership = await tx.storeMembership.upsert({
         where: { userId_storeId: { userId: user.id, storeId: store.id } },
         create: { userId: user.id, storeId: store.id, role },
         update: { role },
+        select: { disabledAt: true },
       });
+      // A first sign-in with an address someone invited takes the invited role and the seat the invitation held (AHM-226).
+      // Shopify vouches for the address only when it says the email is verified.
+      if (!input.associatedUser.account_owner) {
+        const claimed = await teamRepository.claimInvitation(tx, {
+          storeId: store.id,
+          userId: user.id,
+          email: profile.email,
+          emailVerified: input.associatedUser.email_verified,
+          now: new Date(),
+        });
+        if (claimed) {
+          role = claimed.role;
+          membership = { disabledAt: null };
+        }
+      }
 
       await tx.shopifyUserIdentity.upsert({
         where: {
@@ -332,6 +383,8 @@ export class ShopifyEmbeddedAuthRepository {
           accountOwner: input.associatedUser.account_owner,
           collaborator: input.associatedUser.collaborator,
           emailVerified: input.associatedUser.email_verified,
+          email: profile.email,
+          displayName: profile.displayName,
           lastSeenAt: new Date(),
         },
         update: {
@@ -339,6 +392,8 @@ export class ShopifyEmbeddedAuthRepository {
           accountOwner: input.associatedUser.account_owner,
           collaborator: input.associatedUser.collaborator,
           emailVerified: input.associatedUser.email_verified,
+          ...(profile.email ? { email: profile.email } : {}),
+          ...(profile.displayName ? { displayName: profile.displayName } : {}),
           lastSeenAt: new Date(),
         },
       });
@@ -347,6 +402,7 @@ export class ShopifyEmbeddedAuthRepository {
         storeId: store.id,
         userId: user.id,
         role,
+        disabled: Boolean(membership.disabledAt) && !input.associatedUser.account_owner,
       };
     });
   }

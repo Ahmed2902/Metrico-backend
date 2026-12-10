@@ -1,7 +1,8 @@
 enum StoreRole {
   OWNER
   ADMIN
-  MEMBER
+  ANALYST
+  VIEWER
 }
 
 enum AuthTokenType {
@@ -62,6 +63,7 @@ model User {
   sessions          RefreshSession[]
   authTokens        AuthToken[]
   emailDeliveries   AuthEmailDelivery[]
+  savedViews        SavedView[]
 
   @@index([createdAt])
 }
@@ -125,7 +127,11 @@ model StoreMembership {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @db.Uuid
   storeId   String    @db.Uuid
-  role      StoreRole @default(MEMBER)
+  role      StoreRole @default(ANALYST)
+  /// Set when the person was removed (REMOVED) or left out after a plan downgrade (SEAT_LIMIT). The record stays; the
+  /// person cannot sign in to this store and no longer takes a seat. Never set for the store's Owner.
+  disabledAt     DateTime?
+  disabledReason String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -136,6 +142,28 @@ model StoreMembership {
   @@index([storeId, role])
 }
 
+/// An invitation to join a store with a role (AHM-226). The invited person joins by opening the store from Shopify Admin
+/// with the same verified address; a pending invitation holds a seat until it is accepted, revoked or expires.
+model StoreInvitation {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  /// Lower-cased.
+  email           String
+  role            StoreRole
+  invitedByUserId String?   @db.Uuid
+  expiresAt       DateTime
+  lastSentAt      DateTime  @default(now())
+  acceptedAt      DateTime?
+  acceptedByUserId String?  @db.Uuid
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, email])
+  @@index([storeId, acceptedAt, revokedAt, expiresAt])
+}
+
 model ShopifyUserIdentity {
   id            String   @id @default(uuid()) @db.Uuid
   storeId       String   @db.Uuid
@@ -144,6 +172,9 @@ model ShopifyUserIdentity {
   accountOwner  Boolean  @default(false)
   collaborator  Boolean  @default(false)
   emailVerified Boolean  @default(false)
+  /// What Shopify says about this staff member, kept so the team list can show a name and an address (AHM-226).
+  email         String?
+  displayName   String?
   lastSeenAt    DateTime @default(now())
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -182,6 +213,10 @@ model StoreSubscription {
 
 model Store {
   dataRevision StoreDataRevision?
+  usageBudgetEntries UsageBudgetEntry[]
+  featureFlags StoreFeatureFlag[]
+  featureFlagAudits StoreFeatureFlagAudit[]
+  metaBetaAccessRequest  MetaBetaAccessRequest?
   analyticsReadCaches AnalyticsReadCache[]
   commerceEvaluations          CommerceEvaluation[]
   commerceBriefs               CommerceBrief[]
@@ -202,16 +237,43 @@ model Store {
   inventoryReviewedAt          DateTime?
   inventoryRestockLeadTimeDays Int                          @default(14)
   inventoryLowStockThreshold   Int                          @default(5)
+  inventorySafetyBufferDays    Int                          @default(7)
+  inventoryDefaultSupplier     String?
+  inventorySlowMovingDays      Int                          @default(90)
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
 
   subscription                    StoreSubscription?
   memberships                     StoreMembership[]
   shopifyUsers                    ShopifyUserIdentity[]
+  invitations                     StoreInvitation[]
+  auditEntries                    AuditEntry[]
+  syncAlertNotices                SyncAlertNotice[]
+  orderLineEconomics              OrderLineEconomics[]
+  productEconomicsState           ProductEconomicsState?
+  setupSkips                      SetupStepSkip[]
   shopifyConnection               ShopifyConnection?
-  metaConnection                  MetaConnection?
-  tiktokConnection                TikTokConnection?
-  googleAdsConnection             GoogleAdsConnection?
+  adConnections                   AdConnection[]
+  courierConnections              CourierConnection[]
+  courierShipments                CourierShipment[]
+  cogsOverrides                   CogsOverride[]
+  costItems                       CostItem[]
+  returnInspections               ReturnInspection[]
+  returnLossCosts                 ReturnLossCost[]
+  shippingCostSettings            ShippingCostSetting[]
+  orderRegions                    OrderRegion[]
+  paymentFeeRules                 PaymentFeeRule[]
+  orderPaymentGateways            OrderPaymentGateway[]
+  paymentFeesActual               PaymentFeeActual[]
+  fixedCosts                      FixedCost[]
+  oneOffExpenses                  OneOffExpense[]
+  courierShipmentEvents           CourierShipmentEvent[]
+  businessBrainSections           BusinessBrainSection[]
+  businessBrainHistory            BusinessBrainHistory[]
+  inventoryPlanningOverrides      InventoryPlanningOverride[]
+  inventoryPlanningHistory        InventoryPlanningHistory[]
+  inventoryForecastSnapshots      InventoryForecastSnapshot[]
+  courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]
   conversionDestinations          ConversionDestination[]
@@ -234,6 +296,7 @@ model Store {
   storefrontEvents                StorefrontEvent[]
   storefrontConsentWithdrawals    StorefrontConsentWithdrawal[]
   storefrontSessionRepairs        StorefrontSessionRepair[]
+  orderAttributionEvidence        OrderAttributionEvidence[]
   storefrontSessions              StorefrontSession[]
   storefrontBehaviorDaily         StorefrontBehaviorDaily[]
   storefrontBehaviorRollup        StorefrontBehaviorRollupState?
@@ -242,5 +305,25 @@ model Store {
   storefrontMetaTargetEvidence    StorefrontMetaTargetEvidenceDaily[]
   storefrontAttributionRollup     StorefrontAttributionRollupState?
   recommendationLifecycles        RecommendationLifecycle[]
+  reportSnapshots                 ReportSnapshot[]
+  reportPublicLinks               ReportPublicLink[]
+  reportSchedules                 ReportSchedule[]
+  savedViews                      SavedView[]
+  findings                        Finding[]
+  findingGeneration               FindingGeneration?
+  findingOutcomes                 FindingOutcome[]
 }
 
+
+/// A first-run setup step the merchant chose to skip (AHM-238). Skipping counts as done for the checklist, and can be undone.
+model SetupStepSkip {
+  id              String   @id @default(uuid()) @db.Uuid
+  storeId         String   @db.Uuid
+  step            String
+  skippedByUserId String?  @db.Uuid
+  createdAt       DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, step])
+}

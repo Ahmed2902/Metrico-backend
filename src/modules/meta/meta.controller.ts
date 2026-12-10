@@ -1,9 +1,9 @@
-import { disconnectAdvertisingProvider } from '../integrations/provider-disconnect.service.js';
+import { disconnectAdvertisingProvider } from '../integrations/index.js';
 import type { Request, Response } from 'express';
 import { AppError } from '../../errors/app-error.js';
-import { withProviderReturnShop } from '../integrations/provider-return.js';
-import { advertisingReconciliationService } from '../advertising/reconciliation/advertising-reconciliation.service.js';
-import { billingService, type BillingService } from '../billing/billing.service.js';
+import { withProviderReturnShop } from '../integrations/index.js';
+import { requestProviderSync } from '../ad-connections/index.js';
+import { billingService, type BillingService } from '../billing/index.js';
 import {
   metaAdListQuerySchema,
   metaAdParamsSchema,
@@ -103,7 +103,7 @@ export class MetaController {
   };
 
   sync = async (req: Request, res: Response) => {
-    const result = await advertisingReconciliationService.requestManual(
+    const result = await requestProviderSync(
       req.context.storeId!,
       'META',
     );

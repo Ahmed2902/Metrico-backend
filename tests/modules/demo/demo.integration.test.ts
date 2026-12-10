@@ -16,12 +16,12 @@ import { demoContext, isDemoData } from '../../../src/lib/data-mode.js';
 import { livePrisma, prisma } from '../../../src/lib/prisma.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
-import { unifiedAdvertisingIntelligenceService } from '../../../src/modules/advertising/unified-advertising-intelligence.service.js';
-import { unifiedPaidEntityService } from '../../../src/modules/advertising/unified-paid-entity.service.js';
-import { unifiedProductAdsIntelligenceService } from '../../../src/modules/analytics/unified-product-ads-intelligence.service.js';
-import { unifiedDecisionService } from '../../../src/modules/intelligence/unified-decision.service.js';
-import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor.service.js';
-import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard.read.repository.js';
+import { unifiedAdvertisingIntelligenceService } from '../../../src/modules/advertising/read/advertising-intelligence.service.js';
+import { unifiedPaidEntityService } from '../../../src/modules/advertising/paid-entity/paid-entity.service.js';
+import { unifiedProductAdsIntelligenceService } from '../../../src/modules/intelligence/product-ads/product-ads-intelligence.service.js';
+import { unifiedDecisionService } from '../../../src/modules/intelligence/recommendations/decision.service.js';
+import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor/tiktok-monitor.service.js';
+import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard/dashboard.read.repository.js';
 import { PixelJourneyService } from '../../../src/modules/pixel/journey/pixel-journey.service.js';
 
 const storeId = demoId('test-store');
@@ -257,15 +257,15 @@ describe('isolated demo through production repositories and rules', () => {
 
   it('preserves Shopify identities and contains no billing, credentials, or deliveries', async () =>
     demo(async () => {
-      expect(await prisma.product.count()).toBe(3);
-      expect(await prisma.productVariant.count()).toBe(3);
-      expect(await prisma.order.count()).toBe(30);
-      expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1000);
-      expect(await prisma.tikTokInsightDaily.count()).toBeLessThanOrEqual(1000);
+      expect(await prisma.product.count()).toBe(4);
+      expect(await prisma.productVariant.count()).toBe(4);
+      expect(await prisma.order.count()).toBeGreaterThan(100);
+      expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1500);
+      expect(await prisma.tikTokInsightDaily.count()).toBeLessThanOrEqual(1500);
       const mappings = await prisma.advertisingProductMapping.findMany({
         include: { variant: true, product: true },
       });
-      expect(mappings).toHaveLength(6);
+      expect(mappings).toHaveLength(10);
       expect(
         mappings.every(
           (m) =>
@@ -298,12 +298,12 @@ describe('isolated demo through production repositories and rules', () => {
         },
         now,
       );
-      expect(campaigns.items).toHaveLength(3);
+      expect(campaigns.items).toHaveLength(5);
       const spend = campaigns.items.reduce((sum, item) => sum + (item.current.spend ?? 0), 0);
       expect(spend).toBeGreaterThan(0);
       expect(spend).toBeCloseTo(overview.providerEvidence[0]!.current.spend!, 2);
       expect(spend).toBeCloseTo(monitor.summary.currencies[0]!.spend, 2);
-      expect(monitor.counts).toEqual({ campaigns: 3, groups: 3, ads: 6 });
+      expect(monitor.counts).toEqual({ campaigns: 5, groups: 5, ads: 10 });
       expect(overview.providerEvidence[0]!.current.providerRoas).toBeGreaterThan(0);
     }));
   it('keeps simultaneous live and demo query contexts separate', async () => {
@@ -315,7 +315,7 @@ describe('isolated demo through production repositories and rules', () => {
       }),
       prisma.product.count(),
     ]);
-    expect(simulated).toBe(3);
+    expect(simulated).toBe(4);
     expect(live).toBe(77);
     expect(liveCount).toHaveBeenCalledTimes(1);
     liveCount.mockRestore();
@@ -368,11 +368,9 @@ describe('demo HTTP boundary across analytics pages', () => {
     app.use(errorHandler);
     return { app, token };
   }
-  it.each([
-    'analytics/advertising/unified/campaigns',
-    'analytics/product-ads/unified',
-    'intelligence/snapshot',
-  ])('does not let Demo unlock Pro access to %s on Essentials', async (path) => {
+  it.each(['analytics/product-ads/unified', 'analytics/advertising/unified/creatives'])(
+    'does not let Demo unlock Pro access to %s on Essentials',
+    async (path) => {
     const { app, token } = await appFixture();
     vi.spyOn(billingService, 'requireActive').mockImplementation(async () => {
       expect(isDemoData()).toBe(false);
@@ -394,7 +392,8 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe('PLAN_UPGRADE_REQUIRED');
     expect(response.body.dataMode.mode).toBe('DEMO');
-  });
+    },
+  );
   it('keeps authentication and tenant authorization before demo initialization', async () => {
     const { app, token } = await appFixture();
     const spy = vi.mocked(demoService.acquireDemoDataset);
@@ -540,7 +539,7 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(foreign.body.pagination.total).toBe(0);
     const searched = await get('advertising/unified/ads?search=Customer%20review&limit=1&page=2');
     expect(searched.status).toBe(200);
-    expect(searched.body.pagination.total).toBe(3);
+    expect(searched.body.pagination.total).toBe(5);
     expect(searched.body.items[0].entity.name).toContain('Customer review');
   });
   it('distinguishes expired product links and searches the bounded Shopify catalog', async () => {
@@ -562,7 +561,7 @@ describe('demo HTTP boundary across analytics pages', () => {
       expect(review.body.items[0].entity.id).toBe(mapping.adId);
       expect(review.body.items[0].entity.metadata.productLinks).toEqual([]);
       const linked = await get('advertising/unified/ads?linkState=LINKED');
-      expect(linked.body.pagination.total).toBe(5);
+      expect(linked.body.pagination.total).toBe(9);
       const catalog = await get('products/catalog?search=product%201&limit=1');
       expect(catalog.status).toBe(200);
       expect(catalog.body.pagination.total).toBe(1);

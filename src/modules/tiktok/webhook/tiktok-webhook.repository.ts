@@ -8,8 +8,8 @@ export class TikTokWebhookRepository {
     if (advertiserIds.length === 0) return Promise.resolve([]);
     return prisma.tikTokAdvertiser.findMany({
       where: { advertiserId: { in: advertiserIds } },
-      distinct: ['tiktokConnectionId'],
-      select: { tiktokConnectionId: true, storeId: true },
+      distinct: ['adConnectionId'],
+      select: { adConnectionId: true, storeId: true },
     });
   }
 
@@ -34,7 +34,7 @@ export class TikTokWebhookRepository {
         data: {
           provider: 'TIKTOK',
           externalDeliveryId: input.externalDeliveryId,
-          tiktokConnectionId: input.connectionId,
+          adConnectionId: input.connectionId,
           topic: input.topic,
           apiVersion: input.apiVersion,
           triggeredAt: input.triggeredAt,
@@ -104,8 +104,8 @@ export class TikTokWebhookRepository {
         topic: true,
         payload: true,
         attempts: true,
-        tiktokConnectionId: true,
-        tiktokConnection: { select: { storeId: true } },
+        adConnectionId: true,
+        adConnection: { select: { storeId: true } },
       },
     });
   }
@@ -132,6 +132,20 @@ export class TikTokWebhookRepository {
         processingStartedAt: null,
         nextAttemptAt: null,
         lastError: reason.slice(0, 4000),
+      },
+    });
+  }
+
+  /** Waits for the budget reset without using up a retry attempt, so paused work is never lost. */
+  deferForBudget(id: string, resumeAt: Date, attempts: number, message: string) {
+    return prisma.webhookDelivery.update({
+      where: { id },
+      data: {
+        status: 'QUEUED',
+        processingStartedAt: null,
+        nextAttemptAt: resumeAt,
+        attempts: Math.max(0, attempts - 1),
+        lastError: message.slice(0, 4000),
       },
     });
   }

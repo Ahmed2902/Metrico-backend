@@ -1,11 +1,80 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+const budget = vi.hoisted(() => ({
+  assertAdmitted: vi.fn().mockResolvedValue(undefined),
+  record: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../../src/modules/usage-budget/usage-budget.service.js', () => ({
+  usageBudgetService: budget,
+}));
+
 import { GoogleAdsApiService } from '../../../src/modules/google-ads/shared/google-ads-api.service.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  budget.assertAdmitted.mockClear();
+  budget.record.mockClear();
 });
 
 describe('Google Ads API transport', () => {
+  it('admits and meters every search page against the store budget', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ results: [{ campaign: { id: '1' } }], nextPageToken: 'n' }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ results: [{ campaign: { id: '2' } }] }), { status: 200 }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new GoogleAdsApiService().search({
+      accessToken: 't',
+      apiVersion: 'v25',
+      customerId: '1234567890',
+      query: 'SELECT campaign.id FROM campaign',
+      storeId: 'store-1',
+    });
+
+    expect(budget.assertAdmitted).toHaveBeenCalledTimes(2);
+    expect(budget.assertAdmitted).toHaveBeenCalledWith('store-1', 'GOOGLE_ADS');
+    expect(budget.record).toHaveBeenCalledTimes(2);
+    expect(budget.record).toHaveBeenCalledWith('store-1', 'GOOGLE_ADS', expect.any(String));
+  });
+
+  it('does not call the provider when the store budget is paused', async () => {
+    budget.assertAdmitted.mockRejectedValueOnce(new Error('paused'));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      new GoogleAdsApiService().search({
+        accessToken: 't',
+        apiVersion: 'v25',
+        customerId: '1234567890',
+        query: 'SELECT campaign.id FROM campaign',
+        storeId: 'store-1',
+      }),
+    ).rejects.toThrow('paused');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('skips metering when no store is supplied', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 })),
+    );
+    await new GoogleAdsApiService().search({
+      accessToken: 't',
+      apiVersion: 'v25',
+      customerId: '1234567890',
+      query: 'SELECT campaign.id FROM campaign',
+    });
+    expect(budget.assertAdmitted).not.toHaveBeenCalled();
+    expect(budget.record).not.toHaveBeenCalled();
+  });
+
   it('uses v25 fixed-size search pagination and required Google Ads headers', async () => {
     const fetchMock = vi
       .fn()

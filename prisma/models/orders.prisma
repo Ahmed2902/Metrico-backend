@@ -14,6 +14,9 @@ enum RestockStatus {
 
 model Order {
   signalCustomerLink               StorefrontCustomerLink?
+  attributionEvidence              OrderAttributionEvidence[]
+  courierShipments                 CourierShipment[]                @relation("CourierShipmentCurrentOrder")
+  courierShipmentLinks             CourierShipmentOrderLink[]       @relation("CourierShipmentLinkOrder")
   id                               String                  @id @default(uuid()) @db.Uuid
   storeId                          String                  @db.Uuid
   shopifyOrderId                   String
@@ -45,6 +48,8 @@ model Order {
   customerOrderIndex               Int?
   daysToConversion                 Int?
   customerJourneyReady             Boolean?
+  /// Store-scoped SHA-256 of the Shopify customer id (AHM-187). Never the id itself. Null: guest order, or customer sync is off.
+  customerKey                      String?                 @db.VarChar(64)
   rawJson                          Json?
   createdAt                        DateTime                @default(now())
   updatedAt                        DateTime                @updatedAt
@@ -52,6 +57,11 @@ model Order {
   store     Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
   lineItems OrderLineItem[]
   refunds   Refund[]
+  returnInspection ReturnInspection?
+  returnLossCosts  ReturnLossCost[]
+  region    OrderRegion?
+  paymentGateways   OrderPaymentGateway[]
+  paymentFeesActual PaymentFeeActual[]
 
   @@unique([id, storeId])
   @@unique([storeId, shopifyOrderId])
@@ -60,6 +70,7 @@ model Order {
   @@index([storeId, isTest, processedAt])
   @@index([storeId, sourceName, shopifyCreatedAt])
   @@index([storeId, customerOrderIndex, shopifyCreatedAt])
+  @@index([storeId, customerKey, shopifyCreatedAt])
   @@index([storeId, cancelledAt])
   @@index([matchEvidenceExpiresAt])
 }
@@ -108,6 +119,7 @@ model OrderLineItem {
   product     Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
   variant     ProductVariant?  @relation(fields: [variantId], references: [id], onDelete: SetNull)
   refundLines RefundLineItem[]
+  economics   OrderLineEconomics?
 
   @@unique([orderId, shopifyLineItemId])
   @@index([variantId, orderId])
@@ -129,7 +141,8 @@ model Refund {
   updatedAt        DateTime  @updatedAt
 
   order     Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  lineItems RefundLineItem[]
+  lineItems    RefundLineItem[]
+  transactions RefundTransaction[]
 
   @@unique([orderId, shopifyRefundId])
   @@index([orderId, shopifyCreatedAt])
@@ -191,4 +204,30 @@ model RestockLine {
 
   @@unique([restockId, variantId])
   @@index([variantId])
+}
+
+/// Money movement for a refund. A Refund record alone is not proof the customer was paid back;
+/// only a SUCCESS transaction is. Other statuses are kept as reported by Shopify.
+model RefundTransaction {
+  id                      String    @id @default(uuid()) @db.Uuid
+  refundId                String    @db.Uuid
+  shopifyTransactionId    String
+  parentShopifyTransactionId String?
+  kind                    String
+  status                  String
+  gateway                 String?
+  amount                  Decimal?  @db.Decimal(20, 6)
+  currencyCode            String?
+  presentmentAmount       Decimal?  @db.Decimal(20, 6)
+  presentmentCurrencyCode String?
+  shopifyCreatedAt        DateTime?
+  processedAt             DateTime?
+  rawJson                 Json?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Cascade)
+
+  @@unique([refundId, shopifyTransactionId])
+  @@index([refundId, status])
 }

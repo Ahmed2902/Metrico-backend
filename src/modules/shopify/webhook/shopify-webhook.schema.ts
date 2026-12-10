@@ -45,4 +45,17 @@ export const shopifyBulkOperationWebhookSchema = z
     message: 'Bulk operation webhook is missing its resource ID',
   });
 
+/** `app_subscriptions/update`. Only used to find the store; the plan itself is re-read from Shopify. */
+export const shopifyAppSubscriptionWebhookSchema = z
+  .object({
+    app_subscription: z
+      .object({
+        admin_graphql_api_id: z.string().min(1).optional(),
+        status: z.string().optional(),
+        admin_graphql_api_shop_id: z.string().min(1).optional(),
+      })
+      .passthrough(),
+  })
+  .passthrough();
+
 export type ShopifyWebhookHeaders = z.infer<typeof shopifyWebhookHeadersSchema>;

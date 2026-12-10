@@ -1,8 +1,9 @@
+import type { StoreRoleClaim } from '../../../types/auth.js';
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
-import { billingService, type BillingService } from '../../billing/billing.service.js';
-import { encryptSecret } from '../../integrations/integration.utils.js';
+import { billingService, type BillingService } from '../../billing/index.js';
+import { encryptSecret } from '../../integrations/index.js';
 import { ShopifyRepository } from '../shopify.repository.js';
 import { ShopifyApiService } from '../shared/shopify-api.service.js';
 import { normalizeShopDomain } from '../shopify.utils.js';
@@ -24,8 +25,8 @@ export type ShopifyEmbeddedSession = {
   storeId: string;
   shop: string;
   shopifyUserId: string;
-  role: 'OWNER' | 'ADMIN' | 'MEMBER';
-  storeAccess: Array<{ storeId: string; role: 'OWNER' | 'ADMIN' | 'MEMBER' }>;
+  role: StoreRoleClaim;
+  storeAccess: Array<{ storeId: string; role: StoreRoleClaim }>;
 };
 
 function offlineCredentials(input: {
@@ -46,6 +47,13 @@ function offlineCredentials(input: {
       .map((scope) => scope.trim())
       .filter(Boolean),
   };
+}
+
+/** Someone the store's Owner or an Admin removed, or left out after a downgrade, cannot open the store, whatever Shopify says. */
+function assertNotDisabled(disabled: boolean) {
+  if (disabled) {
+    throw new AppError('Your access to this store was removed. Ask the store owner to restore it.', 403, 'MEMBER_DISABLED');
+  }
 }
 
 export class ShopifyEmbeddedAuthService {
@@ -75,6 +83,7 @@ export class ShopifyEmbeddedAuthService {
         tokenContext.shopifyUserId,
       );
       if (identity) {
+        assertNotDisabled(identity.disabled);
         await this.billing.ensureSubscription(existingStore.id);
         return this.session({
           storeId: existingStore.id,
@@ -126,6 +135,7 @@ export class ShopifyEmbeddedAuthService {
       credentials: { ...offlineCredentials(offline), verifiedAt, installationId },
     });
 
+    assertNotDisabled(provisioned.disabled);
     await invalidateStoreDecisionCaches(provisioned.storeId);
     await this.billing.ensureSubscription(provisioned.storeId);
 
@@ -149,7 +159,7 @@ export class ShopifyEmbeddedAuthService {
   private session(input: {
     storeId: string;
     userId: string;
-    role: 'OWNER' | 'ADMIN' | 'MEMBER';
+    role: StoreRoleClaim;
     shop: string;
     shopifyUserId: string;
   }): ShopifyEmbeddedSession {

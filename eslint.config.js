@@ -17,4 +17,21 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // AHM-239: data access belongs in repositories. Services never import the Prisma client.
+    files: ['src/modules/**/*.service.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/lib/prisma.js'],
+              message: 'Services call repositories; Prisma access belongs in a *.repository.ts file.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

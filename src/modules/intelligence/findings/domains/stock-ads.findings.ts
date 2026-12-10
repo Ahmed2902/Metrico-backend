@@ -1,0 +1,10 @@
+import type { FindingRuleDescriptor } from '../finding.types.js';
+
+/** Stock read together with ad spend (AHM-258): what the ads are about to do to the shelf, and which products the ads are not helping. */
+export const stockAdsFindingRules: FindingRuleDescriptor[] = [
+  { ruleId: 'stock_ads_scale_blocked', area: 'ADS', domain: 'stock-ads', description: 'A campaign earns well above break-even and would earn more with a bigger budget, but the stock of the products it sells would run out before a reorder could arrive.', nextCheck: 'Place the order; the campaign can grow again once the stock covers the extra orders. Metrico re-checks on the next daily run.' },
+  { ruleId: 'stock_ads_run_out_before_restock', area: 'ADS', domain: 'stock-ads', description: 'A campaign is spending on products that will run out before a reorder could arrive, so part of its spend lands on an empty shelf.', nextCheck: 'Order stock; the budget can return to normal once the order arrives. Metrico re-checks on the next daily run.' },
+  { ruleId: 'stock_ads_stock_unknown', area: 'ADS', domain: 'stock-ads', description: 'A campaign is ready to grow, but the stock or lead time of a product it sells is not known, so Metrico cannot say whether more orders can be filled.', nextCheck: 'Track stock for the product and save its lead time; Metrico re-checks on the next daily run.' },
+  { ruleId: 'stock_ads_wrong_product_pushed', area: 'ADS', domain: 'stock-ads', description: 'A campaign puts most of its spend behind a product that is about to run out while another product it sells has plenty of stock and earns more per unit.', nextCheck: 'Look at which product the ads lead with; Metrico re-checks on the next daily run.' },
+  { ruleId: 'stock_ads_overstock_push', area: 'ADS', domain: 'stock-ads', description: 'A product with a lot of slow-moving stock and a known margin has no ad spend at all, so there is cash tied up that ads could free.', nextCheck: 'Try a small test budget and compare the credited return with the break-even; Metrico re-checks on the next daily run.' },
+];

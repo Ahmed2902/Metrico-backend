@@ -1,0 +1,253 @@
+import type { Prisma } from '../../../generated/prisma/client.js';
+import { AD_PROVIDERS } from '../../ad-connections/index.js';
+import { prisma } from '../../../lib/prisma.js';
+import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../../ad-connections/index.js';
+
+export type UnifiedAdvertisingProvider = 'META' | 'TIKTOK' | 'GOOGLE_ADS';
+export type UnifiedAdvertisingPeriod = 'CURRENT' | 'COMPARISON';
+
+export interface UnifiedProviderConnectionState {
+  provider: UnifiedAdvertisingProvider;
+  status: string | null;
+  selectedExternalIds: string[];
+  lastSyncedAt: Date | null;
+  lastSyncStatus: string | null;
+}
+
+export interface UnifiedAdvertisingAccountRow {
+  id: string;
+  provider: UnifiedAdvertisingProvider;
+  providerEntityId: string;
+  name: string;
+  status: string | null;
+  currency: string | null;
+  timezone: string | null;
+  lastSyncedAt: Date | null;
+}
+
+export interface UnifiedAdvertisingMetricRow {
+  period: UnifiedAdvertisingPeriod;
+  accountId: string;
+  currency: string | null;
+  sourceRows: number;
+  conversionRows: number;
+  conversionValueRows: number;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  conversions: number | null;
+  conversionValue: number | null;
+  latestSyncedAt: Date | null;
+}
+
+function decimal(value: Prisma.Decimal | null | undefined): number | null {
+  if (value == null) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function integer(value: bigint | number | null | undefined): number {
+  if (value == null) return 0;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export class UnifiedAdvertisingRepository {
+  async connectionStates(storeId: string): Promise<UnifiedProviderConnectionState[]> {
+    const connections = await prisma.adConnection.findMany({
+      where: { storeId },
+      select: {
+        id: true,
+        provider: true,
+        status: true,
+        ...anySelectedAccountsSelect,
+        lastSyncedAt: true,
+        lastSyncStatus: true,
+      },
+    });
+
+    // A channel that records its own last sync status (Google Ads) reports it directly; the others
+    // report the outcome of their most recent sync run.
+    const states = await Promise.all(
+      AD_PROVIDERS.map(async (provider): Promise<UnifiedProviderConnectionState> => {
+        const connection = connections.find((candidate) => candidate.provider === provider);
+        const latestRun =
+          connection && !connection.lastSyncStatus
+            ? await prisma.syncRun.findFirst({
+                where: { adConnectionId: connection.id },
+                select: { status: true },
+                orderBy: { createdAt: 'desc' },
+              })
+            : null;
+        return {
+          provider,
+          status: connection?.status ?? null,
+          selectedExternalIds: selectedAccountIdsOf(connection),
+          lastSyncedAt: connection?.lastSyncedAt ?? null,
+          lastSyncStatus: connection?.lastSyncStatus ?? latestRun?.status ?? null,
+        };
+      }),
+    );
+    return states;
+  }
+
+  async selectedAccounts(
+    storeId: string,
+    states: UnifiedProviderConnectionState[],
+  ): Promise<UnifiedAdvertisingAccountRow[]> {
+    const providerFilters = states
+      .filter((state) => state.selectedExternalIds.length > 0)
+      .map((state) => ({
+        provider: state.provider,
+        providerEntityId: { in: state.selectedExternalIds },
+      }));
+    if (providerFilters.length === 0) return [];
+
+    return prisma.advertisingAccount.findMany({
+      where: { storeId, OR: providerFilters },
+      select: {
+        id: true,
+        provider: true,
+        providerEntityId: true,
+        name: true,
+        status: true,
+        currency: true,
+        timezone: true,
+        lastSyncedAt: true,
+      },
+      orderBy: [{ provider: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+    }) as Promise<UnifiedAdvertisingAccountRow[]>;
+  }
+
+  async metricRows(input: {
+    accounts: UnifiedAdvertisingAccountRow[];
+    currentFrom: Date;
+    currentTo: Date;
+    comparisonFrom: Date;
+    comparisonTo: Date;
+  }): Promise<UnifiedAdvertisingMetricRow[]> {
+    const periods: Array<{
+      period: UnifiedAdvertisingPeriod;
+      from: Date;
+      to: Date;
+    }> = [
+      { period: 'CURRENT', from: input.currentFrom, to: input.currentTo },
+      { period: 'COMPARISON', from: input.comparisonFrom, to: input.comparisonTo },
+    ];
+    const providers: UnifiedAdvertisingProvider[] = ['META', 'TIKTOK', 'GOOGLE_ADS'];
+    const rows = await Promise.all(
+      periods.flatMap(({ period, from, to }) =>
+        providers.map(async (provider) => {
+          const accountIds = input.accounts
+            .filter((account) => account.provider === provider)
+            .map((account) => account.id);
+          if (accountIds.length === 0) return [] as UnifiedAdvertisingMetricRow[];
+
+          // Meta/TikTok canonical reads are normalized at AD level. Google also writes ACCOUNT
+          // facts because Performance Max can truthfully have no ad entity. Reading one level per
+          // provider avoids double-counting the same provider fact at multiple hierarchy levels.
+          const level = provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD';
+          const grouped = await prisma.advertisingDailyMetric.groupBy({
+            by: ['accountId', 'currency'],
+            where: {
+              accountId: { in: accountIds },
+              level,
+              date: { gte: from, lte: to },
+            },
+            _count: { _all: true, conversions: true, conversionValue: true },
+            _sum: {
+              spend: true,
+              impressions: true,
+              clicks: true,
+              conversions: true,
+              conversionValue: true,
+            },
+            _max: { syncedAt: true },
+          });
+
+          // Prisma SUM ignores nulls. If one account has only partial attribution coverage, a
+          // provider/currency total must not silently look complete. Conservatively fail that
+          // provider/currency metric closed while keeping spend/delivery evidence available.
+          const incompleteConversionCurrencies = new Set(
+            grouped
+              .filter((row) => row._count.conversions !== row._count._all)
+              .map((row) => row.currency),
+          );
+          const incompleteValueCurrencies = new Set(
+            grouped
+              .filter((row) => row._count.conversionValue !== row._count._all)
+              .map((row) => row.currency),
+          );
+
+          return grouped.map((row) => ({
+            period,
+            accountId: row.accountId,
+            currency: row.currency,
+            sourceRows: row._count._all,
+            conversionRows: row._count.conversions,
+            conversionValueRows: row._count.conversionValue,
+            spend: decimal(row._sum.spend) ?? 0,
+            impressions: integer(row._sum.impressions),
+            clicks: integer(row._sum.clicks),
+            conversions: incompleteConversionCurrencies.has(row.currency)
+              ? null
+              : decimal(row._sum.conversions),
+            conversionValue: incompleteValueCurrencies.has(row.currency)
+              ? null
+              : decimal(row._sum.conversionValue),
+            latestSyncedAt: row._max.syncedAt,
+          }));
+        }),
+      ),
+    );
+    return rows.flat();
+  }
+
+  /**
+   * Daily spend per provider for the selected accounts, read at the same level as `metricRows` (AD for Meta and TikTok,
+   * ACCOUNT for Google) so it matches the Ads API totals. Rows in another currency are counted, not summed.
+   */
+  async dailySpend(accounts: UnifiedAdvertisingAccountRow[], from: Date, to: Date, storeCurrency: string) {
+    const out = new Map<string, { date: string; provider: UnifiedAdvertisingProvider; amount: number; unavailable: number }>();
+    for (const provider of ['META', 'TIKTOK', 'GOOGLE_ADS'] as const) {
+      const accountIds = accounts.filter((account) => account.provider === provider).map((account) => account.id);
+      if (accountIds.length === 0) continue;
+      const level = provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD';
+      const grouped = await prisma.advertisingDailyMetric.groupBy({
+        by: ['accountId', 'currency', 'date'],
+        where: { accountId: { in: accountIds }, level, date: { gte: from, lte: to } },
+        _sum: { spend: true },
+      });
+      for (const row of grouped) {
+        const date = row.date.toISOString().slice(0, 10);
+        const key = `${provider}|${date}`;
+        const entry = out.get(key) ?? { date, provider, amount: 0, unavailable: 0 };
+        if (row.currency === storeCurrency) entry.amount += decimal(row._sum.spend) ?? 0;
+        else entry.unavailable += 1;
+        out.set(key, entry);
+      }
+    }
+    return [...out.values()];
+  }
+
+  async entityCounts(accountIds: string[]) {
+    if (accountIds.length === 0) {
+      return { campaigns: 0, groups: 0, ads: 0, creatives: 0 };
+    }
+    const [campaigns, groups, ads, creatives] = await Promise.all([
+      prisma.advertisingCampaign.count({
+        where: { accountId: { in: accountIds }, deletedAt: null },
+      }),
+      prisma.advertisingGroup.count({
+        where: { accountId: { in: accountIds }, deletedAt: null },
+      }),
+      prisma.advertisingAd.count({
+        where: { accountId: { in: accountIds }, deletedAt: null },
+      }),
+      prisma.advertisingCreative.count({
+        where: { accountId: { in: accountIds }, deletedAt: null },
+      }),
+    ]);
+    return { campaigns, groups, ads, creatives };
+  }
+}

@@ -3,10 +3,10 @@ import { mcpRateLimit } from '../../middleware/rate-limit.middleware.js';
 import {
   requireActiveSubscription,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
-import { requireMcpAuth } from './mcp-auth.middleware.js';
-import { mcpController } from './mcp.controller.js';
-import { requireMcpToolEntitlement } from './mcp-entitlement.middleware.js';
+} from '../billing/index.js';
+import { requireMcpAuth } from './middleware/mcp-auth.middleware.js';
+import { mcpController } from './protocol/mcp.controller.js';
+import { requireMcpToolEntitlement } from './middleware/mcp-entitlement.middleware.js';
 
 export const mcpRouter = Router();
 

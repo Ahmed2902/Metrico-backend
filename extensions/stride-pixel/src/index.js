@@ -64,6 +64,14 @@ function shopifyGid(type, value) {
   return raw;
 }
 
+// A click ID is kept exactly as received or omitted; never truncated or repaired.
+// Keep in step with isUsableClickId in src/modules/tracking-core/privacy/pixel.privacy.ts.
+function isUsableClickId(value) {
+  if (value.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(value)) return false;
+  if (/^(null|undefined|nan)$/i.test(value)) return false;
+  return !/^_{2,}[A-Za-z0-9._~-]*_{2,}$/.test(value);
+}
+
 function safeUrl(value) {
   if (!value) return { url: undefined, attribution: {} };
   try {
@@ -82,7 +90,7 @@ function safeUrl(value) {
         [...queryValue].some((c) => c.charCodeAt(0) < 32)
       )
         continue;
-      if (outputKey.endsWith('ClickId') && !/^[A-Za-z0-9._~-]+$/.test(queryValue)) continue;
+      if (outputKey.endsWith('ClickId') && !isUsableClickId(queryValue)) continue;
 
       if (outputKey.endsWith('ExternalId')) {
         if (queryValue.length <= 128 && /^\d+$/.test(queryValue)) {

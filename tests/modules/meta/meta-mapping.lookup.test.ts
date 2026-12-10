@@ -6,7 +6,7 @@ import { MetaAdMappingLookup } from '../../../src/modules/meta/mapping/meta-mapp
 const storeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 function build(found = true) {
-  const findUnique = vi.fn().mockResolvedValue({ selectedAdAccountIds: ['act-selected'] });
+  const findUnique = vi.fn().mockResolvedValue({ metaAdAccounts: [{ metaAccountId: 'act-selected' }] });
   const findFirst = vi.fn().mockResolvedValue(found ? {
     id: 'ad-local-1',
     metaAdId: 'meta-ad-1',
@@ -19,9 +19,9 @@ function build(found = true) {
     productMappings: [],
   } : null);
   const db = {
-    metaConnection: { findUnique },
+    adConnection: { findUnique },
     metaAd: { findFirst },
-  } as unknown as Pick<PrismaClient, 'metaConnection' | 'metaAd'>;
+  } as unknown as Pick<PrismaClient, 'adConnection' | 'metaAd'>;
 
   const getActiveForAds = vi.fn().mockResolvedValue(found ? [{
     id: 'collection-map-1',

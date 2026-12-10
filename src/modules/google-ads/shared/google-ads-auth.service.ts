@@ -1,14 +1,16 @@
+import { auditService } from '../../audit/index.js';
 import { env } from '../../../config/env.js';
+import { can } from '../../stores/index.js';
 import { AppError } from '../../../errors/app-error.js';
-import { billingService, type BillingService } from '../../billing/billing.service.js';
-import { decryptSecret, encryptSecret } from '../../integrations/integration.utils.js';
+import { billingService, type BillingService } from '../../billing/index.js';
+import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import type { GoogleAdsRepository } from '../google-ads.repository.js';
 import type { GoogleAdsApiContext } from '../google-ads.types.js';
 import {
   buildGoogleAdsAuthorizationUrl,
   GOOGLE_ADS_OAUTH_SCOPE,
   verifyGoogleAdsOAuthState,
-} from '../google-ads.utils.js';
+} from './google-ads.utils.js';
 import type { GoogleAdsApiService } from './google-ads-api.service.js';
 
 export class GoogleAdsAuthService {
@@ -55,6 +57,14 @@ export class GoogleAdsAuthService {
       refreshTokenCiphertext: encryptSecret(exchanged.refreshToken),
       scopes: exchanged.scopes,
       apiVersion: env.GOOGLE_ADS_API_VERSION,
+    });
+    await auditService.recordQuietly({
+      storeId: oauth.storeId,
+      actorUserId: oauth.userId,
+      action: 'connection.connected',
+      summary: 'Connected Google Ads',
+      targetType: 'provider',
+      targetId: 'google-ads',
     });
     return {
       storeId: connection.storeId,
@@ -153,7 +163,7 @@ export class GoogleAdsAuthService {
   private async assertCanManageStore(userId: string, storeId: string) {
     const membership = await this.repository.findMembership(userId, storeId);
     if (!membership) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    if (membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
+    if (!can(membership.role, 'manageConnections')) {
       throw new AppError('Insufficient store role', 403, 'FORBIDDEN');
     }
   }

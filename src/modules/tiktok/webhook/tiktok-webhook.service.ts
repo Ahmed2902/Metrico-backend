@@ -1,8 +1,5 @@
+import { budgetPauseResumeAt } from '../../usage-budget/index.js';
 import { env } from '../../../config/env.js';
-import {
-  advertisingReconciliationService,
-  type AdvertisingReconciliationService,
-} from '../../advertising/reconciliation/advertising-reconciliation.service.js';
 import {
   asRecord,
   deriveTikTokDeliveryId,
@@ -14,7 +11,14 @@ import {
 import { TikTokWebhookRepository } from './tiktok-webhook.repository.js';
 
 const STALE_PROCESSING_MS = 5 * 60_000;
-type ReconciliationScheduler = Pick<AdvertisingReconciliationService, 'markTikTokUrgent'>;
+type ReconciliationScheduler = { markTikTokUrgent(storeId: string, kinds: string[]): Promise<unknown> };
+
+/**
+ * Provider notifications never trigger an additional report import (the reconciliation service's
+ * `markTikTokUrgent` has always been a no-op). Reporting refreshes on connection, explicit Sync, or
+ * the 24-hour reconciliation schedule only.
+ */
+const noUrgentReconciliation: ReconciliationScheduler = { markTikTokUrgent: async () => null };
 
 export class TikTokWebhookService {
   constructor(
@@ -63,8 +67,8 @@ export class TikTokWebhookService {
     const deliveries = await Promise.all(
       connections.map(async (connection) => {
         const result = await this.repository.createDelivery({
-          externalDeliveryId: `${baseDeliveryId}:${connection.tiktokConnectionId}`,
-          connectionId: connection.tiktokConnectionId,
+          externalDeliveryId: `${baseDeliveryId}:${connection.adConnectionId}`,
+          connectionId: connection.adConnectionId,
           topic,
           triggeredAt,
           apiVersion: env.TIKTOK_API_VERSION,
@@ -95,14 +99,14 @@ export class TikTokWebhookService {
       claimed += 1;
       const delivery = await this.repository.getDelivery(id);
       if (!delivery) continue;
-      if (!delivery.tiktokConnectionId || !delivery.tiktokConnection) {
+      if (!delivery.adConnectionId || !delivery.adConnection) {
         await this.repository.markIgnored(id, 'TikTok connection is unavailable');
         ignored += 1;
         continue;
       }
 
       try {
-        const storeId = delivery.tiktokConnection.storeId;
+        const storeId = delivery.adConnection.storeId;
         const topic = delivery.topic.toUpperCase();
         let kinds: string[] | null = null;
         if (topic === 'REPORT_DATA_CHANGE') {
@@ -135,8 +139,13 @@ export class TikTokWebhookService {
         processed += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        await this.repository.markFailed(id, delivery.attempts, message);
-        failed += 1;
+        const resumeAt = budgetPauseResumeAt(error);
+        if (resumeAt) {
+          await this.repository.deferForBudget(id, resumeAt, delivery.attempts, message);
+        } else {
+          await this.repository.markFailed(id, delivery.attempts, message);
+          failed += 1;
+        }
       }
     }
 
@@ -146,5 +155,5 @@ export class TikTokWebhookService {
 
 export const tiktokWebhookService = new TikTokWebhookService(
   new TikTokWebhookRepository(),
-  advertisingReconciliationService,
+  noUrgentReconciliation,
 );

@@ -1,6 +1,6 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
-import { startOfStoreDate, storeDate } from '../../intelligence/intelligence.dates.js';
+import { startOfStoreDate, storeDate } from '../../../lib/store-dates.js';
 import type { MetaApiContext } from '../meta.types.js';
 import { parseMetaRecord, toJsonSafe } from '../meta.utils.js';
 import type { MetaApiService } from '../shared/meta-api.service.js';

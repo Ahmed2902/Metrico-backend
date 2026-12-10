@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { profileBackgroundOperation } from '../../observability/operation-performance.js';
-import { integrationService, type IntegrationService } from '../integrations/integration.service.js';
+import { integrationService, type IntegrationService } from '../integrations/index.js';
 import { ShopifyBulkService } from './bulk/shopify-bulk.service.js';
 import { ShopifyCatalogRepository } from './catalog/shopify-catalog.repository.js';
 import { ShopifyCatalogService } from './catalog/shopify-catalog.service.js';

@@ -1,0 +1,108 @@
+# Findings: one evidence layer for every Advisor signal (AHM-175, 03.2)
+
+A **Finding** is one piece of advice about one subject (a campaign, a product, the store). The Advisor, Home and MCP read Findings and nothing else. Findings are advice only: the contract has no field for an action on an external platform.
+
+Status: **Implemented + tested** (unit and DB tests). No provider call is involved.
+
+## Contract
+
+`src/modules/intelligence/findings/finding.types.ts`
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `fnd_` plus a hash of store, rule and subject. Not of the date or window, so the same condition tomorrow is the same Finding |
+| `area` | `ADS`, `PRODUCTS`, `MONEY`, `DELIVERY`, `CUSTOMERS`, `DATA_QUALITY` |
+| `ruleId`, `ruleVersion`, `category`, `severity` | From the rule |
+| `subject` | `{ type, id, name }`. `id` is null for the whole store |
+| `title`, `why` | The rule's title and summary |
+| `impact` | `{ amount, currency, state, score }`. `amount` is the decision's expected money at stake when the rule worked it out, otherwise **Unknown (null)**, never estimated or set to 0. `score` is the rule's 0 to 1 ordering score |
+| `decision` | Optional, null for rules that give none (see Decisions below) |
+| `confidence` | `{ level HIGH/MEDIUM/LOW, score, limitations[] }` |
+| `evidence[]` | `{ key, label, value, unit, state, source }`. `state` is `KNOWN`, `PARTIAL` or `UNKNOWN`. A missing number has `value: null` and `UNKNOWN`. Values that depend on partly mapped ad spend or partly known product cost are `PARTIAL` |
+| `nextCheck` | What to look at next, in plain words |
+| `freshness` | Observation and comparison window plus when it was evaluated |
+| `courierMode` | `none` or `bosta`, the courier connection the store had when it was generated |
+| `firstSeenAt`, `lastSeenAt` | Real history, kept across days |
+
+## Decisions (AHM-250, project 12)
+
+A finding can carry a `decision`: what to do, to which named entity, by how much, and what it is worth. It is advice only, there is no field for an action on an ad platform. Rows stored before decisions existed read as `decision: null`. The decision lives in the stored JSON body, so it needed no migration.
+
+`src/modules/intelligence/findings/decision.types.ts`
+
+| Field | Meaning |
+| --- | --- |
+| `action` | `CUT`, `SCALE`, `HOLD`, `RESTOCK`, `FIX_CREATIVE`, `FIX_LANDING`, `FIX_CHECKOUT`, `FILL_COSTS`, `FIX_TRACKING` |
+| `target` | `{ type, id, name }`. Defaults to the finding's subject. `id` is null for the whole store |
+| `change` | `{ metric, from, to, percent, unit, currency }` or null, for example daily budget 50 to 35 (`percent` -0.3). `percent` is null when either side is unknown or `from` is 0 |
+| `moneyAtStake` | `{ low, expected, high, currency, state, horizonDays, basis }`. `low` is the conservative end and is what ranking uses. `UNKNOWN` carries no numbers and `basis` says what is missing. `PARTIAL` means an input was missing and the amount covers only what was measured |
+| `because[]` | One `{ domain, summary, evidenceKeys[] }` per contributing domain: `ADS`, `STOCK`, `MARGIN`, `FUNNEL`, `CREATIVE`, `CUSTOMERS`, `TRACKING` |
+| `blockedBy[]` | `{ code, message }`, for example product cost missing |
+| `reviewAfterDays` | When to check whether it worked |
+| `alsoConsidered[]` | Lower-precedence decisions on the same target, kept as a note |
+
+**One decision per entity.** When several rules decide on the same target, the highest precedence keeps the decision: `FIX_TRACKING`, `FILL_COSTS`, `RESTOCK`, `HOLD`, `FIX_CHECKOUT`, `FIX_LANDING`, `FIX_CREATIVE`, `CUT`, `SCALE`. Equal precedence goes to the larger conservative amount, then arrival order. The losing findings stay as ordinary findings (same id, same history) with their decision removed, and appear in the winner's `alsoConsidered`.
+
+A rule gives a decision by returning `decision` on its `RecommendationDraft`, built with `moneyRange`, `unknownMoney` and `changeOf` from `findings/decision.ts`. The registry fills the target and the currency.
+
+## Registry
+
+Each domain registers the rules it owns in `findings/domains/*.findings.ts`: ads, products, money, customers, data quality. `default-registry.ts` composes them. A new domain (delivery, inventory) adds one file and one line.
+
+The rule functions are unchanged. They still return a `RecommendationDraft`. The registry turns that draft into a Finding, so results are the same as before (a test calls the rule, converts it, and checks the draft was not touched). A test also scans `src/modules` for every `ruleId: '...'` and fails if one is not registered, so a new rule cannot ship without a Finding registration. Generated unified rule ids (`unified_campaign_*`, `unified_group_*`, `unified_ad_*`) are matched by prefix.
+
+If a rule produces a result with no registration, generation keeps the rest, logs a warning and records the rule id in `FindingGeneration.lastUnregisteredRules`.
+
+## Generation and storage
+
+- `FindingsService.build` takes the existing intelligence snapshot, applies the same evidence gate the Advisor already uses (`recommendationHasRequiredEvidence`), and converts what passes.
+- `FindingsService.generate` stores the result. A Finding seen again is updated in place and keeps its first-seen time. A Finding that was active and is no longer produced is marked `CLEARED`, not deleted. If it returns it is `ACTIVE` again with the original first-seen time.
+- Tables: `Finding` (one row per store and id, full body in `payload`) and `FindingGeneration` (schedule per store). Both have RLS on and client grants revoked, and the Shopify `shop/redact` purge deletes them (tested).
+
+### Schedule
+
+- **Daily:** each store's next 03:00 in its own time zone (`nextDailySyncInstant`, the same helper the other daily jobs use). The worker task is `findings`, and it processes two stores per pass.
+- **After a sync:** a database trigger on `SyncRun` (status becomes `SUCCEEDED` or `PARTIAL`) sets `requestedAt` two minutes ahead and wakes the worker. A burst of syncs causes one run. Failed syncs do not request one. No sync code knows about findings.
+- **Failure:** the previous Findings stay, and the store retries with a growing delay (5 minutes up to 6 hours).
+
+## Scope notes
+
+- The daily generator covers the rules in the intelligence snapshot (Meta and commerce, store-wide). The unified advertising read takes a provider, account and currency in its request, so it is not part of the daily run. Its rule ids are registered, so `findingRegistry.toFinding(draft, ctx)` converts them for the feed API (AHM-176) when it needs them.
+- Subject names come from the same lookup the recommendation lifecycle uses.
+- No new rules. Each domain project adds its own through the registry.
+- The feed API is AHM-176. MCP resources are AHM-177.
+
+## Owner step
+
+Apply migration `20261217000000_findings` (two tables, two enums, one trigger).
+
+## Wording and money audit (AHM-253)
+
+Every `suggestedAction` now names an entity and a number, or starts with a concrete verb. `tests/lint/suggested-action-wording.test.ts` fails if one starts with Inspect, Review, Check, Investigate, Look at, Compare, Consider or Use the unless it is a template carrying computed values. Product-screen copy in `src/modules/commerce` is not a finding and is outside the test.
+
+Amounts are weekly unless the basis says otherwise. An amount that cannot be worked out is Unknown with the reason, never 0.
+
+| Rule | Before | After | Amount at stake |
+| --- | --- | --- | --- |
+| `inventory_stockout_before_restock` | "Reorder now and consider protecting what is left…" | "Order at least N units of X today. Stock runs out on D, K days before an order could arrive." | days empty × units a day × what a unit leaves after product cost. Unknown without a unit margin. |
+| `inventory_reorder_now` | "Place a reorder with your supplier…" | "Order at least N units of X by D." | The same, if the order waits the whole safety buffer. |
+| `inventory_ads_on_low_stock` | "Protect the stock before scaling…" | "Do not raise spend on ads for X… Order stock today, or cut that spend." | Daily mapped ad spend × days the stock is gone. Unknown while stock still lasts until a reorder could arrive. |
+| `inventory_slow_moving_value` | "Review the slow-moving products…" | "Stop reordering A, B, C and run a promotion or bundle to free up N." | Cost tied up in slow stock (cash, not a loss). |
+| `storefront_checkout_dropoff_spike` | "Check checkout, payment methods…" | "Test a purchase through checkout now and fix what fails… about N extra orders a week are walking away." | extra orders lost a week × what an order leaves. Low end is half. |
+| `storefront_source_sessions_no_purchases` | "Check where this traffic lands…" | "Open the landing page S sends people to and make the offer match the ad…" | weekly sessions × the other sources' conversion × what an order leaves. Low end is half. |
+| `money_margin_below_target` | "Open the Money screen and look at which cost line moved most." | "Bring (cost line) down: it takes N% of net revenue, up from M%." | gap in points × revenue, as a week. |
+| `money_shipping_loss_rising` | "Compare what customers pay for shipping with what it costs you…" | "Charge about N more per order for shipping, or renegotiate your courier rate." | the shipping loss, as a week. |
+| `money_payment_fees_unknown`, `money_cost_coverage_low` | "Add a fee rule…" / "Add costs for your best-selling products first." | Counts of the lines that have none. | Unknown, and says what to fill in. |
+| `money_cost_outgrowing_revenue` | "Check what changed in (cost)…" | "Bring (cost) back in line with sales: it grew N% while revenue moved M%." | extra cost over the revenue pace, as a week. |
+| `money_margin_sustained_decline`, `money_ad_cost_share_rising`, `money_product_cost_share_rising` | Open the Money screen / check which campaigns / check for supplier price rises | A named lever with the movement in points. | movement × the latest week's revenue. |
+| `refund_rate_deterioration` | "Inspect products and orders driving the increase…" | "List the products with the most refunds and pause ads or promotions on them…" | points above the comparison × order value, as a week. |
+| `discount_dependency_deterioration` | "Review promotion mix and contribution…" | "Stop extending or deepening discounts and bring them back toward N%." | extra points × order value, as a week. |
+| `returning_customer_deterioration`, `mapping_coverage_degraded` | Review retention offers / review unmapped ads | "Send a win-back offer to customers whose last order was over 30 days ago…" / "Confirm the product for your highest-spend unmapped ads…" | Unknown: needs lifetime value, or the product links. |
+| Storefront behaviour rules (cart, checkout, view-to-cart, store, product, landing) | Inspect / Investigate / Review | A fix named per stage with the rates. | Unknown: these read behaviour, not order economics. The two storefront rules above price the same drop. |
+| Delivery health (5 rules) | Check the connection… | "Reconnect P and send a test purchase today…", with the counts. Decision `FIX_TRACKING`. | Unknown: a broken signal has no figure of its own. |
+| `provider_first_party_purchase_gap` | Review attribution settings… | "Make the two counts agree before trusting either…" Decision `FIX_TRACKING`. | Unknown. |
+| `ads_roas_sustained_decline`, `ads_cost_per_purchase_sustained_rise` | Look at which campaigns / check audience saturation | "Hold budgets where they are and cut the campaigns on the Ads page below break-even…" | Unknown: platform revenue, not profit. Per-campaign profit is on the Ads page (AHM-251). |
+| Customer rules (4) | Look at / compare | A named test or follow-up with the numbers. | Not priced here. |
+| Legacy Meta rules (`campaign_efficiency_deterioration`, `creative_fatigue_symptoms`, `underexposed_commerce_winner`, `paid_commerce_exposure_mismatch`, `provider_roas_margin_trap`, `inventory_spend_conflict`, `shared_exposure_inventory_conflict`, `unified_*`) | Review / investigate / consider | "Hold this campaign's budget where it is…", "Cut the ad spend mapped to this product…", and so on, with the numbers each rule already has. | Not priced here. The ad rules from AHM-251 price campaigns. |
+
+Rule ids and finding keys are unchanged: the same condition updates the same row.

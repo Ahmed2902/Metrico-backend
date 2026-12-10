@@ -10,24 +10,19 @@ export class ShopifyPrivacyPurgeRepository {
           select: {
             id: true,
             shopifyConnection: { select: { id: true } },
-            metaConnection: { select: { id: true } },
-            tiktokConnection: { select: { id: true } },
-            googleAdsConnection: { select: { id: true } },
+            adConnections: { select: { id: true } },
           },
         });
         if (!store) return false;
 
         const shopifyConnectionId = store.shopifyConnection?.id ?? null;
-        const metaConnectionId = store.metaConnection?.id ?? null;
-        const tiktokConnectionId = store.tiktokConnection?.id ?? null;
-        const googleAdsConnectionId = store.googleAdsConnection?.id ?? null;
+        const adConnectionIds = store.adConnections.map((connection) => connection.id);
 
         const syncRuns = await tx.syncRun.findMany({
           where: {
             OR: [
               ...(shopifyConnectionId ? [{ shopifyConnectionId }] : []),
-              ...(metaConnectionId ? [{ metaConnectionId }] : []),
-              ...(tiktokConnectionId ? [{ tiktokConnectionId }] : []),
+              ...(adConnectionIds.length > 0 ? [{ adConnectionId: { in: adConnectionIds } }] : []),
             ],
           },
           select: { id: true },
@@ -39,13 +34,39 @@ export class ShopifyPrivacyPurgeRepository {
             id: { not: currentDeliveryId },
             OR: [
               ...(shopifyConnectionId ? [{ shopifyConnectionId }] : []),
-              ...(metaConnectionId ? [{ metaConnectionId }] : []),
-              ...(tiktokConnectionId ? [{ tiktokConnectionId }] : []),
+              ...(adConnectionIds.length > 0 ? [{ adConnectionId: { in: adConnectionIds } }] : []),
             ],
           },
           select: { id: true },
         });
         const deliveryIds = deliveries.map((delivery) => delivery.id);
+
+        // Courier data (Bosta) is store data too. Its history tables reject deletes except under this flag,
+        // and shipments point at orders, so all of it goes before the orders do.
+        await tx.$executeRaw`SELECT set_config('metrico.privacy_purge', 'on', true)`;
+        const courierConnections = await tx.courierConnection.findMany({
+          where: { storeId },
+          select: { id: true },
+        });
+        const courierConnectionIds = courierConnections.map((connection) => connection.id);
+        if (courierConnectionIds.length > 0) {
+          const courierDeliveries = await tx.webhookDelivery.findMany({
+            where: { courierConnectionId: { in: courierConnectionIds } },
+            select: { id: true },
+          });
+          const courierDeliveryIds = courierDeliveries.map((delivery) => delivery.id);
+          if (courierDeliveryIds.length > 0) {
+            await tx.externalPayload.deleteMany({
+              where: { webhookDeliveryId: { in: courierDeliveryIds } },
+            });
+            await tx.webhookDelivery.deleteMany({ where: { id: { in: courierDeliveryIds } } });
+          }
+        }
+        await tx.courierShipmentOrderLink.deleteMany({ where: { storeId } });
+        await tx.courierShipment.updateMany({ where: { storeId }, data: { linkedOrderId: null } });
+        await tx.courierShipmentEvent.deleteMany({ where: { storeId } });
+        await tx.courierShipment.deleteMany({ where: { storeId } });
+        await tx.courierConnection.deleteMany({ where: { storeId } });
 
         await tx.externalPayload.deleteMany({
           where: {
@@ -57,7 +78,13 @@ export class ShopifyPrivacyPurgeRepository {
           },
         });
 
+        // The audit history and the team's invitations belong to the store and go with it (append-only otherwise).
+        await tx.auditEntry.deleteMany({ where: { storeId } });
+        await tx.storeInvitation.deleteMany({ where: { storeId } });
         await tx.shopifyDataRequest.deleteMany({ where: { storeId } });
+        // Advisor findings and their schedule hold store-derived evidence. They cascade with the store; deleted here explicitly for clarity.
+        await tx.finding.deleteMany({ where: { storeId } });
+        await tx.findingGeneration.deleteMany({ where: { storeId } });
         if (deliveryIds.length > 0) {
           await tx.webhookDelivery.deleteMany({ where: { id: { in: deliveryIds } } });
         }
@@ -127,6 +154,16 @@ export class ShopifyPrivacyPurgeRepository {
         // the store and follow the canonical cascade policy.
         await tx.googleAdsCustomer.deleteMany({ where: { storeId } });
 
+        // Return-loss rows reference the store (Restrict) and the order (Cascade); remove them explicitly so the store delete cannot be blocked.
+        await tx.returnLossCost.deleteMany({ where: { storeId } });
+        await tx.returnInspection.deleteMany({ where: { storeId } });
+        // Business Brain context references the store with a restrictive FK, so it is removed explicitly.
+        await tx.businessBrainHistory.deleteMany({ where: { storeId } });
+        await tx.businessBrainSection.deleteMany({ where: { storeId } });
+
+        // First-party attribution evidence holds a visitor's touches for an order. It cascades; deleted first for clarity.
+        await tx.orderAttributionEvidence.deleteMany({ where: { storeId } });
+
         const orders = await tx.order.findMany({ where: { storeId }, select: { id: true } });
         const orderIds = orders.map((order) => order.id);
         if (orderIds.length > 0) {
@@ -143,22 +180,30 @@ export class ShopifyPrivacyPurgeRepository {
           await tx.order.deleteMany({ where: { id: { in: orderIds } } });
         }
 
+        // Report snapshots are immutable; only a privacy purge may delete them (see the ReportSnapshot trigger).
+        await tx.$executeRaw`SELECT set_config('metrico.privacy_purge', 'on', true)`;
+        // Public links and their access logs go first, so no link outlives the snapshot it points at.
+        await tx.reportPublicLink.deleteMany({ where: { storeId } });
+        await tx.reportSnapshot.deleteMany({ where: { storeId } });
+
         await tx.restock.deleteMany({ where: { storeId } });
         await tx.inventoryLevelCurrent.deleteMany({ where: { inventoryItem: { storeId } } });
         await tx.inventorySnapshot.deleteMany({ where: { inventoryItem: { storeId } } });
         await tx.inventoryItem.deleteMany({ where: { storeId } });
+        await tx.cogsOverride.deleteMany({ where: { storeId } });
+        await tx.costItem.deleteMany({ where: { storeId } });
+        await tx.shippingCostSetting.deleteMany({ where: { storeId } });
+        await tx.paymentFeeRule.deleteMany({ where: { storeId } });
+        await tx.fixedCost.deleteMany({ where: { storeId } });
+        await tx.oneOffExpense.deleteMany({ where: { storeId } });
         await tx.variantCost.deleteMany({ where: { variant: { storeId } } });
         await tx.productVariant.deleteMany({ where: { storeId } });
         await tx.product.deleteMany({ where: { storeId } });
         await tx.collection.deleteMany({ where: { storeId } });
         await tx.location.deleteMany({ where: { storeId } });
 
-        if (metaConnectionId) await tx.metaConnection.delete({ where: { id: metaConnectionId } });
-        if (tiktokConnectionId) {
-          await tx.tikTokConnection.delete({ where: { id: tiktokConnectionId } });
-        }
-        if (googleAdsConnectionId) {
-          await tx.googleAdsConnection.delete({ where: { id: googleAdsConnectionId } });
+        if (adConnectionIds.length > 0) {
+          await tx.adConnection.deleteMany({ where: { id: { in: adConnectionIds } } });
         }
         if (shopifyConnectionId) {
           await tx.shopifyConnection.delete({ where: { id: shopifyConnectionId } });

@@ -6,43 +6,21 @@ import { setImmediate } from 'node:timers/promises';
 import { AppError } from '../../errors/app-error.js';
 import { demoSchema } from '../../generated/demo-schema.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
-import { livePrisma } from '../../lib/prisma.js';
 import { productImageUrl } from '../../lib/product-image.js';
+import { demoContext } from '../../lib/data-mode.js';
+import type { DemoScenario } from './demo.courier.js';
 import { seedDemo, type DemoCatalog } from './demo.fixture.js';
 import { demoAdapter } from './pglite-adapter.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
+import { demoCatalogRepository, type DemoCatalogRepository } from './demo.repository.js';
 
-export async function readDemoCatalog(storeId: string): Promise<DemoCatalog> {
-  const store = await livePrisma.store.findUnique({
-    where: { id: storeId },
-    select: {
-      id: true,
-      name: true,
-      shopifyShopId: true,
-      myshopifyDomain: true,
-      currencyCode: true,
-      ianaTimezone: true,
-    },
-  });
+export async function readDemoCatalog(
+  storeId: string,
+  repository: DemoCatalogRepository = demoCatalogRepository,
+): Promise<DemoCatalog> {
+  const store = await repository.findStore(storeId);
   if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-  const products = await livePrisma.product.findMany({
-    where: { storeId, deletedAt: null, variants: { some: { storeId, deletedAt: null } } },
-    select: {
-      id: true,
-      shopifyProductId: true,
-      title: true,
-      handle: true,
-      rawJson: true,
-      variants: {
-        where: { storeId, deletedAt: null },
-        select: { id: true, shopifyVariantId: true, title: true, price: true, sku: true },
-        orderBy: { id: 'asc' },
-        take: 1,
-      },
-    },
-    orderBy: { id: 'asc' },
-    take: DEMO_PRODUCT_LIMIT,
-  });
+  const products = await repository.findProducts(storeId);
   return {
     store,
     products: products.map(({ rawJson, ...product }) => ({
@@ -52,7 +30,15 @@ export async function readDemoCatalog(storeId: string): Promise<DemoCatalog> {
   };
 }
 
-export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) {
+export type DemoDatasetStep = (dataset: { storeId: string; now: Date }) => Promise<unknown>;
+const demoDatasetSteps: DemoDatasetStep[] = [];
+
+/** Registers work to run inside a freshly seeded demo dataset (the demo layer cannot import the modules that own it). Steps run in the order they were registered. */
+export function registerDemoDatasetStep(step: DemoDatasetStep): void {
+  demoDatasetSteps.push(step);
+}
+
+export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), scenario: DemoScenario = 'no-courier') {
   const directory = await mkdtemp(join(tmpdir(), 'metrico-demo-'));
   const db = new PGlite(directory, {
     startParams: [
@@ -96,7 +82,12 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date()) 
         })),
       },
       now,
+      scenario,
     );
+    // The demo database has no worker, so steps registered by the app (such as building per-line economics) run once here.
+    await demoContext.run({ client }, async () => {
+      for (const step of demoDatasetSteps) await step({ storeId: catalog.store.id, now });
+    });
     return { client, close };
   } catch (error) {
     await close().catch(() => undefined);
@@ -111,7 +102,7 @@ const MAX_DATASETS = 1;
 const TTL_MS = 15 * 60_000;
 
 /** Short-lived isolated temporary storage. Never seeds merchant PostgreSQL or Redis. */
-export async function acquireDemoDataset(storeId: string) {
+export async function acquireDemoDataset(storeId: string, scenario: DemoScenario = 'no-courier') {
   // Catalog is re-read before reuse: deleted/replaced product identities cannot linger in the demo.
   const catalog = await readDemoCatalog(storeId);
   if (!catalog.products.length)
@@ -121,30 +112,32 @@ export async function acquireDemoDataset(storeId: string) {
       'DEMO_CATALOG_REQUIRED',
     );
   const fingerprint = JSON.stringify(catalog) + new Date().toISOString().slice(0, 10);
-  let entry = entries.get(storeId);
+  // One dataset per store and scenario: asking for the other scenario never reuses the first one's data.
+  const key = `${storeId}:${scenario}`;
+  let entry = entries.get(key);
   if (
     entry &&
     (entry.fingerprint !== fingerprint || Date.now() - entry.usedAt > TTL_MS) &&
     entry.users === 0
   ) {
-    entries.delete(storeId);
+    entries.delete(key);
     await (await entry.dataset).close();
     entry = undefined;
   }
   if (!entry) {
-    for (const [key, item] of entries) {
+    for (const [otherKey, item] of entries) {
       if (item.users === 0 && (entries.size >= MAX_DATASETS || Date.now() - item.usedAt > TTL_MS)) {
-        entries.delete(key);
+        entries.delete(otherKey);
         await (await item.dataset).close();
       }
     }
     if (entries.size >= MAX_DATASETS)
       throw new AppError('Demo data is busy. Please retry in a moment.', 503, 'DEMO_BUSY');
-    entry = { dataset: createDemoDataset(catalog), users: 0, usedAt: Date.now(), fingerprint };
-    entries.set(storeId, entry);
+    entry = { dataset: createDemoDataset(catalog, new Date(), scenario), users: 0, usedAt: Date.now(), fingerprint };
+    entries.set(key, entry);
     const pending = entry;
     void entry.dataset.catch(() => {
-      if (entries.get(storeId) === pending) entries.delete(storeId);
+      if (entries.get(key) === pending) entries.delete(key);
     });
   }
   entry.users++;
@@ -159,11 +152,11 @@ export async function acquireDemoDataset(storeId: string) {
         const releasedAt = acquired.usedAt;
         const timer = setTimeout(() => {
           if (
-            entries.get(storeId) === acquired &&
+            entries.get(key) === acquired &&
             acquired.users === 0 &&
             acquired.usedAt === releasedAt
           ) {
-            entries.delete(storeId);
+            entries.delete(key);
             void acquired.dataset.then((item) => item.close()).catch(() => undefined);
           }
         }, TTL_MS);

@@ -3,7 +3,7 @@ import { AppError } from '../../../errors/app-error.js';
 import {
   analyticsListQuerySchema,
   type AnalyticsListQuery,
-} from '../../analytics/analytics.schema.js';
+} from '../../analytics-core/index.js';
 import { pixelMappingEvidenceQuerySchema } from './pixel-attribution.schema.js';
 import {
   pixelAttributionService,

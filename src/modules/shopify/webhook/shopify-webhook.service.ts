@@ -1,9 +1,11 @@
 import { readStoreDataRevision } from '../../../lib/source-data-revision.js';
 import { AppError } from '../../../errors/app-error.js';
+import { logger } from '../../../lib/logger.js';
 import { z } from 'zod';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
-import type { IntegrationService } from '../../integrations/integration.service.js';
-import { toErrorMessage } from '../../integrations/integration.utils.js';
+import type { IntegrationService } from '../../integrations/index.js';
+import { budgetPauseResumeAt } from '../../usage-budget/index.js';
+import { toErrorMessage } from '../../integrations/index.js';
 import type { ShopifyCatalogService } from '../catalog/shopify-catalog.service.js';
 import type { ShopifyInventoryService } from '../inventory/shopify-inventory.service.js';
 import type { ShopifyOrderService } from '../order/shopify-order.service.js';
@@ -12,8 +14,11 @@ import { ShopifyPrivacyService } from '../privacy/shopify-privacy.service.js';
 import type { ShopifyAuthService } from '../shared/shopify-auth.service.js';
 import type { ShopifyRequestContext, ShopifySyncContext } from '../shopify.types.js';
 import { normalizeShopDomain } from '../shopify.utils.js';
+import { auditService } from '../../audit/index.js';
+import { billingService, type BillingService } from '../../billing/index.js';
 import type { ShopifyWebhookRepository } from './shopify-webhook.repository.js';
 import {
+  shopifyAppSubscriptionWebhookSchema,
   shopifyBulkOperationWebhookSchema,
   shopifyInventoryLevelWebhookSchema,
   shopifyRefundWebhookSchema,
@@ -37,6 +42,7 @@ export class ShopifyWebhookService {
     private readonly inventoryService: ShopifyInventoryService,
     private readonly orderService: ShopifyOrderService,
     private readonly privacyService: ShopifyPrivacyService = new ShopifyPrivacyService(),
+    private readonly billing: Pick<BillingService, 'refreshFromShopify'> = billingService,
   ) {}
 
   async receive(
@@ -99,7 +105,12 @@ export class ShopifyWebhookService {
         processed += 1;
       } catch (error) {
         const delivery = await this.repository.getDelivery(id);
-        await this.repository.markFailed(id, delivery?.attempts ?? 1, toErrorMessage(error));
+        const resumeAt = budgetPauseResumeAt(error);
+        if (resumeAt) {
+          await this.repository.deferForBudget(id, resumeAt, delivery?.attempts ?? 1, toErrorMessage(error));
+        } else {
+          await this.repository.markFailed(id, delivery?.attempts ?? 1, toErrorMessage(error));
+        }
       }
     }
 
@@ -152,6 +163,14 @@ export class ShopifyWebhookService {
       }
       await this.repository.markProcessed(delivery.id);
       await invalidateStoreDecisionCaches(connection.store.id);
+      await auditService.recordQuietly({
+        storeId: connection.store.id,
+        action: 'connection.uninstalled',
+        summary: 'The Shopify app was uninstalled',
+        targetType: 'provider',
+        targetId: 'shopify',
+        idempotencyKey: `uninstalled:${delivery.id}`,
+      });
       return;
     }
 
@@ -160,6 +179,32 @@ export class ShopifyWebhookService {
         delivery.id,
         `Shopify connection is ${connection.status.toLowerCase()}`,
       );
+      return;
+    }
+
+    if (delivery.topic === 'app_subscriptions/update') {
+      const { app_subscription: subscription } = shopifyAppSubscriptionWebhookSchema.parse(delivery.payload);
+      if (
+        subscription.admin_graphql_api_shop_id &&
+        subscription.admin_graphql_api_shop_id !== connection.store.shopifyShopId
+      ) {
+        throw new AppError('Subscription webhook shop identity does not match its delivery.',
+          401, 'SHOPIFY_WEBHOOK_SHOP_MISMATCH');
+      }
+      // The payload only says that something changed. The plan and its price are read again from
+      // Shopify's Partner API, the same verified path every billing check uses.
+      try {
+        await this.billing.refreshFromShopify(connection.store.id);
+      } catch (error) {
+        const invalidContract =
+          error instanceof AppError &&
+          (error.code === 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH' || error.code === 'SHOPIFY_PLAN_UNRECOGNIZED');
+        // An invalid contract has already revoked access and retrying cannot change the answer.
+        // Anything else (Partner API outage) is retried with the delivery's normal backoff.
+        if (!invalidContract) throw error;
+        logger.warn({ storeId: connection.store.id, code: error.code }, 'Shopify subscription webhook found an invalid contract');
+      }
+      await this.repository.markProcessed(delivery.id);
       return;
     }
 

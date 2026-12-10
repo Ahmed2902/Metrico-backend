@@ -1,8 +1,8 @@
 import { AppError } from '../../../errors/app-error.js';
-import { prisma } from '../../../lib/prisma.js';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
 import { ShopifyCatalogRepository } from '../catalog/shopify-catalog.repository.js';
 import { ShopifyRepository } from '../shopify.repository.js';
+import { ShopifyCollectionRepository } from './shopify-collection.repository.js';
 import { shopifyCollectionSchema } from '../shopify.schema.js';
 import { ShopifyApiService } from '../shared/shopify-api.service.js';
 import { ShopifyAuthService } from '../shared/shopify-auth.service.js';
@@ -70,18 +70,21 @@ export class ShopifyCollectionService {
   private readonly apiService: ShopifyApiService;
   private readonly authService: ShopifyAuthService;
   private readonly catalogRepository: ShopifyCatalogRepository;
+  private readonly collectionRepository: ShopifyCollectionRepository;
 
   constructor(input?: {
     repository?: ShopifyRepository;
     apiService?: ShopifyApiService;
     authService?: ShopifyAuthService;
     catalogRepository?: ShopifyCatalogRepository;
+    collectionRepository?: ShopifyCollectionRepository;
   }) {
     this.repository = input?.repository ?? new ShopifyRepository();
     this.apiService = input?.apiService ?? new ShopifyApiService(this.repository);
     this.authService =
       input?.authService ?? new ShopifyAuthService(this.repository, this.apiService);
     this.catalogRepository = input?.catalogRepository ?? new ShopifyCatalogRepository();
+    this.collectionRepository = input?.collectionRepository ?? new ShopifyCollectionRepository();
   }
 
   async create(storeId: string, title: string) {
@@ -121,15 +124,10 @@ export class ShopifyCollectionService {
     }
 
     await this.catalogRepository.persistCollections(storeId, [collection.data]);
-    const localCollection = await prisma.collection.findUnique({
-      where: {
-        storeId_shopifyCollectionId: {
-          storeId,
-          shopifyCollectionId: collection.data.id,
-        },
-      },
-      select: { id: true },
-    });
+    const localCollection = await this.collectionRepository.findLocalCollection(
+      storeId,
+      collection.data.id,
+    );
     if (!localCollection) {
       throw new AppError(
         'The collection was created in Shopify but Metrico could not read the synchronized record.',
@@ -154,14 +152,8 @@ export class ShopifyCollectionService {
     const store = await this.requireWritableStore(storeId);
     const connection = store.shopifyConnection!;
     const [collection, products] = await Promise.all([
-      prisma.collection.findFirst({
-        where: { id: collectionId, storeId, deletedAt: null },
-        select: { id: true, shopifyCollectionId: true },
-      }),
-      prisma.product.findMany({
-        where: { id: { in: productIds }, storeId, deletedAt: null },
-        select: { id: true, shopifyProductId: true },
-      }),
+      this.collectionRepository.findCollectionForMembership(storeId, collectionId),
+      this.collectionRepository.findProductsForMembership(storeId, productIds),
     ]);
 
     if (!collection) throw new AppError('Collection not found', 404, 'COLLECTION_NOT_FOUND');
@@ -227,13 +219,10 @@ export class ShopifyCollectionService {
 
     // Shopify is authoritative for the mutation decision. The local join is repaired after
     // verifying the remote state so stale local membership can never suppress a Shopify write.
-    await prisma.productCollection.createMany({
-      data: products.map((product) => ({
-        collectionId: collection.id,
-        productId: product.id,
-      })),
-      skipDuplicates: true,
-    });
+    await this.collectionRepository.addMemberships(
+      collection.id,
+      products.map((product) => product.id),
+    );
     await invalidateStoreDecisionCaches(storeId);
 
     return { added: productsToAdd.length };

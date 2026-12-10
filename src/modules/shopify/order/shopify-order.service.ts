@@ -1,3 +1,4 @@
+import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import type { ShopifyBulkService } from '../bulk/shopify-bulk.service.js';
 import type { ShopifyApiService } from '../shared/shopify-api.service.js';
@@ -7,17 +8,23 @@ import {
   ORDER_DETAILS_QUERY,
   ORDER_HISTORY_BULK_QUERY,
   REFUND_DETAILS_QUERY,
+  REFUND_TRANSACTIONS_QUERY,
   UPDATED_ORDERS_QUERY,
 } from './shopify-order.queries.js';
+import { withOrderCustomerFields, withoutOrderCustomerFields } from './shopify-order.customer-fields.js';
+import { withOrderRegionFields, withoutOrderRegionFields } from './shopify-order.region-fields.js';
+
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
 import {
   shopifyBulkOrderLineItemSchema,
   shopifyOrderDetailsSchema,
   shopifyOrderHeaderSchema,
   shopifyRefundQuerySchema,
+  shopifyRefundTransactionsQuerySchema,
   shopifyUpdatedOrderConnectionSchema,
   type ShopifyOrderHeader,
   type ShopifyRefund,
+  type ShopifyRefundTransaction,
 } from './shopify-order.schema.js';
 import type {
   ShopifyImportedOrder,
@@ -28,6 +35,12 @@ import type {
   ShopifyRefundQueryData,
   ShopifyUpdatedOrdersQueryData,
 } from './shopify-order.types.js';
+
+/** The detail query, with the region fields only when the owner has switched region sync on. */
+const regionQuery = (query: string) => {
+  const withRegion = env.SHOPIFY_ORDER_REGION_SYNC ? withOrderRegionFields(query) : query;
+  return env.SHOPIFY_ORDER_CUSTOMER_SYNC ? withOrderCustomerFields(withRegion) : withRegion;
+};
 
 const DETAIL_PAGE_SIZE = 250;
 const UPDATED_ORDER_PAGE_SIZE = 100;
@@ -41,7 +54,10 @@ export class ShopifyOrderService {
   ) {}
 
   startBulkBackfill(input: ShopifySyncContext) {
-    return this.bulkService.startQuery(input, ORDER_HISTORY_BULK_QUERY);
+    return this.bulkService.startQuery(
+      input,
+      regionQuery(ORDER_HISTORY_BULK_QUERY),
+    );
   }
 
   async inspectBulkBackfill(
@@ -103,6 +119,7 @@ export class ShopifyOrderService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: UPDATED_ORDERS_QUERY,
         variables: {
           first: UPDATED_ORDER_PAGE_SIZE,
@@ -167,10 +184,12 @@ export class ShopifyOrderService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
-        query:
+        storeId: input.storeId,
+        query: regionQuery(
           input.apiVersion >= '2026-07'
             ? ORDER_DETAILS_QUERY
             : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
+        ),
         variables: { id: orderId, first: DETAIL_PAGE_SIZE, after: cursor },
       };
       let data: ShopifyOrderQueryData;
@@ -183,7 +202,13 @@ export class ShopifyOrderService {
         const purchasingEntityDenied = /Access denied for purchasingEntity field/i.test(
           error.message,
         );
-        const fallbackQuery = purchasingEntityDenied
+        const addressDenied = /Access denied for shippingAddress field/i.test(error.message);
+        const customerDenied = /Access denied for customer field/i.test(error.message);
+        const fallbackQuery = customerDenied
+          ? withoutOrderCustomerFields(request.query)
+          : addressDenied
+          ? withoutOrderRegionFields(request.query)
+          : purchasingEntityDenied
           ? request.query.replace(/\s*purchasingEntity\s*\{\s*__typename\s*\}/g, '')
           : request.query.replace(/\s*(?:firstVisit|lastVisit)\s*\{[^}]+\{[^}]+\}\s*\}/g, '');
         data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>({
@@ -314,6 +339,7 @@ export class ShopifyOrderService {
         accessToken: input.accessToken,
         apiVersion: input.apiVersion,
         connectionId: input.connectionId,
+        storeId: input.storeId,
         query: REFUND_DETAILS_QUERY,
         variables: {
           refundId: header.id,
@@ -367,7 +393,51 @@ export class ShopifyOrderService {
         nodes,
         pageInfo: hydratedRefund.refundLineItems.pageInfo,
       },
+      transactions: await this.loadRefundTransactions(input, header.id),
     };
+  }
+
+  /** Pages through every refund transaction; an unusable cursor fails loudly, never half-loads. */
+  private async loadRefundTransactions(
+    input: ShopifyRequestContext,
+    refundId: string,
+  ): Promise<ShopifyRefundTransaction[]> {
+    const transactions: ShopifyRefundTransaction[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | null = null;
+
+    while (true) {
+      const data = await this.apiService.requestAdminGraphql<unknown>({
+        shop: input.shop,
+        accessToken: input.accessToken,
+        apiVersion: input.apiVersion,
+        connectionId: input.connectionId,
+        query: REFUND_TRANSACTIONS_QUERY,
+        variables: { refundId, first: DETAIL_PAGE_SIZE, after: cursor },
+      });
+      const parsed = shopifyRefundTransactionsQuerySchema.safeParse(data);
+      if (!parsed.success || !parsed.data.refund || parsed.data.refund.id !== refundId) {
+        throw new AppError(
+          'Shopify refund transactions could not be loaded during order reconciliation',
+          502,
+          'SHOPIFY_ORDER_INCONSISTENT',
+        );
+      }
+      const page = parsed.data.refund.transactions;
+      transactions.push(...page.nodes);
+      if (!page.pageInfo.hasNextPage) return transactions;
+
+      const nextCursor = page.pageInfo.endCursor;
+      if (!nextCursor || seenCursors.has(nextCursor)) {
+        throw new AppError(
+          'Shopify refund transaction pagination returned an invalid cursor',
+          502,
+          'SHOPIFY_BAD_RESPONSE',
+        );
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    }
   }
 
   private emptyResult(): ShopifyOrderBackfillResult {

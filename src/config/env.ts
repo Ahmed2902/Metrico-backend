@@ -72,6 +72,8 @@ const envSchema = z.object({
     .default('v25'),
   RESEND_API_KEY: z.string().min(1).optional(),
   RESEND_FROM: z.string().min(3).optional(),
+  /** The operator who also gets every sync alert, with the store named. Leave unset for merchants only. */
+  OPERATOR_ALERT_EMAIL: z.string().email().optional(),
   EMAIL_VERIFICATION_URL: z.string().url().optional(),
   PASSWORD_RESET_URL: z.string().url().optional(),
   SHOPIFY_CLIENT_ID: z.string().min(1),
@@ -101,6 +103,23 @@ const envSchema = z.object({
   SHOPIFY_ESSENTIALS_PLAN_HANDLE: z.string().min(1).optional(),
   SHOPIFY_PRO_PLAN_HANDLE: z.string().min(1).optional(),
   SHOPIFY_BILLING_VERIFY_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  /**
+   * Fetch only the region of an order's shipping address (country, province, city) to build delivery regions (AHM-192).
+   * Shopify gates address fields behind protected customer data approval, so this stays off until the app has it.
+   */
+  SHOPIFY_ORDER_REGION_SYNC: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  /**
+   * Fetch only the id of an order's customer, stored as a store-scoped hash, to build customer cohorts and LTV (AHM-187).
+   * Shopify gates the customer object behind the read_customers scope and protected customer data approval, so this
+   * stays off until the app has both.
+   */
+  SHOPIFY_ORDER_CUSTOMER_SYNC: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   SHOPIFY_ENHANCED_MATCHING_APPROVED: z
     .enum(['true', 'false'])
     .default('false')
@@ -151,6 +170,15 @@ const envSchema = z.object({
   TIKTOK_STATE_SECRET: z.string().default(''),
   TIKTOK_WEBHOOK_URL: z.string().url().optional(),
   TIKTOK_WEBHOOK_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(300),
+  // Bosta API (API-key authentication). HTTPS only: the key travels in the Authorization header.
+  BOSTA_API_BASE_URL: z
+    .string()
+    .url()
+    .refine((value) => value.startsWith('https://'), 'BOSTA_API_BASE_URL must use https')
+    .default('https://app.bosta.co/api/v2'),
+  // Read as plain strings so a typo fails closed to manual_beta instead of stopping the server.
+  META_ACCESS_MODE: z.string().optional(),
+  META_SELF_SERVE_APPROVAL_CONFIRMED: z.string().optional(),
 });
 
 const parsedEnv = envSchema.parse(process.env);

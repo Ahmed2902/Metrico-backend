@@ -1,0 +1,196 @@
+/// Couriers a store can connect. Bosta is the first; add a value here plus a provider module to add
+/// another (Mylerz, Aramex, J&T), with no new table.
+enum CourierProvider {
+  BOSTA
+}
+
+/// What kind of movement a shipment is, in Metrico's words. The provider's own type string is kept
+/// in `CourierShipment.rawType`; a type Metrico does not recognise is `UNKNOWN`, never guessed.
+enum ShipmentKind {
+  /// Delivery to the customer (Bosta SEND and Fulfillment Send).
+  FORWARD
+  /// Replacement delivery with a pickup of the old item (Bosta EXCHANGE).
+  EXCHANGE
+  /// Pickup of an item the customer sends back (Bosta CRP).
+  CUSTOMER_RETURN
+  /// Return to the merchant of a parcel that was not delivered (Bosta RTO).
+  RETURN_TO_SENDER
+  /// Cash collection only, no goods (Bosta Cash Collection).
+  CASH_COLLECTION
+  UNKNOWN
+}
+
+/// Current normalised state of a shipment. The provider's own code stays in `rawState` and the status
+/// is only ever derived from a (type, state) pair; an unmapped pair is `UNKNOWN` (SHP-10).
+enum ShipmentStatus {
+  CREATED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  DELIVERY_FAILED
+  RETURN_IN_PROGRESS
+  RETURNED
+  CANCELLED
+  EXCEPTION
+  UNKNOWN
+}
+
+enum ShipmentEventSource {
+  WEBHOOK
+  POLL
+  IMPORT
+}
+
+enum ShipmentLinkAction {
+  LINKED
+  UNLINKED
+}
+
+enum ShipmentLinkMethod {
+  /// Exact, unique match on the Shopify order reference (SHP-02).
+  AUTO_EXACT
+  /// A person linked, unlinked or corrected it (SHP-05).
+  MANUAL
+}
+
+/// One row per store per courier. Couriers authenticate with an API credential rather than OAuth, so
+/// this stays separate from `AdConnection` and keeps the same shape: shared credential and status
+/// columns, a `settings` JSON column, and provider-specific data in `settings` or in child tables.
+/// There is no refresh token or expiry column; add one only if a courier needs it.
+model CourierConnection {
+  id                   String           @id @default(uuid()) @db.Uuid
+  storeId              String           @db.Uuid
+  provider             CourierProvider
+  status               ConnectionStatus @default(ACTIVE)
+  /// Encrypted API credential (Bosta API key). Never logged, never returned by an API.
+  credentialCiphertext String
+  /// The courier's own identifier for the merchant account, when it has one.
+  externalAccountId    String?
+  /// Path token of the inbound webhook URL we give the merchant. Unique, random, replaced on disconnect.
+  webhookToken         String?          @unique
+  /// Encrypted value the courier must send in the webhook authorisation header. This is a shared secret
+  /// the merchant pastes into the courier dashboard, not a signature.
+  webhookSecretCiphertext String?
+  settings             Json             @default("{}")
+  lastSyncedAt         DateTime?
+  lastSyncStatus       SyncStatus?
+  lastSyncError        String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  store     Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  shipments         CourierShipment[]
+  webhookDeliveries WebhookDelivery[]
+
+  @@unique([storeId, provider])
+  @@unique([id, storeId])
+  @@index([provider, status])
+}
+
+/// One courier shipment, provider-neutral. Bosta specifics live in `raw` or in `CourierConnection.settings`,
+/// never in a column here. `raw` holds the provider payload with every receiver name, phone number and
+/// street address removed before it is stored; the ingestion code owns that stripping.
+/// A Shopify order can have several shipments (SHP-06), so the order is a link, not a column that
+/// identifies the shipment.
+model CourierShipment {
+  id                  String          @id @default(uuid()) @db.Uuid
+  storeId             String          @db.Uuid
+  courierConnectionId String          @db.Uuid
+  provider            CourierProvider
+  /// The courier's id for the shipment (Bosta `_id`).
+  providerShipmentId  String
+  trackingNumber      String?
+  /// The merchant reference the courier echoes back (Bosta `businessReference`); used for exact matching.
+  merchantReference   String?
+  kind                ShipmentKind    @default(UNKNOWN)
+  rawType             String?
+  /// Current normalised status and the provider's own code and label it came from.
+  status              ShipmentStatus  @default(UNKNOWN)
+  rawState            String?
+  rawStatusLabel      String?
+  /// When the courier says the current status started. Not the time we saw it.
+  statusOccurredAt    DateTime?
+  /// Cash on delivery amount, in `currencyCode`.
+  codAmount           Decimal?        @db.Decimal(20, 6)
+  currencyCode        String?
+  shippingFeeAmount   Decimal?        @db.Decimal(20, 6)
+  codFeeAmount        Decimal?        @db.Decimal(20, 6)
+  /// Any other fee lines the courier reports, as received.
+  feeDetails          Json?
+  destinationCity     String?
+  destinationZone     String?
+  providerCreatedAt   DateTime?
+  providerUpdatedAt   DateTime?
+  /// A recreated shipment replaces this one; the old row is kept (SHP-08).
+  successorShipmentId String?         @db.Uuid
+  /// Current link, kept in step with the latest `CourierShipmentOrderLink` row by the same transaction.
+  linkedOrderId       String?         @db.Uuid
+  raw                 Json?
+  lastSeenAt          DateTime        @default(now())
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  store        Store                      @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  connection   CourierConnection          @relation(fields: [courierConnectionId, storeId], references: [id, storeId], onDelete: Restrict)
+  linkedOrder  Order?                     @relation("CourierShipmentCurrentOrder", fields: [linkedOrderId, storeId], references: [id, storeId], onDelete: Restrict)
+  successor    CourierShipment?           @relation("CourierShipmentSuccessor", fields: [successorShipmentId], references: [id], onDelete: Restrict)
+  predecessors CourierShipment[]          @relation("CourierShipmentSuccessor")
+  events       CourierShipmentEvent[]
+  orderLinks   CourierShipmentOrderLink[]
+
+  @@unique([storeId, provider, providerShipmentId])
+  @@unique([id, storeId])
+  @@index([storeId, status])
+  @@index([storeId, linkedOrderId])
+  @@index([storeId, merchantReference])
+  @@index([storeId, trackingNumber])
+  @@index([courierConnectionId])
+}
+
+/// A status change of a shipment. Append-only: a database trigger rejects UPDATE, and DELETE outside the
+/// privacy purge. Only transitions are kept, not every poll (SHP-15). The unique key makes a replayed
+/// webhook or a re-imported page add nothing (SHP-09).
+model CourierShipmentEvent {
+  id         String              @id @default(uuid()) @db.Uuid
+  storeId    String              @db.Uuid
+  shipmentId String              @db.Uuid
+  /// When the courier says it happened.
+  occurredAt DateTime
+  rawType    String              @default("")
+  rawState   String              @default("")
+  status     ShipmentStatus
+  source     ShipmentEventSource
+  /// Minimal proof of the transition (for example the exception reason). No receiver details.
+  evidence   Json                @default("{}")
+  recordedAt DateTime            @default(now())
+
+  store    Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  shipment CourierShipment @relation(fields: [shipmentId, storeId], references: [id, storeId], onDelete: Restrict)
+
+  @@unique([shipmentId, occurredAt, rawType, rawState])
+  @@index([storeId, shipmentId, occurredAt])
+}
+
+/// Who linked which shipment to which order, when and how. Append-only like the events table. The latest
+/// row for a shipment is its current link; an `UNLINKED` row has no order (SHP-04, SHP-05).
+model CourierShipmentOrderLink {
+  id          String             @id @default(uuid()) @db.Uuid
+  storeId     String             @db.Uuid
+  shipmentId  String             @db.Uuid
+  orderId     String?            @db.Uuid
+  action      ShipmentLinkAction
+  method      ShipmentLinkMethod
+  /// The user who did it. Null for an automatic match. No foreign key, so removing a user never rewrites history.
+  actorUserId String?
+  reason      String?
+  /// What the match was based on (for example the reference that matched), no receiver details.
+  evidence    Json               @default("{}")
+  createdAt   DateTime           @default(now())
+
+  store    Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  shipment CourierShipment @relation(fields: [shipmentId, storeId], references: [id, storeId], onDelete: Restrict)
+  order    Order?          @relation("CourierShipmentLinkOrder", fields: [orderId, storeId], references: [id, storeId], onDelete: Restrict)
+
+  @@index([storeId, shipmentId, createdAt])
+  @@index([storeId, orderId])
+}

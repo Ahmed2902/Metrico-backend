@@ -1,6 +1,8 @@
 import type { TikTokManualAdTarget } from './tiktok-mapping.schema.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { selectedAccountIdsOf, selectedAccountsSelect, selectedCatalogIdsOf, selectedCatalogsSelect } from '../../ad-connections/index.js';
 
 const json = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
 const optionalJson = (value: unknown): Prisma.InputJsonValue | undefined =>
@@ -8,11 +10,13 @@ const optionalJson = (value: unknown): Prisma.InputJsonValue | undefined =>
 
 export class TikTokMappingRepository {
   async loadDataset(storeId: string) {
-    const connection = await prisma.tikTokConnection.findUnique({
-      where: { storeId },
-      select: { selectedCatalogIds: true, selectedAdvertiserIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'TIKTOK'),
+      select: { ...selectedCatalogsSelect.TIKTOK, ...selectedAccountsSelect.TIKTOK },
     });
     if (!connection) return null;
+    const selectedCatalogIds = selectedCatalogIdsOf(connection);
+    const selectedAccountIds = selectedAccountIdsOf(connection);
 
     return prisma.store.findUnique({
       where: { id: storeId },
@@ -33,7 +37,7 @@ export class TikTokMappingRepository {
           },
         },
         tiktokCatalogs: {
-          where: { tiktokCatalogId: { in: connection.selectedCatalogIds } },
+          where: { tiktokCatalogId: { in: selectedCatalogIds } },
           select: {
             items: {
               where: { deletedAt: null },
@@ -52,7 +56,7 @@ export class TikTokMappingRepository {
           },
         },
         tiktokAdvertisers: {
-          where: { advertiserId: { in: connection.selectedAdvertiserIds } },
+          where: { advertiserId: { in: selectedAccountIds } },
           select: {
             ads: {
               where: { deletedAt: null },

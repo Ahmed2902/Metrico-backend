@@ -1,0 +1,115 @@
+import { prisma } from '../../lib/prisma.js';
+import type { ActualFeeRecord } from './payment-fee.schema.js';
+import type { FeeRuleRow } from './payment-fee-resolver.js';
+
+const num = (value: { toString(): string }) => Number(value.toString());
+
+type RuleRecord = Awaited<ReturnType<typeof prisma.paymentFeeRule.findMany>>[number];
+export const toRuleRow = (row: RuleRecord): FeeRuleRow & { id: string; createdAt: Date; createdByUserId: string | null } => ({
+  id: row.id,
+  gatewayKey: row.gatewayKey,
+  displayName: row.displayName,
+  version: row.version,
+  percent: num(row.percent),
+  fixedAmount: num(row.fixedAmount),
+  currencyCode: row.currencyCode,
+  effectiveFrom: row.effectiveFrom,
+  effectiveUntil: row.effectiveUntil,
+  createdAt: row.createdAt,
+  createdByUserId: row.createdByUserId,
+});
+
+const orderSelect = {
+  id: true,
+  shopifyCreatedAt: true,
+  currencyCode: true,
+  currentTotalAmount: true,
+  paymentGateways: { select: { gatewayKey: true, gatewayName: true, amount: true } },
+  paymentFeesActual: { select: { sourceId: true, feeAmount: true, currencyCode: true, occurredAt: true } },
+  refunds: { select: { totalRefunded: true } },
+} as const;
+
+export class PaymentFeeRepository {
+  storeInfo(storeId: string) {
+    return prisma.store.findUnique({
+      where: { id: storeId },
+      select: { currencyCode: true, ianaTimezone: true, shopifyConnection: { select: { scopes: true } } },
+    });
+  }
+
+  async rules(storeId: string) {
+    return (await prisma.paymentFeeRule.findMany({ where: { storeId }, orderBy: [{ gatewayKey: 'asc' }, { version: 'asc' }] })).map(toRuleRow);
+  }
+
+  async ruleHistory(storeId: string, gatewayKey: string) {
+    return (await prisma.paymentFeeRule.findMany({ where: { storeId, gatewayKey }, orderBy: { version: 'asc' } })).map(toRuleRow);
+  }
+
+  async appendRule(
+    storeId: string,
+    data: { gatewayKey: string; displayName: string; percent: number; fixedAmount: number; currencyCode: string; effectiveFrom: Date; createdByUserId: string | null; version: number },
+    closeId: string | null,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      if (closeId) await tx.paymentFeeRule.update({ where: { id: closeId }, data: { effectiveUntil: data.effectiveFrom } });
+      return toRuleRow(await tx.paymentFeeRule.create({ data: { storeId, ...data } }));
+    });
+  }
+
+  async endRule(id: string, effectiveUntil: Date) {
+    return toRuleRow(await prisma.paymentFeeRule.update({ where: { id }, data: { effectiveUntil } }));
+  }
+
+  order(storeId: string, orderId: string) {
+    return prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderSelect });
+  }
+
+  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
+    return prisma.order.findMany({
+      where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
+      orderBy: { id: 'asc' },
+      take,
+      ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
+      select: orderSelect,
+    });
+  }
+
+  /** Gateways seen on orders in a window, with the number of orders each carried. */
+  async gatewayCounts(storeId: string, from: Date, to: Date) {
+    const rows = await prisma.orderPaymentGateway.groupBy({
+      by: ['gatewayKey'],
+      where: { storeId, order: { shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true } } },
+      _count: { _all: true },
+    });
+    const names = await prisma.orderPaymentGateway.findMany({
+      where: { storeId, gatewayKey: { in: rows.map((r) => r.gatewayKey) } },
+      distinct: ['gatewayKey'],
+      select: { gatewayKey: true, gatewayName: true },
+    });
+    const nameOf = new Map(names.map((n) => [n.gatewayKey, n.gatewayName]));
+    return rows.map((r) => ({ gatewayKey: r.gatewayKey, gatewayName: nameOf.get(r.gatewayKey) ?? r.gatewayKey, orders: r._count._all }));
+  }
+
+  // --- ingestion (called by a Shopify sync, never by an HTTP route) ------------------------------------------------
+
+  orderBelongsToStore(storeId: string, orderId: string) {
+    return prisma.order.count({ where: { id: orderId, storeId } }).then((n) => n > 0);
+  }
+
+  async replaceOrderGateways(storeId: string, orderId: string, gateways: Array<{ gatewayKey: string; gatewayName: string; amount: number | null }>) {
+    await prisma.$transaction([
+      prisma.orderPaymentGateway.deleteMany({ where: { storeId, orderId } }),
+      prisma.orderPaymentGateway.createMany({ data: gateways.map((g) => ({ storeId, orderId, ...g })) }),
+    ]);
+  }
+
+  async upsertActualFee(storeId: string, record: ActualFeeRecord) {
+    await prisma.paymentFeeActual.upsert({
+      where: { storeId_source_sourceId: { storeId, source: 'SHOPIFY_PAYMENTS', sourceId: record.sourceId } },
+      create: { storeId, orderId: record.orderId, sourceId: record.sourceId, feeAmount: record.feeAmount, currencyCode: record.currencyCode, occurredAt: record.occurredAt },
+      update: { feeAmount: record.feeAmount, currencyCode: record.currencyCode, occurredAt: record.occurredAt },
+    });
+  }
+}
+
+export type PaymentFeeOrderRow = NonNullable<Awaited<ReturnType<PaymentFeeRepository['order']>>>;

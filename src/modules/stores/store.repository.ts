@@ -20,8 +20,7 @@ export class StoreRepository {
         // this on the already-required Store summary so feature pages do not perform standalone
         // status reads before they can load their actual data.
         shopifyConnection: { select: { status: true, lastSyncedAt: true } },
-        metaConnection: { select: { status: true, lastSyncedAt: true } },
-        tiktokConnection: { select: { status: true, lastSyncedAt: true } },
+        adConnections: { select: { provider: true, status: true, lastSyncedAt: true } },
         pixelInstallation: {
           select: { status: true, lastEventAt: true, lastError: true },
         },
@@ -44,8 +43,7 @@ export class StoreRepository {
         createdAt: true,
         updatedAt: true,
         shopifyConnection: { select: { status: true, lastSyncedAt: true } },
-        metaConnection: { select: { status: true, lastSyncedAt: true } },
-        tiktokConnection: { select: { status: true, lastSyncedAt: true } },
+        adConnections: { select: { provider: true, status: true, lastSyncedAt: true } },
         pixelInstallation: {
           select: { status: true, lastEventAt: true, lastError: true },
         },

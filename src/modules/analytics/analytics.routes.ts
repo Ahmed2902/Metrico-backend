@@ -1,23 +1,22 @@
-import { restrictAdvertisingResponse } from '../billing/advertising-access.js';
-import { demoDataMiddleware } from '../demo/demo.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import {
   requireActiveSubscription,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
-import { adExposureController } from './ad-exposure.controller.js';
-import { advertisingDailyController } from './advertising-daily.controller.js';
-import { analyticsController } from './analytics.controller.js';
-import { collectionDetailController } from './collection-detail.controller.js';
-import { dashboardController } from './dashboard.controller.js';
-import { performanceAnalyticsController } from './performance-analytics.controller.js';
-import { productDetailSupportController } from './product-detail-support.controller.js';
-import { productLeaderboardController } from './product-leaderboard.controller.js';
-import { reportController } from './report.controller.js';
-import { tiktokMonitorController } from './tiktok-monitor.controller.js';
-import { unifiedAnalyticsController } from './unified-analytics.controller.js';
+} from '../billing/index.js';
+import { adExposureController } from './ad-exposure/ad-exposure.controller.js';
+import { advertisingDailyController } from './advertising-analytics/advertising-daily.controller.js';
+import { analyticsController } from './core/analytics.controller.js';
+import { collectionDetailController } from './collections/collection-detail.controller.js';
+import { dashboardController } from './dashboard/dashboard.controller.js';
+import { performanceAnalyticsController } from './dashboard/performance-analytics.controller.js';
+import { productDetailSupportController } from './commerce/product-detail-support.controller.js';
+import { productLeaderboardController } from './product-leaderboard/product-leaderboard.controller.js';
+import { reportController } from './reports/report.controller.js';
+import { tiktokMonitorController } from './tiktok-monitor/tiktok-monitor.controller.js';
+import { unifiedAnalyticsController } from './core/product-ads-analytics.controller.js';
 
 export const analyticsRouter = Router({ mergeParams: true });
 analyticsRouter.use(
@@ -28,23 +27,20 @@ analyticsRouter.use(
 );
 
 // Plan checks run before cached reads and inside the real billing context, including Demo.
+// Campaign-level advertising analytics are open to every plan. Ad-level, creative and
+// product × ads reads need Pro (the `productAds` entitlement).
 analyticsRouter.use(
   [
-    '/advertising',
-    '/campaigns',
-    '/adsets',
     '/ads',
     '/creatives',
     '/ad-exposure',
     '/product-ads',
     '/tiktok-monitor',
-    '/unified/home',
-    '/unified/decisions',
-    '/unified/data-quality',
+    '/advertising/unified/ads',
+    '/advertising/unified/creatives',
   ],
-  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
+  requireBillingEntitlement('PRODUCT_ADS'),
 );
-analyticsRouter.use(restrictAdvertisingResponse);
 
 analyticsRouter.get('/dashboard', dashboardController.read);
 analyticsRouter.get('/report', reportController.read);

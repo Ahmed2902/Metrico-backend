@@ -1,15 +1,15 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
-import { requireRole, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import {
   requireAdProviderEntitlement,
   requireBillingEntitlement,
-} from '../billing/billing.middleware.js';
+} from '../billing/index.js';
 import { metaMappingController } from './mapping/meta-mapping.controller.js';
 import { metaController } from './meta.controller.js';
 import { metaTrackingController } from './tracking/meta-tracking.controller.js';
 
-const ownerOrAdmin = requireRole('OWNER', 'ADMIN');
+const allowed = requireCapability('manageConnections');
 
 export const metaRouter = Router();
 metaRouter.get('/callback', metaController.completeInstall);
@@ -20,15 +20,13 @@ metaStoreRouter.use(requireAuth, requireStoreMembership);
 // Keep status readable after a trial expires or when Essentials selected TikTok.
 metaStoreRouter.get('/status', metaController.status);
 // Disconnect stays available when paid access expires.
-metaStoreRouter.post('/disconnect', ownerOrAdmin, metaController.disconnect);
+metaStoreRouter.post('/disconnect', allowed, metaController.disconnect);
 // Every other Meta read/write is paid-provider access and must respect the selected channel.
 metaStoreRouter.use(requireAdProviderEntitlement('META'));
-metaStoreRouter.use(
-  ['/campaigns', '/adgroups', '/adsets', '/ads', '/insights', '/mappings'],
-  requireBillingEntitlement('ADVERTISING_ANALYTICS'),
-);
+// Campaign, ad set, insight and mapping reads are open to every plan; ad-level reads are Pro.
+metaStoreRouter.use(['/ads'], requireBillingEntitlement('PRODUCT_ADS'));
 
-metaStoreRouter.get('/assets', ownerOrAdmin, metaController.assets);
+metaStoreRouter.get('/assets', allowed, metaController.assets);
 metaStoreRouter.get('/ad-accounts', metaController.adAccounts);
 metaStoreRouter.get('/campaigns', metaController.campaigns);
 metaStoreRouter.get('/adsets', metaController.adSets);
@@ -41,26 +39,27 @@ metaStoreRouter.get('/mappings/summary', metaMappingController.summary);
 metaStoreRouter.get('/mappings/ads', metaMappingController.ads);
 metaStoreRouter.get('/mappings/ads/:adId', metaMappingController.ad);
 metaStoreRouter.get('/mappings/ads/:adId/suggestions', metaMappingController.suggestions);
-metaStoreRouter.get('/tracking', ownerOrAdmin, metaTrackingController.audit);
-metaStoreRouter.get('/tracking/manual', ownerOrAdmin, metaTrackingController.manualConfiguration);
+metaStoreRouter.get('/tracking', allowed, metaTrackingController.audit);
+metaStoreRouter.get('/tracking/manual', allowed, metaTrackingController.manualConfiguration);
 
-metaStoreRouter.post('/install', ownerOrAdmin, metaController.startInstall);
-metaStoreRouter.post('/configure', ownerOrAdmin, metaController.configure);
-metaStoreRouter.post('/catalogs/configure', ownerOrAdmin, metaController.configureCatalogs);
-metaStoreRouter.post('/sync', ownerOrAdmin, metaController.sync);
-metaStoreRouter.post('/catalogs/sync', ownerOrAdmin, metaController.syncCatalogs);
-metaStoreRouter.post('/insights/sync', ownerOrAdmin, metaController.syncInsights);
-metaStoreRouter.post('/mappings/resolve', ownerOrAdmin, metaMappingController.resolve);
+// Meta itself rejects accounts that are not testers of the beta app, so Connect is always allowed here.
+metaStoreRouter.post('/install', allowed, metaController.startInstall);
+metaStoreRouter.post('/configure', allowed, metaController.configure);
+metaStoreRouter.post('/catalogs/configure', allowed, metaController.configureCatalogs);
+metaStoreRouter.post('/sync', allowed, metaController.sync);
+metaStoreRouter.post('/catalogs/sync', allowed, metaController.syncCatalogs);
+metaStoreRouter.post('/insights/sync', allowed, metaController.syncInsights);
+metaStoreRouter.post('/mappings/resolve', allowed, metaMappingController.resolve);
 metaStoreRouter.post(
   '/tracking/permission',
-  ownerOrAdmin,
+  allowed,
   metaTrackingController.permissionUpgrade,
 );
-metaStoreRouter.post('/tracking/apply', ownerOrAdmin, metaTrackingController.apply);
-metaStoreRouter.put('/mappings/ads/:adId', ownerOrAdmin, metaMappingController.replaceAd);
-metaStoreRouter.post('/mappings/ads/:adId/confirm', ownerOrAdmin, metaMappingController.confirmAd);
+metaStoreRouter.post('/tracking/apply', allowed, metaTrackingController.apply);
+metaStoreRouter.put('/mappings/ads/:adId', allowed, metaMappingController.replaceAd);
+metaStoreRouter.post('/mappings/ads/:adId/confirm', allowed, metaMappingController.confirmAd);
 metaStoreRouter.put(
   '/mappings/catalog-items/:itemId',
-  ownerOrAdmin,
+  allowed,
   metaMappingController.replaceCatalogItem,
 );

@@ -1,7 +1,9 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { adConnectionKey } from '../../ad-connections/index.js';
 import { Prisma as PrismaSql } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import type { StorefrontJourneySource } from '../pixel.types.js';
+import type { StorefrontJourneySource } from '../../tracking-core/index.js';
+import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 export interface SessionAggregateInput {
   anonymousVisitorId: string | null;
@@ -93,11 +95,11 @@ export class PixelJourneyRepository {
     storeId: string,
     input: { campaignIds: string[]; adSetIds: string[]; adIds: string[] },
   ) {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedAdAccountIds: true },
+    const connection = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: selectedAccountsSelect.META,
     });
-    const selectedAdAccountIds = connection?.selectedAdAccountIds ?? [];
+    const selectedAdAccountIds = selectedAccountIdsOf(connection);
     if (selectedAdAccountIds.length === 0) {
       return { campaigns: [], adSets: [], ads: [] };
     }

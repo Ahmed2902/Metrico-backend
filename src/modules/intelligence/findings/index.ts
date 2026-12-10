@@ -1,0 +1,18 @@
+export { findingRegistry, buildDefaultFindingRegistry } from './default-registry.js';
+export { FindingRegistry } from './finding-registry.js';
+export { findingId } from './finding-id.js';
+export { findingsService, FindingsService } from './findings.service.js';
+export type { FindingDraftSource } from './findings.service.js';
+export { FINDING_AREAS } from './finding.types.js';
+export type { CourierMode, EvidenceItem, EvidenceUnit, Finding, FindingArea, FindingConfidence, FindingContext, FindingImpact, FindingRuleDescriptor, FindingSubject, ValueState } from './finding.types.js';
+export { findingStatusService, FindingStatusService } from './finding-status.service.js';
+export { effectiveStatus, statusChangeSchema, EFFECTIVE_STATUSES, DISMISS_REASONS } from './finding-status.js';
+export type { EffectiveStatus, UserStatus, DismissReason, StatusChange } from './finding-status.js';
+export type { StoredFinding, StatusEvent } from './findings.repository.js';
+export { FINDING_DECISION_ACTIONS, DECISION_DOMAINS } from './decision.types.js';
+export type { DecisionBecause, DecisionBlocker, DecisionChange, DecisionDomain, DecisionDraft, DecisionMoneyAtStake, DecisionTarget, FindingDecision, FindingDecisionAction } from './decision.types.js';
+export { changeOf, moneyRange, unknownMoney, decisionPrecedence, resolveDecisionPrecedence } from './decision.js';
+export { findingOutcomeService, FindingOutcomeService, outcomeView } from './outcome.service.js';
+export type { FindingOutcomeView } from './outcome.service.js';
+export { judgeOutcome, outcomeWindows, isOutcomeAction, OUTCOME_ACTIONS, OUTCOME_VERDICTS } from './outcome.js';
+export type { OutcomeAction, OutcomeMeasureInput, OutcomeMeasurer, OutcomeSnapshot, OutcomeTarget, OutcomeVerdict, OutcomeWindow } from './outcome.js';

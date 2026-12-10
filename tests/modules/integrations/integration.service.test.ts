@@ -41,14 +41,13 @@ describe('IntegrationService cache freshness', () => {
     expect(cacheMocks.invalidateStoreDecisionCaches).toHaveBeenCalledWith(storeId);
   });
 
-  it('uses the owning Meta/TikTok relation when Shopify is not the sync provider', async () => {
+  it('uses the owning advertising connection when Shopify is not the sync provider', async () => {
     const storeId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const repo = repository({
       id: 'sync-2',
       status: 'PARTIAL',
       shopifyConnection: null,
-      metaConnection: { storeId },
-      tiktokConnection: null,
+      adConnection: { storeId },
     });
 
     await new IntegrationService(repo).completeSyncRun('sync-2', { partial: true });
@@ -61,8 +60,7 @@ describe('IntegrationService cache freshness', () => {
       id: 'sync-orphan',
       status: 'SUCCEEDED',
       shopifyConnection: null,
-      metaConnection: null,
-      tiktokConnection: null,
+      adConnection: null,
     });
 
     await new IntegrationService(repo).completeSyncRun('sync-orphan');

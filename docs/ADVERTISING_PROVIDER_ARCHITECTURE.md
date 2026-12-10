@@ -84,7 +84,7 @@ Provider conversion/value fields remain provider-reported attribution, never Sho
 
 ## Connection migration
 
-OAuth/token persistence is deliberately not duplicated in the first canonical-data migration. `MetaConnection` and `TikTokConnection` remain in place while the shared hierarchy is proven. A later connection migration can introduce a single `AdvertisingConnection` without temporarily copying encrypted credentials into multiple tables.
+OAuth/token persistence is deliberately not duplicated in the first canonical-data migration. That migration has since happened: every channel now persists its credential and selections in the single `AdConnection` table (see `docs/AD_CONNECTIONS.md`), without ever copying encrypted credentials into multiple tables.
 
 ## Follow-up
 

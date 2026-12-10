@@ -1,9 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const { tx, invalidate } = vi.hoisted(() => ({
   tx: {
-    metaConnection: { updateMany: vi.fn() },
-    tikTokConnection: { updateMany: vi.fn() },
+    adConnection: { findUnique: vi.fn(), updateMany: vi.fn() },
     conversionDestination: { updateMany: vi.fn() },
+    metaAdAccount: { updateMany: vi.fn() },
+    metaProductCatalog: { updateMany: vi.fn() },
+    tikTokAdvertiser: { updateMany: vi.fn() },
+    tikTokCatalog: { updateMany: vi.fn() },
+    googleAdsCustomer: { updateMany: vi.fn() },
   },
   invalidate: vi.fn(),
 }));
@@ -16,6 +20,7 @@ vi.mock('../../../src/lib/store-decision-cache.js', () => ({
 import { disconnectAdvertisingProvider } from '../../../src/modules/integrations/provider-disconnect.service.js';
 beforeEach(() => {
   vi.resetAllMocks();
+  tx.adConnection.findUnique.mockResolvedValue({ id: 'connection-a' });
 });
 it.each(['META', 'TIKTOK'] as const)(
   'erases %s authorization and every destination credential, scoped to this store',
@@ -23,24 +28,31 @@ it.each(['META', 'TIKTOK'] as const)(
     await expect(disconnectAdvertisingProvider('store-a', provider)).resolves.toEqual({
       disconnected: true,
     });
-    const own = provider === 'META' ? tx.metaConnection : tx.tikTokConnection;
-    const other = provider === 'META' ? tx.tikTokConnection : tx.metaConnection;
-    expect(own.updateMany).toHaveBeenCalledWith({
-      where: { storeId: 'store-a' },
+    // One generic statement, scoped to this store and this channel only.
+    expect(tx.adConnection.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.adConnection.updateMany).toHaveBeenCalledWith({
+      where: { provider, storeId: 'store-a' },
       data: expect.objectContaining({
         status: 'DISCONNECTED',
         accessTokenCiphertext: '',
-        scopes: [],
-        selectedCatalogIds: [],
-      }),
-    });
-    if (provider === 'TIKTOK')
-      expect(own.updateMany.mock.calls[0]?.[0].data).toMatchObject({
         refreshTokenCiphertext: null,
         refreshTokenExpiresAt: null,
-        selectedAdvertiserIds: [],
-      });
-    expect(other.updateMany).not.toHaveBeenCalled();
+        externalUserId: null,
+        externalBusinessId: null,
+        scopes: [],
+      }),
+    });
+    // Selection is a flag on the account and catalog rows: every one of them is deselected.
+    const accounts = provider === 'META' ? tx.metaAdAccount : tx.tikTokAdvertiser;
+    const catalogs = provider === 'META' ? tx.metaProductCatalog : tx.tikTokCatalog;
+    expect(accounts.updateMany).toHaveBeenCalledWith({
+      where: { adConnectionId: 'connection-a' },
+      data: { selected: false },
+    });
+    expect(catalogs.updateMany).toHaveBeenCalledWith({
+      where: { adConnectionId: 'connection-a' },
+      data: { selected: false },
+    });
     expect(tx.conversionDestination.updateMany).toHaveBeenCalledWith({
       where: { storeId: 'store-a', provider },
       data: { status: 'DISABLED', accessTokenCiphertext: null },

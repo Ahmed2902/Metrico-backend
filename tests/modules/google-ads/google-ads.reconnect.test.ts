@@ -78,7 +78,7 @@ describeDatabase('Google Ads reconnect authorization boundary', () => {
       expect(await prisma.googleAdsCustomer.count({ where: { storeId: store.id } })).toBe(0);
       expect(
         await prisma.googleAdsSyncCheckpoint.count({
-          where: { googleAdsConnectionId: first.id },
+          where: { adConnectionId: first.id },
         }),
       ).toBe(0);
       expect(await prisma.advertisingAccount.findUnique({ where: { id: canonicalBefore.id } })).not.toBeNull();
@@ -92,7 +92,7 @@ describeDatabase('Google Ads reconnect authorization boundary', () => {
         '1234567890',
       ]);
     } finally {
-      await prisma.googleAdsConnection.deleteMany({ where: { storeId: store.id } });
+      await prisma.adConnection.deleteMany({ where: { storeId: store.id } });
       await prisma.store.delete({ where: { id: store.id } });
     }
   });
@@ -120,7 +120,7 @@ describeDatabase('Google Ads reconnect authorization boundary', () => {
         '2222222222',
       ]);
     } finally {
-      await prisma.googleAdsConnection.deleteMany({
+      await prisma.adConnection.deleteMany({
         where: { storeId: { in: [firstStore.id, secondStore.id] } },
       });
       await prisma.store.deleteMany({ where: { id: { in: [firstStore.id, secondStore.id] } } });

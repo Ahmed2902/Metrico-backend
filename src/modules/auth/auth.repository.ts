@@ -12,7 +12,7 @@ const sessionUserSelect = {
   email: true,
   name: true,
   emailVerifiedAt: true,
-  memberships: { select: membershipSelect },
+  memberships: { where: { disabledAt: null }, select: membershipSelect },
 } as const;
 
 export class AuthRepository {
@@ -26,7 +26,7 @@ export class AuthRepository {
         passwordHash: true,
         googleId: true,
         emailVerifiedAt: true,
-        memberships: { select: membershipSelect },
+        memberships: { where: { disabledAt: null }, select: membershipSelect },
       },
     });
   }

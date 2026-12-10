@@ -1,0 +1,52 @@
+# Report snapshots (AHM-215)
+
+A report snapshot is the finished numbers of one report for one store-local period. It never changes. A correction is a
+new version that points at the one it replaces; both stay readable.
+
+## API (`/v1/stores/:storeId/reports`, members read, owners and admins write)
+
+| Call | What it does |
+| --- | --- |
+| `GET /` | Library, newest first. `type`, `includeSuperseded=true`, `limit`, `cursor`. Superseded versions are hidden by default. |
+| `GET /readiness?type&from&to` | What a report would show right now: sources, sections produced, sections withheld, what is missing. Makes nothing. |
+| `POST /` `{ type, from, to }` | Makes the report. 409 `REPORT_ALREADY_EXISTS` (with `reportId`) if the period already has one; 409 `REPORT_BLOCKED` if nothing can be produced. |
+| `GET /:id` | The snapshot with `content`, `missing`, `sources`, `versionsInForce`, `versions[]` (every version of this period) and `isLatest`. |
+| `POST /:id/corrections` `{ reason }` | A new version of the latest snapshot. 409 `REPORT_NOT_LATEST` (with `latestReportId`) for an old version. |
+
+Types: `MONEY_SUMMARY`, `DELIVERY_SUMMARY`, `WEEKLY_BUSINESS_REVIEW`. A type is a string, so a new one needs no migration.
+Periods are store-local calendar dates, completed days only, at most 366 days.
+
+## Completeness (partial-report readiness, RPT-12)
+
+Each section names the sources it needs. Rules, from the owner-approved matrix of 2026-11-23:
+
+- A section whose **required** source is not connected, never synced or needs attention is **withheld** with the reason.
+  It is absent from `content`, never zero.
+- A **stale** required source is still produced and disclosed (`severity: DISCLOSED`). No freshness threshold has been
+  decided by the owner, so none is invented here; that is an open owner decision.
+- An **optional** source that is not ready is disclosed and never withholds a section.
+- Courier evidence is required only by the courier outcome sections. Shopify-only sections never depend on an ad provider.
+- **COMPLETE**: nothing withheld or disclosed. **PARTIAL**: something withheld or disclosed, listed in `missing`.
+  **BLOCKED**: nothing can be produced; no snapshot is made.
+
+| Type | Sections | Required sources |
+| --- | --- | --- |
+| `MONEY_SUMMARY` | `commerce` (Business Performance) | Shopify |
+| `DELIVERY_SUMMARY` | `fulfilment`, `courierOutcomes` | Shopify; Bosta for outcomes |
+| `WEEKLY_BUSINESS_REVIEW` | `commerce`, `fulfilment`, `courierOutcomes`, `dataQuality` | as above; data quality none |
+
+Ad-provider sections (an Ads summary, which needs the relevant provider and FX only for cross-currency claims) are added
+when the advertising reporting endpoints are in the stack; the readiness rules already support them.
+
+## Immutability
+
+The `ReportSnapshot` table has a trigger that rejects every UPDATE and every DELETE, except inside the privacy purge
+(`SET LOCAL metrico.privacy_purge = 'on'`), which removes a store's whole chain in one statement. `versionsInForce`
+records counts and newest timestamps of the cost and FX inputs at the time, so a later correction can show what changed.
+
+## Not in this change
+
+The existing `CommerceBrief` weekly snapshot is still served by the commerce endpoints; folding it into this library as a
+report type (migrating its rows rather than duplicating them) is a follow-up.
+
+Migration `20261225000000_report_snapshots` is written, not applied.

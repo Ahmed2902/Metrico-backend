@@ -1,0 +1,44 @@
+/// One row per sold order line: the line's net revenue and net COGS, taken from the canonical per-line economics
+/// (`costs/line-economics.ts` + the cost resolver), the same numbers the Money statement adds up (AHM-241).
+/// Product-level profit in Products, the Advisor and MCP is a plain sum over these rows, so it cannot disagree with the
+/// statement and a snapshot never has to replay the cost resolver over every order.
+/// A row is only valid while `computedAt` is not older than the store's `costsChangedAt` and the order's last change.
+model OrderLineEconomics {
+  id              String   @id @default(uuid()) @db.Uuid
+  storeId         String   @db.Uuid
+  orderId         String   @db.Uuid
+  orderLineItemId String   @unique @db.Uuid
+  productId       String?  @db.Uuid
+  variantId       String?  @db.Uuid
+  /// The order's Shopify creation time (the window every product report filters on).
+  orderedAt       DateTime
+  currency        String
+  unitsSold       Int
+  unitsRefunded   Int
+  /// Units whose cost reversed (restocked, courier-returned or cancelled before fulfilment).
+  unitsReversed   Int
+  /// Net product revenue (after discounts, minus exact refunds, ex tax). Null when any input is Unknown (never zero).
+  revenueNet      Decimal? @db.Decimal(20, 6)
+  /// Unit COGS net of reversals, plus the line's custom COGS items. Null when any cost behind it is Unknown.
+  cogsNet         Decimal? @db.Decimal(20, 6)
+  computedAt      DateTime @default(now())
+
+  store         Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderLineItem OrderLineItem @relation(fields: [orderLineItemId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, orderedAt])
+  @@index([storeId, productId, orderedAt])
+  @@index([orderId])
+}
+
+/// When a cost input last changed for a store (a Metrico override or a custom cost item) and the earliest order time
+/// that change can reach. Rows of orders placed from that time on, computed before the change, are stale and are rebuilt,
+/// never read. A new Shopify cost version only starts now, so it cannot change an order already placed and is not tracked.
+model ProductEconomicsState {
+  storeId           String   @id @db.Uuid
+  costsChangedAt    DateTime @default(now())
+  /// Only ever moves earlier, so a change is never missed for an order that has not been rebuilt yet.
+  costsAffectedFrom DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}

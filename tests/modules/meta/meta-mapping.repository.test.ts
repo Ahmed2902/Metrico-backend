@@ -21,19 +21,18 @@ async function createFixture() {
   });
   createdStoreIds.push(store.id);
 
-  const connection = await prisma.metaConnection.create({
-    data: {
+  const connection = await prisma.adConnection.create({ data: { provider: 'META',
       storeId: store.id,
       accessTokenCiphertext: 'test-ciphertext',
       apiVersion: 'v26.0',
-      selectedAdAccountIds: ['act_mapping_test'],
     },
   });
   const account = await prisma.metaAdAccount.create({
     data: {
       storeId: store.id,
-      metaConnectionId: connection.id,
+      adConnectionId: connection.id,
       metaAccountId: 'act_mapping_test',
+      selected: true,
       name: 'Mapping Test Account',
       currency: 'USD',
     },
@@ -119,7 +118,7 @@ async function cleanupStore(storeId: string) {
     prisma.metaAdAccount.deleteMany({ where: { id: { in: accountIds } } }),
     prisma.metaCatalogItem.deleteMany({ where: { catalog: { storeId } } }),
     prisma.metaProductCatalog.deleteMany({ where: { storeId } }),
-    prisma.metaConnection.deleteMany({ where: { storeId } }),
+    prisma.adConnection.deleteMany({ where: { storeId } }),
     prisma.variantOption.deleteMany({ where: { variantId: { in: variantIds } } }),
     prisma.inventoryItem.deleteMany({ where: { storeId } }),
     prisma.productVariant.deleteMany({ where: { id: { in: variantIds } } }),

@@ -1,0 +1,10 @@
+export { classifyAcquisition } from './attribution/acquisition.js';
+export type { AcquisitionEvidence } from './attribution/acquisition.js';
+export { enqueueCommerceEntityPixelRepairs, enqueueMetaHierarchyPixelRepairs } from './invalidation/pixel-source-invalidation.js';
+export type { MetaHierarchyRepairEvidence } from './invalidation/pixel-source-invalidation.js';
+export { RECEIPT_DAYS, cartProofHash, signCartReceipt, verifyCartReceipt } from './policy/cart-receipt.js';
+export { checkoutProofHash, customerProofHash } from './policy/checkout-proof.js';
+export { PURCHASE_POLICY, canonicalPurchaseFacts, purchaseEligibility, readPurchaseFacts } from './policy/purchase-policy.js';
+export { calculatePixelRetentionExpiresAt, extractStorefrontAttribution, isStorefrontBehaviorCaptureAllowed, sanitizeAttributionValue, sanitizeStorefrontUrl } from './privacy/pixel.privacy.js';
+export { PIXEL_CLEANUP_BATCH_SIZE, PIXEL_COLLECTOR_TOKEN_BYTES, PIXEL_EVENT_VERSION, PIXEL_MAX_BATCH_SIZE, STOREFRONT_CONSENT_STATES, STOREFRONT_EVENT_NAMES, STOREFRONT_JOURNEY_SOURCES } from './privacy/pixel.types.js';
+export type { StorefrontAttributionInput, StorefrontJourneySource } from './privacy/pixel.types.js';

@@ -21,6 +21,41 @@ Client names are validation targets, not branches in the business layer. Shopify
 
 The legacy compatibility path intentionally remains stateless: Metrico's read-only V1 surface does not create sticky application sessions merely to serve older Streamable HTTP clients. Protocol/version handling stays isolated in the transport layer.
 
+## Five supported clients (AHM-223)
+
+Setup steps and copyable config for each client are in [MCP_CLIENT_GUIDES.md](./MCP_CLIENT_GUIDES.md) (generated from
+`src/modules/mcp/clients/client-guides.ts`, which also feeds the AI Connections page).
+
+| | Claude.ai | ChatGPT | Claude Code | Cursor | Codex |
+| --- | --- | --- | --- | --- | --- |
+| How it connects | Custom connector | Developer-mode connector | `claude mcp add --transport http` | `mcp.json` `url` | `config.toml` `[mcp_servers]` |
+| OAuth registration | DCR or CIMD | CIMD, DCR fallback | DCR | DCR | DCR |
+| Sign-in return address | `https://claude.ai/api/mcp/auth_callback` (and `claude.com`) | `https://chatgpt.com/connector_platform_oauth_redirect` | `http://localhost:<port>/callback` | `http://localhost:8787/callback`, or `cursor://anysphere.cursor-mcp/oauth/callback` | `http://127.0.0.1:<port>/callback` |
+| Protocol revision | 2025-11-25 / 2025-06-18 | 2025-11-25 / 2025-06-18 | 2025-11-25 | 2025-06-18 / 2025-11-25 | 2025-06-18 / 2025-11-25 |
+| Tools | Shown | Shown | Shown | Shown | Shown |
+| Resources (3) | Listed | Not shown | Listed (`@`) | Not confirmed | Not confirmed |
+| Prompts | None published | None published | None published | None published | None published |
+
+What the server proves in tests (every client): the registration accepts each return address in the table; the endpoint negotiates
+each protocol revision above; tools carry OAuth `securitySchemes`; a revoked or expired token is refused; every tool is read-only.
+
+**Fix found while preparing this table.** Cursor registers a `cursor://` return address in some builds. Metrico accepted only
+HTTPS and loopback addresses, so those builds could not register. Registration now also accepts exactly
+`cursor://anysphere.cursor-mcp/oauth/…` and `cursor://anysphere.cursor-retrieval/oauth/…` (see
+`src/modules/mcp/oauth/native-app-redirects.ts`); any other private-use scheme is still refused. Tests:
+`tests/modules/mcp/oauth/mcp-oauth.native-clients.test.ts`.
+
+**Still to confirm with a real account** (Ahmed, as a comment on AHM-223): each client below was checked against the vendor's
+published setup, not against a live account.
+
+| Client | To confirm |
+| --- | --- |
+| Claude.ai | Add the connector, sign in, call a tool; the three resources are listed |
+| ChatGPT | Create the developer-mode connector, sign in, call a tool |
+| Claude Code | `claude mcp add`, `/mcp` Authenticate, call a tool |
+| Cursor | Add `mcp.json`, sign in, call a tool; note which return address the installed build sends |
+| Codex | `codex mcp add`, `codex mcp login metrico`, call a tool |
+
 ## Request-path performance and failure-boundary invariants
 
 - Immutable tool descriptors, OAuth security metadata, tool-name lookup, and resource-URI lookup are created once at module load instead of rebuilt or linearly scanned for every MCP call.

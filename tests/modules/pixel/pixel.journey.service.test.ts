@@ -66,6 +66,22 @@ function buildRepository(events: Array<Record<string, unknown>>) {
 
 describe('PixelJourneyService', () => {
 
+  it('refreshes the order attribution evidence after a session is rebuilt, and a failure there never fails the rebuild', async () => {
+    const repository = buildRepository([event({ eventId: 'event_attr_0001' }), event({ eventId: 'event_attr_0002', eventAt: new Date('2026-09-04T10:05:00.000Z') })]);
+    const recomputeForSession = vi.fn().mockResolvedValue([]);
+    const result = await new PixelJourneyService(repository, () => fixedNow, { recomputeForSession }).materializeSession(storeId, browserSessionId);
+    expect(result).toEqual({ id: 'session-db-id' });
+    expect(recomputeForSession).toHaveBeenCalledWith(storeId, {
+      visitorId,
+      orderId: null,
+      startedAt: new Date('2026-09-04T10:00:00.000Z'),
+      endedAt: new Date('2026-09-04T10:05:00.000Z'),
+    });
+    const failing = vi.fn().mockRejectedValue(new Error('evidence store down'));
+    await expect(new PixelJourneyService(buildRepository([event({})]), () => fixedNow, { recomputeForSession: failing }).materializeSession(storeId, browserSessionId)).resolves.toEqual({ id: 'session-db-id' });
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['googleBraidedClickId', 'googleWebBraidedClickId'])('preserves distinct %s evidence and deduplicates its identical continuation', async (field) => {
     const repository = buildRepository([
       event({}),

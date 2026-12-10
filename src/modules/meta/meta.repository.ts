@@ -1,7 +1,14 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { advertisingWriteRepository } from '../advertising/advertising-write.repository.js';
-import { enqueueMetaHierarchyPixelRepairs } from '../pixel/pixel-source-invalidation.js';
+import { adConnectionKey } from '../ad-connections/index.js';
+import {
+  clearSelection,
+  selectedCatalogIdsOf,
+  selectedCatalogsSelect,
+  setSelectedAccounts,
+} from '../ad-connections/index.js';
+import { advertisingWriteRepository } from '../advertising-store/index.js';
+import { enqueueMetaHierarchyPixelRepairs } from '../tracking-core/index.js';
 import type { MetaAdAccountAsset } from './meta.types.js';
 
 const adAccountSelect = {
@@ -14,25 +21,48 @@ const adAccountSelect = {
   lastSyncedAt: true,
 } satisfies Prisma.MetaAdAccountSelect;
 
+/** Ad accounts of a connection, with the flag that says which the merchant selected. */
+const accountsWithSelection = { select: { ...adAccountSelect, selected: true } } as const;
+
 const connectionSelect = {
   id: true,
   storeId: true,
   status: true,
-  metaUserId: true,
-  metaBusinessId: true,
-  selectedAdAccountIds: true,
-  selectedCatalogIds: true,
-  tokenExpiresAt: true,
+  externalUserId: true,
+  externalBusinessId: true,
+  accessTokenExpiresAt: true,
   scopes: true,
   apiVersion: true,
   lastSyncedAt: true,
-  adAccounts: { select: adAccountSelect },
-} satisfies Prisma.MetaConnectionSelect;
+  metaAdAccounts: accountsWithSelection,
+  ...selectedCatalogsSelect.META,
+} satisfies Prisma.AdConnectionSelect;
+
+type MetaConnectionRow = Prisma.AdConnectionGetPayload<{ select: typeof connectionSelect }>;
+
+/**
+ * Meta's view of the shared `AdConnection` row. Storage is provider-neutral; the Meta service
+ * keeps its own vocabulary (`metaUserId`, `selectedAdAccountIds`) and the API contract is unchanged.
+ */
+export function toMetaConnection<R extends Partial<MetaConnectionRow>>(row: R) {
+  const { externalUserId, externalBusinessId, accessTokenExpiresAt, metaAdAccounts, metaCatalogs, ...rest } = row;
+  const accounts = (metaAdAccounts ?? []) as MetaConnectionRow['metaAdAccounts'];
+  return {
+    ...rest,
+    metaUserId: externalUserId as MetaConnectionRow['externalUserId'],
+    metaBusinessId: externalBusinessId as MetaConnectionRow['externalBusinessId'],
+    selectedAdAccountIds: accounts.filter((account) => account.selected).map((account) => account.metaAccountId),
+    selectedCatalogIds: selectedCatalogIdsOf({ metaCatalogs }),
+    tokenExpiresAt: accessTokenExpiresAt as MetaConnectionRow['accessTokenExpiresAt'],
+    // The `selected` flag is storage detail; the API keeps returning the same account fields.
+    adAccounts: accounts.map(({ selected: _selected, ...account }) => account),
+  };
+}
 
 export class MetaRepository {
   findMembership(userId: string, storeId: string) {
     return prisma.storeMembership.findUnique({
-      where: { userId_storeId: { userId, storeId } },
+      where: { userId_storeId: { userId, storeId }, disabledAt: null },
       select: { role: true },
     });
   }
@@ -48,22 +78,20 @@ export class MetaRepository {
   }) {
     const data = {
       status: 'ACTIVE' as const,
-      metaUserId: input.metaUserId,
+      externalUserId: input.metaUserId,
       accessTokenCiphertext: input.accessTokenCiphertext,
-      tokenExpiresAt: input.tokenExpiresAt,
+      accessTokenExpiresAt: input.tokenExpiresAt,
       scopes: input.scopes,
       apiVersion: input.apiVersion,
     };
     const query = {
-      where: { storeId: input.storeId },
-      create: { storeId: input.storeId, ...data },
+      where: adConnectionKey(input.storeId, 'META'),
+      create: { storeId: input.storeId, provider: 'META' as const, ...data },
       update: {
         ...data,
         ...(input.resetAssets
           ? {
-              metaBusinessId: null,
-              selectedAdAccountIds: [],
-              selectedCatalogIds: [],
+              externalBusinessId: null,
               lastSyncedAt: null,
             }
           : {}),
@@ -71,18 +99,25 @@ export class MetaRepository {
       select: {
         id: true,
         storeId: true,
-        metaUserId: true,
-        metaBusinessId: true,
-        selectedAdAccountIds: true,
-        selectedCatalogIds: true,
+        externalUserId: true,
+        externalBusinessId: true,
         scopes: true,
         apiVersion: true,
-        tokenExpiresAt: true,
+        accessTokenExpiresAt: true,
+        metaAdAccounts: accountsWithSelection,
+        ...selectedCatalogsSelect.META,
       },
-    } satisfies Prisma.MetaConnectionUpsertArgs;
-    if (!input.resetAssets) return prisma.metaConnection.upsert(query);
+    } satisfies Prisma.AdConnectionUpsertArgs;
+    if (!input.resetAssets) return prisma.adConnection.upsert(query).then(toMetaConnection);
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.metaConnection.upsert(query);
+      const upserted = await tx.adConnection.upsert(query);
+      // A replacement identity starts with nothing selected.
+      await clearSelection(tx, 'META', upserted.id);
+      const connection = toMetaConnection({
+        ...upserted,
+        metaAdAccounts: upserted.metaAdAccounts.map((account) => ({ ...account, selected: false })),
+        metaCatalogs: [],
+      });
       // A replacement identity must not keep sending to the previous identity's pixel.
       await tx.conversionDestination.updateMany({
         where: { storeId: input.storeId, provider: 'META' },
@@ -93,23 +128,24 @@ export class MetaRepository {
     });
   }
 
-  findConnectionForStore(storeId: string) {
-    return prisma.metaConnection.findUnique({
-      where: { storeId },
+  async findConnectionForStore(storeId: string) {
+    const row = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
       select: { ...connectionSelect, accessTokenCiphertext: true },
     });
+    return row ? toMetaConnection(row) : null;
   }
 
   markConnectionReauthRequired(connectionId: string) {
-    return prisma.metaConnection.updateMany({
-      where: { id: connectionId, status: 'ACTIVE' },
+    return prisma.adConnection.updateMany({
+      where: { id: connectionId, provider: 'META', status: 'ACTIVE' },
       data: { status: 'REAUTH_REQUIRED' },
     });
   }
 
   async markConnectionSynced(connectionId: string, syncedAt = new Date()) {
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.metaConnection.update({
+      const connection = await tx.adConnection.update({
         where: { id: connectionId },
         data: { lastSyncedAt: syncedAt },
       });
@@ -129,17 +165,14 @@ export class MetaRepository {
     adAccounts: MetaAdAccountAsset[];
   }) {
     return prisma.$transaction(async (tx) => {
-      const connection = await tx.metaConnection.update({
+      const connection = await tx.adConnection.update({
         where: { id: input.connectionId },
-        data: {
-          metaBusinessId: input.metaBusinessId,
-          selectedAdAccountIds: input.adAccounts.map((account) => account.id),
-        },
+        data: { externalBusinessId: input.metaBusinessId },
       });
 
       for (const account of input.adAccounts) {
         const data = {
-          metaConnectionId: input.connectionId,
+          adConnectionId: input.connectionId,
           name: account.name,
           status: account.accountStatus === null ? null : String(account.accountStatus),
           currency: account.currency,
@@ -189,6 +222,9 @@ export class MetaRepository {
         });
       }
 
+      // Rows exist now, so the selection can be recorded on them.
+      await setSelectedAccounts(tx, 'META', input.connectionId, input.adAccounts.map((account) => account.id));
+
       // Selected account scope is part of provider truth. A deselected account stops syncing, so
       // retained Pixel touches must re-resolve immediately rather than continuing to treat stale
       // rows from that account as current exact provider identity.
@@ -197,7 +233,11 @@ export class MetaRepository {
     });
   }
 
-  getStatus(storeId: string) {
-    return prisma.metaConnection.findUnique({ where: { storeId }, select: connectionSelect });
+  async getStatus(storeId: string) {
+    const row = await prisma.adConnection.findUnique({
+      where: adConnectionKey(storeId, 'META'),
+      select: connectionSelect,
+    });
+    return row ? toMetaConnection(row) : null;
   }
 }

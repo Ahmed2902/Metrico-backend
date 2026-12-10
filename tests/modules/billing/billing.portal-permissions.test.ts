@@ -21,7 +21,7 @@ vi.mock('../../../src/middleware/auth.middleware.js', () => ({
   },
 }));
 
-function app(role: StoreRoleClaim = 'MEMBER', hasMembership = true) {
+function app(role: StoreRoleClaim = 'ANALYST', hasMembership = true) {
   const server = express();
   server.use(express.json());
   server.use('/stores/:storeId/billing', (req, _res, next) => {
@@ -38,7 +38,7 @@ function app(role: StoreRoleClaim = 'MEMBER', hasMembership = true) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Shopify plan selection permissions', () => {
-  for (const role of ['OWNER', 'ADMIN', 'MEMBER'] as const) {
+  for (const role of ['OWNER', 'ADMIN', 'ANALYST'] as const) {
     it(`allows an authenticated ${role} to open the hosted pricing page`, async () => {
       const portal = vi.spyOn(billingService, 'portal').mockResolvedValue({
         mode: 'SHOPIFY_APP_PRICING',
@@ -69,7 +69,7 @@ describe('Shopify plan selection permissions', () => {
 
   it('does not leak a pricing URL to users who do not belong to the store', async () => {
     const portal = vi.spyOn(billingService, 'portal');
-    const response = await request(app('MEMBER', false))
+    const response = await request(app('ANALYST', false))
       .get(`/stores/${storeId}/billing/portal`)
       .set('x-test-session', 'valid');
 
@@ -77,12 +77,12 @@ describe('Shopify plan selection permissions', () => {
     expect(portal).not.toHaveBeenCalled();
   });
 
-  it('does not grant MEMBER access to subscription writes or forced refresh', async () => {
+  it('does not grant ANALYST access to subscription writes or forced refresh', async () => {
     const refresh = vi.spyOn(billingService, 'refreshFromShopify');
     const selectPlan = vi.spyOn(billingService, 'selectPlan');
     const selectProvider = vi.spyOn(billingService, 'selectEssentialsAdProvider');
 
-    const client = request(app('MEMBER'));
+    const client = request(app('ANALYST'));
     const responses = await Promise.all([
       client.post(`/stores/${storeId}/billing/refresh`).set('x-test-session', 'valid'),
       client.patch(`/stores/${storeId}/billing/plan`).set('x-test-session', 'valid').send({ plan: 'PRO' }),

@@ -83,8 +83,8 @@ describe('BillingService internal trial expiry', () => {
       accessActive: true,
       trial: { active: true, days: 14, grantsProEntitlements: true },
       plans: [
-        expect.objectContaining({ code: 'ESSENTIALS', monthlyUsd: 49.99 }),
-        expect.objectContaining({ code: 'PRO', monthlyUsd: 84.99 }),
+        expect.objectContaining({ code: 'ESSENTIALS', monthlyUsd: 34.99 }),
+        expect.objectContaining({ code: 'PRO', monthlyUsd: 49.99 }),
       ],
     });
   });
@@ -173,7 +173,7 @@ describe('BillingService request-path Shopify verification', () => {
         {
           handle: 'essentials',
           description: 'Essentials',
-          price: { __typename: 'FlatRatePrice', active: true, currency: 'USD', amount: '49.99' },
+          price: { __typename: 'FlatRatePrice', active: true, currency: 'USD', amount: '34.99' },
         },
       ],
       legacySubscriptionId: 'gid://shopify/AppSubscription/1',

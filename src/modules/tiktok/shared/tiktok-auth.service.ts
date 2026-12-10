@@ -1,6 +1,8 @@
+import { auditService } from '../../audit/index.js';
 import { env } from '../../../config/env.js';
+import { can } from '../../stores/index.js';
 import { AppError } from '../../../errors/app-error.js';
-import { decryptSecret, encryptSecret } from '../../integrations/integration.utils.js';
+import { decryptSecret, encryptSecret } from '../../integrations/index.js';
 import { requireTikTokAppCredentials } from '../tiktok.config.js';
 import type { TikTokRepository } from '../tiktok.repository.js';
 import type { TikTokApiContext } from '../tiktok.types.js';
@@ -44,6 +46,14 @@ export class TikTokAuthService {
       scopes,
       apiVersion: env.TIKTOK_API_VERSION,
     });
+    await auditService.recordQuietly({
+      storeId: oauth.storeId,
+      actorUserId: oauth.userId,
+      action: 'connection.connected',
+      summary: 'Connected TikTok',
+      targetType: 'provider',
+      targetId: 'tiktok',
+    });
 
     return {
       storeId: connection.storeId,
@@ -56,14 +66,26 @@ export class TikTokAuthService {
   async getApiContext(storeId: string): Promise<TikTokApiContext> {
     requireTikTokAppCredentials();
     const connection = await this.repository.findConnectionForStore(storeId);
-    if (!connection) throw new AppError('TikTok is not connected for this store', 409, 'TIKTOK_NOT_CONNECTED');
+    if (!connection)
+      throw new AppError('TikTok is not connected for this store', 409, 'TIKTOK_NOT_CONNECTED');
     if (connection.status !== 'ACTIVE') {
-      throw new AppError('TikTok connection requires merchant attention', 409, 'TIKTOK_CONNECTION_INACTIVE');
+      throw new AppError(
+        'TikTok connection requires merchant attention',
+        409,
+        'TIKTOK_CONNECTION_INACTIVE',
+      );
     }
 
-    if (connection.accessTokenExpiresAt && connection.accessTokenExpiresAt.getTime() <= Date.now()) {
+    if (
+      connection.accessTokenExpiresAt &&
+      connection.accessTokenExpiresAt.getTime() <= Date.now()
+    ) {
       await this.repository.markConnectionReauthRequired(connection.id);
-      throw new AppError('TikTok access token requires reauthorization', 401, 'TIKTOK_REAUTH_REQUIRED');
+      throw new AppError(
+        'TikTok access token requires reauthorization',
+        401,
+        'TIKTOK_REAUTH_REQUIRED',
+      );
     }
 
     return {
@@ -82,7 +104,7 @@ export class TikTokAuthService {
   private async assertCanManageStore(userId: string, storeId: string): Promise<void> {
     const membership = await this.repository.findMembership(userId, storeId);
     if (!membership) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    if (membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
+    if (!can(membership.role, 'manageConnections')) {
       throw new AppError('Insufficient store role', 403, 'FORBIDDEN');
     }
   }

@@ -67,17 +67,20 @@ const toolList = await mcpCall('MCP tool catalog', 'tools/list', {});
 const toolDescriptors = Array.isArray(toolList.result?.tools) ? toolList.result.tools : [];
 const toolNames = toolDescriptors.map((tool) => tool?.name).filter(Boolean);
 const requiredTools = [
-  'stride_get_context',
-  'stride_get_snapshot',
-  'stride_search',
-  'stride_get_commerce',
-  'stride_get_paid_media',
-  'stride_get_storefront',
-  'stride_get_attribution',
-  'stride_get_product_ads',
-  'stride_get_recommendations',
-  'stride_get_decision_settings',
-  'stride_get_report',
+  'metrico_start_here',
+  'metrico_get_delivery',
+  'metrico_get_data_quality',
+  'metrico_get_context',
+  'metrico_get_snapshot',
+  'metrico_search',
+  'metrico_get_commerce',
+  'metrico_get_paid_media',
+  'metrico_get_storefront',
+  'metrico_get_attribution',
+  'metrico_get_product_ads',
+  'metrico_get_recommendations',
+  'metrico_get_decision_settings',
+  'metrico_get_report',
 ];
 for (const tool of requiredTools) {
   assert(toolNames.includes(tool), `MCP tool catalog is missing ${tool}`);
@@ -92,7 +95,7 @@ for (const tool of requiredTools) {
 }
 
 const contextCall = await mcpCall('MCP store context', 'tools/call', {
-  name: 'stride_get_context',
+  name: 'metrico_get_context',
   arguments: {},
 });
 const context = toolData(contextCall);
@@ -103,7 +106,7 @@ if (expectedStoreId) {
 assert(context?.knowledge?.readOnly === true, 'MCP knowledge catalog is not marked read-only');
 
 const snapshotCall = await mcpCall('MCP advisor snapshot', 'tools/call', {
-  name: 'stride_get_snapshot',
+  name: 'metrico_get_snapshot',
   arguments: { days: 30, fresh: false },
 });
 const snapshot = toolData(snapshotCall);
@@ -123,7 +126,7 @@ if (snapshot?.intelligence?.available) {
 }
 
 const recommendationsCall = await mcpCall('MCP recommendations', 'tools/call', {
-  name: 'stride_get_recommendations',
+  name: 'metrico_get_recommendations',
   arguments: { fresh: false },
 });
 const recommendations = toolData(recommendationsCall);
@@ -133,7 +136,7 @@ for (const recommendation of recommendations.recommendations) {
 }
 
 const contextResource = await mcpCall('MCP private context resource', 'resources/read', {
-  uri: 'stride://store/context',
+  uri: 'metrico://store/context',
 });
 assert(contextResource.result?.cacheScope === 'private', 'Store resource is not marked private');
 assert(contextResource.result?.ttlMs === 0, 'Store resource unexpectedly advertises a cache TTL');

@@ -1,0 +1,152 @@
+/// One Advisor finding per store, rule and subject (AHM-175). The same condition on a later day updates
+/// the same row, so first/last seen and the cleared state are real history, not a re-count.
+enum FindingArea {
+  ADS
+  PRODUCTS
+  MONEY
+  DELIVERY
+  CUSTOMERS
+  DATA_QUALITY
+}
+
+enum FindingStatus {
+  ACTIVE
+  CLEARED
+}
+
+/// What a person did with a finding. Resolved is not stored: it is derived when the finding clears by itself.
+enum FindingUserStatus {
+  NEW
+  SEEN
+  DONE
+  DISMISSED
+  SNOOZED
+}
+
+enum FindingDismissReason {
+  NOT_RELEVANT
+  ALREADY_HANDLED
+  DISAGREE
+  OTHER
+}
+
+model Finding {
+  id          String        @id @default(uuid()) @db.Uuid
+  storeId     String        @db.Uuid
+  /// Stable id: a hash of store, rule and subject. Never of the observation window.
+  key         String        @db.VarChar(64)
+  ruleId      String        @db.VarChar(120)
+  area        FindingArea
+  subjectType String        @db.VarChar(40)
+  /// Empty string for the whole store.
+  subjectId   String        @default("") @db.VarChar(200)
+  status      FindingStatus @default(ACTIVE)
+  /// The full Finding body as last generated (evidence, impact, confidence, freshness).
+  payload     Json
+  firstSeenAt DateTime
+  lastSeenAt  DateTime
+  clearedAt   DateTime?
+  userStatus  FindingUserStatus @default(NEW)
+  dismissReason FindingDismissReason?
+  statusNote  String?       @db.VarChar(300)
+  snoozedUntil DateTime?
+  statusChangedAt DateTime?
+  /// Null when the system changed it (for example a done finding that came back).
+  statusChangedByUserId String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  store  Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  events FindingStatusEvent[]
+  outcomes FindingOutcome[]
+
+  @@unique([storeId, key])
+  @@index([storeId, status, area])
+  @@index([storeId, lastSeenAt])
+}
+
+/// Per-store generation schedule: daily at 03:00 store-local, plus on request after a sync.
+model FindingGeneration {
+  id                  String    @id @default(uuid()) @db.Uuid
+  storeId             String    @unique @db.Uuid
+  status              String    @default("IDLE") @db.VarChar(20)
+  nextDailyAt         DateTime?
+  requestedAt         DateTime?
+  retryAt             DateTime?
+  claimedAt           DateTime?
+  claimToken          String?   @db.VarChar(64)
+  failureCount        Int       @default(0)
+  lastError           String?   @db.VarChar(300)
+  lastStartedAt       DateTime?
+  lastSucceededAt     DateTime?
+  lastFindingCount    Int       @default(0)
+  lastUnregisteredRules Json @default("[]")
+  /// The merchant closed the "connect a courier" prompt for good.
+  courierPromptDismissedAt DateTime?
+  courierPromptDismissedByUserId String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([nextDailyAt])
+  @@index([requestedAt])
+}
+
+/// Every status change: who, when, from and to. Kept as long as the finding exists.
+model FindingStatusEvent {
+  id           String                @id @default(uuid()) @db.Uuid
+  storeId      String                @db.Uuid
+  findingId    String                @db.Uuid
+  fromStatus   FindingUserStatus
+  toStatus     FindingUserStatus
+  reason       FindingDismissReason?
+  note         String?               @db.VarChar(300)
+  snoozedUntil DateTime?
+  /// Null for a change made by the system.
+  actorUserId  String?
+  createdAt    DateTime              @default(now())
+
+  finding Finding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, findingId, createdAt])
+}
+
+enum FindingOutcomeVerdict {
+  PENDING
+  WORKED
+  DID_NOT_WORK
+  INCONCLUSIVE
+}
+
+/// Did the advice work (AHM-254)? One row per decision a person marked Done: a CUT, SCALE or RESTOCK. The baseline is
+/// read when it is marked Done; the result is read once the review date has passed. Numbers only, no personal data.
+model FindingOutcome {
+  id         String                @id @default(uuid()) @db.Uuid
+  storeId    String                @db.Uuid
+  findingId  String                @db.Uuid
+  action     String                @db.VarChar(20)
+  targetType String                @db.VarChar(40)
+  targetId   String?               @db.VarChar(200)
+  targetName String?               @db.VarChar(200)
+  /// Store-local dates. The baseline window ends the day before Done; the result window starts the day after.
+  doneOn     DateTime              @db.Date
+  windowDays Int
+  /// The first store-local day on which the whole result window is complete.
+  reviewOn   DateTime              @db.Date
+  doneAt     DateTime
+  baseline   Json
+  result     Json?
+  verdict    FindingOutcomeVerdict @default(PENDING)
+  summary    String?               @db.VarChar(500)
+  note       String?               @db.VarChar(300)
+  measuredAt DateTime?
+  createdAt  DateTime              @default(now())
+
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  finding Finding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, findingId, doneAt])
+  @@index([verdict, reviewOn])
+  @@index([storeId, targetType, targetId, doneAt])
+}

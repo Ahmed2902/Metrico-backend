@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 
-const cachedProPayload = {
+const cachedSummaryPayload = {
   overview: {
     commerce: { current: { netOrderValue: 250, orders: 2 } },
     advertising: [{ spend: 100 }],
@@ -24,6 +24,7 @@ vi.mock('../../../src/middleware/auth.middleware.js', () => ({
   requireAuth: (_q: unknown, _s: unknown, next: () => void) => next(),
 }));
 vi.mock('../../../src/middleware/store.middleware.js', () => ({
+  requireCapability: () => (_q: unknown, _s: unknown, next: () => void) => next(),
   requireStoreMembership: (q: { context: unknown }, _s: unknown, next: () => void) => {
     q.context = { storeId: 'store' };
     next();
@@ -32,14 +33,14 @@ vi.mock('../../../src/middleware/store.middleware.js', () => ({
 vi.mock('../../../src/modules/demo/demo.middleware.js', () => ({
   demoDataMiddleware: (_q: unknown, _s: unknown, next: () => void) => next(),
 }));
-vi.mock('../../../src/modules/analytics/unified-analytics.controller.js', () => ({
+vi.mock('../../../src/modules/analytics/core/product-ads-analytics.controller.js', () => ({
   unifiedAnalyticsController: new Proxy(
     {},
-    { get: () => (_q: unknown, s: express.Response) => s.json({ campaign: 'Pro campaign' }) },
+    { get: () => (_q: unknown, s: express.Response) => s.json({ campaign: 'Campaign data' }) },
   ),
 }));
-vi.mock('../../../src/modules/analytics/dashboard.controller.js', () => ({
-  dashboardController: { read: (_q: unknown, s: express.Response) => s.json(cachedProPayload) },
+vi.mock('../../../src/modules/analytics/dashboard/dashboard.controller.js', () => ({
+  dashboardController: { read: (_q: unknown, s: express.Response) => s.json(cachedSummaryPayload) },
 }));
 import { analyticsRouter } from '../../../src/modules/analytics/analytics.routes.js';
 
@@ -68,13 +69,33 @@ function app(plan: 'ESSENTIALS' | 'PRO') {
 }
 afterEach(() => vi.restoreAllMocks());
 describe('advertising plan boundaries', () => {
+  // Campaign-level advertising analytics belong to every plan: Essentials is the main plan.
   for (const path of [
+    '/advertising/unified',
     '/advertising/unified/campaigns',
-    '/product-ads/unified',
-    '/campaigns',
-    '/ads/example',
+    '/advertising/unified/groups',
     '/unified/home',
     '/unified/decisions',
+    '/unified/data-quality',
+  ]) {
+    for (const plan of ['ESSENTIALS', 'PRO'] as const) {
+      it(`allows ${plan} to read ${path}`, async () => {
+        const response = await request(app(plan)).get(`/analytics${path}`);
+        expect(response.status).toBe(200);
+        expect(response.body.campaign).toBe('Campaign data');
+      });
+    }
+  }
+
+  // Ad-level, creative and product × ads reads are the Pro entitlement.
+  for (const path of [
+    '/advertising/unified/ads',
+    '/advertising/unified/creatives',
+    '/product-ads/unified',
+    '/ads/example',
+    '/creatives',
+    '/ad-exposure',
+    '/tiktok-monitor',
   ]) {
     for (const mode of ['live', 'demo']) {
       it(`blocks an Essentials direct request to ${path} in ${mode}`, async () => {
@@ -87,27 +108,18 @@ describe('advertising plan boundaries', () => {
       });
     }
   }
-  it('allows Pro campaign analytics', async () => {
-    const response = await request(app('PRO')).get('/analytics/advertising/unified/campaigns');
+  it('allows Pro ad-level analytics', async () => {
+    const response = await request(app('PRO')).get('/analytics/advertising/unified/ads');
     expect(response.status).toBe(200);
-    expect(response.body.campaign).toBe('Pro campaign');
+    expect(response.body.campaign).toBe('Campaign data');
   });
-  it('keeps commerce available after downgrade while removing cached Pro advertising data', async () => {
+  it('shows Essentials the same advertising spend and profit summary as Pro', async () => {
     const response = await request(app('ESSENTIALS')).get('/analytics/dashboard');
     expect(response.status).toBe(200);
-    expect(response.body.overview.commerce.current).toEqual({ netOrderValue: 250, orders: 2 });
-    expect(response.body.overview.advertising).toEqual([]);
-    expect(response.body.overview.blended).toBeNull();
-    expect(response.body.overview.profitability.current).toEqual({
-      contributionBeforeAds: 150,
-      adSpend: null,
-      contributionAfterAds: null,
-    });
-    expect(response.body.sections.intelligence.data).toBeNull();
-    expect(cachedProPayload.overview.advertising[0]!.spend).toBe(100);
+    expect(response.body).toEqual(cachedSummaryPayload);
   });
   it('leaves Pro cached summaries intact', async () => {
     const response = await request(app('PRO')).get('/analytics/dashboard');
-    expect(response.body).toEqual(cachedProPayload);
+    expect(response.body).toEqual(cachedSummaryPayload);
   });
 });

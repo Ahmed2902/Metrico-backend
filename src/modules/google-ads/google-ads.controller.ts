@@ -1,8 +1,8 @@
 import type { Request, Response } from 'express';
 import { AppError } from '../../errors/app-error.js';
-import { withProviderReturnShop } from '../integrations/provider-return.js';
-import { advertisingReconciliationService } from '../advertising/reconciliation/advertising-reconciliation.service.js';
-import { googleAdsMappingService } from './google-ads-mapping.service.js';
+import { withProviderReturnShop } from '../integrations/index.js';
+import { requestProviderSync } from '../ad-connections/index.js';
+import { googleAdsMappingService } from './mapping/google-ads-mapping.service.js';
 import { GoogleAdsRepository } from './google-ads.repository.js';
 import {
   googleAdsCallbackSchema,
@@ -14,7 +14,7 @@ import {
   buildGoogleAdsErrorRedirect,
   buildGoogleAdsSuccessRedirect,
   verifyGoogleAdsOAuthState,
-} from './google-ads.utils.js';
+} from './shared/google-ads.utils.js';
 import { GoogleAdsApiService } from './shared/google-ads-api.service.js';
 import { GoogleAdsAuthService } from './shared/google-ads-auth.service.js';
 
@@ -89,7 +89,7 @@ export class GoogleAdsController {
       res.status(200).json({ ...sync, mappings });
       return;
     }
-    const result = await advertisingReconciliationService.requestManual(
+    const result = await requestProviderSync(
       req.context.storeId!,
       'GOOGLE_ADS',
     );

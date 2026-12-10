@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '../../../src/errors/app-error.js';
 import type { IntegrationService } from '../../../src/modules/integrations/integration.service.js';
 import type { ShopifyCatalogService } from '../../../src/modules/shopify/catalog/shopify-catalog.service.js';
 import type { ShopifyInventoryService } from '../../../src/modules/shopify/inventory/shopify-inventory.service.js';
@@ -45,7 +46,10 @@ function delivery(topic: string, payload: unknown, attempts = 1) {
   };
 }
 
-function buildService(currentDelivery = delivery('products/update', { id: 1 })) {
+function buildService(
+  currentDelivery = delivery('products/update', { id: 1 }),
+  billing: { refreshFromShopify: ReturnType<typeof vi.fn> } = { refreshFromShopify: vi.fn().mockResolvedValue({}) },
+) {
   const repository = {
     findConnectionByShopDomain: vi.fn().mockResolvedValue(connection),
     findConnectionById: vi.fn().mockResolvedValue(connection),
@@ -59,6 +63,7 @@ function buildService(currentDelivery = delivery('products/update', { id: 1 })) 
     markProcessed: vi.fn().mockResolvedValue(undefined),
     markIgnored: vi.fn().mockResolvedValue(undefined),
     markFailed: vi.fn().mockResolvedValue(undefined),
+    deferForBudget: vi.fn().mockResolvedValue(undefined),
     markConnectionUninstalled: vi.fn().mockResolvedValue(undefined),
     updateConnectionScopes: vi.fn().mockResolvedValue(true),
     markProductDeleted: vi.fn().mockResolvedValue(true),
@@ -120,7 +125,10 @@ function buildService(currentDelivery = delivery('products/update', { id: 1 })) 
       catalogService,
       inventoryService,
       orderService,
+      undefined,
+      billing as never,
     ),
+    billing,
   };
 }
 
@@ -291,6 +299,64 @@ describe('ShopifyWebhookService', () => {
       1,
       'temporary Shopify failure',
     );
+  });
+
+  it('waits for the budget reset instead of failing the delivery when provider reads are paused', async () => {
+    const { repository, catalogService, service } = buildService(
+      delivery('products/update', { id: 1 }),
+    );
+    const resumeAt = '2026-12-04T22:00:00.000Z';
+    vi.mocked(catalogService.reconcileProduct).mockRejectedValue(
+      new AppError('paused', 429, 'PROVIDER_BUDGET_PAUSED', { resumeAt }),
+    );
+
+    await service.processDueDeliveries();
+
+    expect(repository.deferForBudget).toHaveBeenCalledWith(
+      deliveryId,
+      new Date(resumeAt),
+      1,
+      'paused',
+    );
+    expect(repository.markFailed).not.toHaveBeenCalled();
+  });
+});
+
+describe('Subscription webhook', () => {
+  const body = (shopId = 'gid://shopify/Shop/1') => ({
+    app_subscription: { admin_graphql_api_id: 'gid://shopify/AppSubscription/9', status: 'ACTIVE', admin_graphql_api_shop_id: shopId },
+  });
+
+  it('re-reads the plan from Shopify instead of trusting the payload', async () => {
+    const { repository, authService, billing, service } = buildService(delivery('app_subscriptions/update', body()));
+    await service.processDueDeliveries();
+    expect(billing.refreshFromShopify).toHaveBeenCalledWith(storeId);
+    expect(repository.markProcessed).toHaveBeenCalledWith(deliveryId);
+    expect(authService.resolveAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('rejects a subscription event that names another shop', async () => {
+    const { repository, billing, service } = buildService(delivery('app_subscriptions/update', body('gid://shopify/Shop/2')));
+    await service.processDueDeliveries();
+    expect(billing.refreshFromShopify).not.toHaveBeenCalled();
+    expect(repository.markProcessed).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalled();
+  });
+
+  it('retries when Shopify billing cannot be reached', async () => {
+    const refresh = vi.fn().mockRejectedValue(new AppError('down', 503, 'SHOPIFY_BILLING_UNAVAILABLE'));
+    const { repository, service } = buildService(delivery('app_subscriptions/update', body()), { refreshFromShopify: refresh });
+    await service.processDueDeliveries();
+    expect(repository.markFailed).toHaveBeenCalled();
+    expect(repository.markProcessed).not.toHaveBeenCalled();
+  });
+
+  it('does not retry an invalid contract that has already revoked access', async () => {
+    const refresh = vi.fn().mockRejectedValue(new AppError('bad price', 503, 'SHOPIFY_PLAN_CONFIGURATION_MISMATCH'));
+    const { repository, service } = buildService(delivery('app_subscriptions/update', body()), { refreshFromShopify: refresh });
+    await service.processDueDeliveries();
+    expect(repository.markProcessed).toHaveBeenCalledWith(deliveryId);
+    expect(repository.markFailed).not.toHaveBeenCalled();
   });
 });
 

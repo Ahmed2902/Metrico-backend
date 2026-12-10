@@ -26,11 +26,14 @@
     "typecheck": "npm run prisma:generate && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:intelligence-scenarios": "vitest run tests/modules/intelligence/intelligence.scenario-matrix.test.ts tests/modules/intelligence/intelligence.service.scenarios.test.ts",
+    "test:intelligence-scenarios": "vitest run tests/modules/intelligence/rules/intelligence.scenario-matrix.test.ts tests/modules/intelligence/core/intelligence.service.scenarios.test.ts",
     "perf:analytics": "node scripts/benchmark-analytics.mjs",
     "perf:pool-budget": "node scripts/check-db-pool-budget.mjs",
     "perf:pool-budget:check": "node scripts/check-db-pool-budget.mjs --self-test",
     "smoke:v1-release": "node scripts/v1-release-smoke.mjs",
+    "mcp:catalogue": "UPDATE_MCP_CATALOGUE=1 vitest run tests/modules/mcp/tools/mcp-catalogue.test.ts",
+    "mcp:guides": "UPDATE_MCP_GUIDES=1 vitest run tests/modules/mcp/clients/client-guides.test.ts",
+    "docs:roles": "UPDATE_ROLES_DOC=1 vitest run tests/modules/stores/capabilities.test.ts",
     "smoke:mcp-release": "node scripts/mcp-release-smoke.mjs",
     "shopify:app-store:check": "node scripts/check-shopify-app-store-readiness.mjs",
     "shopify:app-config": "node scripts/shopify-app-config.mjs",
@@ -46,7 +49,12 @@
     "prisma:migrate:check": "prisma migrate diff --exit-code --from-config-datasource --to-schema prisma",
     "ci": "npm run prisma:validate && npm run lint && npm run typecheck && npm run test && npm run smoke:v1-release:check && npm run perf:pool-budget:check",
     "release:check-config": "node scripts/check-deployment-pair.mjs",
-    "pretest": "node scripts/generate-demo-schema.mjs"
+    "pretest": "node scripts/generate-demo-schema.mjs",
+    "deps:check": "depcruise src --config .dependency-cruiser.cjs --collapse \"^src/modules/[^/]+\" --output-type err && node scripts/check-module-cycles.mjs --enforce",
+    "deps:report": "depcruise src --config .dependency-cruiser.cjs --output-type err-long",
+    "release:verify": "node scripts/local-release.mjs verify",
+    "release:deploy": "node scripts/local-release.mjs deploy",
+    "release:local": "node scripts/local-release.mjs release"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.4.3",
@@ -74,6 +82,7 @@
     "@types/node": "^22.0.0",
     "@types/pg": "^8.15.0",
     "@types/supertest": "^6.0.0",
+    "dependency-cruiser": "^18.9.0",
     "eslint": "^9.0.0",
     "globals": "^16.0.0",
     "prettier": "^3.0.0",
@@ -85,6 +94,7 @@
   },
   "overrides": {
     "mysql2": "^3.23.1",
-    "deepmerge-ts": "^8.0.0"
+    "deepmerge-ts": "^8.0.0",
+    "effect": "^3.22.6"
   }
 }

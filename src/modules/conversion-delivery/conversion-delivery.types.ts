@@ -1,5 +1,5 @@
-import type { RoutingSummary, RoutingTouch } from './source-routing.js';
-import type { MatchEvidence } from './matching.js';
+import type { RoutingSummary, RoutingTouch } from './routing/source-routing.js';
+import type { MatchEvidence } from './signals/matching.js';
 import type {
   AdvertisingProvider,
   ConversionDelivery,

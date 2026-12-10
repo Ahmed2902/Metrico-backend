@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import { AppError } from '../../errors/app-error.js';
 import { demoContext } from '../../lib/data-mode.js';
+import { DEMO_SCENARIOS, type DemoScenario } from './demo.courier.js';
 import { acquireDemoDataset } from './demo.service.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
 
@@ -17,7 +18,7 @@ export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   if (
     mode === 'demo' &&
     req.method !== 'OPTIONS' &&
-    !/^\/v1\/stores\/[^/]+\/(?:analytics(?:\/|$)|intelligence(?:\/|$)|commerce(?:\/|$)|pixel\/(?:analytics|attribution|sessions|journeys)(?:\/|$)|integrations\/shopify\/(?:summary|products|inventory|orders|locations)(?:\/|$))/.test(
+    !/^\/v1\/stores\/[^/]+\/(?:analytics(?:\/|$)|intelligence(?:\/|$)|commerce(?:\/|$)|findings(?:\/|$)|ads(?:\/|$)|pixel\/(?:analytics|attribution|sessions|journeys)(?:\/|$)|integrations\/shopify\/(?:summary|products|inventory|orders|locations)(?:\/|$))/.test(
       req.path,
     )
   ) {
@@ -33,11 +34,15 @@ export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
 /** Mount AFTER real authentication, store membership and subscription checks. */
 export const demoDataMiddleware: RequestHandler = async (req, res, next) => {
   res.vary('X-Metrico-Data-Mode');
+  res.vary('X-Metrico-Demo-Scenario');
   if (req.header('x-metrico-data-mode') !== 'demo') {
     next();
     return;
   }
-  const dataset = await acquireDemoDataset(req.context.storeId!);
+  const requested = req.header('x-metrico-demo-scenario') ?? 'no-courier';
+  if (!DEMO_SCENARIOS.includes(requested as DemoScenario)) throw new AppError('Invalid demo scenario.', 400, 'INVALID_DEMO_SCENARIO');
+  const scenario = requested as DemoScenario;
+  const dataset = await acquireDemoDataset(req.context.storeId!, scenario);
   // A query may still be running when the client closes. Release after the response finishes;
   // on a disconnected request allow the normal handler/error middleware to finish before eviction.
   let released = false;
@@ -60,6 +65,7 @@ export const demoDataMiddleware: RequestHandler = async (req, res, next) => {
       simulated: true,
       readOnly: true,
       label: 'Demo',
+      scenario,
       historyDays: DEMO_HISTORY_DAYS,
       productSource: 'CURRENT_STORE_SHOPIFY_CATALOG',
     };

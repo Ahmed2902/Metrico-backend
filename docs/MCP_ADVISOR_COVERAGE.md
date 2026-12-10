@@ -20,17 +20,19 @@ operations that are intentionally not exposed.
 
 | MCP tool | Covered Metrico knowledge | Notes / boundaries |
 | --- | --- | --- |
-| `stride_get_context` | Store identity, domains, currency, timezone, integration state/freshness, truth-model metadata | OAuth-bound store only |
-| `stride_get_snapshot` | Compact cross-domain overview, profitability/contribution context, safe dashboard signals, deterministic recommendations/data quality, derived Pixel funnel understanding, Product x Ads evidence | Recommendation array is plan-limited; optional domains remain explicitly unavailable when their read fails; raw recent-order records from the browser dashboard are removed from the advisor snapshot |
-| `stride_search` | Shopify products/collections, Meta campaigns/ad sets/ads/creatives, TikTok campaigns/ad groups/ads, Pixel landing pages, Pixel attribution sources, Metrico recommendations | No raw customer PII; paid-media search respects the active plan's allowed provider; TikTok creative is not claimed |
-| `stride_get_commerce` | Commerce overview, daily performance, products/product detail, product leaderboard, collections/collection detail, aggregate customer analytics, inventory | Shopify-grounded; collection detail is a current membership snapshot, not reconstructed historical membership |
-| `stride_get_paid_media` | Meta/TikTok overview/list/detail through the provider abstraction; Meta ad-exposure list/detail with deterministic Shopify target mapping and inventory context | Provider-attributed conversion/value remains distinct from Shopify truth; ad exposure is Meta-only; TikTok supports campaign/ad-group/ad detail, not creative parity; provider reads preserve channel entitlements without mutating billing selection |
-| `stride_get_storefront` | Derived Pixel overview plus aggregate product, collection, and landing-page behavior | Uses the same derived cart/checkout abandonment and funnel-drop composition as Metrico's HTTP UI |
-| `stride_get_attribution` | Aggregate Pixel sources, Meta-ad first-party attribution evidence, journey paths, product/collection mapping evidence | Paths/mappings preserve `ADVANCED_ATTRIBUTION`; raw session/visitor journeys are not exposed |
-| `stride_get_product_ads` | Product-centric Shopify x Meta mapped-spend/economics evidence | Shared/multi-product spend is not silently allocated as exact product spend |
-| `stride_get_recommendations` | Deterministic recommendation lifecycle/evidence/quality/precision/limitations/confidence/data quality | Plan recommendation limit is enforced; no action execution |
-| `stride_get_decision_settings` | Existing intelligence settings and inventory-planning settings used by deterministic rules | Read-only; exposes rule inputs such as inventory mode, restock lead time, and low-stock threshold, not setting writes |
-| `stride_get_report` | Historical current-vs-comparison commerce/advertising report with deterministic intelligence context | Existing Metrico report methodology is reused and the MCP response preserves the active plan's recommendation limit |
+| `metrico_get_context` | Store identity, domains, currency, timezone, integration state/freshness, truth-model metadata | OAuth-bound store only |
+| `metrico_get_snapshot` | Compact cross-domain overview, profitability/contribution context, safe dashboard signals, deterministic recommendations/data quality, derived Pixel funnel understanding, Product x Ads evidence | Recommendation array is plan-limited; optional domains remain explicitly unavailable when their read fails; raw recent-order records from the browser dashboard are removed from the advisor snapshot |
+| `metrico_search` | Shopify products/collections, Meta campaigns/ad sets/ads/creatives, TikTok campaigns/ad groups/ads, Pixel landing pages, Pixel attribution sources, Metrico recommendations | No raw customer PII; paid-media search respects the active plan's allowed provider; TikTok creative is not claimed |
+| `metrico_get_commerce` | Commerce overview, daily performance, products/product detail, product leaderboard, collections/collection detail, aggregate customer analytics, inventory | Shopify-grounded; collection detail is a current membership snapshot, not reconstructed historical membership |
+| `metrico_get_paid_media` | Meta/TikTok overview/list/detail through the provider abstraction; Meta ad-exposure list/detail with deterministic Shopify target mapping and inventory context | Provider-attributed conversion/value remains distinct from Shopify truth; ad exposure is Meta-only; TikTok supports campaign/ad-group/ad detail, not creative parity; provider reads preserve channel entitlements without mutating billing selection |
+| `metrico_get_storefront` | Derived Pixel overview plus aggregate product, collection, and landing-page behavior | Uses the same derived cart/checkout abandonment and funnel-drop composition as Metrico's HTTP UI |
+| `metrico_get_attribution` | Aggregate Pixel sources, Meta-ad first-party attribution evidence, journey paths, product/collection mapping evidence | Paths/mappings preserve `ADVANCED_ATTRIBUTION`; raw session/visitor journeys are not exposed |
+| `metrico_get_product_ads` | Product-centric Shopify x Meta mapped-spend/economics evidence | Shared/multi-product spend is not silently allocated as exact product spend |
+| `metrico_get_recommendations` | Deterministic recommendation lifecycle/evidence/quality/precision/limitations/confidence/data quality | Plan recommendation limit is enforced; no action execution |
+| `metrico_get_decision_settings` | Existing intelligence settings and inventory-planning settings used by deterministic rules | Read-only; exposes rule inputs such as inventory mode, restock lead time, and low-stock threshold, not setting writes |
+| `metrico_get_delivery` | Shopify fulfilment counts plus, with a courier, the status funnel, delivery and return-to-origin rates, delivery days, outcomes by region and product, cash on delivery with the courier and unmatched shipments | Read-only; courier fields say a courier is needed when none is connected; no refusal rate because the courier does not report refusals separately |
+| `metrico_get_data_quality` | Everything that makes numbers less trustworthy (missing costs, unknown or estimated fees, unknown shipping cost, stale or paused syncs, FX unavailable, provider gaps, courier drift, unknown regions) with a trust score per area | Read-only; an unreadable area is Unavailable, never clean; money affected is null (Unknown) unless known |
+| `metrico_get_report` | Historical current-vs-comparison commerce/advertising report with deterministic intelligence context | Existing Metrico report methodology is reused and the MCP response preserves the active plan's recommendation limit |
 
 ## Read models intentionally reused instead of recalculated
 
@@ -84,7 +86,7 @@ when it calls services below Express controllers:
 2. Store membership is checked again on each MCP request.
 3. The `/mcp` route requires an active subscription.
 4. Advanced Pixel attribution requires the existing `ADVANCED_ATTRIBUTION` entitlement.
-5. Essentials paid-media reads honor its selected single advertising provider without auto-selecting or mutating that selection from a read-only MCP request.
+5. A plan with a channel limit honors its selected advertising provider without auto-selecting or mutating that selection from a read-only MCP request. No plan has a limit today.
 6. Recommendation results are capped by the active plan's recommendation limit across dedicated recommendations, broad snapshots, search results, and MCP historical reports.
 7. No caller-supplied store identifier exists in any tool input schema.
 

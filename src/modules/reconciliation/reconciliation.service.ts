@@ -1,5 +1,5 @@
 import { profileBackgroundOperation } from '../../observability/operation-performance.js';
-import { shopifyService, type ShopifyService } from '../shopify/shopify.service.js';
+import { shopifyService, type ShopifyService } from '../shopify/index.js';
 import { ReconciliationRepository } from './reconciliation.repository.js';
 
 const CLAIM_STALE_MS = 30 * 60_000;

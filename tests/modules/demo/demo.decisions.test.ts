@@ -1,0 +1,329 @@
+import express from 'express';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import '../../../src/demo-dataset-steps.js';
+import { errorHandler } from '../../../src/middleware/error-handler.js';
+import { demoContext } from '../../../src/lib/data-mode.js';
+import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
+import { billingService } from '../../../src/modules/billing/billing.service.js';
+import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index.js';
+import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
+import { demoId } from '../../../src/modules/demo/demo.fixture.js';
+import * as demoService from '../../../src/modules/demo/demo.service.js';
+import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
+import { breakEvenService } from '../../../src/modules/ads/index.js';
+import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
+import { findingsService } from '../../../src/modules/intelligence/index.js';
+import { storefrontService } from '../../../src/modules/storefront/index.js';
+import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
+
+// The demo store tells one story on purpose (docs/DEMO_DATA_MODE.md). This boots it and checks that each part of the story
+// produces the decision it was built for, so a change to a rule or to the fixture cannot quietly break the demo.
+const storeId = demoId('decision-store');
+const now = new Date();
+const SCENARIOS: DemoScenario[] = ['no-courier', 'courier'];
+const datasets = {} as Record<DemoScenario, Awaited<ReturnType<typeof demoService.createDemoDataset>>>;
+
+const mockBilling = () => {
+  // Billing always reads the merchant's real subscription; the test store has none.
+  const billing = { effectivePlan: 'PRO', accessActive: true, entitlements: STRIDE_PLAN_CATALOG.PRO, essentialsAdProvider: 'TIKTOK' };
+  vi.spyOn(billingService, 'requireActive').mockResolvedValue(billing as never);
+  vi.spyOn(billingService, 'requireAdProviderReadOnly').mockResolvedValue(billing as never);
+};
+beforeEach(mockBilling);
+
+beforeAll(async () => {
+  mockBilling();
+  for (const scenario of SCENARIOS)
+    datasets[scenario] = await demoService.createDemoDataset(
+      {
+        store: { id: storeId, name: 'Decision Store', shopifyShopId: '456', myshopifyDomain: 'metrico-decisions.myshopify.com', currencyCode: 'USD', ianaTimezone: 'Africa/Cairo' },
+        products: Array.from({ length: 5 }, (_, i) => ({
+          id: demoId(`decision-product:${i}`),
+          shopifyProductId: `gid://shopify/Product/${500 + i}`,
+          title: `Product ${i + 1}`,
+          handle: `product-${i}`,
+          variants: [{ id: demoId(`decision-variant:${i}`), shopifyVariantId: `gid://shopify/ProductVariant/${600 + i}`, title: 'Default', price: 49 + i * 10, sku: `D-${i}` }],
+        })),
+      },
+      now,
+      scenario,
+    );
+}, 300_000);
+afterAll(async () => {
+  for (const scenario of SCENARIOS) await datasets[scenario]?.close();
+});
+
+const inDemo = <T>(scenario: DemoScenario, work: () => Promise<T>) => demoContext.run({ client: datasets[scenario].client }, work);
+type Stored = Awaited<ReturnType<typeof findingsService.list>>[number];
+const active = (scenario: DemoScenario) => inDemo(scenario, () => findingsService.list(storeId, { status: 'ACTIVE' }));
+const decisionFor = (findings: Stored[], ruleId: string, targetName: string) =>
+  findings.find((f) => f.ruleId === ruleId && f.decision?.target?.name === targetName);
+
+describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario) => {
+  it('cuts the campaign that is below break-even, and only that way', async () => {
+    const findings = await active(scenario);
+    const cut = decisionFor(findings, 'ads_below_break_even', 'Demo · Retargeting · Creative fatigue');
+    expect(cut?.decision?.action).toBe('CUT');
+    expect(cut?.decision?.moneyAtStake?.state).not.toBe('UNKNOWN');
+  });
+
+  it('holds the campaign with headroom until its thin stock is reordered, instead of scaling it into an empty shelf (AHM-258)', async () => {
+    const findings = await active(scenario);
+    const hold = decisionFor(findings, 'stock_ads_scale_blocked', 'Demo · Prospecting · Best sellers');
+    expect(hold?.decision?.action).toBe('HOLD');
+    expect(hold?.decision?.change?.metric).toBe('Units to order');
+    expect(hold?.decision?.because.map((b) => b.domain)).toEqual(expect.arrayContaining(['STOCK', 'ADS']));
+    expect(hold?.decision?.moneyAtStake?.state).toBe('PARTIAL');
+    // The raise is still on record as a finding, but it carries no decision: the campaign has one decision, and it is not SCALE.
+    expect(hold?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('ads_headroom_above_break_even');
+    const campaign = findings.filter((f) => f.decision?.target?.name === 'Demo · Prospecting · Best sellers' && f.decision.target.type === 'CAMPAIGN');
+    expect(campaign.map((f) => f.decision?.action)).toEqual(['HOLD']);
+    // The product behind it is reordered on its own card.
+    expect(findings.find((f) => f.decision?.action === 'RESTOCK' && f.decision.target.name === 'Product 2')).toBeDefined();
+  });
+
+  it('cuts the campaign that spends on a product about to run out, with the spend that would land on an empty shelf (AHM-258)', async () => {
+    const cut = decisionFor(await active(scenario), 'stock_ads_run_out_before_restock', 'Demo · Catalog · Low stock');
+    expect(cut?.decision?.action).toBe('CUT');
+    expect(cut?.decision?.moneyAtStake?.state).toBe('KNOWN');
+    expect(cut?.decision?.moneyAtStake?.expected).toBeGreaterThan(0);
+    expect(cut?.decision?.because.map((b) => b.domain)).toEqual(expect.arrayContaining(['STOCK', 'ADS']));
+  });
+
+  it('suggests a test budget for the product that stopped selling and has no ads, with the cash tied up as the amount (AHM-258)', async () => {
+    const push = decisionFor(await active(scenario), 'stock_ads_overstock_push', 'Product 5');
+    expect(push?.decision?.action).toBe('SCALE');
+    expect(push?.decision?.target?.type).toBe('PRODUCT');
+    expect(push?.decision?.moneyAtStake?.state).toBe('KNOWN');
+    expect(push?.decision?.moneyAtStake?.basis).toContain('cash tied up');
+  });
+
+  it('fixes the opening of the re-cut whose hook collapsed, against its own earlier weeks, and says what that rests on (AHM-263)', async () => {
+    const hook = decisionFor(await active(scenario), 'creative_hook_weak', 'Product 2 · Customer review');
+    expect(hook?.decision?.action).toBe('FIX_CREATIVE');
+    expect(hook?.decision?.target?.type).toBe('CREATIVE');
+    expect(hook?.decision?.moneyAtStake?.state).toBe('UNKNOWN');
+    expect(hook?.why).toContain('its own earlier 3 weeks');
+    expect(JSON.stringify(hook)).toContain('Based on checkpoints the platform reports, not a second-by-second view.');
+  });
+
+  it('replaces the creative that wears out, from three weeks of rising frequency and a falling click rate (AHM-263)', async () => {
+    const fatigue = decisionFor(await active(scenario), 'creative_fatigue', 'Product 1 · Product story');
+    expect(fatigue?.decision?.action).toBe('FIX_CREATIVE');
+    expect(fatigue?.why).toMatch(/frequency \d(\.\d+)? → \d(\.\d+)? → \d(\.\d+)?/);
+  });
+
+  it('scales the re-cut that beats its earlier self at every step, with enough orders credited by the pixel, and stock that can fill them (AHM-263)', async () => {
+    const winner = decisionFor(await active(scenario), 'creative_winner_scale', 'Product 1 · Product story');
+    expect(winner?.decision?.action).toBe('SCALE');
+    expect(winner?.decision?.target?.type).toBe('CREATIVE');
+  });
+
+  it('asks for costs on the campaign whose product has none, instead of guessing', async () => {
+    const fill = decisionFor(await active(scenario), 'ads_fill_costs_to_unlock', 'Demo · Catalog · Costs missing');
+    expect(fill?.decision?.action).toBe('FILL_COSTS');
+    expect(fill?.decision?.moneyAtStake?.state).toBe('UNKNOWN');
+  });
+
+  it('fixes the landing page of the campaign that buys nothing instead of cutting an ad that is fine (AHM-260)', async () => {
+    const findings = await active(scenario);
+    const fix = decisionFor(findings, 'funnel_first_broken_stage', 'Demo · Prospecting · No purchases');
+    expect(fix?.decision?.action).toBe('FIX_LANDING');
+    expect(fix?.decision?.target?.type).toBe('CAMPAIGN');
+    expect(fix?.decision?.because.map((b) => b.domain)).toEqual(['FUNNEL', 'ADS']);
+    expect(fix?.why).toContain('Cutting the budget would not fix it.');
+    // The cut stays on record as considered, but the campaign has one decision and it is not the cut. It is also not called below break-even.
+    expect(fix?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('ads_spend_without_purchases');
+    const spend = findings.find((f) => f.ruleId === 'ads_spend_without_purchases' && f.subject.name === 'Demo · Prospecting · No purchases');
+    expect(spend?.decision ?? null).toBeNull();
+    expect(findings.filter((f) => f.ruleId === 'ads_below_break_even' && f.decision?.target?.name === 'Demo · Prospecting · No purchases')).toEqual([]);
+  });
+
+  it('judges no other demo campaign broken, because their funnels look alike (AHM-260)', async () => {
+    const funnel = (await active(scenario)).filter((f) => f.ruleId.startsWith('funnel_'));
+    expect(funnel.map((f) => f.subject.name)).toEqual(['Demo · Prospecting · No purchases']);
+  });
+
+  it('reads the chain from ad to purchase for every campaign with enough visits, naming the landing page as the first break (AHM-260)', async () => {
+    const read = await inDemo(scenario, () => storefrontService.campaignChains(storeId));
+    expect(read.state).toBe('READY');
+    expect(read.linkedShare).toBeGreaterThan(0.9);
+    const none = read.chains.find((c) => c.name === 'Demo · Prospecting · No purchases')!;
+    expect(none.firstBroken).toBe('LANDING');
+    expect(none.adHealthy).toBe(true);
+    expect(none.steps.map((s) => s.stage)).toEqual(['AD', 'LANDING', 'CART', 'CHECKOUT', 'PURCHASE']);
+    expect(read.chains.filter((c) => c.firstBroken === 'LANDING' || c.firstBroken === 'CART' || c.firstBroken === 'CHECKOUT' || c.firstBroken === 'PURCHASE').map((c) => c.name)).toEqual(['Demo · Prospecting · No purchases']);
+  });
+
+  it('does not scale or cut the campaign that sits between break-even and headroom', async () => {
+    const lowStock = (await active(scenario)).filter((f) => f.ruleId.startsWith('ads_') && f.decision?.target?.name === 'Demo · Catalog · Low stock');
+    expect(lowStock).toEqual([]);
+  });
+
+  it('shows low stock under a running ad as a restock decision', async () => {
+    const restock = (await active(scenario)).find((f) => f.decision?.action === 'RESTOCK' && f.decision.target.name === 'Product 3');
+    expect(restock?.ruleId).toBe('inventory_stockout_before_restock');
+  });
+});
+
+describe('the demo store serves the top recommendations over HTTP', () => {
+  async function appFor(role: 'OWNER' | 'VIEWER') {
+    vi.spyOn(demoService, 'acquireDemoDataset').mockImplementation(async (_storeId, scenario = 'no-courier') => ({ client: datasets[scenario].client, release() {} }));
+    const token = await issueAccessToken(demoId(`user:${role}`), [{ storeId, role }]);
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.context = {};
+      next();
+    });
+    app.use(rejectDemoMutations);
+    app.use('/v1/stores/:storeId/findings', advisorFeedRouter);
+    app.use(errorHandler);
+    return { app, token };
+  }
+  const get = async (role: 'OWNER' | 'VIEWER', path: string, scenario?: string) => {
+    const { app, token } = await appFor(role);
+    const call = request(app).get(`/v1/stores/${storeId}/findings${path}`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo');
+    return scenario ? call.set('X-Metrico-Demo-Scenario', scenario) : call;
+  };
+
+  it('returns at most five, each with a decision, labelled as demo, with no request for another run', async () => {
+    const response = await get('OWNER', '/top');
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.dataMode).toMatchObject({ mode: 'DEMO', simulated: true, readOnly: true });
+    const items = response.body.items as Array<{ rank: number; finding: { ruleId: string; decision: { action: string } | null; outcome: unknown } }>;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.length).toBeLessThanOrEqual(5);
+    expect(items.every((item) => item.finding.decision !== null)).toBe(true);
+    expect(items.every((item) => 'outcome' in item.finding)).toBe(true);
+    expect(response.body.generation.lastSucceededAt).not.toBeNull();
+    const actions = items.map((item) => item.finding.decision!.action);
+    expect(actions).toContain('CUT');
+  });
+
+  it('serves the whole feed and one finding in demo mode', async () => {
+    const feed = await get('OWNER', '/');
+    expect(feed.status, JSON.stringify(feed.body)).toBe(200);
+    const first = (feed.body.items as Array<{ id: string }>)[0]!;
+    const detail = await get('OWNER', `/${first.id}`);
+    expect(detail.status, JSON.stringify(detail.body)).toBe(200);
+  });
+
+  it('shows a viewer none of the ad or money decisions', async () => {
+    const response = await get('VIEWER', '/top');
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const rules = (response.body.items as Array<{ finding: { ruleId: string } }>).map((item) => item.finding.ruleId);
+    expect(rules.filter((rule) => rule.startsWith('ads_') || rule.startsWith('stock_ads_') || rule.startsWith('creative_') || rule.startsWith('money_') || rule.startsWith('margin_'))).toEqual([]);
+  });
+
+  it('keeps the demo read-only', async () => {
+    const { app, token } = await appFor('OWNER');
+    const response = await request(app).post(`/v1/stores/${storeId}/findings/anything/status`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').send({ status: 'DONE' });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('DEMO_READ_ONLY');
+  });
+
+  it.each(SCENARIOS)('labels the %s scenario it served and reads that scenario\'s own data', async (scenario) => {
+    const response = await get('OWNER', '/top', scenario);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.dataMode.scenario).toBe(scenario);
+    expect(response.body.items.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a scenario it does not know', async () => {
+    const response = await get('OWNER', '/top', 'warehouse');
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_DEMO_SCENARIO');
+  });
+});
+
+describe('the courier demo store has real-like parcels, and the money numbers read them', () => {
+  const db = datasets as Record<DemoScenario, { client: Awaited<ReturnType<typeof demoService.createDemoDataset>>['client'] }>;
+  const statement = () => inDemo('courier', () => moneyService.read(storeId, moneyQuerySchema.parse({ days: 30, groupBy: 'month', compare: 'false' })));
+
+  it('connects a courier only in the courier scenario', async () => {
+    expect(await db['courier'].client.courierConnection.count({ where: { status: 'ACTIVE' } })).toBe(1);
+    expect(await db['no-courier'].client.courierConnection.count()).toBe(0);
+    expect(await db['no-courier'].client.courierShipment.count()).toBe(0);
+  });
+
+  it('gives every order a linked shipment with a fee and a believable mix of outcomes', async () => {
+    const client = db['courier'].client;
+    const orders = await client.order.count();
+    const forward = await client.courierShipment.findMany({ where: { kind: 'FORWARD' }, select: { status: true, linkedOrderId: true, shippingFeeAmount: true, codAmount: true } });
+    expect(forward.length).toBe(orders);
+    expect(forward.every((shipment) => shipment.linkedOrderId !== null && shipment.shippingFeeAmount !== null)).toBe(true);
+    const share = (status: string) => forward.filter((shipment) => shipment.status === status).length / orders;
+    expect(share('DELIVERED')).toBeGreaterThan(0.7);
+    expect(share('DELIVERY_FAILED')).toBeGreaterThan(0.05);
+    expect(share('DELIVERY_FAILED')).toBeLessThan(0.25);
+    expect(forward.filter((shipment) => ['CREATED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(shipment.status)).length).toBeGreaterThan(0);
+    const cod = forward.filter((shipment) => shipment.codAmount !== null).length / orders;
+    expect(cod).toBeGreaterThan(0.55);
+    expect(cod).toBeLessThan(0.85);
+    // Every refused parcel has its way back. One refused in the last ten days may still be on its way, so only older ones are compared.
+    const settled = { linkedOrder: { processedAt: { lt: new Date(Date.now() - 10 * 24 * 3600 * 1000) } } };
+    expect(await client.courierShipment.count({ where: { kind: 'RETURN_TO_SENDER', status: 'RETURNED', ...settled } })).toBe(await client.courierShipment.count({ where: { kind: 'FORWARD', status: 'DELIVERY_FAILED', ...settled } }));
+  });
+
+  it('refuses the second product far more often than the others', async () => {
+    const client = db['courier'].client;
+    const rows = await client.courierShipment.findMany({ where: { kind: 'FORWARD' }, select: { status: true, linkedOrder: { select: { lineItems: { select: { title: true } } } } } });
+    const rate = (title: string) => {
+      const mine = rows.filter((row) => row.linkedOrder?.lineItems[0]?.title === title);
+      return mine.filter((row) => row.status === 'DELIVERY_FAILED').length / mine.length;
+    };
+    expect(rate('Product 2')).toBeGreaterThan(2 * rate('Product 1'));
+  });
+
+  it('works shipping cost from the courier fees, with nothing left Unknown', async () => {
+    const { total } = (await statement()) as { total: { costs: { shippingCost: { state: string; amount: number | null } } } };
+    expect(total.costs.shippingCost.state).toBe('KNOWN');
+    expect(total.costs.shippingCost.amount).toBeGreaterThan(0);
+  });
+
+  it('turns the courier fee on every returned parcel into a return-shipping cost, once', async () => {
+    const client = db['courier'].client;
+    const legs = await client.courierShipment.count({ where: { kind: { in: ['RETURN_TO_SENDER', 'CUSTOMER_RETURN'] }, status: 'RETURNED', shippingFeeAmount: { gt: 0 } } });
+    expect(legs).toBeGreaterThan(20);
+    const costs = await client.returnLossCost.findMany({ select: { component: true, source: true, attachedTo: true, eventId: true } });
+    expect(costs).toHaveLength(legs);
+    expect(costs.every((cost) => cost.component === 'RETURN_SHIPPING' && cost.source === 'BOSTA_CHARGE')).toBe(true);
+    expect(new Set(costs.map((cost) => cost.eventId)).size).toBe(legs);
+    // The Money statement reads them: return loss is no longer a Known zero.
+    const { total } = (await statement()) as { total: { costs: { returnLoss: { state: string; knownAmount: number } } } };
+    expect(total.costs.returnLoss.knownAmount).toBeGreaterThan(0);
+  });
+
+  it('gives the product that is refused often a lower margin than the one that is not, and the campaigns use it', async () => {
+    const margins = await inDemo('courier', () => breakEvenService.productContributions(storeId));
+    const one = margins.get(demoId('decision-product:0'))!;
+    const two = margins.get(demoId('decision-product:1'))!;
+    expect(two.returnLossRatio).toBeGreaterThan(one.returnLossRatio);
+    expect(two.contributionRatio!).toBeLessThan(one.contributionRatio!);
+    // The no-courier store records no return loss, so the margins are not shifted there.
+    const plain = await inDemo('no-courier', () => breakEvenService.productContributions(storeId));
+    expect(plain.get(demoId('decision-product:1'))!.returnLossRatio).toBe(0);
+  });
+
+  it('names the refused product in a finding of its own, and only in the courier store', async () => {
+    const found = (await active('courier')).find((f) => f.ruleId === 'delivery_product_refusal_loss');
+    expect(found?.title).toMatch(/^Product 2 is refused \d+% of the time$/);
+    expect(found?.area).toBe('DELIVERY');
+    expect((await active('no-courier')).some((f) => f.ruleId === 'delivery_product_refusal_loss')).toBe(false);
+  });
+
+  it('counts only the orders that were not brought back in what a campaign is credited with', async () => {
+    const credited = await inDemo('courier', async () => {
+      const { breakEvenRepository } = await import('../../../src/modules/ads/break-even.repository.js');
+      return breakEvenRepository.attributedResults(storeId, new Date(now.getTime() - 60 * 86_400_000), now, 'USD');
+    });
+    const returned = credited.reduce((sum, row) => sum + row.returnedOrders, 0);
+    const all = credited.reduce((sum, row) => sum + row.creditedOrders, 0);
+    expect(returned).toBeGreaterThan(0);
+    expect(returned).toBeLessThan(all * 0.5);
+    expect(credited.reduce((sum, row) => sum + row.orders, 0)).toBe(all - returned);
+  });
+});

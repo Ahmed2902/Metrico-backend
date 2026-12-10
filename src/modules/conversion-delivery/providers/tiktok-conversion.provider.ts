@@ -1,8 +1,8 @@
-import { retryAfterMs } from '../delivery-policy.js';
-import { tiktokProperties } from '../conversion-content.js';
+import { retryAfterMs } from '../routing/delivery-policy.js';
+import { tiktokProperties } from '../delivery/conversion-content.js';
 import { assertCanonicalPurchase } from './conversion-event.validation.js';
-import { tiktokUserData, sha256 } from '../matching.js';
-import { decryptSecret } from '../../integrations/integration.utils.js';
+import { tiktokUserData, sha256 } from '../signals/matching.js';
+import { decryptSecret } from '../../integrations/index.js';
 import type {
   BeforeConversionSend,
   ConversionDestinationConfig,
@@ -12,10 +12,10 @@ import type {
 import { ConversionProviderError } from './conversion-provider.error.js';
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
-import { TikTokRepository } from '../../tiktok/tiktok.repository.js';
-import { TikTokAuthService } from '../../tiktok/shared/tiktok-auth.service.js';
-import { TikTokApiService } from '../../tiktok/shared/tiktok-api.service.js';
-import { listTikTokPixels } from '../tiktok-pixels.js';
+import { TikTokRepository } from '../../tiktok/index.js';
+import { TikTokAuthService } from '../../tiktok/index.js';
+import { TikTokApiService } from '../../tiktok/index.js';
+import { listTikTokPixels } from '../setup/tiktok-pixels.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const TIKTOK_EVENTS_ENDPOINT = 'https://business-api.tiktok.com/open_api/v1.3/event/track/';

@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
 import type { ShopifyRepository } from '../../../src/modules/shopify/shopify.repository.js';
+const budget = vi.hoisted(() => ({
+  assertAdmitted: vi.fn().mockResolvedValue(undefined),
+  record: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../../src/modules/usage-budget/usage-budget.service.js', () => ({
+  usageBudgetService: budget,
+}));
+
 import { ShopifyApiService } from '../../../src/modules/shopify/shared/shopify-api.service.js';
 
 function service() {
@@ -13,9 +21,45 @@ function service() {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  budget.assertAdmitted.mockClear();
+  budget.record.mockClear();
 });
 
 describe('ShopifyApiService GraphQL transport', () => {
+  it('admits and meters Admin API reads against the store budget', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ data: { ok: true } }), { status: 200 })),
+    );
+    await service().requestAdminGraphql({
+      shop: 'a.myshopify.com',
+      accessToken: 't',
+      apiVersion: '2026-01',
+      query: '{ shop { id } }',
+      storeId: 'store-1',
+    });
+    expect(budget.assertAdmitted).toHaveBeenCalledWith('store-1', 'SHOPIFY');
+    expect(budget.record).toHaveBeenCalledWith('store-1', 'SHOPIFY', expect.any(String));
+  });
+
+  it('does not call Shopify when the store budget is paused', async () => {
+    budget.assertAdmitted.mockRejectedValueOnce(new Error('paused'));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      service().requestAdminGraphql({
+        shop: 'a.myshopify.com',
+        accessToken: 't',
+        apiVersion: '2026-01',
+        query: '{ shop { id } }',
+        storeId: 'store-1',
+      }),
+    ).rejects.toThrow('paused');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('retries variant queries without unitCost when Shopify denies only product-cost access', async () => {
     const requests: string[] = [];
     const fetchMock = vi

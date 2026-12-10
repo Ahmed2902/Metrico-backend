@@ -17,3 +17,5 @@ deploy/backups/
 # Local Claude Code and Graphify output
 graphify-out/
 .claude/settings.local.json
+# Local release records
+.local-release/

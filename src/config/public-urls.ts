@@ -63,3 +63,13 @@ export function tiktokCallbackUrl(): string {
 export function tiktokWebhookUrl(): string {
   return backendCallback('/v1/integrations/tiktok/webhooks', env.TIKTOK_WEBHOOK_URL);
 }
+
+/** The per-connection URL the merchant pastes into the Bosta dashboard. The token is a random path segment. */
+export function bostaWebhookUrl(token: string): string {
+  return new URL(`/v1/integrations/bosta/webhooks/${encodeURIComponent(token)}`, `${backendOrigin()}/`).toString();
+}
+
+/** One-click unsubscribe for scheduled report emails (RFC 8058): the mail client POSTs to this address. */
+export function reportUnsubscribeApiUrl(token: string): string {
+  return new URL(`/v1/public/report-schedules/unsubscribe/${encodeURIComponent(token)}`, `${backendOrigin()}/`).toString();
+}

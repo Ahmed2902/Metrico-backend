@@ -21,7 +21,7 @@ it.each(['meta', 'tiktok'] as const)(
   'mounts %s status without paid access but requires membership in that exact store',
   async (provider) => {
     const storeId = randomUUID();
-    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'MEMBER' }]);
+    const token = await issueAccessToken(randomUUID(), [{ storeId, role: 'ANALYST' }]);
     const url = `/v1/stores/${storeId}/integrations/${provider}/status`;
     expect((await request(app).get(url)).status).toBe(401);
     expect((await request(app).get(url).set('Authorization', `Bearer ${token}`)).status).toBe(200);

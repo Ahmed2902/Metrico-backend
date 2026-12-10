@@ -1,10 +1,10 @@
-import { demoDataMiddleware } from '../demo/demo.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
-import { requireActiveSubscription } from '../billing/billing.middleware.js';
-import { analyticsRangeQuerySchema } from '../analytics/analytics.schema.js';
+import { requireActiveSubscription } from '../billing/index.js';
+import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { commerceService } from './commerce.service.js';
 
 export const commerceRouter = Router({ mergeParams: true });

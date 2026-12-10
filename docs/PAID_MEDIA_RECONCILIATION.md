@@ -71,7 +71,7 @@ Before any provider API call, background reconciliation requires:
 - an active Metrico subscription/trial;
 - provider entitlement under the Store's Essentials/Pro plan.
 
-An Essentials Store does not spend API/DB resources refreshing a second provider that is outside its selected channel. Inactive providers make no external calls.
+A store on a plan with a channel limit (none today) does not spend API/DB resources refreshing a second provider that is outside its selected channel. Inactive providers make no external calls.
 
 `REAUTH_REQUIRED` or equivalent OAuth/token failures suspend that provider's schedule. Schedule discovery does not reactivate a suspended row merely because the connection still reads ACTIVE; it requires the provider connection to have been updated after suspension, which is the reconnect/reconfiguration signal.
 

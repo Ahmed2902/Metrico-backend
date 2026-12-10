@@ -1,0 +1,48 @@
+import { Router } from 'express';
+import { z } from 'zod';
+
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { rateLimit } from '../../middleware/rate-limit.middleware.js';
+import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { courierHealthService } from './courier-health.service.js';
+import { shipmentDetailService } from './shipment-detail.service.js';
+import { shipmentLinkService } from './shipment-link.service.js';
+
+const allowed = requireCapability('manageConnections');
+const writeLimit = rateLimit({ name: 'shipment-link', max: 120, windowMs: 60 * 60_000, key: (req) => `${req.context.storeId}:${req.context.userId}` });
+const reason = z.string().trim().min(3, 'Say why, in a few words').max(500);
+const idParam = z.object({ shipmentId: z.string().uuid() });
+
+// Mounted under /v1/stores/:storeId/shipments.
+export const shipmentRouter = Router({ mergeParams: true });
+shipmentRouter.use(requireAuth, requireStoreMembership);
+
+shipmentRouter.get('/health', async (req, res) => {
+  res.json(await courierHealthService.read(req.context.storeId!));
+});
+shipmentRouter.get('/unmatched', async (req, res) => {
+  const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().uuid().optional() }).parse(req.query);
+  res.json(await shipmentLinkService.unmatched(req.context.storeId!, query.limit, query.cursor));
+});
+shipmentRouter.get('/orders/:orderId', async (req, res) => {
+  const { orderId } = z.object({ orderId: z.string().uuid() }).parse(req.params);
+  res.json(await shipmentLinkService.orderShipments(req.context.storeId!, orderId));
+});
+shipmentRouter.get('/:shipmentId', async (req, res) => {
+  const { shipmentId } = idParam.parse(req.params);
+  res.json(await shipmentDetailService.read(req.context.storeId!, shipmentId));
+});
+shipmentRouter.get('/:shipmentId/links', async (req, res) => {
+  const { shipmentId } = idParam.parse(req.params);
+  res.json({ items: await shipmentLinkService.history(req.context.storeId!, shipmentId) });
+});
+shipmentRouter.post('/:shipmentId/link', allowed, writeLimit, async (req, res) => {
+  const { shipmentId } = idParam.parse(req.params);
+  const body = z.object({ orderId: z.string().uuid(), reason }).strict().parse(req.body);
+  res.json(await shipmentLinkService.link(req.context.storeId!, shipmentId, body.orderId, req.context.userId!, body.reason));
+});
+shipmentRouter.post('/:shipmentId/unlink', allowed, writeLimit, async (req, res) => {
+  const { shipmentId } = idParam.parse(req.params);
+  const body = z.object({ reason }).strict().parse(req.body);
+  res.json(await shipmentLinkService.unlink(req.context.storeId!, shipmentId, req.context.userId!, body.reason));
+});

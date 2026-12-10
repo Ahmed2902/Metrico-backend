@@ -75,8 +75,32 @@ export const shopifyRefundLineItemConnectionSchema = z.object({
   pageInfo: pageInfoSchema,
 });
 
+export const shopifyRefundTransactionSchema = z.object({
+  id: z.string().min(1),
+  kind: z.string().min(1),
+  status: z.string().min(1),
+  gateway: z.string().nullable().optional(),
+  amountSet: shopifyMoneyBagSchema,
+  parentTransaction: z.object({ id: z.string().min(1) }).nullable().optional(),
+  createdAt: z.string().datetime().nullable().optional(),
+  processedAt: z.string().datetime().nullable().optional(),
+});
+
+export const shopifyRefundTransactionConnectionSchema = z.object({
+  nodes: z.array(shopifyRefundTransactionSchema),
+  pageInfo: pageInfoSchema,
+});
+
+export const shopifyRefundTransactionsQuerySchema = z.object({
+  refund: z
+    .object({ id: z.string().min(1), transactions: shopifyRefundTransactionConnectionSchema })
+    .nullable(),
+});
+
 export const shopifyRefundSchema = shopifyRefundHeaderSchema.extend({
   refundLineItems: shopifyRefundLineItemConnectionSchema,
+  /** Loaded by a separate paginated query; absent on records stored before transactions existed. */
+  transactions: z.array(shopifyRefundTransactionSchema).optional(),
 });
 
 export const shopifyRefundQuerySchema = z.object({
@@ -109,6 +133,18 @@ export const shopifyOrderHeaderSchema = z.object({
   cancelledAt: z.string().datetime().nullable().optional(),
   cancelReason: z.string().nullable().optional(),
   sourceName: z.string().nullable().optional(),
+  /** Region only. z.object drops any other key, so a street address could not get through even if Shopify sent one. */
+  shippingAddress: z
+    .object({
+      countryCode: z.string().max(8).nullable().optional(),
+      province: z.string().max(120).nullable().optional(),
+      provinceCode: z.string().max(16).nullable().optional(),
+      city: z.string().max(120).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  /** Id only. z.object drops any other key, so a name, email or phone could not get through even if Shopify sent one. */
+  customer: z.object({ id: z.string().min(1).max(128) }).nullable().optional(),
   test: z.boolean(),
   currencyCode: z.string().min(1),
   presentmentCurrencyCode: z.string().min(1).nullable().optional(),
@@ -151,4 +187,5 @@ export type ShopifyOrderLineItem = z.infer<typeof shopifyOrderLineItemSchema>;
 export type ShopifyBulkOrderLineItem = z.infer<typeof shopifyBulkOrderLineItemSchema>;
 export type ShopifyRefundHeader = z.infer<typeof shopifyRefundHeaderSchema>;
 export type ShopifyRefund = z.infer<typeof shopifyRefundSchema>;
+export type ShopifyRefundTransaction = z.infer<typeof shopifyRefundTransactionSchema>;
 export type ShopifyRefundLineItem = z.infer<typeof shopifyRefundLineItemSchema>;

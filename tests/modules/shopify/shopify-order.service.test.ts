@@ -108,10 +108,40 @@ function refundResponse(options?: { hasNextPage?: boolean; id?: string }) {
   };
 }
 
+function transactionsResponse(options?: {
+  hasNextPage?: boolean;
+  nodes?: Array<{ id: string; status: string; kind?: string }>;
+}) {
+  return {
+    refund: {
+      id: 'gid://shopify/Refund/1',
+      transactions: {
+        nodes: (
+          options?.nodes ?? [{ id: 'gid://shopify/OrderTransaction/1', status: 'SUCCESS' }]
+        ).map((node) => ({
+          id: node.id,
+          kind: node.kind ?? 'REFUND',
+          status: node.status,
+          gateway: 'cash_on_delivery',
+          createdAt: '2026-08-02T10:00:00.000Z',
+          processedAt: null,
+          parentTransaction: null,
+          amountSet: money('49.50'),
+        })),
+        pageInfo: {
+          hasNextPage: options?.hasNextPage ?? false,
+          endCursor: options?.hasNextPage ? 'tx-cursor-1' : null,
+        },
+      },
+    },
+  };
+}
+
 function buildService(options?: {
   status?: Record<string, unknown>;
   lines?: unknown[];
   refundResponses?: unknown[];
+  transactionResponses?: unknown[];
 }) {
   const persistedOrder = {
     id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
@@ -128,7 +158,11 @@ function buildService(options?: {
   } as unknown as ShopifyOrderRepository;
 
   const requestAdminGraphql = vi.fn();
-  for (const response of options?.refundResponses ?? [refundResponse()]) {
+  const refundResponses = options?.refundResponses ?? [refundResponse()];
+  for (const response of [
+    ...refundResponses,
+    ...(options?.transactionResponses ?? [transactionsResponse()]),
+  ]) {
     requestAdminGraphql.mockResolvedValueOnce(response);
   }
   const apiService = { requestAdminGraphql } as unknown as ShopifyApiService;
@@ -182,10 +216,7 @@ describe('ShopifyOrderService bulk history', () => {
       },
     });
 
-    const result = await service.inspectBulkBackfill(
-      syncContext,
-      'gid://shopify/BulkOperation/1',
-    );
+    const result = await service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1');
 
     expect(result).toEqual({ state: 'RUNNING', providerStatus: 'RUNNING', objectCount: '120' });
     expect(repository.upsertOrderWithLineItems).not.toHaveBeenCalled();
@@ -194,10 +225,7 @@ describe('ShopifyOrderService bulk history', () => {
   it('streams order history, reconstructs line items, and hydrates refunds only where Shopify bulk cannot', async () => {
     const { repository, apiService, service } = buildService();
 
-    const result = await service.inspectBulkBackfill(
-      syncContext,
-      'gid://shopify/BulkOperation/1',
-    );
+    const result = await service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1');
 
     expect(result).toEqual({
       state: 'COMPLETED',
@@ -216,7 +244,7 @@ describe('ShopifyOrderService bulk history', () => {
       }),
     );
     expect(repository.upsertRefundWithLineItems).toHaveBeenCalledTimes(1);
-    expect(apiService.requestAdminGraphql).toHaveBeenCalledTimes(1);
+    expect(apiService.requestAdminGraphql).toHaveBeenCalledTimes(2);
   });
 
   it('paginates only the rare refund-line overflow that Shopify bulk cannot represent', async () => {
@@ -225,15 +253,52 @@ describe('ShopifyOrderService bulk history', () => {
       refundResponses: [refundResponse({ hasNextPage: true }), secondRefundPage],
     });
 
-    const result = await service.inspectBulkBackfill(
-      syncContext,
-      'gid://shopify/BulkOperation/1',
-    );
+    const result = await service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1');
 
     expect(result.state).toBe('COMPLETED');
-    expect(apiService.requestAdminGraphql).toHaveBeenCalledTimes(2);
+    expect(apiService.requestAdminGraphql).toHaveBeenCalledTimes(3);
     const refund = vi.mocked(repository.upsertRefundWithLineItems).mock.calls[0]?.[2];
     expect(refund?.refundLineItems.nodes).toHaveLength(2);
+  });
+
+  it('loads every refund transaction page and keeps each status as Shopify reports it', async () => {
+    const { repository, apiService, service } = buildService({
+      transactionResponses: [
+        transactionsResponse({
+          hasNextPage: true,
+          nodes: [{ id: 'gid://shopify/OrderTransaction/1', status: 'PENDING' }],
+        }),
+        transactionsResponse({
+          nodes: [
+            { id: 'gid://shopify/OrderTransaction/2', status: 'FAILURE' },
+            { id: 'gid://shopify/OrderTransaction/3', status: 'AWAITING_RESPONSE' },
+          ],
+        }),
+      ],
+    });
+
+    const result = await service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1');
+
+    expect(result.state).toBe('COMPLETED');
+    expect(apiService.requestAdminGraphql).toHaveBeenCalledTimes(3);
+    const refund = vi.mocked(repository.upsertRefundWithLineItems).mock.calls[0]?.[2];
+    expect(refund?.transactions?.map((t) => t.status)).toEqual([
+      'PENDING',
+      'FAILURE',
+      'AWAITING_RESPONSE',
+    ]);
+  });
+
+  it('fails instead of reporting a partial refund history when transaction paging breaks', async () => {
+    const { service } = buildService({
+      transactionResponses: [
+        { ...transactionsResponse({ hasNextPage: true }) },
+        transactionsResponse({ hasNextPage: true }),
+      ],
+    });
+    await expect(
+      service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1'),
+    ).rejects.toMatchObject({ code: 'SHOPIFY_BAD_RESPONSE' });
   });
 
   it('rejects a malformed JSONL parent relationship', async () => {
@@ -255,10 +320,7 @@ describe('ShopifyOrderService bulk history', () => {
       },
     });
 
-    const result = await service.inspectBulkBackfill(
-      syncContext,
-      'gid://shopify/BulkOperation/1',
-    );
+    const result = await service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1');
 
     expect(result).toEqual({ state: 'FAILED', providerStatus: 'FAILED', errorCode: 'TIMEOUT' });
     expect(repository.upsertOrderWithLineItems).not.toHaveBeenCalled();
@@ -276,10 +338,7 @@ describe('ShopifyOrderService bulk history', () => {
       },
     });
 
-    const result = await service.inspectBulkBackfill(
-      syncContext,
-      'gid://shopify/BulkOperation/1',
-    );
+    const result = await service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1');
 
     expect(result).toEqual({
       state: 'COMPLETED',

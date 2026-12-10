@@ -31,7 +31,7 @@ async function cleanupStore(storeId: string) {
   await prisma.metaCampaign.deleteMany({ where: { adAccount: { storeId } } });
   await prisma.metaCreative.deleteMany({ where: { adAccount: { storeId } } });
   await prisma.metaAdAccount.deleteMany({ where: { storeId } });
-  await prisma.metaConnection.deleteMany({ where: { storeId } });
+  await prisma.adConnection.deleteMany({ where: { storeId } });
   await prisma.store.delete({ where: { id: storeId } });
 }
 
@@ -44,19 +44,18 @@ afterEach(async () => {
 describeDatabase('Pixel selected Meta account scope', () => {
   it('resolves only selected accounts and repairs retained touches when selection changes', async () => {
     const store = await createStore();
-    const connection = await prisma.metaConnection.create({
-      data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
         storeId: store.id,
         accessTokenCiphertext: 'test',
         apiVersion: 'v26.0',
-        selectedAdAccountIds: ['act_selected'],
       },
     });
     const selectedAccount = await prisma.metaAdAccount.create({
       data: {
         storeId: store.id,
-        metaConnectionId: connection.id,
+        adConnectionId: connection.id,
         metaAccountId: 'act_selected',
+      selected: true,
         name: 'Selected',
         currency: 'USD',
       },
@@ -64,7 +63,7 @@ describeDatabase('Pixel selected Meta account scope', () => {
     const otherAccount = await prisma.metaAdAccount.create({
       data: {
         storeId: store.id,
-        metaConnectionId: connection.id,
+        adConnectionId: connection.id,
         metaAccountId: 'act_other',
         name: 'Other',
         currency: 'USD',
@@ -120,7 +119,7 @@ describeDatabase('Pixel selected Meta account scope', () => {
     await new MetaRepository().configureAssets({
       connectionId: connection.id,
       storeId: store.id,
-      metaBusinessId: null,
+      externalBusinessId: null,
       adAccounts: [
         {
           id: 'act_other',

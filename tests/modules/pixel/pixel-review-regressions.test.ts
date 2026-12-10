@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { MetaAdsRepository } from '../../../src/modules/meta/ads/meta-ads.repository.js';
 import { PixelJourneyRepository } from '../../../src/modules/pixel/journey/pixel-journey.repository.js';
-import * as invalidation from '../../../src/modules/pixel/pixel-source-invalidation.js';
+import * as invalidation from '../../../src/modules/tracking-core/invalidation/pixel-source-invalidation.js';
 import { PixelRollupStateRepair } from '../../../src/modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { ShopifyCatalogRepository } from '../../../src/modules/shopify/catalog/shopify-catalog.repository.js';
 import { ShopifyWebhookRepository } from '../../../src/modules/shopify/webhook/shopify-webhook.repository.js';
@@ -66,7 +66,7 @@ afterEach(async () => {
     await prisma.metaCreative.deleteMany({ where: { adAccount: { storeId } } });
     await prisma.metaCampaign.deleteMany({ where: { adAccount: { storeId } } });
     await prisma.metaAdAccount.deleteMany({ where: { storeId } });
-    await prisma.metaConnection.deleteMany({ where: { storeId } });
+    await prisma.adConnection.deleteMany({ where: { storeId } });
     await prisma.product.deleteMany({ where: { storeId } });
     await prisma.order.deleteMany({ where: { storeId } });
     await prisma.store.delete({ where: { id: storeId } });
@@ -76,11 +76,11 @@ afterEach(async () => {
 describeDatabase('Pixel review regression cases', () => {
   it('keeps earlier Meta writes repairable after a later write fails, and rolls back resolver changes on enqueue failure', async () => {
     const store = await createStore();
-    const connection = await prisma.metaConnection.create({ data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
       storeId: store.id, accessTokenCiphertext: 'test', apiVersion: 'v26.0',
     } });
     const account = await prisma.metaAdAccount.create({ data: {
-      storeId: store.id, metaConnectionId: connection.id, metaAccountId: 'act_100',
+      storeId: store.id, adConnectionId: connection.id, metaAccountId: 'act_100',
       name: 'Account', currency: 'USD',
     } });
     const sessionId = randomUUID();
@@ -117,11 +117,11 @@ describeDatabase('Pixel review regression cases', () => {
 
   it('does not rotate Pixel repair generations for metadata-only Meta hierarchy refreshes', async () => {
     const store = await createStore();
-    const connection = await prisma.metaConnection.create({ data: {
+    const connection = await prisma.adConnection.create({ data: { provider: 'META',
       storeId: store.id, accessTokenCiphertext: 'test', apiVersion: 'v26.0',
     } });
     const account = await prisma.metaAdAccount.create({ data: {
-      storeId: store.id, metaConnectionId: connection.id, metaAccountId: 'act_200',
+      storeId: store.id, adConnectionId: connection.id, metaAccountId: 'act_200',
       name: 'Account', currency: 'USD',
     } });
     const browserSessionId = randomUUID();

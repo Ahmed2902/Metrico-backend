@@ -1,4 +1,5 @@
 import { env } from '../../../config/env.js';
+import { usageBudgetService } from '../../usage-budget/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { measureRequestPerformanceSpan } from '../../../observability/request-performance.js';
 import type {
@@ -19,6 +20,8 @@ interface RequestOptions {
   query?: Record<string, unknown>;
   body?: Record<string, unknown>;
   accessToken?: string;
+  /** Store charged for this read; absent for OAuth calls made before a store exists. */
+  storeId?: string;
   retry?: boolean;
 }
 
@@ -62,7 +65,11 @@ function normalizeSmartPlusRecord(input: TikTokObject): TikTokObject {
   }
 
   const dimensions = asRecord(record.dimensions);
-  if (Object.keys(dimensions).length > 0 && dimensions.ad_id == null && dimensions.ad_id_v2 != null) {
+  if (
+    Object.keys(dimensions).length > 0 &&
+    dimensions.ad_id == null &&
+    dimensions.ad_id_v2 != null
+  ) {
     record.dimensions = { ...dimensions, ad_id: dimensions.ad_id_v2 };
   }
 
@@ -138,6 +145,7 @@ export class TikTokApiService {
     const retry = options.retry ?? true;
     let lastError: unknown;
     for (let attempt = 0; attempt < (retry ? MAX_RETRIES : 1); attempt += 1) {
+      if (options.storeId) await usageBudgetService.assertAdmitted(options.storeId, 'TIKTOK');
       try {
         const response = await measureRequestPerformanceSpan('tiktok.business_api.http', () =>
           fetch(url, {
@@ -148,7 +156,15 @@ export class TikTokApiService {
           }),
         );
 
-        const payload = (await response.json().catch(() => null)) as TikTokApiEnvelope<T> | null;
+        const text = await response.text().catch(() => '');
+        if (options.storeId) await usageBudgetService.record(options.storeId, 'TIKTOK', text);
+        const payload = (() => {
+          try {
+            return JSON.parse(text) as TikTokApiEnvelope<T> | null;
+          } catch {
+            return null;
+          }
+        })();
         if (!payload || typeof payload.code !== 'number') {
           if (response.status === 429 || response.status >= 500) {
             throw new AppError(
@@ -202,7 +218,11 @@ export class TikTokApiService {
     endpoint: string,
     options: Omit<RequestOptions, 'accessToken'> = {},
   ) {
-    return this.execute<T>(endpoint, { ...options, accessToken: context.accessToken });
+    return this.execute<T>(endpoint, {
+      ...options,
+      accessToken: context.accessToken,
+      storeId: context.storeId,
+    });
   }
 
   async exchangeAuthorizationCode(authCode: string) {
@@ -217,11 +237,7 @@ export class TikTokApiService {
     });
     const accessToken = asString(data.access_token);
     if (!accessToken) {
-      throw new AppError(
-        'TikTok did not return an access token',
-        502,
-        'TIKTOK_BAD_TOKEN_RESPONSE',
-      );
+      throw new AppError('TikTok did not return an access token', 502, 'TIKTOK_BAD_TOKEN_RESPONSE');
     }
     return {
       accessToken,
@@ -324,10 +340,7 @@ export class TikTokApiService {
     });
   }
 
-  async ensureReportDataChangeSubscription(
-    context: TikTokApiContext,
-    advertiserIds: string[],
-  ) {
+  async ensureReportDataChangeSubscription(context: TikTokApiContext, advertiserIds: string[]) {
     const wanted = [...new Set(advertiserIds)].sort();
     if (wanted.length === 0) return { created: false, subscription: null };
 

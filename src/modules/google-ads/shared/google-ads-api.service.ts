@@ -1,7 +1,8 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
+import { usageBudgetService } from '../../usage-budget/index.js';
 import type { GoogleAdsObject } from '../google-ads.types.js';
-import { normalizeCustomerId } from '../google-ads.utils.js';
+import { normalizeCustomerId } from './google-ads.utils.js';
 
 const MAX_SEARCH_PAGES = 100;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -76,9 +77,11 @@ export class GoogleAdsApiService {
     method?: 'GET' | 'POST';
     loginCustomerId?: string | null;
     body?: unknown;
+    storeId?: string;
   }): Promise<T> {
     let lastStatus = 502;
     for (let attempt = 0; attempt < 5; attempt += 1) {
+      if (input.storeId) await usageBudgetService.assertAdmitted(input.storeId, 'GOOGLE_ADS');
       const response = await fetch(`${this.base(input.apiVersion)}${input.path}`, {
         method: input.method ?? 'GET',
         headers: {
@@ -91,7 +94,15 @@ export class GoogleAdsApiService {
         ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
         signal: AbortSignal.timeout(30_000),
       });
-      const body = (await response.json().catch(() => null)) as T | null;
+      const text = await response.text().catch(() => '');
+      if (input.storeId) await usageBudgetService.record(input.storeId, 'GOOGLE_ADS', text);
+      const body = (() => {
+        try {
+          return JSON.parse(text) as T | null;
+        } catch {
+          return null;
+        }
+      })();
       if (response.ok && body !== null) return body;
       lastStatus = response.status;
 
@@ -132,6 +143,8 @@ export class GoogleAdsApiService {
     customerId: string;
     loginCustomerId?: string | null;
     query: string;
+    /** Store whose daily provider-read budget is charged. */
+    storeId?: string;
   }): Promise<GoogleAdsObject[]> {
     const customerId = normalizeCustomerId(input.customerId);
     const rows: GoogleAdsObject[] = [];
@@ -144,6 +157,7 @@ export class GoogleAdsApiService {
         method: 'POST',
         loginCustomerId: input.loginCustomerId,
         body: { query: input.query, ...(pageToken ? { pageToken } : {}) },
+        storeId: input.storeId,
       });
       rows.push(...(result.results ?? []));
       pageToken = result.nextPageToken;

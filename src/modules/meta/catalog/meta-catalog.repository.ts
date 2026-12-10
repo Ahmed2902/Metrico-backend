@@ -1,4 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { setSelectedCatalogs } from '../../ad-connections/index.js';
 import { AppError } from '../../../errors/app-error.js';
 import { prisma } from '../../../lib/prisma.js';
 import type { MetaCatalogAsset } from '../meta.types.js';
@@ -46,7 +47,7 @@ export class MetaCatalogRepository {
     return prisma.$transaction(async (tx) => {
       for (const catalog of catalogs) {
         const data = {
-          metaConnectionId: connectionId,
+          adConnectionId: connectionId,
           name: catalog.name,
           businessId: catalog.businessId,
           ownerBusinessId: catalog.ownerBusinessId,
@@ -61,17 +62,15 @@ export class MetaCatalogRepository {
           update: data,
         });
       }
-      return tx.metaConnection.update({
-        where: { id: connectionId },
-        data: { selectedCatalogIds: catalogs.map((catalog) => catalog.id) },
-        select: { selectedCatalogIds: true },
-      });
+      const selectedCatalogIds = catalogs.map((catalog) => catalog.id);
+      await setSelectedCatalogs(tx, 'META', connectionId, selectedCatalogIds);
+      return { selectedCatalogIds };
     });
   }
 
   findCatalog(storeId: string, connectionId: string, metaCatalogId: string) {
     return prisma.metaProductCatalog.findFirst({
-      where: { storeId, metaConnectionId: connectionId, metaCatalogId },
+      where: { storeId, adConnectionId: connectionId, metaCatalogId },
       select: { id: true, metaCatalogId: true },
     });
   }
@@ -187,11 +186,11 @@ export class MetaCatalogRepository {
   }
 
   async requireSelectedCatalog(storeId: string, metaCatalogId: string) {
-    const connection = await prisma.metaConnection.findUnique({
-      where: { storeId },
-      select: { selectedCatalogIds: true },
+    const selected = await prisma.metaProductCatalog.findFirst({
+      where: { storeId, metaCatalogId, selected: true },
+      select: { id: true },
     });
-    if (!connection?.selectedCatalogIds.includes(metaCatalogId)) {
+    if (!selected) {
       throw new AppError('Meta catalog is not selected for this store', 404, 'META_CATALOG_NOT_FOUND');
     }
   }

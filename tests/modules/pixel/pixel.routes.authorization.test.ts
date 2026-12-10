@@ -15,6 +15,8 @@ vi.mock('../../../src/middleware/auth.middleware.js', () => ({
 
 vi.mock('../../../src/modules/billing/billing.middleware.js', () => ({
   requireActiveSubscription: (_req: Request, _res: Response, next: NextFunction) => next(),
+  requireAdProviderEntitlement:
+    () => (_req: Request, _res: Response, next: NextFunction) => next(),
   requireBillingEntitlement:
     () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
@@ -89,8 +91,8 @@ describe('production pixel route authorization', () => {
     ['/disconnect', noop],
     ['/install', install],
     ['/debug/validate', debugValidate],
-  ] as const)('blocks MEMBER from the real POST %s route before the controller runs', async (path, handler) => {
-    const response = await request(buildApp('MEMBER')).post(`/stores/${storeId}/pixel${path}`).expect(403);
+  ] as const)('blocks ANALYST from the real POST %s route before the controller runs', async (path, handler) => {
+    const response = await request(buildApp('ANALYST')).post(`/stores/${storeId}/pixel${path}`).expect(403);
 
     expect(response.body.error).toMatchObject({ code: 'FORBIDDEN' });
     expect(handler).not.toHaveBeenCalled();
