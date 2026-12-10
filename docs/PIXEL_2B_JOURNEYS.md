@@ -170,3 +170,7 @@ The raw user agent is never stored. A session takes the first event's class that
 `NULL` means "not captured" (rows created before this change, which are not backfilled). `UNKNOWN` means
 the header was missing or not recognised. Neither is shown as a number of devices. Grouping behaviour
 rollups by device is not built yet.
+
+`GET /v1/stores/:storeId/pixel/analytics/devices?from&to` returns sessions and linked purchase sessions per
+class for sessions that started in the window. Sessions from before capture began come back as
+`notCaptured`, separate from `UNKNOWN`.

@@ -438,6 +438,7 @@ describe('demo HTTP boundary across analytics pages', () => {
     'commerce/snapshot',
     'commerce/briefs',
     'pixel/analytics/overview',
+    'pixel/analytics/devices',
     'pixel/analytics/products',
     'pixel/attribution/sources',
     'pixel/sessions',

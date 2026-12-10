@@ -51,6 +51,7 @@ pixelStoreRouter.get(
 );
 
 pixelStoreRouter.get('/analytics/overview', pixelBehaviorController.overview);
+pixelStoreRouter.get('/analytics/devices', pixelBehaviorController.devices);
 pixelStoreRouter.get('/analytics/products/batch', pixelEntityDetailController.productBatch);
 pixelStoreRouter.get(
   '/analytics/products/:productId/sources',
