@@ -9,7 +9,7 @@ import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingC
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { orderMoney } from './money-inputs.js';
-import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
+import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, PAYOUT_ASSUMPTION, PAYOUT_LAG_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
 import { AD_PROVIDERS, buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
 
 export const MONEY_CONTRACT_VERSION = 1;
@@ -98,7 +98,7 @@ export class MoneyService {
 
   /** The orders of a range with money, as the chosen basis counts them (AHM-273). */
   private async basisLevel(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string }, basis: RevenueBasis) {
-    if (basis !== 'DELIVERED') return { level: await this.orderLevel(storeId, from, to, store.currencyCode), delivered: null };
+    if (basis === 'ORDER_PLACED') return { level: await this.orderLevel(storeId, from, to, store.currencyCode), delivered: null };
     // Orders delivered in the range can have been placed earlier.
     const wideFrom = addDateDays(from, -DELIVERED_LOOKBACK_DAYS);
     const [level, outcomes] = await Promise.all([this.orderLevel(storeId, wideFrom, to, store.currencyCode), this.outcomes.orderOutcomes(storeId, { from: wideFrom, to, days: 1 })]);
@@ -116,7 +116,7 @@ export class MoneyService {
         noShipmentExpected: connectedSince === null || (dim !== undefined && dim.createdAt < connectedSince),
       };
     });
-    const result = applyDeliveredBasis(basisOrders, { from, to });
+    const result = applyDeliveredBasis(basisOrders, { from, to }, basis === 'CASH_PAID_OUT' ? { payoutLagDays: PAYOUT_LAG_DAYS } : {});
     // Each row keeps its own return-loss flags, with the day its money now counts.
     const original = new Map(level.rows.map((r) => [r.orderId, r]));
     const rows = result.orders.map(({ orderId, money }) => ({ orderId, date: money.date, money, returnLossUnknown: original.get(orderId)?.returnLossUnknown ?? false, returnLossRecognised: original.get(orderId)?.returnLossRecognised ?? 0 }));
@@ -214,7 +214,8 @@ export class MoneyService {
     }
 
     const courierConnected = current.shipping.courierConnected;
-    const onDelivered = basis === 'DELIVERED';
+    const onDelivered = basis !== 'ORDER_PLACED';
+    const onPaidOut = basis === 'CASH_PAID_OUT';
     const deliveredAssumed = onDelivered && (current.delivered?.counted.assumed ?? 0) > 0;
     const deliveredConfirmed = onDelivered && (current.delivered?.counted.courierConfirmed ?? 0) > 0;
     if (onDelivered && current.delivered) {
@@ -236,9 +237,13 @@ export class MoneyService {
         deliveredBy: !onDelivered ? null : deliveredConfirmed && deliveredAssumed ? 'MIXED' : deliveredConfirmed ? 'COURIER_CONFIRMED' : 'ASSUMED',
         counted: onDelivered && current.delivered ? current.delivered.counted : null,
         lookbackDays: onDelivered ? DELIVERED_LOOKBACK_DAYS : null,
+        /** Paid out only: the stated assumption and the days it uses. Never a confirmed transfer. */
+        assumption: onPaidOut ? { text: PAYOUT_ASSUMPTION, payoutLagDays: PAYOUT_LAG_DAYS, state: 'ASSUMED' as const } : null,
       },
       basis: {
-        orderDate: onDelivered
+        orderDate: onPaidOut
+          ? `${PAYOUT_ASSUMPTION} Revenue and the costs of an order are dated by that assumed transfer day. Orders placed up to ${DELIVERED_LOOKBACK_DAYS} days earlier are counted. Ad spend stays on the day it was spent.`
+          : onDelivered
           ? `Revenue and the costs of an order are dated by the day it was delivered (courier-confirmed), or by the day it was placed when no courier covers it (Assumed). Orders placed up to ${DELIVERED_LOOKBACK_DAYS} days earlier are counted when delivered in the range. Ad spend stays on the day it was spent.`
           : 'Orders are dated by the day they were created in the store timezone. A refund reduces the day the order was placed.',
         revenue: 'DISCOUNTED_TOTAL_EX_TAX, product lines only. Customer-paid shipping is its own line. Tax is not revenue.',

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildMoneyStatement, knownValue, measure, unknownValue, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
-import { applyDeliveredBasis, BASIS_UNAVAILABLE, type BasisOrder } from '../../../src/modules/business-performance/revenue-basis.js';
-import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
+import { applyDeliveredBasis, BASIS_UNAVAILABLE, PAYOUT_ASSUMPTION, PAYOUT_LAG_DAYS, type BasisOrder } from '../../../src/modules/business-performance/revenue-basis.js';
 
 const money = (date: string, over: Partial<OrderMoney> = {}): OrderMoney => ({
   date,
@@ -115,10 +114,30 @@ describe('applyDeliveredBasis', () => {
   });
 });
 
-describe('MoneyService revenue basis', () => {
-  it('refuses paid-out until payouts can be read, and says why', async () => {
-    const service = new MoneyService({} as never);
-    await expect(service.read('s1', { days: 7, groupBy: 'day', compare: false, basis: 'CASH_PAID_OUT' } as never)).rejects.toMatchObject({ statusCode: 409, code: 'MONEY_BASIS_UNAVAILABLE' });
-    expect(BASIS_UNAVAILABLE.CASH_PAID_OUT).toBeTruthy();
+describe('assumed paid-out basis (AHM-272)', () => {
+  it('dates a delivered order the assumed lag after delivery, and not in the window before', () => {
+    const o = order('a', '2026-12-02', { shipment: { verified: 'DELIVERED', eventDate: '2026-12-05' } });
+    const r = applyDeliveredBasis([o], RANGE, { payoutLagDays: PAYOUT_LAG_DAYS });
+    expect(r.orders[0]!.money.date).toBe('2026-12-08');
+    expect(statement(r.orders.map((x) => x.money)).orders).toBe(0);
+    const next = { from: '2026-12-08', to: '2026-12-14' };
+    expect(statement(applyDeliveredBasis([o], next, { payoutLagDays: PAYOUT_LAG_DAYS }).orders.map((x) => x.money), next).orders).toBe(1);
+  });
+  it('pulls cash from an order delivered before the window into it', () => {
+    const o = order('a', '2026-11-28', { shipment: { verified: 'DELIVERED', eventDate: '2026-11-30' } });
+    expect(applyDeliveredBasis([o], RANGE, { payoutLagDays: PAYOUT_LAG_DAYS }).orders[0]!.money.date).toBe('2026-12-03');
+  });
+  it('does not move a parcel that came back: no cash was collected, its costs keep their own day', () => {
+    const back = order('a', '2026-12-02', { shipment: { verified: 'RETURNED', eventDate: '2026-12-04' } });
+    expect(applyDeliveredBasis([back], RANGE, { payoutLagDays: PAYOUT_LAG_DAYS }).orders[0]!.money.date).toBe('2026-12-04');
+  });
+  it('without a lag nothing moves (Delivered basis is unchanged)', () => {
+    const o = order('a', '2026-12-02', { shipment: { verified: 'DELIVERED', eventDate: '2026-12-05' } });
+    expect(applyDeliveredBasis([o], RANGE).orders[0]!.money.date).toBe('2026-12-05');
+  });
+  it('is always stated as an assumption, never a confirmed transfer', () => {
+    expect(PAYOUT_ASSUMPTION).toMatch(/^Assumed/);
+    expect(PAYOUT_ASSUMPTION).toContain(`${PAYOUT_LAG_DAYS} days`);
+    expect(Object.keys(BASIS_UNAVAILABLE)).toEqual([]);
   });
 });

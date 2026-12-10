@@ -100,6 +100,6 @@ describe('Money summary revenue basis (AHM-273)', () => {
     expect(out.revenueBasis).toEqual({ applied: 'DELIVERED' });
     await exec.call('11111111-1111-4111-8111-111111111111', 'metrico_get_money_summary', {});
     expect(money.read.mock.calls[1]![1]).toMatchObject({ basis: 'ORDER_PLACED' });
-    await expect(exec.call('11111111-1111-4111-8111-111111111111', 'metrico_get_money_summary', { basis: 'CASH_PAID_OUT' })).rejects.toThrow();
+    await expect(exec.call('11111111-1111-4111-8111-111111111111', 'metrico_get_money_summary', { basis: 'SOMETHING_ELSE' })).rejects.toThrow();
   });
 });
