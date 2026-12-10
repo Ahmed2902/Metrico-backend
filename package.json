@@ -51,7 +51,10 @@
     "release:check-config": "node scripts/check-deployment-pair.mjs",
     "pretest": "node scripts/generate-demo-schema.mjs",
     "deps:check": "depcruise src --config .dependency-cruiser.cjs --collapse \"^src/modules/[^/]+\" --output-type err && node scripts/check-module-cycles.mjs --enforce",
-    "deps:report": "depcruise src --config .dependency-cruiser.cjs --output-type err-long"
+    "deps:report": "depcruise src --config .dependency-cruiser.cjs --output-type err-long",
+    "release:verify": "node scripts/local-release.mjs verify",
+    "release:deploy": "node scripts/local-release.mjs deploy",
+    "release:local": "node scripts/local-release.mjs release"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.4.3",
