@@ -13,6 +13,25 @@ export class BusinessPerformanceRepository {
     });
   }
 
+  /** Region, products and Shopify fulfilment of the given orders (AHM-274: cost per delivered order). */
+  async orderDimensions(storeId: string, orderIds: string[]) {
+    const out = new Map<string, { regionKey: string | null; fulfilled: boolean; products: Array<{ productId: string; title: string }> }>();
+    for (let i = 0; i < orderIds.length; i += ORDER_PAGE) {
+      const rows = await prisma.order.findMany({
+        where: { storeId, id: { in: orderIds.slice(i, i + ORDER_PAGE) } },
+        select: { id: true, displayFulfillmentStatus: true, region: { select: { regionKey: true } }, lineItems: { select: { productId: true, title: true } } },
+      });
+      for (const row of rows) {
+        out.set(row.id, {
+          regionKey: row.region?.regionKey ?? null,
+          fulfilled: row.displayFulfillmentStatus?.toUpperCase() === 'FULFILLED',
+          products: [...new Map(row.lineItems.filter((l) => l.productId).map((l) => [l.productId!, { productId: l.productId!, title: l.title }])).values()],
+        });
+      }
+    }
+    return out;
+  }
+
   /** The store's live courier connection, if any. Its creation date is the switch date from Assumed to courier-confirmed. */
   courierConnection(storeId: string) {
     return prisma.courierConnection.findFirst({

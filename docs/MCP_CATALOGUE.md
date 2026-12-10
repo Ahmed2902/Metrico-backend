@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (36)
+## Tools (37)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -27,6 +27,7 @@ Start with `metrico_start_here`.
 | `metrico_get_money_summary` | Money in and out for a period: revenue, costs and profit, with what each figure is built from. | `days`, `from`, `to`, `compare` |
 | `metrico_get_cost_breakdown` | Where the money went: product cost, shipping, payment fees, courier fees, fixed costs and ads. | `days`, `from`, `to` |
 | `metrico_get_cost_coverage` | How much of revenue has a known cost, per cost type. | `days`, `from`, `to` |
+| `metrico_get_cost_per_delivered_order` | What each delivered order really costs: shipping, courier COD fee, packaging and return loss, split by region and product. | `days`, `from`, `to`, `compare` |
 | `metrico_get_customers` | New versus returning customers, cohorts and lifetime value. | `view`, `breakdown`, `days`, `from`, `to`, `compare` |
 | `metrico_get_top_creatives` | Which ad creatives did best this week and why they rank where they do. | `weeksAgo`, `provider`, `limit` |
 | `metrico_get_creative_analysis` | How one creative performs: hook, hold, retention, funnel and a diagnosis. | `adId`, `days`, `from`, `to`, `provider`, `mediaType`, `limit` |
@@ -170,6 +171,14 @@ How much of the cost data is known for a period: the share of sold lines with a 
 - **Value states:** Coverage is a share of orders or revenue with a known cost; the rest is Unknown, never zero.
 - **Courier mode:** With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
 - **Inputs:** `days`, `from`, `to`
+
+### `metrico_get_cost_per_delivered_order`
+
+Cost per delivered order for a period: shipping, courier COD fees, packaging and other fulfilment costs, and return loss, divided by the orders that were delivered, so parcels that came back make the delivered ones dearer. Gives each component, the total, the change against the previous period, and splits by region and by product. Delivered is courier-confirmed with a courier connected and Assumed from Shopify fulfilment without one; the basis says which. A cost that is not known makes that component Partial and the total null; it is never zero. With no delivered orders there is no figure. Read-only. Value states: A cost that is not known makes its component Partial and the total null, never zero. No delivered orders means no figure. Courier: With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
+
+- **Value states:** A cost that is not known makes its component Partial and the total null, never zero. No delivered orders means no figure.
+- **Courier mode:** With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
+- **Inputs:** `days`, `from`, `to`, `compare`
 
 ### `metrico_get_customers`
 

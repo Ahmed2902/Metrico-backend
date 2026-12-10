@@ -58,7 +58,7 @@ export class MoneyService {
     ]);
     const shippingByOrder = new Map(shipping.rows.map((r) => [r.orderId, r]));
     const feesByOrder = new Map(fees.rows.map((r) => [r.orderId, r]));
-    const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean }> = [];
+    const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean; returnLossRecognised: number }> = [];
     let cancelled = 0;
     let otherCurrency = 0;
     for (const row of orders.rows) {
@@ -82,6 +82,7 @@ export class MoneyService {
           shipping: shippingByOrder.get(row.view.orderId) ?? null,
           fees: feesByOrder.get(row.view.orderId) ?? null,
         }),
+        returnLossRecognised: loss ? loss.returnLoss.recognisedTotal : 0,
         returnLossUnknown: Boolean(loss && row.view.returnedUnits > 0 && (loss.returnLoss.status === 'UNKNOWN' || loss.returnLoss.status === 'INCOMPLETE')),
       });
     }
@@ -141,7 +142,8 @@ export class MoneyService {
     return { moneyOrders, days, ads, shipping, quality, counts, pendingReturnLoss: returnLoss.pending };
   }
 
-  async read(storeId: string, query: MoneyQuery) {
+  /** The store-local date range of a query, and the store's currency and timezone. */
+  async resolveRange(storeId: string, query: { from?: string; to?: string; days: number }) {
     const store = await this.repository.storeSettings(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const today = storeDate(this.now(), store.ianaTimezone);
@@ -149,6 +151,11 @@ export class MoneyService {
     const to = query.to ?? today;
     if (from > to) throw new AppError('from must not be after to', 400, 'MONEY_BAD_RANGE');
     const length = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+    return { store, from, to, length };
+  }
+
+  async read(storeId: string, query: MoneyQuery) {
+    const { store, from, to, length } = await this.resolveRange(storeId, query);
 
     const current = await this.gather(storeId, from, to, store.currencyCode);
     const noAdChannels = current.ads.connectedProviders.length === 0 && !current.ads.blocked;

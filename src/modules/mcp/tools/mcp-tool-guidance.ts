@@ -126,6 +126,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'A cost with no source is Unknown, never zero. Shipping and fees name their source (courier, merchant rule or none).',
     courier: SHIPPING_COST,
   },
+  metrico_get_cost_per_delivered_order: {
+    answers: 'What each delivered order really costs: shipping, courier COD fee, packaging and return loss, split by region and product.',
+    states: 'A cost that is not known makes its component Partial and the total null, never zero. No delivered orders means no figure.',
+    courier: SHIPPING_COST,
+  },
   metrico_get_cost_coverage: {
     answers: 'How much of revenue has a known cost, per cost type.',
     states: 'Coverage is a share of orders or revenue with a known cost; the rest is Unknown, never zero.',
