@@ -15,6 +15,9 @@ import {
   orderParamsSchema,
 } from './cost.schema.js';
 import { costService } from './cost.service.js';
+import { courierFeeCheckService } from './courier-fee-check.service.js';
+import { courierOverchargesQuerySchema, courierRateCardInputSchema } from './courier-rate-card.schema.js';
+import { courierRateCardService } from './courier-rate-card.service.js';
 import { shippingSettingInputSchema } from './shipping.schema.js';
 import { shippingCostService } from './shipping.service.js';
 import { feeRuleEndSchema, feeRuleInputSchema, gatewayKeyParamsSchema } from './payment-fee.schema.js';
@@ -99,6 +102,16 @@ costRouter.get('/shipping/setting', async (req, res) => {
 });
 costRouter.put('/shipping/setting', allowed, async (req, res) => {
   res.json(await shippingCostService.setSetting(req.context.storeId!, req.context.userId ?? null, shippingSettingInputSchema.parse(req.body)));
+});
+// Expected courier fees, and the charges above them (AHM-275).
+costRouter.get('/shipping/rate-card', async (req, res) => {
+  res.json(await courierRateCardService.get(req.context.storeId!));
+});
+costRouter.put('/shipping/rate-card', allowed, async (req, res) => {
+  res.json(await courierRateCardService.set(req.context.storeId!, req.context.userId ?? null, courierRateCardInputSchema.parse(req.body)));
+});
+costRouter.get('/shipping/overcharges', async (req, res) => {
+  res.json(await courierFeeCheckService.read(req.context.storeId!, courierOverchargesQuerySchema.parse(req.query)));
 });
 costRouter.get('/shipping/summary', async (req, res) => {
   res.json(await shippingCostService.summary(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));

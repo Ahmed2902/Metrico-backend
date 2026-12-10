@@ -5,6 +5,7 @@ import {
   areaScores,
   capabilityItems,
   costItems,
+  courierFeeItems,
   courierItems,
   fxItems,
   paymentFeeItems,
@@ -166,5 +167,16 @@ describe('DataQualityService', () => {
     const service = setup('none');
     repo.store.mockResolvedValue(null);
     await expect(service.read('s')).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('courier fee items: a prompt with no rate card, a warning with the total when charges are above it, nothing otherwise (AHM-275)', () => {
+    const empty = { flags: [], totals: { byCurrency: [] } };
+    expect(courierFeeItems({ state: 'NO_COURIER', ...empty })).toEqual([]);
+    expect(courierFeeItems({ state: 'CHECKED', ...empty })).toEqual([]);
+    expect(courierFeeItems({ state: 'NO_RATE_CARD', ...empty })[0]).toMatchObject({ code: 'COURIER_RATE_CARD_MISSING', severity: 'INFO', area: 'DELIVERY' });
+    const one = courierFeeItems({ state: 'CHECKED', flags: [{ difference: 30, currencyCode: 'EGP' }, { difference: 20, currencyCode: 'EGP' }], totals: { byCurrency: [{ currencyCode: 'EGP', overcharged: 50 }] } });
+    expect(one[0]).toMatchObject({ code: 'COURIER_FEE_OVERCHARGE', severity: 'WARNING', count: 2, unit: 'shipments', moneyAffected: { amount: 50, currencyCode: 'EGP' } });
+    const two = courierFeeItems({ state: 'CHECKED', flags: [{ difference: 30, currencyCode: 'EGP' }, { difference: 5, currencyCode: 'USD' }], totals: { byCurrency: [{ currencyCode: 'EGP', overcharged: 30 }, { currencyCode: 'USD', overcharged: 5 }] } });
+    expect(two[0]!.moneyAffected).toBeNull();
   });
 });

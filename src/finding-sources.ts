@@ -1,6 +1,7 @@
 import { adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
 import { adsTrendFindingSource } from './modules/analytics/index.js';
 import { discountFindingSource, moneyFindingSource } from './modules/business-performance/index.js';
+import { courierFeeFindingSource } from './modules/costs/index.js';
 import { creativeFindingSource } from './modules/creatives/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
 import { deliveryHealthFindingSource, deliveryHealthService } from './modules/delivery-health/index.js';
@@ -32,6 +33,8 @@ findingsService.registerSource(funnelChainFindingSource);
 findingsService.registerSource(inventoryFindingSource);
 // Products the courier brings back far more often than the store average (AHM-266).
 findingsService.registerSource(courierProductFindingSource);
+// Courier charges above the merchant's expected rates (AHM-275).
+findingsService.registerSource(courierFeeFindingSource);
 // Stock read with ad spend: raises blocked by stock, spend on products about to run out, and ads for overstock (AHM-258).
 findingsService.registerSource(stockAdsFindingSource);
 // Hook, body, call to action, fatigue, spend concentration and winners per creative, from the platform's own checkpoints (AHM-263).

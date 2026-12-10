@@ -131,6 +131,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'A cost that is not known makes its component Partial and the total null, never zero. No delivered orders means no figure.',
     courier: SHIPPING_COST,
   },
+  metrico_get_courier_overcharges: {
+    answers: 'Courier charges above the merchant’s expected delivery, return and COD fees, and returns billed twice, parcel by parcel.',
+    states: 'No courier or no expected-fee card means no flags, with the reason stated. A fee the courier did not report is not compared, never treated as zero. Built against mocked fees until verified on a live courier account.',
+    courier: SHIPPING_COST,
+  },
   metrico_get_cost_coverage: {
     answers: 'How much of revenue has a known cost, per cost type.',
     states: 'Coverage is a share of orders or revenue with a known cost; the rest is Unknown, never zero.',

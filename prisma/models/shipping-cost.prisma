@@ -36,3 +36,40 @@ model ShippingCostRegionRate {
 
   @@unique([settingId, regionKey])
 }
+
+/// The fees the merchant expects the courier to charge (AHM-275): delivery, return and cash-on-delivery, with a rate per
+/// region. Versioned like the shipping source: a change closes the previous card and adds the next, so a parcel is checked
+/// against the card in force when it was created. A region with no value of its own falls back to the card's default.
+/// `codPercent` is a percentage of the cash collected (2.5 means 2.5%); a set holds a flat COD fee or a percentage, not both.
+model CourierRateCard {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  currencyCode    String
+  deliveryFee     Decimal?  @db.Decimal(20, 6)
+  returnFee       Decimal?  @db.Decimal(20, 6)
+  codFlat         Decimal?  @db.Decimal(20, 6)
+  codPercent      Decimal?  @db.Decimal(9, 4)
+  effectiveFrom   DateTime
+  effectiveUntil  DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  store   Store                   @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  regions CourierRateCardRegion[]
+
+  @@index([storeId, effectiveFrom])
+}
+
+model CourierRateCardRegion {
+  id          String   @id @default(uuid()) @db.Uuid
+  cardId      String   @db.Uuid
+  regionKey   String
+  deliveryFee Decimal? @db.Decimal(20, 6)
+  returnFee   Decimal? @db.Decimal(20, 6)
+  codFlat     Decimal? @db.Decimal(20, 6)
+  codPercent  Decimal? @db.Decimal(9, 4)
+
+  card CourierRateCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@unique([cardId, regionKey])
+}

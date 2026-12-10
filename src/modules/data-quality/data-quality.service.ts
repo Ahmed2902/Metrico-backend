@@ -1,5 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
-import { costService, paymentFeeService, shippingCostService } from '../costs/index.js';
+import { costService, courierFeeCheckService, paymentFeeService, shippingCostService } from '../costs/index.js';
 import { courierModeService } from '../delivery/index.js';
 import { regionService } from '../regions/index.js';
 import { courierHealthService } from '../shipments/index.js';
@@ -9,6 +9,7 @@ import {
   areaScores,
   capabilityItems,
   costItems,
+  courierFeeItems,
   courierItems,
   fxItems,
   paymentFeeItems,
@@ -54,6 +55,7 @@ export class DataQualityService {
       attempt(() => regionService.summary(storeId, range)),
     ]);
     const health = mode.ok && mode.value === 'bosta' ? await attempt(() => courierHealthService.read(storeId)) : null;
+    const feeCheck = mode.ok && mode.value === 'bosta' ? await attempt(() => courierFeeCheckService.read(storeId, { days })) : null;
 
     const items: DqItem[] = [];
     const states = Object.fromEntries(AREAS.map((a) => [a, { state: 'AVAILABLE' } as AreaState])) as Record<DqArea, AreaState>;
@@ -78,6 +80,7 @@ export class DataQualityService {
     if (mode.ok) {
       const healthItems = health && health.ok && health.value.courierConnected ? health.value : null;
       items.push(...courierItems(mode.value, healthItems));
+      if (feeCheck && feeCheck.ok) items.push(...courierFeeItems(feeCheck.value));
       if (health && !health.ok) states.DELIVERY = { state: 'UNAVAILABLE', reason: health.reason };
     } else unavailable('DELIVERY', mode);
     if (regions.ok) items.push(...regionItems(regions.value));
