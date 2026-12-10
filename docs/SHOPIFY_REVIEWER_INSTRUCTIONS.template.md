@@ -64,16 +64,33 @@ Expected surfaces:
 
 ## Advertising provider review path
 
-The submitted public launch exposes **TikTok Ads** only. Meta and Google Ads are not included in submitted screenshots, listing copy or reviewer instructions.
+The listing names **Meta Ads**, **TikTok Ads** and **Google Ads (Beta)**. A reviewer reaches them differently. Fill in each entry; do not submit a channel the listing names without a path or a screencast that shows it.
 
-### TikTok
+All channels connect from **Connections** at `/app/integrations`. Plans do not limit channels.
+
+### TikTok Ads
 
 - Account/test asset: `<reviewer-safe TikTok advertiser and access path>`
-- Connection path: **Connections** at `/app/integrations`; authorize TikTok and select the reviewer-safe advertiser.
-- Review evidence: `<exact campaign/ad data or clearly labelled, usable Demo Mode>`
+- Review evidence: `<exact campaign/ad data, or the labelled Demo data below>`
 - Authentication: `<test account that works without live OTP/2FA, or permitted static verification method>`
 
-Do not submit until a reviewer can complete this flow without contacting support or needing a changing one-time verification code.
+### Meta Ads (manual Tester beta)
+
+Until Meta approves the app, Meta accounts must be added as a **Tester** by hand. Metrico does not invite anyone through the Meta API.
+
+- Reviewer path: `<a Meta test account already added as Tester with the invitation accepted, and its credentials without 2FA; or "shown in the screencast only">`
+- Connection path: **Connect Meta Ads** on Connections, then choose the ad account and pixel. An account that is not a Tester sees Meta's own error page.
+
+### Google Ads (Beta)
+
+- Reviewer path: `<a Google Ads test account and access path that works without live OTP/2FA; or "shown in the screencast only">`
+- State plainly in the screencast that Google Ads is Beta.
+
+### Demo data
+
+The header data menu switches to labelled **Demo** data (simulated, read-only, clearly marked). The demo dataset covers a Shopify store with TikTok ad data. It does not include Meta or Google Ads data.
+
+Do not submit until a reviewer can complete the TikTok flow without contacting support or needing a changing one-time verification code.
 
 ## Core Metrico features to review
 
@@ -83,7 +100,7 @@ Do not submit until a reviewer can complete this flow without contacting support
 4. **Inventory-aware intelligence** — stock context shown beside paid activity where required evidence exists.
 5. **Metrico Pixel** — first-party storefront sessions/funnel behavior where the review store has events.
 6. **Recommendations** — deterministic, read-only findings; Metrico does not automatically change campaign budgets.
-7. **Billing/entitlements** — `/app/billing`: Essentials trial grants Essentials features; Pro unlocks supported TikTok campaign/ad reporting, Product × Ads and read-only AI access. Shopify hosts upgrades and downgrades.
+7. **Billing/entitlements** — `/app/billing`: an Essentials trial grants Essentials features, including campaign-level reporting on every connected channel and read-only AI access; Pro adds ad-level and creative reads, Product × Ads and cross-channel findings. Shopify hosts upgrades and downgrades.
 8. **Merchant collection actions** — `/app/collections`: an owner/admin can explicitly create a collection and add selected products. This is why `write_products` is requested; recommendations do not perform these writes automatically.
 
 ## Protected customer data
@@ -122,6 +139,6 @@ Expected result: the same shop reconciles to its tenant without duplication. Boo
 
 - Recommendations are calculated and read-only; no automatic campaign-budget changes or guaranteed outcomes are claimed.
 - Source-specific commerce, provider reporting and observed Pixel attribution remain distinct. Missing totals are not fabricated.
-- Complete the real provider account/test-asset entries above and public contact/link entries before submitting. If a provider cannot be reviewed, do not advertise it as launch-ready.
+- Complete the real provider account/test-asset entries above and public contact/link entries before submitting. Meta Ads and Google Ads (Beta) are named in the listing by Ahmed's 2026-12-10 decision; each needs a working reviewer path or a screencast that shows it.
 - The English screencast and actual screenshot capture plan are in the frontend `docs/SHOPIFY_APP_STORE_LISTING.md`.
 - Hosted plan/account configuration: `SHOPIFY_APP_ACCOUNT_SETUP.md`; prepared order-data request: `SHOPIFY_PROTECTED_DATA_APPLICATION.md`.
