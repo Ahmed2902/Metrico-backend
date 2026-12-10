@@ -141,6 +141,12 @@ export interface McpAccess {
 const FULL_ACCESS: McpAccess = { canViewMoney: true };
 const MONEY_REFUSAL = 'Your role in this store cannot read money figures (revenue, profit, costs, fees, ad spend). Ask an owner or admin.';
 /** Tools whose whole answer is money. The other tools answer for a Viewer with every money field removed. */
+/** A product list sorted by profit or margin: the order itself is money information. */
+const isMoneySort = (args: unknown): boolean => {
+  const sort = typeof args === 'object' && args !== null ? (args as Record<string, unknown>).sort : undefined;
+  return typeof sort === 'string' && sort !== 'REVENUE';
+};
+
 export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'metrico_get_money_summary',
   'metrico_get_cost_breakdown',
@@ -460,6 +466,8 @@ export class McpProtocolService {
           throw new ProtocolRpcError(-32602, 'Unknown or missing Metrico MCP tool name');
         }
         if (!access.canViewMoney && MONEY_ONLY_TOOLS.has(name)) return toolError(MONEY_REFUSAL, modern);
+        // Ordering products by profit or margin would show a Viewer which products earn most, even with the figures hidden.
+        if (!access.canViewMoney && name === 'metrico_get_commerce' && isMoneySort(params.arguments)) return toolError(MONEY_REFUSAL, modern);
         const data = await this.tools.call(storeId, requested, params.arguments);
         if (!access.canViewMoney && isMoneyFinding(data)) return toolError(MONEY_REFUSAL, modern);
         return toolPayload(access.canViewMoney ? data : scrubMoney(data), modern, requested === name ? undefined : requested);

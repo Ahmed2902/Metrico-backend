@@ -35,6 +35,17 @@ describe('scrubbing an answer for someone who may not see money', () => {
     });
   });
 
+  it('hides a product\u2019s profit and margin from a Viewer but keeps its name, units and sort (AHM-267)', () => {
+    const answer = {
+      ranking: { sort: 'MARGIN_LOW', metric: 'MARGIN_PCT_ASCENDING', unknownMarginProducts: 1 },
+      items: [{ product: { title: 'Alpha' }, current: { soldUnits: 4, netProductRevenue: 380, cogs: 120, contributionBeforeAds: 260, marginPct: 68.42 } }],
+    };
+    expect(scrubMoney(answer)).toEqual({
+      ranking: { sort: 'MARGIN_LOW', metric: 'MARGIN_PCT_ASCENDING', unknownMarginProducts: null },
+      items: [{ product: { title: 'Alpha' }, current: { soldUnits: 4, netProductRevenue: null, cogs: null, contributionBeforeAds: null, marginPct: null } }],
+    });
+  });
+
   it('removes a figure that is only named by a sibling: evidence rows, labelled series and values with a currency', () => {
     const scrubbed = scrubMoney({
       evidence: [
@@ -113,6 +124,17 @@ describe('the AI tools for someone who may not see money', () => {
     for (const name of MONEY_ONLY_TOOLS) expect(textOf(await call(protocol, name, false))).toContain('cannot read money');
     expect(tools.call).not.toHaveBeenCalled();
     expect(textOf(await call(protocol, 'metrico_get_money_summary', true))).toContain('100');
+  });
+
+  it('refuses a product list ordered by profit or margin, since the order is itself money (AHM-267)', async () => {
+    const tools = { call: vi.fn().mockResolvedValue({ items: [] }) };
+    const protocol = new McpProtocolService({} as never, tools as never);
+    const sorted = (sort: string, canViewMoney: boolean) =>
+      protocol.handle(storeId, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'metrico_get_commerce', arguments: { surface: 'product_leaderboard', sort }, _meta: meta } }, { protocolVersion: '2026-07-28', method: 'tools/call', name: 'metrico_get_commerce' }, { canViewMoney });
+    expect(textOf(await sorted('MARGIN_LOW', false))).toContain('cannot read money');
+    expect(tools.call).not.toHaveBeenCalled();
+    expect(textOf(await sorted('REVENUE', false))).not.toContain('cannot read money');
+    expect(textOf(await sorted('MARGIN_LOW', true))).not.toContain('cannot read money');
   });
 
   it('answers the other tools with money removed, and a finding about money as refused', async () => {

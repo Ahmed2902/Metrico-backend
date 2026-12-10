@@ -38,7 +38,7 @@ Start with `metrico_start_here`.
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
 | `metrico_search` | Which product, campaign, page or recommendation matches a name or id. | `query` (required), `entityTypes`, `days`, `limit` |
-| `metrico_get_commerce` | Revenue, products, collections, customers and inventory from Shopify. | `surface` (required), `entityId`, `days`, `page`, `limit` |
+| `metrico_get_commerce` | Revenue, products, collections, customers and inventory from Shopify. | `surface` (required), `entityId`, `sort`, `days`, `page`, `limit` |
 | `metrico_get_paid_media` | What Meta, TikTok or Google Ads report for campaigns, groups, ads and creatives. | `provider` (required), `action` (required), `level`, `entityId`, `days`, `page`, `limit` |
 | `metrico_get_storefront` | What visitors did on the storefront (funnel, products, collections, landing pages). | `surface` (required), `days`, `page`, `limit` |
 | `metrico_get_attribution` | Where first-party tracked visits and orders came from. | `surface` (required), `targetType`, `days`, `page`, `limit` |
@@ -265,7 +265,7 @@ Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers reven
 
 - **Value states:** A missing figure is null with a reason (Unknown, Partial, Estimated, Unavailable, DATA_NOT_SYNCED); null never means zero.
 - **Courier mode:** With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
-- **Inputs:** `surface` (required), `entityId`, `days`, `page`, `limit`
+- **Inputs:** `surface` (required), `entityId`, `sort`, `days`, `page`, `limit`
 
 ### `metrico_get_paid_media`
 

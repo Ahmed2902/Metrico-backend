@@ -41,3 +41,19 @@ export function productEconomics(row: ProductEconomicsAggregate) {
     contributionBeforeAds: cogs === null || !revenueKnown ? null : netProductRevenue - cogs,
   };
 }
+
+/**
+ * The one definition of a product's margin (AHM-267): contribution before ads divided by net product revenue, as a percent.
+ *
+ * It is Unknown (null) whenever the contribution is Unknown, and when there is no net revenue to divide by. A product with a
+ * missing cost never shows a margin, and never shows 0. A negative margin is real (a product that loses money) and is kept.
+ */
+export function productMarginPct(contributionBeforeAds: number | null, netProductRevenue: number): number | null {
+  if (contributionBeforeAds === null || !(netProductRevenue > 0)) return null;
+  return Math.round((contributionBeforeAds / netProductRevenue) * 10_000) / 100;
+}
+
+/** A product's metrics with its margin added. Only for the figure shown; period-over-period change is taken from the metrics without it. */
+export function withMargin<T extends { contributionBeforeAds: number | null; netProductRevenue: number }>(metrics: T) {
+  return { ...metrics, marginPct: productMarginPct(metrics.contributionBeforeAds, metrics.netProductRevenue) };
+}

@@ -5,7 +5,7 @@ export type { FreshenEconomics } from './commerce/commerce-analytics.service.js'
 export { CanonicalCreativeVideoRetentionService } from './creative-retention/creative-video-retention.service.js';
 export { CreativeVideoRetentionService } from './creative-retention/meta-creative-video-retention.service.js';
 export type { CreativeVideoRetention } from './creative-retention/meta-creative-video-retention.service.js';
-export { REQUIRED_COST_COVERAGE, costCoverageIsComplete, productEconomics } from './metrics/product-contribution.js';
+export { REQUIRED_COST_COVERAGE, costCoverageIsComplete, productEconomics, productMarginPct, withMargin } from './metrics/product-contribution.js';
 export type { ProductEconomicsAggregate } from './metrics/product-contribution.js';
 export { aggregateMeta, aggregateOrders, aggregateProducts, commerceRowDate, emptyMetaMetrics, emptyProductMetrics, metricChanges, numeric, orderDate, percentChange, totalProductMetrics } from './metrics/analytics.metrics.js';
 export type { MetaMetricRow, MetaMetrics, ProductMetrics } from './metrics/analytics.metrics.js';

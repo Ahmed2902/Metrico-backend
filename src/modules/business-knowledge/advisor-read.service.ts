@@ -11,6 +11,7 @@ import {
 import {
   productLeaderboardService,
   type ProductLeaderboardService,
+  type ProductLeaderboardSort,
 } from '../analytics/index.js';
 import { reportWorkspace, type ReportWorkspace } from '../analytics/index.js';
 import {
@@ -207,10 +208,14 @@ export class AdvisorReadService {
     return this.analytics.product(storeId, productId, { days: normalizedDays(days) });
   }
 
-  productLeaderboard(storeId: string, input: { days?: number; limit?: number } = {}) {
+  productLeaderboard(
+    storeId: string,
+    input: { days?: number; limit?: number; sort?: ProductLeaderboardSort } = {},
+  ) {
     return this.productLeaderboardReads.read(storeId, {
       days: normalizedDays(input.days),
       limit: Math.min(Math.max(Math.trunc(input.limit ?? 20), 1), 100),
+      ...(input.sort && input.sort !== 'REVENUE' ? { sort: input.sort } : {}),
     });
   }
 

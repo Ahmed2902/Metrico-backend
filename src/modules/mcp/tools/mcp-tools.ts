@@ -200,6 +200,11 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
           format: 'uuid',
           description: 'Required for surface=product or collection_detail.',
         },
+        sort: {
+          enum: ['REVENUE', 'CONTRIBUTION', 'MARGIN_LOW', 'MARGIN_HIGH'],
+          description:
+            'Only for surface=product_leaderboard. Defaults to REVENUE. MARGIN_LOW lists the lowest-margin products first; a product whose cost is missing has an Unknown margin and always comes last, never as 0.',
+        },
         ...paginationProperties,
       },
       ['surface'],
@@ -369,6 +374,7 @@ const commerceInput = z
     days,
     page,
     limit,
+    sort: z.enum(['REVENUE', 'CONTRIBUTION', 'MARGIN_LOW', 'MARGIN_HIGH']).optional(),
   })
   .strict();
 const paidMediaInput = z
