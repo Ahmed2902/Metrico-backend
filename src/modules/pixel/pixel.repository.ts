@@ -521,6 +521,7 @@ export class PixelRepository {
               orderLinkNextAttemptAt: null,
               landingPageUrl: null,
               initialReferrerUrl: null,
+              deviceClass: null,
               dataQualityFlags: [],
               retentionExpiresAt: invalidatedAt,
               materializedAt: invalidatedAt,

@@ -160,3 +160,13 @@ PIXEL-2B does not calculate:
 - predictive recommendations
 
 Those require aggregate behavioral facts and explicit metric semantics built on this read model.
+
+## Device class (AHM-247)
+
+The collector reads the shopper's `User-Agent` header and stores only a class on the event and on the
+materialized session: `MOBILE`, `TABLET`, `DESKTOP` or `UNKNOWN` (`src/modules/pixel/device-class.ts`).
+The raw user agent is never stored. A session takes the first event's class that has one.
+
+`NULL` means "not captured" (rows created before this change, which are not backfilled). `UNKNOWN` means
+the header was missing or not recognised. Neither is shown as a number of devices. Grouping behaviour
+rollups by device is not built yet.

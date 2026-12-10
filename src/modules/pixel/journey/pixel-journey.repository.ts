@@ -28,6 +28,7 @@ export interface SessionAggregateInput {
   orderLinkNextAttemptAt: Date | null;
   landingPageUrl: string | null;
   initialReferrerUrl: string | null;
+  deviceClass: string | null;
   dataQualityFlags: string[];
   retentionExpiresAt: Date;
   materializedAt: Date;
@@ -62,6 +63,7 @@ export class PixelJourneyRepository {
         pageUrl: true,
         referrerUrl: true,
         landingPageUrl: true,
+        deviceClass: true,
         productExternalId: true,
         variantExternalId: true,
         collectionExternalId: true,

@@ -148,6 +148,7 @@ model StorefrontEvent {
   acquisitionBasis        String?                @db.VarChar(32)
   acquisitionPaid         Boolean?
   acquisitionVersion      Int?
+  deviceClass             String?                @db.VarChar(16)
   retentionExpiresAt      DateTime
 
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
@@ -206,6 +207,7 @@ model StorefrontSession {
   orderLinkNextAttemptAt     DateTime?
   landingPageUrl             String?                   @db.Text
   initialReferrerUrl         String?                   @db.Text
+  deviceClass                String?                   @db.VarChar(16)
   dataQualityFlags           String[]                  @default([])
   retentionExpiresAt         DateTime
   materializedAt             DateTime                  @default(now())

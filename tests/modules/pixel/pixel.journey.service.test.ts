@@ -321,6 +321,29 @@ describe('PixelJourneyService', () => {
     expect(touches.map((touch) => touch.source)).toEqual(['UNKNOWN', 'DIRECT', 'REFERRER']);
   });
 
+  it('takes the session device class from the first event that has one and leaves it null otherwise', async () => {
+    const withClass = buildRepository([
+      event({ eventId: 'event_device_01', deviceClass: null }),
+      event({ eventId: 'event_device_02', deviceClass: 'MOBILE' }),
+    ]);
+    await new PixelJourneyService(withClass, () => fixedNow).materializeSession(
+      storeId,
+      browserSessionId,
+    );
+    expect(vi.mocked(withClass.replaceSessionReadModel).mock.calls[0]![3]).toMatchObject({
+      deviceClass: 'MOBILE',
+    });
+
+    const without = buildRepository([event({ eventId: 'event_device_03' })]);
+    await new PixelJourneyService(without, () => fixedNow).materializeSession(
+      storeId,
+      browserSessionId,
+    );
+    expect(vi.mocked(without.replaceSessionReadModel).mock.calls[0]![3]).toMatchObject({
+      deviceClass: null,
+    });
+  });
+
   it('keeps exact checkout evidence pending when Shopify order ingestion has not arrived yet', async () => {
     const orderGid = 'gid://shopify/Order/9999';
     const repository = buildRepository([

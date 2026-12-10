@@ -51,7 +51,8 @@ describe('Metrico Pixel ingress', () => {
         installationId,
         events: [expect.objectContaining({ eventId: 'event_001' })],
       }),
-      {},
+      // supertest sends a User-Agent, so the class is derived and the raw header is not passed on.
+      { deviceClass: expect.stringMatching(/^(MOBILE|TABLET|DESKTOP|UNKNOWN)$/) },
     );
   });
 
