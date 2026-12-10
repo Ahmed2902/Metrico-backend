@@ -24,7 +24,7 @@ Start with `metrico_start_here`.
 | `metrico_list_findings` | Which findings Metrico has open for this store, ranked for this merchant. | `area`, `status`, `limit`, `page` |
 | `metrico_get_top_recommendations` | The few decisions that matter most right now: what to do, to which campaign or product, by how much, and what it is worth. | `limit` |
 | `metrico_get_finding` | The full evidence behind one finding: measured values, the rule and what was compared. | `findingId` (required) |
-| `metrico_get_money_summary` | Money in and out for a period: revenue, costs and profit, with what each figure is built from. | `days`, `from`, `to`, `compare` |
+| `metrico_get_money_summary` | Money in and out for a period: revenue, costs and profit, with what each figure is built from. | `days`, `from`, `to`, `compare`, `basis` |
 | `metrico_get_cost_breakdown` | Where the money went: product cost, shipping, payment fees, courier fees, fixed costs and ads. | `days`, `from`, `to` |
 | `metrico_get_cost_coverage` | How much of revenue has a known cost, per cost type. | `days`, `from`, `to` |
 | `metrico_get_cost_per_delivered_order` | What each delivered order really costs: shipping, courier COD fee, packaging and return loss, split by region and product. | `days`, `from`, `to`, `compare` |
@@ -154,7 +154,7 @@ Gross sales to net profit for a period, from the same statement as the Money scr
 
 - **Value states:** Profit is Unknown (null) until every cost source it needs is known; each figure says whether it is Known, Partial, Estimated or Unknown.
 - **Courier mode:** With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
-- **Inputs:** `days`, `from`, `to`, `compare`
+- **Inputs:** `days`, `from`, `to`, `compare`, `basis`
 
 ### `metrico_get_cost_breakdown`
 

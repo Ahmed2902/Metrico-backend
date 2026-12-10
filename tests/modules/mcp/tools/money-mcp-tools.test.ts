@@ -79,3 +79,16 @@ describe('Money MCP tools', () => {
     await expect(exec.call(storeId, 'metrico_get_cost_breakdown', { days: 500 })).rejects.toThrow();
   });
 });
+
+describe('Money summary revenue basis (AHM-273)', () => {
+  it('passes the basis through and defaults to order placed', async () => {
+    const money = { read: vi.fn().mockResolvedValue({ currency: 'EGP', range: {}, orders: {}, courier: {}, basis: {}, total: {}, comparison: null, dataQuality: [], revenueBasis: { applied: 'DELIVERED' } }) };
+    const exec = new MoneyMcpToolExecutor(money as never, {} as never);
+    const out = (await exec.call('11111111-1111-4111-8111-111111111111', 'metrico_get_money_summary', { basis: 'DELIVERED' })) as any;
+    expect(money.read).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ basis: 'DELIVERED' }));
+    expect(out.revenueBasis).toEqual({ applied: 'DELIVERED' });
+    await exec.call('11111111-1111-4111-8111-111111111111', 'metrico_get_money_summary', {});
+    expect(money.read.mock.calls[1]![1]).toMatchObject({ basis: 'ORDER_PLACED' });
+    await expect(exec.call('11111111-1111-4111-8111-111111111111', 'metrico_get_money_summary', { basis: 'CASH_PAID_OUT' })).rejects.toThrow();
+  });
+});

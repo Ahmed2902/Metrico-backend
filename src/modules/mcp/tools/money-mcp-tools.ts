@@ -23,7 +23,7 @@ export const MONEY_MCP_TOOLS: readonly McpToolDefinition[] = [
     title: 'Money in and out for a period',
     description:
       'Gross sales to net profit for a period, from the same statement as the Money screen: gross sales, discounts, refunds, net revenue, shipping charged, product cost, shipping cost, payment fees, return loss, other costs, ad spend, fixed costs, one-off expenses, contribution and net profit. Every line has amount, state (KNOWN, PARTIAL or UNKNOWN), coverage and sources. A missing input makes a line PARTIAL or UNKNOWN with amount null (knownAmount adds only what is known); it is never zero. Includes the previous period and the change per line. Read-only.',
-    inputSchema: { type: 'object', properties: { ...rangeProps, compare: { type: 'boolean', description: 'Include the previous period of the same length. Defaults to true.' } }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { ...rangeProps, compare: { type: 'boolean', description: 'Include the previous period of the same length. Defaults to true.' }, basis: { type: 'string', enum: ['ORDER_PLACED', 'DELIVERED'], description: 'When revenue counts: ORDER_PLACED (default) counts an order on the day it was placed; DELIVERED counts it on the day it was delivered (courier-confirmed with a courier, Assumed from Shopify fulfilment without one), and orders not delivered yet are listed as pending delivery. Paid-out is not available yet.' } }, additionalProperties: false },
     outputSchema,
     annotations,
   },
@@ -64,7 +64,7 @@ const range = z
   })
   .strict()
   .refine((v) => Boolean(v.from) === Boolean(v.to), { message: 'from and to must be given together' });
-const summaryInput = range.and(z.object({ compare: z.boolean().default(true) }).partial({ compare: true }));
+const summaryInput = range.and(z.object({ compare: z.boolean().default(true), basis: z.enum(['ORDER_PLACED', 'DELIVERED']).default('ORDER_PLACED') }).partial({ compare: true, basis: true }));
 const names = new Set(MONEY_MCP_TOOLS.map((t) => t.name));
 
 type Line = { amount: number | null; knownAmount: number; state: string; coverage: { known: number; total: number } | null; sources: string[]; notes: string[] };
@@ -90,18 +90,19 @@ export class MoneyMcpToolExecutor {
     return names.has(name);
   }
 
-  private query(a: z.infer<typeof range>, compare: boolean) {
-    return { ...(a.from ? { from: a.from, to: a.to } : {}), days: a.days ?? 30, groupBy: 'month' as const, compare };
+  private query(a: z.infer<typeof range>, compare: boolean, basis?: 'ORDER_PLACED' | 'DELIVERED') {
+    return { ...(a.from ? { from: a.from, to: a.to } : {}), days: a.days ?? 30, groupBy: 'month' as const, compare, ...(basis ? { basis } : {}) };
   }
 
   async call(storeId: string, name: string, raw: unknown) {
     const args = raw ?? {};
     switch (name) {
       case 'metrico_get_money_summary': {
-        const parsed = summaryInput.parse(args) as z.infer<typeof range> & { compare?: boolean };
-        const statement = await this.money.read(storeId, this.query(parsed, parsed.compare ?? true));
+        const parsed = summaryInput.parse(args) as z.infer<typeof range> & { compare?: boolean; basis?: 'ORDER_PLACED' | 'DELIVERED' };
+        const statement = await this.money.read(storeId, this.query(parsed, parsed.compare ?? true, parsed.basis));
         return {
           currency: statement.currency,
+          revenueBasis: statement.revenueBasis,
           range: statement.range,
           orders: statement.orders,
           courier: statement.courier,

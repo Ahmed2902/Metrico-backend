@@ -45,11 +45,11 @@ export class CostPerDeliveredOrderService {
 
     const orders: CostOrder[] = level.rows.map((row) => {
       const dim = dimensions.get(row.orderId);
-      const verified = outcomes.byOrder.get(row.orderId);
+      const shipment = outcomes.byOrder.get(row.orderId);
       let delivered = false;
-      if (verified !== undefined) {
+      if (shipment !== undefined) {
         // The courier has a shipment for this order: only its confirmation counts.
-        delivered = verified === 'DELIVERED';
+        delivered = shipment.verified === 'DELIVERED';
         if (delivered) confirmed += 1;
       } else if (!courierConnected) {
         // No courier at all: Shopify fulfilment stands in as Assumed delivery.

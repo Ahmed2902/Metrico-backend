@@ -48,7 +48,7 @@ export class CourierOutcomesService {
   }
 
   /**
-   * The courier-verified outcome of every order created in the range that has a shipment (AHM-274). An order with no
+   * The courier-verified outcome (and its day) of every order created in the range that has a shipment (AHM-274, AHM-273). An order with no
    * shipment is absent from `byOrder`. `connectedSince` is null when no courier is connected.
    */
   async orderOutcomes(storeId: string, range: OutcomeRange) {
@@ -59,8 +59,12 @@ export class CourierOutcomesService {
     const to = range.to ?? today;
     const window = dateWindow(from, to, store.ianaTimezone);
     const [connectedSince, found] = await Promise.all([this.repository.courierConnectedSince(storeId), this.repository.orders(storeId, window.instantFrom, window.instantTo)]);
-    const byOrder = new Map<string, VerifiedOutcome | null>();
-    for (const order of found.orders) if (order.shipments.length > 0) byOrder.set(order.orderId, deriveCourierRevenueEvidence(order.shipments).verifiedOutcome);
+    const byOrder = new Map<string, { verified: VerifiedOutcome | null; eventAt: Date | null }>();
+    for (const order of found.orders) {
+      if (order.shipments.length === 0) continue;
+      const evidence = deriveCourierRevenueEvidence(order.shipments);
+      byOrder.set(order.orderId, { verified: evidence.verifiedOutcome, eventAt: evidence.eventAt });
+    }
     return { connectedSince, truncated: found.truncated, byOrder };
   }
 }
