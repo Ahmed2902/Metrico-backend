@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { costPerDeliveredOrderService, moneyService, type CostPerDeliveredOrderService, type MoneyService } from '../../business-performance/index.js';
-import { costService, type CostService } from '../../costs/index.js';
+import { costService, courierFeeCheckService, type CostService, type CourierFeeCheckService } from '../../costs/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
 /**
@@ -54,6 +54,15 @@ export const MONEY_MCP_TOOLS: readonly McpToolDefinition[] = [
     outputSchema,
     annotations,
   },
+  {
+    name: 'metrico_get_courier_overcharges',
+    title: 'Courier charges above the expected fees',
+    description:
+      'Courier charges above the fees the merchant said to expect, for a period: a delivery fee above the regional rate (often a higher zone tier), a cash-on-delivery fee above the flat or percentage rate, a return fee above the return rate, and a return billed more than once for the same order. Each flag names the parcel, the order, the region, what was expected, what was charged and the difference, and the totals are per currency. A charge within the rounding tolerance is not flagged. With no courier connected or no expected-fee card entered there are no flags and the state says why. A fee the courier did not report is not compared. The check is built against mocked Bosta fees until they are verified on a live account. Read-only.',
+    inputSchema: { type: 'object', properties: rangeProps, additionalProperties: false },
+    outputSchema,
+    annotations,
+  },
 ] as const;
 
 const range = z
@@ -84,6 +93,7 @@ export class MoneyMcpToolExecutor {
     private readonly money: Pick<MoneyService, 'read'> = moneyService,
     private readonly costs: Pick<CostService, 'coverage'> = costService,
     private readonly costPerOrder: Pick<CostPerDeliveredOrderService, 'read'> = costPerDeliveredOrderService,
+    private readonly feeCheck: Pick<CourierFeeCheckService, 'read'> = courierFeeCheckService,
   ) {}
 
   has(name: string) {
@@ -153,6 +163,10 @@ export class MoneyMcpToolExecutor {
         const parsed = summaryInput.parse(args) as z.infer<typeof range> & { compare?: boolean };
         const q = this.query(parsed, parsed.compare ?? true);
         return this.costPerOrder.read(storeId, { days: q.days, ...(q.from ? { from: q.from, to: q.to } : {}), compare: q.compare });
+      }
+      case 'metrico_get_courier_overcharges': {
+        const parsed = range.parse(args);
+        return this.feeCheck.read(storeId, { days: parsed.days ?? 30, ...(parsed.from ? { from: parsed.from, to: parsed.to! } : {}) });
       }
       default:
         throw new Error(`Unknown Metrico MCP tool: ${name}`);

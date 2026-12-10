@@ -152,6 +152,7 @@ export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'metrico_get_cost_breakdown',
   'metrico_get_cost_coverage',
   'metrico_get_cost_per_delivered_order',
+  'metrico_get_courier_overcharges',
   'metrico_get_ads',
   'metrico_get_top_creatives',
   'metrico_get_creative_analysis',

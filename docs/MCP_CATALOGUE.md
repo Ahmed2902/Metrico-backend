@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (37)
+## Tools (38)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -28,6 +28,7 @@ Start with `metrico_start_here`.
 | `metrico_get_cost_breakdown` | Where the money went: product cost, shipping, payment fees, courier fees, fixed costs and ads. | `days`, `from`, `to` |
 | `metrico_get_cost_coverage` | How much of revenue has a known cost, per cost type. | `days`, `from`, `to` |
 | `metrico_get_cost_per_delivered_order` | What each delivered order really costs: shipping, courier COD fee, packaging and return loss, split by region and product. | `days`, `from`, `to`, `compare` |
+| `metrico_get_courier_overcharges` | Courier charges above the merchant’s expected delivery, return and COD fees, and returns billed twice, parcel by parcel. | `days`, `from`, `to` |
 | `metrico_get_customers` | New versus returning customers, cohorts and lifetime value. | `view`, `breakdown`, `days`, `from`, `to`, `compare` |
 | `metrico_get_top_creatives` | Which ad creatives did best this week and why they rank where they do. | `weeksAgo`, `provider`, `limit` |
 | `metrico_get_creative_analysis` | How one creative performs: hook, hold, retention, funnel and a diagnosis. | `adId`, `days`, `from`, `to`, `provider`, `mediaType`, `limit` |
@@ -179,6 +180,14 @@ Cost per delivered order for a period: shipping, courier COD fees, packaging and
 - **Value states:** A cost that is not known makes its component Partial and the total null, never zero. No delivered orders means no figure.
 - **Courier mode:** With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
 - **Inputs:** `days`, `from`, `to`, `compare`
+
+### `metrico_get_courier_overcharges`
+
+Courier charges above the fees the merchant said to expect, for a period: a delivery fee above the regional rate (often a higher zone tier), a cash-on-delivery fee above the flat or percentage rate, a return fee above the return rate, and a return billed more than once for the same order. Each flag names the parcel, the order, the region, what was expected, what was charged and the difference, and the totals are per currency. A charge within the rounding tolerance is not flagged. With no courier connected or no expected-fee card entered there are no flags and the state says why. A fee the courier did not report is not compared. The check is built against mocked Bosta fees until they are verified on a live account. Read-only. Value states: No courier or no expected-fee card means no flags, with the reason stated. A fee the courier did not report is not compared, never treated as zero. Built against mocked fees until verified on a live courier account. Courier: With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
+
+- **Value states:** No courier or no expected-fee card means no flags, with the reason stated. A fee the courier did not report is not compared, never treated as zero. Built against mocked fees until verified on a live courier account.
+- **Courier mode:** With a courier (Bosta) shipping cost comes from the courier’s reported fees; without one it follows the store’s shipping setting, and an order with no cost source is Unknown, never zero.
+- **Inputs:** `days`, `from`, `to`
 
 ### `metrico_get_customers`
 

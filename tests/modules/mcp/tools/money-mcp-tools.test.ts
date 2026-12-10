@@ -78,6 +78,17 @@ describe('Money MCP tools', () => {
     await expect(exec.call(storeId, 'metrico_get_money_summary', { from: '2026-03-01' })).rejects.toThrow();
     await expect(exec.call(storeId, 'metrico_get_cost_breakdown', { days: 500 })).rejects.toThrow();
   });
+
+  it('courier overcharges passes the window to the fee check and returns its read unchanged (AHM-275)', async () => {
+    const read = vi.fn().mockResolvedValue({ state: 'CHECKED', flags: [], totals: { flags: 0 } });
+    const exec = new MoneyMcpToolExecutor({ read: vi.fn() } as never, {} as never, {} as never, { read } as never);
+    expect(await exec.call(storeId, 'metrico_get_courier_overcharges', {})).toEqual({ state: 'CHECKED', flags: [], totals: { flags: 0 } });
+    expect(read).toHaveBeenLastCalledWith(storeId, { days: 30 });
+    await exec.call(storeId, 'metrico_get_courier_overcharges', { from: '2026-12-01', to: '2026-12-07' });
+    expect(read).toHaveBeenLastCalledWith(storeId, { days: 30, from: '2026-12-01', to: '2026-12-07' });
+    await expect(exec.call(storeId, 'metrico_get_courier_overcharges', { from: '2026-12-01' })).rejects.toThrow();
+    await expect(exec.call(storeId, 'metrico_get_courier_overcharges', { surprise: 1 })).rejects.toThrow();
+  });
 });
 
 describe('Money summary revenue basis (AHM-273)', () => {

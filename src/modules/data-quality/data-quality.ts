@@ -139,6 +139,29 @@ export function courierItems(mode: 'none' | 'bosta', health: { items: Array<{ co
   );
 }
 
+/** Courier charges above the merchant's expected rates, or a prompt to add the rates (AHM-275). Nothing without a courier. */
+export function courierFeeItems(read: {
+  state: 'NO_COURIER' | 'NO_RATE_CARD' | 'CHECKED';
+  flags: Array<{ difference: number; currencyCode: string }>;
+  totals: { byCurrency: Array<{ currencyCode: string; overcharged: number }> };
+}): DqItem[] {
+  const fix = { label: 'Review fees', path: '/app/settings?tab=costs' };
+  if (read.state === 'NO_RATE_CARD')
+    return [item({
+      area: 'DELIVERY', code: 'COURIER_RATE_CARD_MISSING', severity: 'INFO', title: 'Add your expected courier fees',
+      message: 'Enter the delivery, return and cash-on-delivery fees you expect, and Metrico will flag any courier charge above them.',
+      count: null, unit: null, fix: { label: 'Add expected fees', path: '/app/settings?tab=costs' },
+    })];
+  if (read.state !== 'CHECKED' || read.flags.length === 0) return [];
+  const single = read.totals.byCurrency.length === 1 ? read.totals.byCurrency[0]! : null;
+  return [item({
+    area: 'DELIVERY', code: 'COURIER_FEE_OVERCHARGE', severity: 'WARNING', title: 'The courier charged more than your expected fees',
+    message: `${read.flags.length} charge${read.flags.length === 1 ? ' is' : 's are'} above the fees you set${single ? `, ${single.overcharged.toLocaleString('en-US')} ${single.currencyCode} more than expected` : ''}. Each one names the parcel, what was expected and what was charged.`,
+    count: read.flags.length, unit: 'shipments', fix,
+    ...(single ? { moneyAffected: { amount: single.overcharged, currencyCode: single.currencyCode } } : {}),
+  })];
+}
+
 export function regionItems(r: { orders: number; unknownRegion: { orders: number; notSynced: number } }): DqItem[] {
   if (r.orders === 0 || r.unknownRegion.orders === 0) return [];
   const share = r.unknownRegion.orders / r.orders;
