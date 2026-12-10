@@ -3,6 +3,7 @@
  * statement adds up (AHM-184). Pure. An order that is cancelled, a test, or not in the store currency never gets here:
  * the service counts those and leaves them out of every amount.
  */
+import { isCodGateway } from '../costs/index.js';
 import type { ResolvedOrderCosts } from '../costs/index.js';
 import type { ResolvedShipping, ResolvedPaymentFees } from '../costs/index.js';
 import { knownValue, measure, unknownValue, type Measure, type OrderMoney } from './money-statement.js';
@@ -64,12 +65,16 @@ export function orderMoney(input: {
 
   let feesActual = measure();
   let feesEstimated = measure();
+  let codFee = measure();
   if (!input.fees) feesEstimated = unknownValue();
   else
     for (const line of input.fees.lines) {
-      if (line.source === 'ACTUAL' && line.amount !== null) feesActual = add(feesActual, knownValue(line.amount));
+      // The courier's own COD fee is a fee the courier reported, so it is actual, not Unknown (AHM-274).
+      if ((line.source === 'ACTUAL' || line.source === 'COURIER') && line.amount !== null) feesActual = add(feesActual, knownValue(line.amount));
       else if (line.source === 'ESTIMATED' && line.amount !== null) feesEstimated = add(feesEstimated, knownValue(line.amount));
       else feesEstimated = add(feesEstimated, unknownValue());
+      // The cash-on-delivery gateway's fee, whatever its source, so cost per delivered order can show it apart.
+      if (isCodGateway(line.gatewayKey)) codFee = add(codFee, line.amount !== null ? knownValue(line.amount) : unknownValue());
     }
   if (input.fees && input.fees.lines.length === 0) feesEstimated = unknownValue();
 
@@ -85,6 +90,7 @@ export function orderMoney(input: {
     cogsCustom,
     paymentFeesActual: feesActual,
     paymentFeesEstimated: feesEstimated,
+    codFee,
     otherCosts: other,
     otherCostsUnknown: otherUnknown,
     otherCostsTotal: otherTotal,

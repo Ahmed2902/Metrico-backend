@@ -2,6 +2,7 @@ import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { EGYPT_GOVERNORATES } from '../regions/index.js';
 import { summariseCourierOutcomes, type OutcomeOrder } from './courier-outcomes.js';
+import { deriveCourierRevenueEvidence, type VerifiedOutcome } from './courier-revenue.js';
 import { CourierOutcomesRepository } from './courier-outcomes.repository.js';
 
 const REGION_NAMES = new Map<string, string>(EGYPT_GOVERNORATES.flatMap((g) => [[g.code, g.name], [`EG-${g.code}`, g.name]] as Array<[string, string]>));
@@ -44,6 +45,23 @@ export class CourierOutcomesService {
       unmatchedShipments: unmatched,
       ...summariseCourierOutcomes(orders),
     };
+  }
+
+  /**
+   * The courier-verified outcome of every order created in the range that has a shipment (AHM-274). An order with no
+   * shipment is absent from `byOrder`. `connectedSince` is null when no courier is connected.
+   */
+  async orderOutcomes(storeId: string, range: OutcomeRange) {
+    const store = await this.repository.storeInfo(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const from = range.from ?? addDateDays(today, -(range.days - 1));
+    const to = range.to ?? today;
+    const window = dateWindow(from, to, store.ianaTimezone);
+    const [connectedSince, found] = await Promise.all([this.repository.courierConnectedSince(storeId), this.repository.orders(storeId, window.instantFrom, window.instantTo)]);
+    const byOrder = new Map<string, VerifiedOutcome | null>();
+    for (const order of found.orders) if (order.shipments.length > 0) byOrder.set(order.orderId, deriveCourierRevenueEvidence(order.shipments).verifiedOutcome);
+    return { connectedSince, truncated: found.truncated, byOrder };
   }
 }
 

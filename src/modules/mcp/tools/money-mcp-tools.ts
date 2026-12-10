@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { moneyService, type MoneyService } from '../../business-performance/index.js';
+import { costPerDeliveredOrderService, moneyService, type CostPerDeliveredOrderService, type MoneyService } from '../../business-performance/index.js';
 import { costService, type CostService } from '../../costs/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
@@ -45,6 +45,15 @@ export const MONEY_MCP_TOOLS: readonly McpToolDefinition[] = [
     outputSchema,
     annotations,
   },
+  {
+    name: 'metrico_get_cost_per_delivered_order',
+    title: 'What each delivered order really costs',
+    description:
+      'Cost per delivered order for a period: shipping, courier COD fees, packaging and other fulfilment costs, and return loss, divided by the orders that were delivered, so parcels that came back make the delivered ones dearer. Gives each component, the total, the change against the previous period, and splits by region and by product. Delivered is courier-confirmed with a courier connected and Assumed from Shopify fulfilment without one; the basis says which. A cost that is not known makes that component Partial and the total null; it is never zero. With no delivered orders there is no figure. Read-only.',
+    inputSchema: { type: 'object', properties: { ...rangeProps, compare: { type: 'boolean', description: 'Include the previous period of the same length. Defaults to true.' } }, additionalProperties: false },
+    outputSchema,
+    annotations,
+  },
 ] as const;
 
 const range = z
@@ -74,6 +83,7 @@ export class MoneyMcpToolExecutor {
   constructor(
     private readonly money: Pick<MoneyService, 'read'> = moneyService,
     private readonly costs: Pick<CostService, 'coverage'> = costService,
+    private readonly costPerOrder: Pick<CostPerDeliveredOrderService, 'read'> = costPerDeliveredOrderService,
   ) {}
 
   has(name: string) {
@@ -137,6 +147,11 @@ export class MoneyMcpToolExecutor {
           netProfitState: statement.total.netProfit.state,
           hint: 'Where a share is below 1, profit for the period is PARTIAL or UNKNOWN. Add the missing costs in Metrico to complete it.',
         };
+      }
+      case 'metrico_get_cost_per_delivered_order': {
+        const parsed = summaryInput.parse(args) as z.infer<typeof range> & { compare?: boolean };
+        const q = this.query(parsed, parsed.compare ?? true);
+        return this.costPerOrder.read(storeId, { days: q.days, ...(q.from ? { from: q.from, to: q.to } : {}), compare: q.compare });
       }
       default:
         throw new Error(`Unknown Metrico MCP tool: ${name}`);

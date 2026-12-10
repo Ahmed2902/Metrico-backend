@@ -21,3 +21,4 @@ export type { ReturnsService } from './returns.service.js';
 export type { ShippingCostService } from './shipping.service.js';
 export { orderLineEconomicsService } from './order-line-economics.service.js';
 export type { OrderLineEconomicsService } from './order-line-economics.service.js';
+export { isCodGateway } from './courier-fee-resolver.js';

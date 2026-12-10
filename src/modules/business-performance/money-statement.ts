@@ -47,6 +47,8 @@ export interface OrderMoney {
   cogsCustom: Measure;
   paymentFeesActual: Measure;
   paymentFeesEstimated: Measure;
+  /** The courier's cash-on-delivery fee, already inside `paymentFeesActual` (AHM-274). Absent on rows built before it was tracked. */
+  codFee?: Measure;
   /** Custom costs outside COGS, by category. `unknown` counts items that could not be priced. */
   otherCosts: Record<string, number>;
   otherCostsUnknown: number;
