@@ -43,6 +43,7 @@ vi.mock('../../../src/modules/pixel/journey/pixel-journey.controller.js', () => 
 vi.mock('../../../src/modules/pixel/behavior/pixel-behavior.controller.js', () => ({
   pixelBehaviorController: {
     overview: noop,
+    devices: noop,
     products: noop,
     collections: noop,
     landingPages: noop,
