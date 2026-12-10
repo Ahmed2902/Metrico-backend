@@ -158,6 +158,10 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     if (index === 1) return 25;
     return 40;
   };
+  // Product margins differ so the Products screen has something to sort (AHM-267): the best sellers and the low-stock product keep the
+  // 65% margin the ad decisions are written against, the second best seller leaves about 45%, and the fifth (slow-moving stock) about 20%.
+  // The fourth has no cost at all, so its margin is Unknown. The ad stories do not depend on the second and fifth margins staying put.
+  const costShareFor = (index: number) => (index === 1 ? 0.55 : index === 4 ? 0.8 : 0.35);
   const variants: Array<{
     productId: string;
     variantId: string;
@@ -214,7 +218,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         await client.variantCost.create({
           data: {
             variantId: v.id,
-            amount: round(price * 0.35),
+            amount: round(price * costShareFor(index)),
             currency: s.currencyCode,
             source: 'MANUAL',
             effectiveFrom: start,
