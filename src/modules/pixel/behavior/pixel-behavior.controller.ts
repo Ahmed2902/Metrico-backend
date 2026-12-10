@@ -7,6 +7,7 @@ import {
   pixelBehaviorOverviewReadService,
   type PixelBehaviorOverviewReadService,
 } from './pixel-behavior-overview.read.service.js';
+import { readDeviceBreakdown } from './pixel-device-breakdown.read.js';
 import { pixelBehaviorService, type PixelBehaviorService } from './pixel-behavior.service.js';
 
 export class PixelBehaviorController {
@@ -21,6 +22,12 @@ export class PixelBehaviorController {
         req.context.storeId!,
         analyticsRangeQuerySchema.parse(req.query),
       ),
+    );
+  };
+
+  devices = async (req: Request, res: Response) => {
+    res.status(200).json(
+      await readDeviceBreakdown(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)),
     );
   };
 
