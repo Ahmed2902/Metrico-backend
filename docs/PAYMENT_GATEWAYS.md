@@ -18,7 +18,7 @@ Routes (flag `payment-gateways`, default off; `manageConnections` role to change
 
 ## Provider facts used
 
-- **Kashier**: `x-kashier-signature` = HMAC-SHA256 over the `data.signatureKeys` fields (sorted, values URL-encoded, `key=value` joined by `&`), keyed with the Payment API Key. A test in the suite reproduces the digest published in Kashier's guide. Branch on `data.status` (`SUCCESS`, `FAILURE`, `PENDING`), never on `event`. `authorize` is not a payment until a `capture` succeeds. Fees come from `settlementInfo.totalSellingFees` when present.
+- **Kashier**: `x-kashier-signature` = HMAC-SHA256 over the `data.signatureKeys` fields (sorted, values URL-encoded, `key=value` joined by `&`), keyed with the Payment API Key. A test in the suite reproduces the digest published in Kashier's guide. Branch on `data.status` (`SUCCESS`, `FAILURE`, `PENDING`), never on `event`. `authorize` is not a payment until a `capture` succeeds. A fee is reported only when `amount - settledAmount` equals `totalSellingFees + vat` (or `totalSellingFees` alone when no VAT is sent), to the cent, because the documentation does not say whether the fees include VAT. Otherwise it is Unknown.
 - **Paymob**: `hmac` query parameter = HMAC-SHA512 over 20 fixed fields of `obj`, concatenated in order (`PAYMOB_HMAC_FIELDS`). The callback carries no fee. `amount_cents` is read as cents.
 
 ## Unknown stays Unknown
