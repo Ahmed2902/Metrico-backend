@@ -67,16 +67,26 @@ line used.
 
 ## When revenue counts: `basis` (AHM-273)
 
-`?basis=ORDER_PLACED|DELIVERED|CASH_PAID_OUT`. `ORDER_PLACED` is the default and is what the statement has always done. The response always carries `revenueBasis` (`applied`, `available`, `unavailableReasons`, `pendingDelivery`, `deliveredBy`, `counted`, `lookbackDays`, `assumption`).
+`?basis=ORDER_PLACED|DELIVERED`. `ORDER_PLACED` is the default and is what the statement has always done. The response always carries `revenueBasis` (`applied`, `available`, `unavailableReasons`, `pendingDelivery`, `deliveredBy`, `counted`, `lookbackDays`).
 
 - **`DELIVERED`.** An order counts on the day the parcel was delivered. With a courier that day is courier-confirmed. Without one, Shopify "fulfilled" stands in as Assumed delivery and the order keeps the day it was placed, because Shopify fulfilment dates are not stored. `deliveredBy` says `COURIER_CONFIRMED`, `MIXED` or `ASSUMED`. Orders placed up to 60 days before the range are counted when delivered in it.
 - **Not delivered yet** is not revenue. Orders placed in the range that are still moving, or not fulfilled, are in `revenueBasis.pendingDelivery` (`orders`, known `netRevenue`, `unknownOrders`). It is never 0 when unknown.
 - **A parcel that never reached the customer** (came back, failed, cancelled) earns no revenue and carries no product cost, because the goods came back and damage is the return loss. Its shipping, fees and other costs are real and stay, dated with the day the courier closed it. **This treatment is a product assumption for Ahmed to confirm.**
 - **Every money line of an order follows the delivery day** (cost of goods, shipping, payment fees, other costs), so contribution stays consistent. Ad spend stays on the day it was spent. Return loss stays on the day it was confirmed.
-- **`CASH_PAID_OUT`** is **Assumed** (AHM-272). Metrico cannot read courier payouts yet (no payout or wallet endpoint could be found in Bosta's public documentation), so it assumes every delivered order's collected cash is transferred `PAYOUT_LAG_DAYS` (3) days after delivery, and dates the order's money on that day. Parcels that came back, failed or were cancelled collected no cash, so they keep their own day. `revenueBasis.assumption` carries the text and the lag, and `basis.orderDate` repeats it, so the number is never read as a confirmed transfer. When Bosta payouts can be read, this basis switches to the real transfer day (AHM-204, AHM-272).
 - A delivery the courier confirmed without a date is counted on the day the order was placed and shows up in `dataQuality` as `DELIVERY_DATE_MISSING`.
 
 The MCP tool `metrico_get_money_summary` takes `basis` (`ORDER_PLACED` or `DELIVERED`). Scheduled reports still use `ORDER_PLACED`.
+
+## Money flow: real money by stage
+
+Ahmed, 2026-12-12: no assumed payout delay. The old `CASH_PAID_OUT` basis (every delivered order counted as paid out 3 days after delivery) is removed. Instead the response carries `moneyFlow`, the period's real money by stage, each from its own source and on the day that source reports it:
+
+1. `SHOPIFY_SALES`: the statement's net revenue (Shopify).
+2. `AFTER_COSTS`: the statement's net profit, after product cost and every other cost.
+3. `COURIER_CASH`: cash on delivery Bosta collected on parcels delivered in the period, minus the shipping and COD fees Bosta charged on parcels it closed in the period (delivered or returned).
+4. `GATEWAY_CASH`: payments Paymob or Kashier report as paid in the period, minus their fees.
+
+`moneyFlow.received` adds the Bosta and gateway stages that are connected. A source that is not connected is `NOT_CONNECTED`, never 0. A shipment without an amount or fee, or a payment without a fee, makes its stage `PARTIAL` (amount null, `knownAmount` the known part) and is counted in `moneyFlow.courier` or `moneyFlow.gateways`. Amounts in another currency are left out and counted. The stages are separate readings, not one subtraction: Bosta's cash covers only cash-on-delivery parcels and the gateways only card payments. Kashier amounts are stored as the gateway sends them; whether they are pounds or piastres is still to be confirmed on a live account.
 
 ## Cost per delivered order (AHM-274)
 
