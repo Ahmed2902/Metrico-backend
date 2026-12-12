@@ -18,8 +18,7 @@ function setup(delivery: () => Promise<unknown>, shipments = [shipment]) {
   };
   const applier = { applyUpdate: vi.fn(async () => ({ shipmentId: 'sh1', status: 'DELIVERED' })) };
   const client = { getDelivery: vi.fn(delivery) };
-  const flags = { isEnabled: vi.fn(async () => true) };
-  return { repository, applier, client, service: new BostaSyncService(repository as never, applier as never, client as never, flags as never) };
+  return { repository, applier, client, service: new BostaSyncService(repository as never, applier as never, client as never) };
 }
 
 describe('BostaSyncService', () => {

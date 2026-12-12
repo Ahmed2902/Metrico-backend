@@ -9,7 +9,7 @@ A generic layer for payment gateways, the way couriers and ad channels are gener
 3. Each event is verified with the saved secret **before** anything is parsed or stored. A bad signature is a 401 and stores nothing.
 4. The verified transaction is saved once per gateway transaction id (`PaymentGatewayTransaction`), and linked to a Shopify order only on an **exact** match of the merchant order reference to the order name (with or without `#`) or the Shopify order id. No match is `UNMATCHED`, more than one is `AMBIGUOUS`. Nothing is guessed.
 
-Routes (flag `payment-gateways`, default off; `manageConnections` role to change):
+Routes (open to every store, like the other integrations; `manageConnections` role to change):
 
 - `GET /v1/stores/:storeId/integrations/payment-gateways`
 - `POST /v1/stores/:storeId/integrations/payment-gateways/:provider/connect` body `{ "secret": "..." }`

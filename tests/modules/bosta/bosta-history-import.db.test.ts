@@ -8,7 +8,6 @@ import { BostaHistoryImportService } from '../../../src/modules/bosta/history/bo
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const storeIds: string[] = [];
-const flags = { isEnabled: async () => true } as never;
 const budget = { assertAdmitted: async () => undefined, record: async () => undefined } as never;
 
 async function newStore() {
@@ -27,7 +26,7 @@ async function newStore() {
 }
 
 function connections(importer: unknown) {
-  return new BostaConnectionService(undefined, flags, { validateKey: async () => undefined } as never, importer as never);
+  return new BostaConnectionService(undefined, { validateKey: async () => undefined } as never, importer as never);
 }
 
 const delivery = (n: number, state = 45) => ({
@@ -63,7 +62,7 @@ describeDatabase('Bosta history import (AHM-207)', () => {
     const searches: number[] = [];
     const client = { searchDeliveries: vi.fn(async (_auth: unknown, request: { page: number }) => { searches.push(request.page); return request.page === 0 ? page(0, 50) : page(50, 30); }) };
     const failures = { after: 50 + 12 };
-    const service = new BostaHistoryImportService(undefined, undefined, client as never, budget, flags);
+    const service = new BostaHistoryImportService(undefined, undefined, client as never, budget);
     const realApply = (service as unknown as { shipments: { applyUpdate: (u: unknown) => Promise<unknown> } }).shipments;
     const original = realApply.applyUpdate.bind(realApply);
     let applied = 0;
@@ -93,7 +92,7 @@ describeDatabase('Bosta history import (AHM-207)', () => {
     const store = await newStore();
     await connections({ onConnected: async () => undefined, onDisconnected: async () => undefined }).connect(store.id, 'KEY-12345678');
     const client = { searchDeliveries: vi.fn(async () => page(0, 10)) };
-    const service = new BostaHistoryImportService(undefined, undefined, client as never, budget, flags);
+    const service = new BostaHistoryImportService(undefined, undefined, client as never, budget);
     await service.start(store.id);
     await service.start(store.id);
     expect(await prisma.courierShipment.count({ where: { storeId: store.id } })).toBe(10);
@@ -106,7 +105,7 @@ describeDatabase('Bosta history import (AHM-207)', () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const client = { searchDeliveries: vi.fn(async () => { await gate; return page(0, 3); }) };
-    const service = new BostaHistoryImportService(undefined, undefined, client as never, budget, flags);
+    const service = new BostaHistoryImportService(undefined, undefined, client as never, budget);
     await (service as unknown as { repository: { write: (id: string, s: unknown) => Promise<void> } }).repository.write(
       (await prisma.courierConnection.findFirstOrThrow({ where: { storeId: store.id } })).id,
       { kind: 'HISTORY', status: 'RUNNING', from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date().toISOString(), nextPage: 0, imported: 0, skipped: 0, pages: 0, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), failures: 0 },
@@ -141,7 +140,7 @@ describeDatabase('Bosta history import (AHM-207)', () => {
 
   it('a stopped import resumes on reconnect and a gap is read from the last sync', async () => {
     const store = await newStore();
-    const real = new BostaHistoryImportService(undefined, undefined, { searchDeliveries: vi.fn(async () => page(0, 2)) } as never, budget, flags);
+    const real = new BostaHistoryImportService(undefined, undefined, { searchDeliveries: vi.fn(async () => page(0, 2)) } as never, budget);
     const service = connections(real);
     await service.connect(store.id, 'KEY-12345678');
     await vi.waitFor(async () => expect(await real.progress(store.id)).toMatchObject({ status: 'COMPLETED' }));

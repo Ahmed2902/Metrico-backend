@@ -9,7 +9,6 @@ const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : descri
 const storeIds: string[] = [];
 const connections = new BostaConnectionService(
   undefined,
-  { isEnabled: async () => true } as never,
   { validateKey: async () => undefined } as never,
   { onConnected: async () => undefined, onDisconnected: async () => undefined } as never,
 );

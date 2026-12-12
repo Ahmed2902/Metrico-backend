@@ -47,9 +47,8 @@ function setup(initial: Partial<Fake> = {}, searchImpl?: (n: number) => Promise<
   const client = { searchDeliveries: vi.fn(async () => (searchImpl ? searchImpl(calls++) : { deliveries: [], returned: 0, bytes: 10 })) };
   const applier = { applyUpdate: vi.fn(async () => ({ shipmentId: 'sh', status: 'DELIVERED' })) };
   const budget = { assertAdmitted: vi.fn(async () => undefined), record: vi.fn(async () => undefined) };
-  const flags = { isEnabled: vi.fn(async () => true) };
-  const service = new BostaHistoryImportService(repository as never, applier as never, client as never, budget as never, flags as never, () => NOW);
-  return { row, repository, client, applier, budget, flags, service };
+  const service = new BostaHistoryImportService(repository as never, applier as never, client as never, budget as never, () => NOW);
+  return { row, repository, client, applier, budget, service };
 }
 
 describe('BostaHistoryImportService', () => {
@@ -154,10 +153,7 @@ describe('BostaHistoryImportService', () => {
   });
 
   describe('start', () => {
-    it('is hidden when Bosta is not enabled, and needs a connection', async () => {
-      const off = setup();
-      off.flags.isEnabled.mockResolvedValue(false);
-      await expect(off.service.start('s1')).rejects.toMatchObject({ code: 'NOT_ENABLED' });
+    it('needs a connection', async () => {
       const none = setup({ status: 'DISCONNECTED' });
       await expect(none.service.start('s1')).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
     });

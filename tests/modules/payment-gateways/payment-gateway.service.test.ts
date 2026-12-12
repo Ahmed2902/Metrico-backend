@@ -22,7 +22,7 @@ const data: Record<string, unknown> = {
 };
 const signature = hmacHex('sha256', KEY, kashierSignaturePayload(data)!);
 
-function build(overrides: Partial<PaymentGatewayRepository> = {}, enabled = true) {
+function build(overrides: Partial<PaymentGatewayRepository> = {}) {
   const repository = {
     list: vi.fn().mockResolvedValue([]),
     upsertConnection: vi.fn().mockResolvedValue({ status: 'ACTIVE' }),
@@ -32,7 +32,7 @@ function build(overrides: Partial<PaymentGatewayRepository> = {}, enabled = true
     saveTransaction: vi.fn().mockResolvedValue('CREATED'),
     ...overrides,
   } as unknown as PaymentGatewayRepository;
-  const service = new PaymentGatewayService(repository, { isEnabled: vi.fn().mockResolvedValue(enabled) } as never);
+  const service = new PaymentGatewayService(repository);
   return { service, repository };
 }
 const webhook = (sig = signature, token = 'tok') => ({ token, body: { event: 'pay', data }, query: {}, headers: { 'x-kashier-signature': sig } });
@@ -61,11 +61,7 @@ describe('payment gateway service', () => {
     await expect(service.receive(webhook())).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it('is off until the store flag is on, and never returns the secret', async () => {
-    const off = build({}, false);
-    await expect(off.service.status(storeId)).rejects.toMatchObject({ statusCode: 404 });
-    await expect(off.service.connect(storeId, 'PAYMOB', 'a-long-secret')).rejects.toMatchObject({ statusCode: 404 });
-
+  it('is open to every store and never returns the secret', async () => {
     const on = build();
     const connected = await on.service.connect(storeId, 'KASHIER', 'a-long-secret');
     expect(JSON.stringify(connected)).not.toContain('a-long-secret');

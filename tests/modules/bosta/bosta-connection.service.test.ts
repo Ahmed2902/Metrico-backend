@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AppError } from '../../../src/errors/app-error.js';
+import type { AppError } from '../../../src/errors/app-error.js';
 import { BostaApiError } from '../../../src/modules/bosta/bosta.client.js';
 import { decryptSecret } from '../../../src/modules/integrations/index.js';
 import { BostaConnectionService } from '../../../src/modules/bosta/connection/bosta-connection.service.js';
 
-function setup(enabled = true, validateKey: () => Promise<void> = async () => undefined) {
+function setup(validateKey: () => Promise<void> = async () => undefined) {
   const rows: Record<string, unknown>[] = [];
   const repository = {
     find: vi.fn(async () => rows[0] ?? null),
@@ -16,15 +16,13 @@ function setup(enabled = true, validateKey: () => Promise<void> = async () => un
     rotateWebhook: vi.fn(async () => rows.length === 1),
     disconnect: vi.fn(async () => true),
   };
-  const flags = { isEnabled: vi.fn(async () => enabled) };
   const client = { validateKey: vi.fn(validateKey) };
   const importer = { onConnected: vi.fn(async () => undefined), onDisconnected: vi.fn(async () => undefined) };
   return {
     repository,
-    flags,
     client,
     importer,
-    service: new BostaConnectionService(repository as never, flags as never, client as never, importer as never),
+    service: new BostaConnectionService(repository as never, client as never, importer as never),
   };
 }
 
@@ -46,11 +44,9 @@ describe('BostaConnectionService', () => {
     expect(JSON.stringify(status)).not.toContain('secret-api-key-123');
   });
 
-  it('is hidden while the bosta-integration flag is off, except for disconnect', async () => {
-    const { service } = setup(false);
-    await expect(service.status('s')).rejects.toMatchObject({ statusCode: 404 });
-    await expect(service.connect('s', 'secret-api-key-123')).rejects.toBeInstanceOf(AppError);
-    await expect(service.rotateWebhook('s')).rejects.toMatchObject({ statusCode: 404 });
+  it('is open to every store, like the other integrations', async () => {
+    const { service } = setup();
+    await expect(service.status('s')).resolves.toEqual({ connected: false, status: 'NOT_CONNECTED' });
     await expect(service.disconnect('s')).resolves.toEqual({ disconnected: true });
   });
 
@@ -69,7 +65,7 @@ describe('BostaConnectionService', () => {
   });
 
   it('checks the key with Bosta first, sends it only in the Authorization header, and saves nothing when Bosta says no', async () => {
-    const { service, repository, client } = setup(true, async () => {
+    const { service, repository, client } = setup(async () => {
       throw new BostaApiError('INVALID_KEY', 401);
     });
     await expect(service.connect('store-1', 'secret-api-key-123')).rejects.toMatchObject({
@@ -88,7 +84,7 @@ describe('BostaConnectionService', () => {
     ['NOT_FOUND', 502, 'BOSTA_UNEXPECTED'],
     ['UNEXPECTED', 502, 'BOSTA_UNEXPECTED'],
   ] as const)('maps a %s answer to a clear error that never repeats the key', async (kind, statusCode, code) => {
-    const { service, repository } = setup(true, async () => {
+    const { service, repository } = setup(async () => {
       throw new BostaApiError(kind);
     });
     const error = await service.connect('store-1', 'secret-api-key-123').catch((e: unknown) => e as AppError);

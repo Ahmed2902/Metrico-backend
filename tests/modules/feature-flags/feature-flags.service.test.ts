@@ -22,7 +22,7 @@ describe('FeatureFlagService', () => {
   it('reports only the store override that is on', async () => {
     const { service } = setup([{ key: 'inventory-read', enabled: true }]);
     expect(await service.isEnabled('s1', 'inventory-read')).toBe(true);
-    expect(await service.isEnabled('s1', 'bosta-integration')).toBe(false);
+    expect(await service.isEnabled('s1', 'frontend-read-path')).toBe(false);
   });
 
   it('fails closed on unknown keys and unreadable state', async () => {

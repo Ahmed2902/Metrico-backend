@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 
 import { bostaWebhookUrl } from '../../../config/public-urls.js';
 import { AppError } from '../../../errors/app-error.js';
-import { featureFlagService } from '../../feature-flags/index.js';
 import { encryptSecret } from '../../integrations/index.js';
 import { apiKeyAuth } from '../bosta.auth.js';
 import { BostaApiError, bostaClient, type BostaClient } from '../bosta.client.js';
@@ -14,8 +13,6 @@ import {
 
 /** The header the merchant adds in the Bosta dashboard ("Authorization Key" with a custom name). */
 export const BOSTA_WEBHOOK_HEADER = 'x-metrico-webhook-key';
-
-type Flags = Pick<typeof featureFlagService, 'isEnabled'>;
 
 function newWebhookCredentials() {
   const token = randomBytes(24).toString('base64url');
@@ -35,7 +32,6 @@ function webhookSetup(token: string, secret?: string) {
 export class BostaConnectionService {
   constructor(
     private readonly repository: BostaConnectionRepository = bostaConnectionRepository,
-    private readonly flags: Flags = featureFlagService,
     private readonly client: Pick<BostaClient, 'validateKey'> = bostaClient,
     private readonly importer: Pick<BostaHistoryImportService, 'onConnected' | 'onDisconnected'> = bostaHistoryImportService,
   ) {}
@@ -71,15 +67,8 @@ export class BostaConnectionService {
     }
   }
 
-  private async requireEnabled(storeId: string) {
-    if (!(await this.flags.isEnabled(storeId, 'bosta-integration'))) {
-      throw new AppError('Bosta is not enabled for this store', 404, 'NOT_ENABLED');
-    }
-  }
-
   /** Never returns the API key or the webhook secret. */
   async status(storeId: string) {
-    await this.requireEnabled(storeId);
     const connection = await this.repository.find(storeId);
     if (!connection || connection.status === 'DISCONNECTED') {
       return { connected: false as const, status: connection?.status ?? ('NOT_CONNECTED' as const) };
@@ -99,7 +88,6 @@ export class BostaConnectionService {
   }
 
   async connect(storeId: string, apiKey: string) {
-    await this.requireEnabled(storeId);
     await this.validate(apiKey);
     const previous = await this.repository.find(storeId);
     const webhook = newWebhookCredentials();
@@ -120,7 +108,6 @@ export class BostaConnectionService {
   }
 
   async rotateWebhook(storeId: string) {
-    await this.requireEnabled(storeId);
     const webhook = newWebhookCredentials();
     const rotated = await this.repository.rotateWebhook(storeId, {
       webhookToken: webhook.token,
@@ -131,7 +118,6 @@ export class BostaConnectionService {
   }
 
   async disconnect(storeId: string) {
-    // Disconnecting never needs the flag: a store must be able to leave even if the flag was switched off.
     await this.importer.onDisconnected(storeId).catch(() => undefined);
     await this.repository.disconnect(storeId);
     return { disconnected: true as const };

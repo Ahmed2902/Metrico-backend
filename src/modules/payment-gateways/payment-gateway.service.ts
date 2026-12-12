@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 
 import { paymentGatewayWebhookUrl } from '../../config/public-urls.js';
 import { AppError } from '../../errors/app-error.js';
-import { featureFlagService } from '../feature-flags/index.js';
 import { decryptSecret, encryptSecret } from '../integrations/index.js';
 import { kashier } from './kashier.js';
 import { GATEWAY_PROVIDERS, type GatewayProvider, type PaymentGatewayProvider } from './gateway.js';
@@ -22,23 +21,13 @@ export function isGatewayProvider(value: string): value is GatewayProvider {
 
 const newToken = () => randomBytes(24).toString('base64url');
 
-type Flags = Pick<typeof featureFlagService, 'isEnabled'>;
-
 export class PaymentGatewayService {
   constructor(
     private readonly repository: PaymentGatewayRepository = paymentGatewayRepository,
-    private readonly flags: Flags = featureFlagService,
   ) {}
-
-  private async requireEnabled(storeId: string) {
-    if (!(await this.flags.isEnabled(storeId, 'payment-gateways'))) {
-      throw new AppError('Payment gateways are not enabled for this store', 404, 'NOT_ENABLED');
-    }
-  }
 
   /** Never returns a secret. Lists each provider so the page can show "Not connected" instead of hiding it. */
   async status(storeId: string) {
-    await this.requireEnabled(storeId);
     const rows = await this.repository.list(storeId);
     return {
       gateways: GATEWAY_PROVIDERS.map((provider) => {
@@ -55,7 +44,6 @@ export class PaymentGatewayService {
   }
 
   async connect(storeId: string, provider: GatewayProvider, secret: string) {
-    await this.requireEnabled(storeId);
     const token = newToken();
     const row = await this.repository.upsertConnection({
       storeId,

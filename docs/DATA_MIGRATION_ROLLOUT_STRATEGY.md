@@ -17,7 +17,6 @@ automation; this document describes the order and the gates.
 
 | Key                      | Guards                                            |
 | ------------------------ | ------------------------------------------------- |
-| `bosta-integration`      | Courier work (Phase 2)                            |
 | `inventory-read`         | Canonical inventory reads                         |
 | `frontend-read-path`     | UI cutover (Phase 5)                              |
 
