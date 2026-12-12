@@ -21,10 +21,10 @@ Metrico never asks for a Bosta email or password, and never needs more than Read
 | `POST .../bosta/connect` `{ apiKey }` | OWNER/ADMIN | Stores the key encrypted, issues the webhook URL and secret, returns them once. Reconnect replaces both. |
 | `POST .../bosta/webhook/rotate` | OWNER/ADMIN | New URL and secret; the old pair stops working at once. |
 | `POST .../bosta/history-import` `{ months? }` | OWNER/ADMIN | Starts or continues reading past shipments (below). 6 per hour. Returns `{ historyImport }` progress. |
-| `POST .../bosta/disconnect` | OWNER/ADMIN | Status `DISCONNECTED`; key, secret and URL token erased. Shipments and history stay. Works even when the flag is off. |
+| `POST .../bosta/disconnect` | OWNER/ADMIN | Status `DISCONNECTED`; key, secret and URL token erased. Shipments and history stay. |
 | `POST /v1/integrations/bosta/webhooks/:token` | Bosta | Public receiver. |
 
-All store routes are hidden (404) unless the `bosta-integration` flag is on for the store. `connect` first makes one Read Only GET (`GET {base}/pickups`) and saves nothing unless Bosta accepts the key: 401 → "key not accepted", 403 → "needs Read Only permission", 429/5xx/network → "try again", anything else → "unexpected answer". The base URL is `BOSTA_API_BASE_URL` (default `https://app.bosta.co/api/v2`, HTTPS enforced). `POST .../bosta/sync` (OWNER/ADMIN, 6 per hour) runs the reconciliation below on demand. A key Bosta later rejects flips the connection to `REAUTH_REQUIRED` (webhooks keep working, they do not use the key).
+Bosta is open to every store, like the other integrations (no store flag). `connect` first makes one Read Only GET (`GET {base}/pickups`) and saves nothing unless Bosta accepts the key: 401 → "key not accepted", 403 → "needs Read Only permission", 429/5xx/network → "try again", anything else → "unexpected answer". The base URL is `BOSTA_API_BASE_URL` (default `https://app.bosta.co/api/v2`, HTTPS enforced). `POST .../bosta/sync` (OWNER/ADMIN, 6 per hour) runs the reconciliation below on demand. A key Bosta later rejects flips the connection to `REAUTH_REQUIRED` (webhooks keep working, they do not use the key).
 
 ## Receiver rules
 

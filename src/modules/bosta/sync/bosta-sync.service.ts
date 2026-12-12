@@ -1,6 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
 import { logger } from '../../../lib/logger.js';
-import { featureFlagService } from '../../feature-flags/index.js';
 import { decryptSecret, notifyShipmentChanged } from '../../integrations/index.js';
 import { apiKeyAuth } from '../bosta.auth.js';
 import { BostaApiError, bostaClient, type BostaClient } from '../bosta.client.js';
@@ -24,14 +23,10 @@ export class BostaSyncService {
     private readonly repository: BostaSyncRepository = bostaSyncRepository,
     private readonly shipments: Pick<BostaWebhookRepository, 'applyUpdate'> = bostaWebhookRepository,
     private readonly client: Pick<BostaClient, 'getDelivery'> = bostaClient,
-    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
   ) {}
 
   /** The merchant's "Sync now". */
   async syncStore(storeId: string): Promise<SyncResult> {
-    if (!(await this.flags.isEnabled(storeId, 'bosta-integration'))) {
-      throw new AppError('Bosta is not enabled for this store', 404, 'NOT_ENABLED');
-    }
     const connection = await this.repository.findActiveConnection(storeId);
     if (!connection) throw new AppError('Bosta is not connected', 409, 'NOT_CONNECTED');
     return this.syncConnection(connection, 0);
@@ -43,7 +38,6 @@ export class BostaSyncService {
     let checked = 0;
     for (const connection of connections) {
       try {
-        if (!(await this.flags.isEnabled(connection.storeId, 'bosta-integration'))) continue;
         checked += (await this.syncConnection(connection, RECHECK_AFTER_MS)).checked;
       } catch (error) {
         logger.warn({ connectionId: connection.id, message: error instanceof Error ? error.message : 'sync failed' }, 'Bosta sync failed');

@@ -1,6 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
 import { logger } from '../../../lib/logger.js';
-import { featureFlagService } from '../../feature-flags/index.js';
 import { decryptSecret, notifyShipmentChanged } from '../../integrations/index.js';
 import { budgetPauseResumeAt, usageBudgetService } from '../../usage-budget/index.js';
 import { apiKeyAuth } from '../bosta.auth.js';
@@ -45,7 +44,6 @@ export class BostaHistoryImportService {
     private readonly shipments: Pick<BostaWebhookRepository, 'applyUpdate'> = bostaWebhookRepository,
     private readonly client: Client = bostaClient,
     private readonly budget: Budget = usageBudgetService,
-    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -56,9 +54,6 @@ export class BostaHistoryImportService {
 
   /** The merchant's "Import history" (or "Continue"). Reads a few pages now; the scheduled run carries on. */
   async start(storeId: string, options: { months?: number } = {}): Promise<PublicHistoryImport | null> {
-    if (!(await this.flags.isEnabled(storeId, 'bosta-integration'))) {
-      throw new AppError('Bosta is not enabled for this store', 404, 'NOT_ENABLED');
-    }
     const connection = await this.repository.find(storeId);
     if (!connection || connection.status !== 'ACTIVE') throw new AppError('Bosta is not connected', 409, 'NOT_CONNECTED');
 
@@ -134,7 +129,6 @@ export class BostaHistoryImportService {
     const due = await this.repository.listDue(connectionLimit);
     for (const connection of due) {
       try {
-        if (!(await this.flags.isEnabled(connection.storeId, 'bosta-integration'))) continue;
         await this.runConnection(connection, SCHEDULED_PAGES);
       } catch (error) {
         logger.warn({ connectionId: connection.id, message: error instanceof Error ? error.message : 'import failed' }, 'Bosta history import failed');
