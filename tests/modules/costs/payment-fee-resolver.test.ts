@@ -143,4 +143,37 @@ describe('payment fee resolver (AHM-181)', () => {
       expect(s).toMatchObject({ fallbackOrders: 1, total: 28 });
     });
   });
+
+  describe('fees Paymob and Kashier reported (gateway fees in profit)', () => {
+    const kashier = { gatewayKey: 'kashier', gatewayName: 'Kashier', amount: null };
+    const paid = (fee: number | null, provider: 'PAYMOB' | 'KASHIER' = 'KASHIER', currencyCode: string | null = 'EGP') => ({ provider, fee, currencyCode });
+
+    it('uses the fee the gateway reported, as a real charge that beats the merchant rule', () => {
+      const r = resolveOrderPaymentFees(order({ gateways: [kashier], gatewayFees: [paid(27.5)] }), [rule({ gatewayKey: 'kashier' })]);
+      expect(r.lines[0]).toMatchObject({ source: 'GATEWAY', amount: 27.5, reason: null, basis: { gatewayTransactions: 1 } });
+      expect(r).toMatchObject({ total: 27.5, status: 'KNOWN' });
+    });
+    it('matches a Shopify gateway name that only contains the provider', () => {
+      const g = { gatewayKey: gatewayKeyOf('Paymob Accept'), gatewayName: 'Paymob Accept', amount: null };
+      const r = resolveOrderPaymentFees(order({ gateways: [g], gatewayFees: [paid(10, 'PAYMOB'), paid(2.25, 'PAYMOB')] }), []);
+      expect(r.lines[0]).toMatchObject({ source: 'GATEWAY', amount: 12.25, basis: { gatewayTransactions: 2 } });
+    });
+    it('falls back to the merchant rule when a paid transaction has no fee (Paymob sends none)', () => {
+      const r = resolveOrderPaymentFees(order({ gatewayFees: [paid(null, 'PAYMOB')] }), [rule()]);
+      expect(r.lines[0]).toMatchObject({ source: 'ESTIMATED', amount: 28 });
+    });
+    it('is Unknown, never zero, when the gateway sent no fee and there is no rule', () => {
+      const r = resolveOrderPaymentFees(order({ gatewayFees: [paid(null, 'PAYMOB')] }), []);
+      expect(r.lines[0]).toMatchObject({ source: 'UNKNOWN', amount: null, reason: 'NO_RULE' });
+      expect(r.total).toBeNull();
+    });
+    it('does not use a fee in another currency, or another provider\'s fee', () => {
+      expect(resolveOrderPaymentFees(order({ gateways: [kashier], gatewayFees: [paid(5, 'KASHIER', 'USD')] }), []).lines[0]!.source).toBe('UNKNOWN');
+      expect(resolveOrderPaymentFees(order({ gateways: [kashier], gatewayFees: [paid(5, 'PAYMOB')] }), []).lines[0]!.source).toBe('UNKNOWN');
+    });
+    it('is counted in the summary as its own real charge', () => {
+      const s = summarisePaymentFees([resolveOrderPaymentFees(order({ gateways: [kashier], gatewayFees: [paid(27.5)] }), [])]);
+      expect(s).toMatchObject({ gateway: 27.5, estimated: 0, knownSubtotal: 27.5, total: 27.5 });
+    });
+  });
 });

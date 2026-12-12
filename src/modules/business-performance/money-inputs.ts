@@ -69,8 +69,8 @@ export function orderMoney(input: {
   if (!input.fees) feesEstimated = unknownValue();
   else
     for (const line of input.fees.lines) {
-      // The courier's own COD fee is a fee the courier reported, so it is actual, not Unknown (AHM-274).
-      if ((line.source === 'ACTUAL' || line.source === 'COURIER') && line.amount !== null) feesActual = add(feesActual, knownValue(line.amount));
+      // The courier's own COD fee (AHM-274) and the fee Paymob or Kashier reported are real charges, so they are actual.
+      if ((line.source === 'ACTUAL' || line.source === 'COURIER' || line.source === 'GATEWAY') && line.amount !== null) feesActual = add(feesActual, knownValue(line.amount));
       else if (line.source === 'ESTIMATED' && line.amount !== null) feesEstimated = add(feesEstimated, knownValue(line.amount));
       else feesEstimated = add(feesEstimated, unknownValue());
       // The cash-on-delivery gateway's fee, whatever its source, so cost per delivered order can show it apart.

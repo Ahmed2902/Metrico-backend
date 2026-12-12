@@ -10,6 +10,9 @@
  * - Cash on delivery: the courier's own COD fee (source COURIER, label with the courier's name) when it reported one for
  *   the order's delivery shipments (AHM-211). It is the real charge, so it beats a merchant estimate. Without it the rule
  *   applies as before.
+ * - Paymob or Kashier: the fee the gateway itself reported on its paid transactions for the order (source GATEWAY). It
+ *   is the real charge, so it beats a merchant estimate. Paymob's callback carries no fee, so a Paymob order uses the
+ *   merchant's rule, or is Unknown without one; the same happens when any paid transaction has no fee.
  * - No rule: Unknown, never zero. No currency conversion.
  */
 import { activeAt } from './cost-resolver.js';
@@ -25,7 +28,7 @@ export const gatewayKeyOf = (name: string): string =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-export type FeeSource = 'ACTUAL' | 'ESTIMATED' | 'COURIER' | 'UNKNOWN';
+export type FeeSource = 'ACTUAL' | 'ESTIMATED' | 'COURIER' | 'GATEWAY' | 'UNKNOWN';
 export type FeeUnknownReason = 'NO_RULE' | 'NO_AMOUNT' | 'CURRENCY_MISMATCH' | 'NO_GATEWAY_DATA';
 
 export interface FeeRuleRow {
@@ -44,6 +47,13 @@ export interface ActualFeeRow {
   currencyCode: string;
   occurredAt: Date;
 }
+export type GatewayProvider = 'PAYMOB' | 'KASHIER';
+/** A paid Paymob or Kashier transaction matched to the order. `fee` null means the gateway did not report one. */
+export interface GatewayFeeRow {
+  provider: GatewayProvider;
+  fee: number | null;
+  currencyCode: string | null;
+}
 export interface GatewayInput {
   gatewayKey: string;
   gatewayName: string;
@@ -60,6 +70,8 @@ export interface PaymentFeeOrderInput {
   actualFees: ActualFeeRow[];
   /** The courier's cash-on-delivery fee for the order (AHM-211). Read only for orders paid by a COD gateway. */
   courierCodFee?: CourierFeeResult | null;
+  /** Paid Paymob and Kashier transactions matched to the order (AHM-269), with the fee each gateway reported. */
+  gatewayFees?: GatewayFeeRow[];
 }
 
 export interface FeeLine {
@@ -70,7 +82,7 @@ export interface FeeLine {
   currencyCode: string;
   reason: FeeUnknownReason | null;
   /** ACTUAL: how many Shopify records the amount sums. ESTIMATED: the rule version used. */
-  basis: { actualRecords?: number; ruleVersion?: number; percent?: number; fixedAmount?: number; base?: number; courier?: string; courierShipments?: number };
+  basis: { actualRecords?: number; ruleVersion?: number; percent?: number; fixedAmount?: number; base?: number; courier?: string; courierShipments?: number; gatewayTransactions?: number };
   /** True when Shopify Payments had no actual fee and a rule stood in. */
   fallbackFromActual: boolean;
 }
@@ -84,6 +96,21 @@ export interface ResolvedPaymentFees {
 }
 
 const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
+
+/** Which connected gateway a Shopify gateway name is, if any: `Paymob Accept` is Paymob, `Kashier` is Kashier. */
+export function gatewayProviderOf(gatewayKey: string): GatewayProvider | null {
+  if (gatewayKey.includes('paymob')) return 'PAYMOB';
+  if (gatewayKey.includes('kashier')) return 'KASHIER';
+  return null;
+}
+
+/** The fee the gateway reported for the order, when every paid transaction carries one in the order currency. */
+function reportedGatewayFee(rows: GatewayFeeRow[] | undefined, provider: GatewayProvider | null, currencyCode: string) {
+  if (!provider || !rows) return null;
+  const mine = rows.filter((r) => r.provider === provider);
+  if (mine.length === 0 || mine.some((r) => r.fee === null || r.currencyCode !== currencyCode)) return null;
+  return { amount: round(mine.reduce((sum, r) => sum + r.fee!, 0)), transactions: mine.length };
+}
 
 export function ruleAt(rules: FeeRuleRow[], key: string, at: Date): FeeRuleRow | null {
   let best: FeeRuleRow | null = null;
@@ -150,6 +177,21 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
       continue;
     }
 
+    const reported = reportedGatewayFee(order.gatewayFees, gatewayProviderOf(g.gatewayKey), order.currencyCode);
+    if (reported) {
+      lines.push({
+        gatewayKey: g.gatewayKey,
+        gatewayName: g.gatewayName,
+        source: 'GATEWAY',
+        amount: reported.amount,
+        currencyCode: order.currencyCode,
+        reason: null,
+        basis: { gatewayTransactions: reported.transactions },
+        fallbackFromActual: false,
+      });
+      continue;
+    }
+
     const fallback = g.gatewayKey === SHOPIFY_PAYMENTS_KEY;
     const rule = ruleAt(rules, g.gatewayKey, order.createdAt);
     if (!rule) {
@@ -189,6 +231,7 @@ export function summarisePaymentFees(orders: ResolvedPaymentFees[]) {
   let actual = 0;
   let estimated = 0;
   let courier = 0;
+  let gateway = 0;
   let knownOrders = 0;
   let fallbackOrders = 0;
   const unknownByGateway = new Map<string, { gatewayKey: string; gatewayName: string; orders: number; reason: FeeUnknownReason }>();
@@ -200,6 +243,7 @@ export function summarisePaymentFees(orders: ResolvedPaymentFees[]) {
       if (line.source === 'ACTUAL') actual += line.amount ?? 0;
       else if (line.source === 'ESTIMATED') estimated += line.amount ?? 0;
       else if (line.source === 'COURIER') courier += line.amount ?? 0;
+      else if (line.source === 'GATEWAY') gateway += line.amount ?? 0;
       else if (line.reason === 'NO_GATEWAY_DATA') noGatewayData += 1;
       else {
         const key = `${line.gatewayKey}|${line.reason}`;
@@ -219,9 +263,11 @@ export function summarisePaymentFees(orders: ResolvedPaymentFees[]) {
     estimated: round(estimated),
     /** COD fees the courier reported (real charges, like Actual, but from the courier). */
     courier: round(courier),
-    knownSubtotal: round(actual + estimated + courier),
+    /** Fees Paymob or Kashier reported on their own transactions (real charges, like Actual). */
+    gateway: round(gateway),
+    knownSubtotal: round(actual + estimated + courier + gateway),
     /** Null when any order's fee is unknown: the total would understate. Use knownSubtotal with the counts. */
-    total: knownOrders === orders.length ? round(actual + estimated + courier) : null,
+    total: knownOrders === orders.length ? round(actual + estimated + courier + gateway) : null,
     fallbackOrders,
     noGatewayData,
     unknownByGateway: [...unknownByGateway.values()].sort((a, b) => b.orders - a.orders),

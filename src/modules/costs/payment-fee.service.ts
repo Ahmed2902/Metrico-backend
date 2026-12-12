@@ -6,11 +6,13 @@ import { PaymentFeeRepository, type PaymentFeeOrderRow } from './payment-fee.rep
 import { actualFeeRecordSchema, orderGatewaysSchema, type ActualFeeRecord, type FeeRuleInput } from './payment-fee.schema.js';
 import {
   gatewayKeyOf,
+  gatewayProviderOf,
   resolveOrderPaymentFees,
   ruleAt,
   summarisePaymentFees,
   SHOPIFY_PAYMENTS_KEY,
   type FeeRuleRow,
+  type GatewayFeeRow,
   type ResolvedPaymentFees,
 } from './payment-fee-resolver.js';
 
@@ -121,7 +123,13 @@ export class PaymentFeeService {
     return this.courierFees.shipmentsByOrder(storeId, cod);
   }
 
-  private resolveRow(order: PaymentFeeOrderRow, rules: FeeRuleRow[], fallbackCurrency: string, shipments?: CourierFeeShipment[]): ResolvedPaymentFees {
+  /** Paymob and Kashier fees, read only for the orders Shopify says were paid through one of them. */
+  private async gatewayFees(storeId: string, orders: PaymentFeeOrderRow[]): Promise<Map<string, GatewayFeeRow[]>> {
+    const paid = orders.filter((o) => o.paymentGateways.some((g) => gatewayProviderOf(g.gatewayKey) !== null)).map((o) => o.id);
+    return this.repository.gatewayFeesByOrder(storeId, paid);
+  }
+
+  private resolveRow(order: PaymentFeeOrderRow, rules: FeeRuleRow[], fallbackCurrency: string, shipments?: CourierFeeShipment[], gatewayFees?: GatewayFeeRow[]): ResolvedPaymentFees {
     const currencyCode = order.currencyCode ?? fallbackCurrency;
     const refunded = order.refunds.reduce((sum, r) => sum + (r.totalRefunded === null ? 0 : Number(r.totalRefunded.toString())), 0);
     return resolveOrderPaymentFees(
@@ -133,6 +141,7 @@ export class PaymentFeeService {
         gateways: order.paymentGateways.map((g) => ({ gatewayKey: g.gatewayKey, gatewayName: g.gatewayName, amount: g.amount === null ? null : Number(g.amount.toString()) })),
         actualFees: order.paymentFeesActual.map((f) => ({ sourceId: f.sourceId, feeAmount: Number(f.feeAmount.toString()), currencyCode: f.currencyCode, occurredAt: f.occurredAt })),
         courierCodFee: shipments && shipments.length > 0 ? resolveCourierCodFee(currencyCode, shipments) : null,
+        gatewayFees,
       },
       rules,
     );
@@ -142,8 +151,8 @@ export class PaymentFeeService {
     const store = await this.store(storeId);
     const order = await this.repository.order(storeId, orderId);
     if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
-    const shipments = await this.courierShipments(storeId, [order]);
-    return this.resolveRow(order, await this.repository.rules(storeId), store.currencyCode, shipments.get(order.id));
+    const [shipments, gatewayFees] = await Promise.all([this.courierShipments(storeId, [order]), this.gatewayFees(storeId, [order])]);
+    return this.resolveRow(order, await this.repository.rules(storeId), store.currencyCode, shipments.get(order.id), gatewayFees.get(order.id));
   }
 
   /** Every order's resolved fees in a window, dated in the store timezone. Feeds the Money in & out statement. */
@@ -157,8 +166,9 @@ export class PaymentFeeService {
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
       if (page.length === 0) break;
+      const gatewayFees = await this.gatewayFees(storeId, page);
       for (const order of page)
-        rows.push({ ...this.resolveRow(order, rules, store.currencyCode), orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone), orderCurrency: order.currencyCode ?? store.currencyCode });
+        rows.push({ ...this.resolveRow(order, rules, store.currencyCode, undefined, gatewayFees.get(order.id)), orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone), orderCurrency: order.currencyCode ?? store.currencyCode });
       cursor = page[page.length - 1]!.id;
       if (rows.length >= MAX_ORDERS) {
         truncated = true;
@@ -184,8 +194,8 @@ export class PaymentFeeService {
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
       if (page.length === 0) break;
-      const shipments = await this.courierShipments(storeId, page);
-      for (const order of page) resolved.push(this.resolveRow(order, rules, store.currencyCode, shipments.get(order.id)));
+      const [shipments, gatewayFees] = await Promise.all([this.courierShipments(storeId, page), this.gatewayFees(storeId, page)]);
+      for (const order of page) resolved.push(this.resolveRow(order, rules, store.currencyCode, shipments.get(order.id), gatewayFees.get(order.id)));
       cursor = page[page.length - 1]!.id;
       if (resolved.length >= MAX_ORDERS) {
         truncated = true;
