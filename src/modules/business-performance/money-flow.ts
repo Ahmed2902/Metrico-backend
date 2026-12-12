@@ -7,7 +7,8 @@ import type { Line, ValueState } from './money-statement.js';
  *  2. After costs: net profit, after product cost, shipping, fees, ad spend and every other cost (the statement).
  *  3. Bosta: the cash on delivery Bosta collected on parcels delivered in the period, minus the fees Bosta charged on
  *     parcels it closed in the period (delivered or returned). What Bosta says it holds for the merchant.
- *  4. Payment gateways: card payments the gateways (Paymob, Kashier) report as paid in the period, minus their fees.
+ *  4. Payment gateways: card payments the gateways (Paymob, Kashier) report as paid in the period and matched to a
+ *     Shopify order, minus refunds and their fees. Unverified until a live account has confirmed the events.
  *
  * No stage is assumed or delayed: each uses the day its source reports. A source that is not connected is
  * NOT_CONNECTED, never zero. A missing amount or fee makes the stage PARTIAL and is counted, never turned into 0.
@@ -27,6 +28,8 @@ export interface CourierCashRow {
 }
 
 export interface GatewayCashRow {
+  /** PAID adds the payment. REFUNDED takes the refunded amount back off. Nothing else is read. */
+  status?: 'PAID' | 'REFUNDED';
   amount: number | null;
   fee: number | null;
   currencyCode: string | null;
@@ -59,6 +62,7 @@ export interface MoneyFlow {
   gateways: {
     connected: boolean;
     paid: number;
+    refunded: number;
     fees: number;
     net: number;
     transactions: number;
@@ -119,6 +123,7 @@ export function courierCash(rows: CourierCashRow[], currency: string) {
 
 export function gatewayCash(rows: GatewayCashRow[], currency: string) {
   let paid = 0;
+  let refunded = 0;
   let fees = 0;
   let transactions = 0;
   let withoutFee = 0;
@@ -129,6 +134,11 @@ export function gatewayCash(rows: GatewayCashRow[], currency: string) {
       otherCurrency += 1;
       continue;
     }
+    if (row.status === 'REFUNDED') {
+      // Money handed back to the shopper. It is not a payment, so it adds no fee and is not counted as one.
+      refunded += row.amount;
+      continue;
+    }
     transactions += 1;
     paid += row.amount;
     if (row.fee === null) withoutFee += 1;
@@ -136,8 +146,9 @@ export function gatewayCash(rows: GatewayCashRow[], currency: string) {
   }
   return {
     paid: round(paid),
+    refunded: round(refunded),
     fees: round(fees),
-    net: round(paid - fees),
+    net: round(paid - refunded - fees),
     transactions,
     withoutFee,
     otherCurrency,
@@ -196,7 +207,11 @@ export function buildMoneyFlow(input: {
       : null;
   if (gateways) {
     const partial = gateways.withoutFee > 0;
-    const notes: string[] = [];
+    // Unverified: both gateways were built from their documentation and not yet seen on a live account.
+    const notes: string[] = [
+      'Built from the gateway documentation and not yet confirmed on a live account. Only payments matched to a Shopify order are counted.',
+    ];
+    if (gateways.refunded > 0) notes.push(`${gateways.refunded} refunded to shoppers is taken off.`);
     if (gateways.withoutFee > 0)
       notes.push(
         `${gateways.withoutFee} payments have no fee from the gateway, so their fee is not taken off.`,

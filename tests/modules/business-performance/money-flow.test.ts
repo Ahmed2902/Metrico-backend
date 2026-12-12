@@ -120,4 +120,26 @@ describe('money flow', () => {
       ),
     ).toMatchObject({ paid: 50, net: 48, otherCurrency: 1, transactions: 1 });
   });
+
+  it('takes refunds off the card payments and says the stage is unverified', () => {
+    expect(
+      gatewayCash(
+        [
+          { amount: 500, fee: 10, currencyCode: 'EGP' },
+          { status: 'REFUNDED', amount: 120, fee: null, currencyCode: 'EGP' },
+        ],
+        'EGP',
+      ),
+    ).toMatchObject({ paid: 500, refunded: 120, fees: 10, net: 370, transactions: 1, withoutFee: 0 });
+    const flow = buildMoneyFlow({
+      currency: 'EGP',
+      netRevenue: line(1000),
+      netProfit: line(300),
+      courier: { connected: false, rows: [] },
+      gateways: { connected: true, rows: [{ amount: 500, fee: 10, currencyCode: 'EGP' }] },
+    });
+    const stage = flow.stages.find((s) => s.id === 'GATEWAY_CASH')!;
+    expect(stage.amount).toBe(490);
+    expect(stage.notes.join(' ')).toContain('not yet confirmed on a live account');
+  });
 });

@@ -61,13 +61,14 @@ export class BusinessPerformanceRepository {
     const [connections, rows] = await Promise.all([
       prisma.paymentGatewayConnection.count({ where: { storeId, status: { not: 'DISCONNECTED' } } }),
       prisma.paymentGatewayTransaction.findMany({
-        where: { storeId, status: 'PAID', occurredAt: { gte: from, lte: to } },
-        select: { amount: true, feeAmount: true, currencyCode: true },
+        // Matched to a Shopify order only: a payment nobody can tie to an order (a test, another business) is not the merchant's money.
+        where: { storeId, status: { in: ['PAID', 'REFUNDED'] }, matchStatus: 'MATCHED', occurredAt: { gte: from, lte: to } },
+        select: { status: true, amount: true, feeAmount: true, currencyCode: true },
       }),
     ]);
     return {
       connected: connections > 0,
-      rows: rows.map((r) => ({ amount: r.amount === null ? null : Number(r.amount), fee: r.feeAmount === null ? null : Number(r.feeAmount), currencyCode: r.currencyCode })),
+      rows: rows.map((r) => ({ status: r.status as 'PAID' | 'REFUNDED', amount: r.amount === null ? null : Number(r.amount), fee: r.feeAmount === null ? null : Number(r.feeAmount), currencyCode: r.currencyCode })),
     };
   }
 
