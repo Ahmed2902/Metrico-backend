@@ -166,9 +166,9 @@ export class PaymentFeeService {
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
       if (page.length === 0) break;
-      const gatewayFees = await this.gatewayFees(storeId, page);
+      const [shipments, gatewayFees] = await Promise.all([this.courierShipments(storeId, page), this.gatewayFees(storeId, page)]);
       for (const order of page)
-        rows.push({ ...this.resolveRow(order, rules, store.currencyCode, undefined, gatewayFees.get(order.id)), orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone), orderCurrency: order.currencyCode ?? store.currencyCode });
+        rows.push({ ...this.resolveRow(order, rules, store.currencyCode, shipments.get(order.id), gatewayFees.get(order.id)), orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone), orderCurrency: order.currencyCode ?? store.currencyCode });
       cursor = page[page.length - 1]!.id;
       if (rows.length >= MAX_ORDERS) {
         truncated = true;
