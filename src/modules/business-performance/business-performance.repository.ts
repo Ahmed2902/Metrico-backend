@@ -41,6 +41,36 @@ export class BusinessPerformanceRepository {
     });
   }
 
+  /** Bosta shipments closed in the instant window: delivered (cash collected) or returned (fees only). For the money flow. */
+  async courierCash(storeId: string, from: Date, to: Date) {
+    const rows = await prisma.courierShipment.findMany({
+      where: { storeId, provider: 'BOSTA', status: { in: ['DELIVERED', 'RETURNED'] }, statusOccurredAt: { gte: from, lte: to } },
+      select: { status: true, codAmount: true, shippingFeeAmount: true, codFeeAmount: true, currencyCode: true },
+    });
+    return rows.map((r) => ({
+      status: r.status as 'DELIVERED' | 'RETURNED',
+      codAmount: r.codAmount === null ? null : Number(r.codAmount),
+      shippingFee: r.shippingFeeAmount === null ? null : Number(r.shippingFeeAmount),
+      codFee: r.codFeeAmount === null ? null : Number(r.codFeeAmount),
+      currencyCode: r.currencyCode,
+    }));
+  }
+
+  /** Card payments the gateways report as paid in the instant window, and whether any gateway is connected. For the money flow. */
+  async gatewayCash(storeId: string, from: Date, to: Date) {
+    const [connections, rows] = await Promise.all([
+      prisma.paymentGatewayConnection.count({ where: { storeId, status: { not: 'DISCONNECTED' } } }),
+      prisma.paymentGatewayTransaction.findMany({
+        where: { storeId, status: 'PAID', occurredAt: { gte: from, lte: to } },
+        select: { amount: true, feeAmount: true, currencyCode: true },
+      }),
+    ]);
+    return {
+      connected: connections > 0,
+      rows: rows.map((r) => ({ amount: r.amount === null ? null : Number(r.amount), fee: r.feeAmount === null ? null : Number(r.feeAmount), currencyCode: r.currencyCode })),
+    };
+  }
+
   /**
    * Orders created in the instant window, with the refund total Shopify has reported. Read in pages: one query for a
    * whole year made Prisma send every order id back for the refunds and shipments, and it failed outright (stack
