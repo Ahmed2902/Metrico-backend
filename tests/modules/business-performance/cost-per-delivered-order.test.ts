@@ -106,7 +106,7 @@ describe('costChange', () => {
 
 describe('courier COD fee in the Money inputs (regression)', () => {
   const base = { date: '2026-03-01', lines: [], unallocatedRefunds: 0, costs: { currency: 'EGP', lines: [], orderItems: [], totals: {} } as never, shipping: null };
-  const fee = (gatewayKey: string, source: 'COURIER' | 'ESTIMATED' | 'UNKNOWN', amount: number | null) => ({ gatewayKey, gatewayName: gatewayKey, source, amount, currencyCode: 'EGP', reason: null, basis: {}, fallbackFromActual: false });
+  const fee = (gatewayKey: string, source: 'COURIER' | 'GATEWAY' | 'ESTIMATED' | 'UNKNOWN', amount: number | null) => ({ gatewayKey, gatewayName: gatewayKey, source, amount, currencyCode: 'EGP', reason: null, basis: {}, fallbackFromActual: false });
 
   it('counts a fee the courier reported as an actual fee, not Unknown', () => {
     const m = orderMoney({ ...base, fees: { lines: [fee('cash_on_delivery_cod', 'COURIER', 12)] } as never });
@@ -119,6 +119,13 @@ describe('courier COD fee in the Money inputs (regression)', () => {
     const m = orderMoney({ ...base, fees: { lines: [fee('cash_on_delivery_cod', 'UNKNOWN', null), fee('shopify_payments', 'ESTIMATED', 30)] } as never });
     expect(m.codFee).toEqual({ amount: 0, known: 0, total: 1 });
     expect(m.paymentFeesEstimated).toEqual({ amount: 30, known: 1, total: 2 });
+  });
+
+  it('counts a fee Paymob or Kashier reported as an actual fee, so profit drops by it', () => {
+    const m = orderMoney({ ...base, fees: { lines: [fee('kashier', 'GATEWAY', 27.5)] } as never });
+    expect(m.paymentFeesActual).toEqual({ amount: 27.5, known: 1, total: 1 });
+    expect(m.paymentFeesEstimated.total).toBe(0);
+    expect(m.codFee.total).toBe(0);
   });
 
   it('an order with no COD gateway has no COD fee to be unknown', () => {

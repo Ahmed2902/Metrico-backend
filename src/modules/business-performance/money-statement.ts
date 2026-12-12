@@ -244,11 +244,11 @@ function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readon
   const cogsLine = lineOf(add(acc.cogsUnit, acc.cogsCustom), ['SHOPIFY_COST', 'MANUAL_COST', 'CUSTOM_COST_ITEM']);
   const cogs = { ...cogsLine, components: { unit, custom } };
 
-  const actual = lineOf(acc.feesActual, ['SHOPIFY_PAYMENTS']);
+  const actual = lineOf(acc.feesActual, ['SHOPIFY_PAYMENTS', 'PAYMENT_GATEWAYS']);
   const estimated = lineOf(acc.feesEstimated, ['MERCHANT_RULE']);
   // Order-level unknowns live on the combined measure, not on the two splits: an order whose fee is unknown is on neither.
   const feesTotalMeasure = add(acc.feesActual, acc.feesEstimated);
-  const feesLine = lineOf(feesTotalMeasure, ['SHOPIFY_PAYMENTS', 'MERCHANT_RULE']);
+  const feesLine = lineOf(feesTotalMeasure, ['SHOPIFY_PAYMENTS', 'PAYMENT_GATEWAYS', 'MERCHANT_RULE']);
   const paymentFees = { ...feesLine, components: { actual, estimated } };
 
   const returnLossLine: Line = {

@@ -17,6 +17,8 @@ Actual numbers where Shopify has them, clearly labelled estimates elsewhere, Unk
 
 6. **Cash on delivery (AHM-211).** For an order paid by a COD gateway (`cash_on_delivery_cod`, `cod`, ...), the courier's own COD collection fee on the order's delivery shipments is used when it reported one: source `COURIER` (`basis.courier` names it, for example Bosta), preferred over a merchant estimate because it is the real charge. Without a courier fee (no linked shipment, a fee not reported, an unknown or different currency) the merchant rule applies as before. Totals add `courier`.
 
+7. **Paymob and Kashier.** For a gateway whose Shopify name contains `paymob` or `kashier`, the fee the gateway reported on its paid transactions matched to the order (`PaymentGatewayTransaction`, status `PAID`, match `MATCHED`) is used: source `GATEWAY` (`basis.gatewayTransactions` counts them), preferred over a merchant estimate because it is the real charge. Kashier sends the fee (`settlementInfo.totalSellingFees`). Paymob's callback carries no fee, so a Paymob order uses the merchant rule, or is Unknown without one; the same applies when any paid transaction lacks a fee or is in another currency. Totals add `gateway`. In Money this fee is part of the actual payment fees, so net profit goes down by it, as it does for shipping.
+
 Totals: `total` is `null` while any order is Unknown; use `knownSubtotal` with the counts.
 
 ## Data quality items (in `GET /payment-fees/summary`)

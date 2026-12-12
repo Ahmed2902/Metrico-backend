@@ -1,6 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
 import type { ActualFeeRecord } from './payment-fee.schema.js';
-import type { FeeRuleRow } from './payment-fee-resolver.js';
+import type { FeeRuleRow, GatewayFeeRow } from './payment-fee-resolver.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
 
@@ -72,6 +72,22 @@ export class PaymentFeeRepository {
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
       select: orderSelect,
     });
+  }
+
+  /** Paid Paymob and Kashier transactions matched to these orders, with the fee each gateway reported (AHM-269). */
+  async gatewayFeesByOrder(storeId: string, orderIds: string[]): Promise<Map<string, GatewayFeeRow[]>> {
+    const byOrder = new Map<string, GatewayFeeRow[]>();
+    if (orderIds.length === 0) return byOrder;
+    const rows = await prisma.paymentGatewayTransaction.findMany({
+      where: { storeId, orderId: { in: orderIds }, status: 'PAID', matchStatus: 'MATCHED' },
+      select: { orderId: true, provider: true, feeAmount: true, currencyCode: true },
+    });
+    for (const r of rows) {
+      const list = byOrder.get(r.orderId!) ?? [];
+      list.push({ provider: r.provider, fee: r.feeAmount === null ? null : num(r.feeAmount), currencyCode: r.currencyCode });
+      byOrder.set(r.orderId!, list);
+    }
+    return byOrder;
   }
 
   /** Gateways seen on orders in a window, with the number of orders each carried. */
