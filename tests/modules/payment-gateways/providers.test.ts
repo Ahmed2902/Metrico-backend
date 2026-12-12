@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hmacHex } from '../../../src/modules/payment-gateways/gateway.js';
-import { kashier, kashierSignaturePayload } from '../../../src/modules/payment-gateways/kashier.js';
+import { kashier, kashierFee, kashierSignaturePayload } from '../../../src/modules/payment-gateways/kashier.js';
 import { paymob, paymobSignaturePayload } from '../../../src/modules/payment-gateways/paymob.js';
 
 // The example in Kashier's webhook guide, with its illustrative key and its published digest.
@@ -63,10 +63,16 @@ describe('kashier webhook', () => {
     expect(run('pay', 'SOMETHING')).toEqual({ ok: false, reason: 'BAD_PAYLOAD' });
   });
 
-  it('reports the fee only when the settlement block has one; otherwise it stays unknown', () => {
-    const withFee = { ...KASHIER_DATA, settlementInfo: { totalSellingFees: 3.5 } };
+  it('reports a fee only when amount, settledAmount, fees and VAT agree; otherwise it stays unknown', () => {
+    expect(kashierFee(100, { totalSellingFees: 2.5, vat: 0.35, settledAmount: 97.15 })).toBe(2.85);
+    expect(kashierFee(100, { totalSellingFees: 2.85, settledAmount: 97.15 })).toBe(2.85);
+    expect(kashierFee(100, { totalSellingFees: 2.5, vat: 0.35, settledAmount: 90 })).toBeNull();
+    expect(kashierFee(100, { totalSellingFees: 2.5 })).toBeNull();
+    expect(kashierFee(null, { totalSellingFees: 2.5, settledAmount: 97.5 })).toBeNull();
+    expect(kashierFee(100, null)).toBeNull();
+    const withFee = { ...KASHIER_DATA, settlementInfo: { totalSellingFees: 0.14, settledAmount: 0.86 } };
     const sign = (data: Record<string, unknown>) => hmacHex('sha256', '11111', kashierSignaturePayload(data)!);
-    expect(kashier.verifyWebhook(input(withFee, 'pay', sign(withFee)))).toMatchObject({ ok: true, transaction: { feeAmount: 3.5 } });
+    expect(kashier.verifyWebhook(input(withFee, 'pay', sign(withFee)))).toMatchObject({ ok: true, transaction: { feeAmount: 0.14 } });
     expect(kashier.verifyWebhook(input(KASHIER_DATA))).toMatchObject({ ok: true, transaction: { feeAmount: null } });
   });
 });
