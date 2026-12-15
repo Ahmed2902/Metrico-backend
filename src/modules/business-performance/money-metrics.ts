@@ -5,12 +5,18 @@ import type { Line, Statement } from './money-statement.js';
 const LINES: Array<{ key: string; goodWhen: MetricGoodWhen; pick: (s: Statement) => Line; shareOfRevenue: boolean }> = [
   { key: 'grossSales', goodWhen: 'up', pick: (s) => s.revenue.grossSales, shareOfRevenue: false },
   { key: 'refunds', goodWhen: 'down', pick: (s) => s.revenue.refunds, shareOfRevenue: true },
+  { key: 'discounts', goodWhen: 'down', pick: (s) => s.revenue.discounts, shareOfRevenue: false },
   { key: 'netRevenue', goodWhen: 'up', pick: (s) => s.revenue.netRevenue, shareOfRevenue: false },
+  { key: 'shippingCharged', goodWhen: 'up', pick: (s) => s.revenue.shippingCharged, shareOfRevenue: false },
   { key: 'cogs', goodWhen: 'down', pick: (s) => s.costs.cogs, shareOfRevenue: true },
   { key: 'shippingCost', goodWhen: 'down', pick: (s) => s.costs.shippingCost, shareOfRevenue: true },
   { key: 'paymentFees', goodWhen: 'down', pick: (s) => s.costs.paymentFees, shareOfRevenue: true },
+  { key: 'returnLoss', goodWhen: 'down', pick: (s) => s.costs.returnLoss, shareOfRevenue: true },
+  { key: 'otherCosts', goodWhen: 'down', pick: (s) => s.costs.otherCosts, shareOfRevenue: true },
   { key: 'adSpend', goodWhen: 'down', pick: (s) => s.adSpend, shareOfRevenue: true },
   { key: 'contributionAfterAds', goodWhen: 'up', pick: (s) => s.contributionAfterAds, shareOfRevenue: true },
+  { key: 'fixedCosts', goodWhen: 'down', pick: (s) => s.fixedCosts, shareOfRevenue: true },
+  { key: 'oneOffExpenses', goodWhen: 'down', pick: (s) => s.oneOffExpenses, shareOfRevenue: true },
   { key: 'netProfit', goodWhen: 'up', pick: (s) => s.netProfit, shareOfRevenue: true },
 ];
 

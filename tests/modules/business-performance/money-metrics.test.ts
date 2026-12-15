@@ -147,3 +147,17 @@ describe('Courier cash metrics (AHM-316)', () => {
     expect(noPrevious.deliveredShare!.change).toBeNull();
   });
 });
+
+describe('Net profit breakdown lines (AHM-316)', () => {
+  it('has every line of the derived formula, so the parts add up to net profit', () => {
+    const current = period('2026-03-04', '2026-03-05', [order('2026-03-04'), order('2026-03-05')]);
+    const m = buildMoneyMetrics({ current, previous: null });
+    const v = (key: string) => m[key]!.value!;
+    // netProfit = netRevenue + shippingCharged - cogs - shippingCost - paymentFees - returnLoss - otherCosts - adSpend - fixedCosts - oneOffExpenses
+    const sum =
+      v('netRevenue') + v('shippingCharged') - v('cogs') - v('shippingCost') - v('paymentFees') - v('returnLoss') -
+      v('otherCosts') - v('adSpend') - v('fixedCosts') - v('oneOffExpenses');
+    expect(sum).toBeCloseTo(v('netProfit'), 6);
+    expect(m.discounts!.goodWhen).toBe('down');
+  });
+});
