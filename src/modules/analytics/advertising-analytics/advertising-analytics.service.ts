@@ -23,7 +23,7 @@ import {
   type AdvertisingEntityPeriod,
 } from './advertising-entity-analytics.read.repository.js';
 import type { AnalyticsRepository } from '../../analytics-core/index.js';
-import { inRange, pagination, splitMeta, windowResponse } from '../../analytics-core/index.js';
+import { inRange, pagination, roasDrivers, splitMeta, windowResponse } from '../../analytics-core/index.js';
 import type { AnalyticsWindows } from '../../analytics-core/index.js';
 import { CanonicalCreativeVideoRetentionService } from '../../analytics-core/index.js';
 import { CreativeAdvertisingReadRepository } from './creative-advertising.read.repository.js';
@@ -172,6 +172,7 @@ export class AdvertisingAnalyticsService {
           current,
           comparison,
           change: metricChanges(current, comparison),
+          roasDrivers: roasDrivers(current, comparison),
           metrics: buildAdvertisingMetrics(
             current,
             comparison,

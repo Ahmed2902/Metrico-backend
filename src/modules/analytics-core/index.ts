@@ -19,3 +19,5 @@ export { analyticsEntityParamsSchema, analyticsListQuerySchema, analyticsRangeQu
 export type { AnalyticsListQuery, AnalyticsRangeQuery } from './schema/analytics.schema.js';
 export { readLineEconomicsFacts } from './read/line-economics.read.repository.js';
 export type { LineEconomicsFact } from './read/line-economics.read.repository.js';
+
+export * from './metrics/roas-drivers.js';
