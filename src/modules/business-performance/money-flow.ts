@@ -8,7 +8,7 @@ import type { Line, ValueState } from './money-statement.js';
  *  3. Bosta: the cash on delivery Bosta collected on parcels delivered in the period, minus the fees Bosta charged on
  *     parcels it closed in the period (delivered or returned). What Bosta says it holds for the merchant.
  *  4. Payment gateways: card payments the gateways (Paymob, Kashier) report as paid in the period and matched to a
- *     Shopify order, minus refunds and their fees. Unverified until a live account has confirmed the events.
+ *     Shopify order, minus refunds and their fees.
  *
  * No stage is assumed or delayed: each uses the day its source reports. A source that is not connected is
  * NOT_CONNECTED, never zero. A missing amount or fee makes the stage PARTIAL and is counted, never turned into 0.
@@ -207,10 +207,7 @@ export function buildMoneyFlow(input: {
       : null;
   if (gateways) {
     const partial = gateways.withoutFee > 0;
-    // Unverified: both gateways were built from their documentation and not yet seen on a live account.
-    const notes: string[] = [
-      'Built from the gateway documentation and not yet confirmed on a live account. Only payments matched to a Shopify order are counted.',
-    ];
+    const notes: string[] = ['Only payments matched to a Shopify order are counted.'];
     if (gateways.refunded > 0) notes.push(`${gateways.refunded} refunded to shoppers is taken off.`);
     if (gateways.withoutFee > 0)
       notes.push(

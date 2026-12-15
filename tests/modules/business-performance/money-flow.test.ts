@@ -140,6 +140,6 @@ describe('money flow', () => {
     });
     const stage = flow.stages.find((s) => s.id === 'GATEWAY_CASH')!;
     expect(stage.amount).toBe(490);
-    expect(stage.notes.join(' ')).toContain('not yet confirmed on a live account');
+    expect(stage.notes.join(' ')).toContain('matched to a Shopify order');
   });
 });
