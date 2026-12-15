@@ -65,3 +65,23 @@ export const endSchema = z.object({ effectiveUntil: isoDate.optional() });
 export const itemKeyParamsSchema = z.object({ itemKey: z.uuid() });
 export const idParamsSchema = z.object({ id: z.uuid() });
 export const orderParamsSchema = z.object({ orderId: z.uuid() });
+
+export const variantCostListQuerySchema = z.object({
+  onlyMissing: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+/** Either an explicit list of variants, or "everything the filter matches" (the whole filtered list, not just the page). */
+export const bulkPercentInputSchema = z
+  .object({
+    variantIds: z.array(z.uuid()).min(1).max(2000).optional(),
+    filter: z.object({ onlyMissing: z.boolean().default(false), search: z.string().trim().max(100).optional() }).optional(),
+    percent: z.number().finite().gt(0).max(100),
+    replaceExisting: z.boolean().default(false),
+  })
+  .refine((v) => Boolean(v.variantIds) !== Boolean(v.filter), { message: 'Give either variantIds or a filter' });
+export type BulkPercentInput = z.infer<typeof bulkPercentInputSchema>;
+
+export const batchParamsSchema = z.object({ batchId: z.uuid() });

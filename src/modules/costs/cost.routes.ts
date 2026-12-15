@@ -5,6 +5,8 @@ import { requireCapability, requireStoreMembership } from '../../middleware/stor
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import {
+  batchParamsSchema,
+  bulkPercentInputSchema,
   cogsOverrideInputSchema,
   cogsOverrideQuerySchema,
   costItemCreateSchema,
@@ -13,6 +15,7 @@ import {
   idParamsSchema,
   itemKeyParamsSchema,
   orderParamsSchema,
+  variantCostListQuerySchema,
 } from './cost.schema.js';
 import { costService } from './cost.service.js';
 import { courierFeeCheckService } from './courier-fee-check.service.js';
@@ -49,6 +52,18 @@ costRouter.put('/cogs-overrides', allowed, async (req, res) => {
 costRouter.post('/cogs-overrides/:id/end', allowed, async (req, res) => {
   const { id } = idParamsSchema.parse(req.params);
   res.json(await costService.endOverride(req.context.storeId!, id, endSchema.parse(req.body ?? {}).effectiveUntil));
+});
+
+// Cost list with an "only missing" filter and a coverage figure, and the bulk "cost as % of price" change with undo (AHM-313).
+costRouter.get('/variants', async (req, res) => {
+  res.json(await costService.listVariantCosts(req.context.storeId!, variantCostListQuerySchema.parse(req.query)));
+});
+costRouter.post('/bulk-percent', allowed, async (req, res) => {
+  res.json(await costService.applyBulkPercent(req.context.storeId!, req.context.userId ?? null, bulkPercentInputSchema.parse(req.body)));
+});
+costRouter.post('/bulk-percent/:batchId/undo', allowed, async (req, res) => {
+  const { batchId } = batchParamsSchema.parse(req.params);
+  res.json(await costService.undoBulkPercent(req.context.storeId!, batchId));
 });
 
 costRouter.get('/items', async (req, res) => {
