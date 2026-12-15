@@ -14,6 +14,7 @@ import type { CollectionAnalyticsReadService } from '../collections/collection-a
 import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { CommerceAnalyticsService, type FreshenEconomics } from '../../analytics-core/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
+import { buildOverviewMetrics } from './overview-metrics.js';
 import {
   legacyContributionAfterAds,
   legacyMer,
@@ -110,6 +111,14 @@ export class AnalyticsWorkspace {
         profitLabel: 'CONTRIBUTION_AFTER_ADS_NOT_NET_PROFIT',
       },
       commerce,
+      metrics: buildOverviewMetrics({
+        current: { commerce: commerce.current, profit: currentProfitability, ads: adEvidence.current },
+        comparison: {
+          commerce: commerce.comparison,
+          profit: comparisonProfitability,
+          ads: adEvidence.comparison,
+        },
+      }),
       profitability: {
         current: currentProfitability,
         comparison: comparisonProfitability,
