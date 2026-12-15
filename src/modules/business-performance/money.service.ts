@@ -11,6 +11,7 @@ import { BusinessPerformanceRepository } from './business-performance.repository
 import { orderMoney } from './money-inputs.js';
 import { buildMoneyFlow } from './money-flow.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
+import { buildMoneyMetrics } from './money-metrics.js';
 import { AD_PROVIDERS, buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
 
 export const MONEY_CONTRACT_VERSION = 1;
@@ -199,6 +200,11 @@ export class MoneyService {
     const noAdChannels = current.ads.connectedProviders.length === 0 && !current.ads.blocked;
     const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels: current.ads.blocked ? null : current.ads.connectedProviders });
     total.costs.returnLoss.pendingAmount = current.pendingReturnLoss;
+    const dayBuckets =
+      query.groupBy === 'day'
+        ? buckets
+        : buildMoneyStatement({ from, to, groupBy: 'day', orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels: current.ads.blocked ? null : current.ads.connectedProviders }).buckets;
+    let previousForMetrics: { total: Statement; days: Array<{ from: string; statement: Statement }>; hasData: boolean } | null = null;
 
     let comparison: { range: { from: string; to: string }; total: Statement; changes: Record<string, { absolute: number; percent: number | null } | null> } | null = null;
     if (query.compare) {
@@ -206,7 +212,9 @@ export class MoneyService {
       const prevFrom = addDateDays(prevTo, -(length - 1));
       const previous = await this.gather(storeId, prevFrom, prevTo, store, basis);
       const prevNoAds = previous.ads.connectedProviders.length === 0 && !previous.ads.blocked;
-      const prevTotal = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'month', orders: previous.moneyOrders, days: previous.days, noAdChannels: prevNoAds }).total;
+      const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: prevNoAds });
+      const prevTotal = prevBuilt.total;
+      previousForMetrics = { total: prevTotal, days: prevBuilt.buckets.map((b) => ({ from: b.from, statement: b.statement })), hasData: previous.moneyOrders.length > 0 };
       comparison = {
         range: { from: prevFrom, to: prevTo },
         total: prevTotal,
@@ -278,6 +286,12 @@ export class MoneyService {
       buckets,
       total,
       comparison,
+      /** Every line in the shared metric shape (AHM-315): previous period, change, goodWhen, daily series and share. */
+      metrics: buildMoneyMetrics({
+        current: { total, days: dayBuckets.map((b) => ({ from: b.from, statement: b.statement })) },
+        previous: previousForMetrics,
+        revenueState: onDelivered && deliveredConfirmed && !deliveredAssumed ? 'COURIER_CONFIRMED' : 'ASSUMED',
+      }),
       dataQuality: current.quality,
     };
   }
