@@ -15,6 +15,8 @@ import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { CommerceAnalyticsService, type FreshenEconomics } from '../../analytics-core/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
 import { buildOverviewMetrics } from './overview-metrics.js';
+import { readOverviewSeries } from './overview-series.js';
+import { logger } from '../../../lib/logger.js';
 import {
   legacyContributionAfterAds,
   legacyMer,
@@ -40,7 +42,7 @@ export class AnalyticsWorkspace {
     advertisingReadRepository: AdvertisingAnalyticsReadRepository = new AdvertisingAnalyticsReadRepository(),
     commerceReadRepository?: CommerceAnalyticsReadRepository,
     private readonly collectionReadService?: CollectionAnalyticsReadService,
-    advertisingRepository: AdvertisingAnalyticsRepository = repository,
+    private readonly advertisingRepository: AdvertisingAnalyticsRepository = repository,
     freshen?: FreshenEconomics,
   ) {
     this.commerce = new CommerceAnalyticsService(repository, commerceReadRepository, freshen);
@@ -64,6 +66,14 @@ export class AnalyticsWorkspace {
               this.repository.getLatestSuccessfulOrderHistorySync(storeId),
             ),
       ]);
+
+    // Daily series are an add-on: if they cannot be read the numbers still come back, without sparklines.
+    const series = await readOverviewSeries(this.repository, this.advertisingRepository, store, windows).catch(
+      (error: unknown) => {
+        logger.warn({ storeId, error }, 'overview series unavailable');
+        return undefined;
+      },
+    );
 
     const adEvidence = resolveLegacyAdvertisingEvidence(advertising.currencies, store.currencyCode);
     const currentSpend = adEvidence.current.spend;
@@ -118,6 +128,7 @@ export class AnalyticsWorkspace {
           profit: comparisonProfitability,
           ads: adEvidence.comparison,
         },
+        series,
       }),
       profitability: {
         current: currentProfitability,

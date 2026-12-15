@@ -117,3 +117,34 @@ export function buildMetric(input: MetricInput): Metric {
     coverage: input.coverage ?? null,
   };
 }
+
+/** Every `YYYY-MM-DD` from `from` to `to`, inclusive. */
+export function dayKeys(from: string, to: string): string[] {
+  const days: string[] = [];
+  const cursor = new Date(`${from}T00:00:00.000Z`);
+  const end = new Date(`${to}T00:00:00.000Z`);
+  while (cursor <= end) {
+    days.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return days;
+}
+
+/**
+ * The series of one metric from per-day aggregates. `pick` returns null for a day with nothing known, so that day is
+ * a null point, not 0. A previous period with no days at all gives all-null previous points.
+ */
+export function dailyMetricSeries<T>(
+  current: { dates: string[]; byDay: ReadonlyMap<string, T> },
+  previous: { dates: string[]; byDay: ReadonlyMap<string, T> } | null,
+  pick: (day: T) => number | null,
+): MetricSeries {
+  const values = (days: ReadonlyMap<string, T>) =>
+    new Map([...days.entries()].map(([date, day]) => [date, pick(day)] as const));
+  return alignSeries({
+    dates: current.dates,
+    values: values(current.byDay),
+    previousDates: previous?.dates ?? null,
+    previousValues: previous ? values(previous.byDay) : null,
+  });
+}

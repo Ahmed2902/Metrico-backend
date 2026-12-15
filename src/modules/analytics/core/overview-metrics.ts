@@ -1,4 +1,4 @@
-import { buildMetric, type Metric } from '../../analytics-core/index.js';
+import { buildMetric, type Metric, type MetricSeries } from '../../analytics-core/index.js';
 
 interface CommercePeriod {
   orders: number;
@@ -22,6 +22,8 @@ interface AdEvidence {
 export interface OverviewMetricsInput {
   current: { commerce: CommercePeriod; profit: ProfitPeriod; ads: AdEvidence };
   comparison: { commerce: CommercePeriod; profit: ProfitPeriod; ads: AdEvidence };
+  /** Daily series by metric key. A metric without one (contribution has no daily cost split) has series null. */
+  series?: Partial<Record<string, MetricSeries>>;
 }
 
 /**
@@ -33,6 +35,7 @@ export interface OverviewMetricsInput {
  */
 export function buildOverviewMetrics(input: OverviewMetricsInput): Record<string, Metric> {
   const { current, comparison } = input;
+  const series = (key: string) => input.series?.[key] ?? null;
   const previousHasOrders = comparison.commerce.orders > 0;
   const prev = (value: number | null) => (previousHasOrders ? value : null);
   const prevAds = (value: number | null) => (comparison.ads.evidenceAvailable ? value : null);
@@ -42,48 +45,56 @@ export function buildOverviewMetrics(input: OverviewMetricsInput): Record<string
 
   return {
     revenue: buildMetric({
+      series: series('revenue'),
       value: current.commerce.netOrderValue,
       previous: prev(comparison.commerce.netOrderValue),
       goodWhen: 'up',
       sources: ['SHOPIFY'],
     }),
     orders: buildMetric({
+      series: series('orders'),
       value: current.commerce.orders,
       previous: prev(comparison.commerce.orders),
       goodWhen: 'up',
       sources: ['SHOPIFY'],
     }),
     aov: buildMetric({
+      series: series('aov'),
       value: current.commerce.aov,
       previous: prev(comparison.commerce.aov),
       goodWhen: 'up',
       sources: ['SHOPIFY'],
     }),
     units: buildMetric({
+      series: series('units'),
       value: current.commerce.units,
       previous: prev(comparison.commerce.units),
       goodWhen: 'up',
       sources: ['SHOPIFY'],
     }),
     refunds: buildMetric({
+      series: series('refunds'),
       value: current.commerce.refunds,
       previous: prev(comparison.commerce.refunds),
       goodWhen: 'down',
       sources: ['SHOPIFY'],
     }),
     adSpend: buildMetric({
+      series: series('adSpend'),
       value: current.ads.evidenceAvailable ? current.ads.spend : null,
       previous: prevAds(comparison.ads.spend),
       goodWhen: 'down',
       sources: ['META'],
     }),
     blendedRoas: buildMetric({
+      series: series('blendedRoas'),
       value: mer(current.commerce, current.ads),
       previous: prevAds(prev(mer(comparison.commerce, comparison.ads))),
       goodWhen: 'up',
       sources: ['SHOPIFY', 'META'],
     }),
     contributionAfterAds: buildMetric({
+      series: series('contributionAfterAds'),
       value: current.profit.contributionAfterAds,
       previous: prevAds(prev(comparison.profit.contributionAfterAds)),
       goodWhen: 'up',

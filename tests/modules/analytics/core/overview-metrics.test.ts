@@ -46,3 +46,16 @@ describe('buildOverviewMetrics', () => {
     expect(m.contributionAfterAds).toMatchObject({ value: null, state: 'UNKNOWN' });
   });
 });
+
+describe('buildOverviewMetrics series', () => {
+  it('attaches the series by metric key and leaves the others null', () => {
+    const series = { current: [{ date: '2026-12-02', value: 5 }], previous: [{ date: '2026-12-01', value: null }] };
+    const m = buildOverviewMetrics({
+      current: { commerce: commerce(10, 1000), profit: profit(300, 200), ads: { evidenceAvailable: true, spend: 200 } },
+      comparison: { commerce: commerce(8, 800), profit: profit(200, 200), ads: { evidenceAvailable: true, spend: 200 } },
+      series: { revenue: series },
+    });
+    expect(m.revenue!.series).toEqual(series);
+    expect(m.contributionAfterAds!.series).toBeNull();
+  });
+});
