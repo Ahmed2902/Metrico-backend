@@ -9,9 +9,9 @@ import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingC
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { orderMoney } from './money-inputs.js';
-import { buildMoneyFlow } from './money-flow.js';
+import { buildMoneyFlow, courierCash } from './money-flow.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
-import { buildMoneyMetrics } from './money-metrics.js';
+import { buildCourierMetrics, buildMoneyMetrics } from './money-metrics.js';
 import { AD_PROVIDERS, buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
 
 export const MONEY_CONTRACT_VERSION = 1;
@@ -205,6 +205,7 @@ export class MoneyService {
         ? buckets
         : buildMoneyStatement({ from, to, groupBy: 'day', orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels: current.ads.blocked ? null : current.ads.connectedProviders }).buckets;
     let previousForMetrics: { total: Statement; days: Array<{ from: string; statement: Statement }>; hasData: boolean } | null = null;
+    let previousCourier: ReturnType<typeof courierCash> | null = null;
 
     let comparison: { range: { from: string; to: string }; total: Statement; changes: Record<string, { absolute: number; percent: number | null } | null> } | null = null;
     if (query.compare) {
@@ -214,6 +215,10 @@ export class MoneyService {
       const prevNoAds = previous.ads.connectedProviders.length === 0 && !previous.ads.blocked;
       const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: prevNoAds });
       const prevTotal = prevBuilt.total;
+      if (current.shipping.courierConnected) {
+        const prevWindow = dateWindow(prevFrom, prevTo, store.ianaTimezone);
+        previousCourier = courierCash(await this.repository.courierCash(storeId, prevWindow.instantFrom, prevWindow.instantTo), store.currencyCode);
+      }
       previousForMetrics = { total: prevTotal, days: prevBuilt.buckets.map((b) => ({ from: b.from, statement: b.statement })), hasData: previous.moneyOrders.length > 0 };
       comparison = {
         range: { from: prevFrom, to: prevTo },
@@ -287,11 +292,16 @@ export class MoneyService {
       total,
       comparison,
       /** Every line in the shared metric shape (AHM-315): previous period, change, goodWhen, daily series and share. */
-      metrics: buildMoneyMetrics({
-        current: { total, days: dayBuckets.map((b) => ({ from: b.from, statement: b.statement })) },
-        previous: previousForMetrics,
-        revenueState: onDelivered && deliveredConfirmed && !deliveredAssumed ? 'COURIER_CONFIRMED' : 'ASSUMED',
-      }),
+      metrics: {
+        ...buildMoneyMetrics({
+          current: { total, days: dayBuckets.map((b) => ({ from: b.from, statement: b.statement })) },
+          previous: previousForMetrics,
+          revenueState: onDelivered && deliveredConfirmed && !deliveredAssumed ? 'COURIER_CONFIRMED' : 'ASSUMED',
+          deliveredBasis: onDelivered,
+        }),
+        // Courier cash cards exist only with a courier connected; without one the screen shows the connect-a-courier state.
+        ...(moneyFlow.courier?.connected ? buildCourierMetrics(moneyFlow.courier, previousCourier) : {}),
+      },
       dataQuality: current.quality,
     };
   }

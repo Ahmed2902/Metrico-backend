@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { changeTone } from '../../../src/modules/analytics-core/index.js';
-import { buildMoneyMetrics } from '../../../src/modules/business-performance/money-metrics.js';
+import { buildCourierMetrics, buildMoneyMetrics } from '../../../src/modules/business-performance/money-metrics.js';
 import { buildMoneyStatement, knownValue, measure, unknownValue, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
 
 const order = (date: string, over: Partial<OrderMoney> = {}): OrderMoney => ({
@@ -93,5 +93,57 @@ describe('Money metrics (AHM-315)', () => {
       { date: '2026-03-02', value: 900 },
       { date: '2026-03-03', value: 0 },
     ]);
+  });
+});
+
+describe('Home hero metrics from Money (AHM-316)', () => {
+  it('gives profit per order with its previous period, and null with no orders', () => {
+    const current = period('2026-03-04', '2026-03-05', [order('2026-03-04'), order('2026-03-05')]);
+    const previous = period('2026-03-02', '2026-03-03', []);
+    const m = buildMoneyMetrics({ current, previous });
+    expect(m.profitPerOrder!.value).toBe(current.total.netProfit.amount! / 2);
+    expect(m.profitPerOrder!.previous).toBeNull();
+    expect(m.profitPerOrder!.change).toBeNull();
+  });
+
+  it('is Unknown for ROAS on delivered orders unless revenue is counted on delivery and ads were spent', () => {
+    const current = period('2026-03-04', '2026-03-05', [order('2026-03-04')]);
+    current.total.adSpend.amount = 200;
+    const placed = buildMoneyMetrics({ current, previous: null, deliveredBasis: false });
+    expect(placed.roasOnDelivered).toMatchObject({ value: null, state: 'UNKNOWN' });
+    const delivered = buildMoneyMetrics({ current, previous: null, deliveredBasis: true, revenueState: 'ASSUMED' });
+    expect(delivered.roasOnDelivered!.value).toBe(current.total.revenue.netRevenue.amount! / 200);
+    expect(delivered.roasOnDelivered!.state).toBe('ASSUMED');
+    current.total.adSpend.amount = 0;
+    expect(buildMoneyMetrics({ current, previous: null, deliveredBasis: true }).roasOnDelivered!.value).toBeNull();
+  });
+});
+
+describe('Courier cash metrics (AHM-316)', () => {
+  const flow = (over: Partial<{ codCollected: number; fees: number; delivered: number; returned: number; withoutAmount: number }> = {}) => ({
+    codCollected: 8000,
+    fees: 900,
+    delivered: 8,
+    returned: 2,
+    withoutAmount: 1,
+    ...over,
+  });
+
+  it('gives COD collected, delivered share and courier fees with change and goodWhen', () => {
+    const m = buildCourierMetrics(flow(), flow({ codCollected: 4000, fees: 600, delivered: 5, returned: 5 }));
+    expect(m.codCollected).toMatchObject({ value: 8000, previous: 4000, state: 'COURIER_CONFIRMED', goodWhen: 'up' });
+    expect(m.codCollected!.coverage).toEqual({ known: 9, total: 10 });
+    expect(m.deliveredShare).toMatchObject({ value: 80, previous: 50 });
+    expect(m.courierFees).toMatchObject({ value: 900, previous: 600, goodWhen: 'down' });
+    expect(changeTone(m.courierFees!)).toBe('bad');
+  });
+
+  it('is Unknown with no closed shipments and has no previous for an empty period, never 0', () => {
+    const none = buildCourierMetrics(flow({ delivered: 0, returned: 0, codCollected: 0, fees: 0 }), flow({ delivered: 0, returned: 0 }));
+    expect(none.codCollected).toMatchObject({ value: null, state: 'UNKNOWN', previous: null });
+    expect(none.deliveredShare!.value).toBeNull();
+    const noPrevious = buildCourierMetrics(flow(), flow({ delivered: 0, returned: 0 }));
+    expect(noPrevious.codCollected!.previous).toBeNull();
+    expect(noPrevious.deliveredShare!.change).toBeNull();
   });
 });
