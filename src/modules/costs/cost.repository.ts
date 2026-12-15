@@ -150,6 +150,10 @@ export class CostRepository {
     return prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderLinesSelect });
   }
 
+  ordersWithLinesByIds(storeId: string, ids: string[]) {
+    return prisma.order.findMany({ where: { storeId, id: { in: ids } }, select: orderLinesSelect });
+  }
+
   async ordersWithLines(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
     return prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },

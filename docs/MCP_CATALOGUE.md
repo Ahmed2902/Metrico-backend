@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (38)
+## Tools (39)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ Start with `metrico_start_here`.
 | `metrico_get_creative_analysis` | How one creative performs: hook, hold, retention, funnel and a diagnosis. | `adId`, `days`, `from`, `to`, `provider`, `mediaType`, `limit` |
 | `metrico_get_ads` | What the Ads screen shows: spend, results, trend, groups and campaign types for Meta, TikTok and Google Ads. | `view` (required), `days`, `from`, `to`, `provider`, `id`, `page`, `limit`, `search`, `campaignId` |
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
+| `metrico_get_lost_stuck` | Which parcels are lost, damaged or stuck with the courier, and how much money is in them. | `page`, `limit` |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
@@ -229,6 +230,14 @@ Check whether the purchase signal reached Meta, TikTok and Google Ads (Beta) bef
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `days`, `from`, `to`, `provider`, `compare`
 
+### `metrico_get_lost_stuck`
+
+List parcels that are lost or damaged (the courier’s own status says so) or stuck in one status longer than that status allows, with order, tracking number, courier status, days stuck, cash on delivery, product cost, the amount at stake (product cost plus cash to collect) and the last courier event. Totals give the parcel count and the amount at stake; the amount is null (Unknown) whenever a product cost is Unknown, never 0, and the known part is given apart. Needs a connected courier: without one the answer says to connect a courier. Built against mocked courier data until a Bosta account confirms the status wording. Read-only: Metrico never files the claim. Value states: The amount at stake is null (Unknown) when a product cost is Unknown, never 0. Lost or damaged is read from the courier’s own status text. Built against mocked courier data until Bosta is verified. Courier: Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.
+
+- **Value states:** The amount at stake is null (Unknown) when a product cost is Unknown, never 0. Lost or damaged is read from the courier’s own status text. Built against mocked courier data until Bosta is verified.
+- **Courier mode:** Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.
+- **Inputs:** `page`, `limit`
+
 ### `metrico_get_tracking`
 
 Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only. Value states: Google Ads is Beta; sessions without consent are not counted. No personal data is returned. Courier: Does not read the courier. Works the same with or without a courier connected.
@@ -392,6 +401,7 @@ These still work for one release and are not listed by `tools/list`. A call thro
 | `stride_get_report` | `metrico_get_report` |
 | `stride_get_tracking` | `metrico_get_tracking` |
 | `stride_get_event_delivery` | `metrico_get_event_delivery` |
+| `stride_get_lost_stuck` | `metrico_get_lost_stuck` |
 | `stride_get_money_summary` | `metrico_get_money_summary` |
 | `stride_get_top_creatives` | `metrico_get_top_creatives` |
 | `stride_get_creative_analysis` | `metrico_get_creative_analysis` |

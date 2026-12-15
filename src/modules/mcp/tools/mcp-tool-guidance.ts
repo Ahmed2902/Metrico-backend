@@ -161,6 +161,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Google Ads is Beta. Provider-reported conversions are not Shopify purchases; a missing figure is null with a reason.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_lost_stuck: {
+    answers: 'Which parcels are lost, damaged or stuck with the courier, and how much money is in them.',
+    states: 'The amount at stake is null (Unknown) when a product cost is Unknown, never 0. Lost or damaged is read from the courier’s own status text. Built against mocked courier data until Bosta is verified.',
+    courier: 'Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.',
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',

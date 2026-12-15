@@ -2,7 +2,8 @@ import { AppError } from '../../errors/app-error.js';
 import { storeDate } from '../../lib/store-dates.js';
 import { reportService } from '../reports/index.js';
 import { shopifyOrdersQuerySchema, shopifyProductsQuerySchema, shopifyReadService } from '../shopify/index.js';
-import { ORDER_COLUMNS, PRODUCT_COLUMNS, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
+import { LOST_STUCK_COLUMNS, ORDER_COLUMNS, PRODUCT_COLUMNS, type LostStuckExportRow, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
+import { lostStuckService } from '../shipments/index.js';
 import { ExportRepository } from './export.repository.js';
 import { renderReportPdf, type ReportForPdf } from './report-pdf.js';
 import { buildXlsx, csvHeader, csvRows, type Column } from './table.js';
@@ -42,7 +43,17 @@ function datasets(): Record<string, Dataset<never>> {
     parse: (q) => shopifyProductsQuerySchema.parse(withPaging(q, 1)),
     page: (storeId, filters, page) => shopifyReadService.listProducts(storeId, { ...(filters as object), page, limit: PAGE_SIZE } as never) as Promise<Page<ProductExportRow>>,
   };
-  return { orders: orders as never, products: products as never };
+  const lostStuck: Dataset<LostStuckExportRow> = {
+    key: 'lost-stuck',
+    title: 'Lost and stuck parcels',
+    columns: LOST_STUCK_COLUMNS,
+    parse: () => ({}),
+    page: async (storeId, _filters, page) => {
+      const read = await lostStuckService.read(storeId, page, PAGE_SIZE);
+      return { items: read.items as LostStuckExportRow[], total: read.total, hasMore: read.hasMore };
+    },
+  };
+  return { orders: orders as never, products: products as never, 'lost-stuck': lostStuck as never };
 }
 export const EXPORT_DATASETS = Object.keys(datasets());
 
