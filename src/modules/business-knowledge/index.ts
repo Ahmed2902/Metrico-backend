@@ -6,3 +6,7 @@ export type { BrainService } from './brain.service.js';
 export { advisorFeedRouter } from './advisor-feed.routes.js';
 export { advisorFeedService, AdvisorFeedService } from './advisor-feed.service.js';
 export { TOP_DEFAULT, TOP_MAX, rankTop, scrubDecisionMoney } from './top-recommendations.js';
+export { BrainCoverageService } from './brain-coverage.service.js';
+export type { CostCoverageReader } from './brain-coverage.service.js';
+export { brainCoverage } from './brain-coverage.js';
+export type { BrainCoverage, BrainQuestion } from './brain-coverage.js';

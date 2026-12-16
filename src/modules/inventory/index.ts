@@ -23,3 +23,5 @@ export type { ProductStockRead, SlowStock } from './product-stock.service.js';
 export { productStocks, unknownProductStock } from './product-stock.js';
 export type { ProductStock } from './product-stock.js';
 export { InventoryMarginRepository, UNIT_MARGIN_DAYS } from './inventory-margin.repository.js';
+export { brainCoverageService, brainCoverageRouter } from './brain-coverage.routes.js';
+export { inventoryCostCoverage } from './cost-coverage.js';

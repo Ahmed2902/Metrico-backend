@@ -206,6 +206,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.',
     courier: 'The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.',
   },
+  metrico_get_brain_coverage: {
+    answers: 'How complete the merchant’s Business Brain is, and which questions only the owner can answer to improve the advice most.',
+    states: 'Fixed rules, no generated text. Product-cost coverage counts gradually; when no stock can be judged that topic is left out, not counted as zero.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',
