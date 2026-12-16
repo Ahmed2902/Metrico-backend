@@ -8,6 +8,8 @@ import { sendEmail } from '../auth/index.js';
 import { exportService } from '../exports/index.js';
 import { reportLinkService } from '../report-links/index.js';
 import { REPORT_TYPES, reportService } from '../reports/index.js';
+import { courierModeService } from '../delivery/index.js';
+import { findReportTemplate, REPORT_TEMPLATES } from './report-templates.js';
 import { ReportScheduleRepository, type ClaimedDelivery, type RecipientInput, type ScheduleRow } from './report-schedule.repository.js';
 import { buildReportEmail, buildSkippedEmail, type EmailSnapshot } from './schedule-email.js';
 import { MAX_ATTEMPTS, nextSendAfter, periodFor, retryDelayMs, type ScheduleTiming } from './schedule-time.js';
@@ -51,8 +53,9 @@ interface Deps {
   pdf: (storeId: string, reportId: string) => Promise<{ filename: string; body: Buffer }>;
   links: { create: typeof reportLinkService.create };
   send: typeof sendEmail;
+  courierConnected: (storeId: string) => Promise<boolean>;
 }
-const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r) => exportService.reportPdf(s, r), links: reportLinkService, send: sendEmail });
+const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r) => exportService.reportPdf(s, r), links: reportLinkService, send: sendEmail, courierConnected: async (storeId) => (await courierModeService.get(storeId)) === 'bosta' });
 
 export class ReportScheduleService {
   constructor(
@@ -160,6 +163,65 @@ export class ReportScheduleService {
     if (members.length !== ids.length) throw new AppError('Every member recipient must belong to this store', 400, 'REPORT_SCHEDULE_INVALID');
     const memberEmails = new Set(members.map((m) => normaliseEmail(m.user.email)));
     return [...ids.map((userId) => ({ userId })), ...emails.filter((e) => !memberEmails.has(e)).map((email) => ({ email }))];
+  }
+
+  // ---- templates ---------------------------------------------------------------------------------------------------
+
+  /** The ready-made reports, each with whether it can be turned on now. A template that needs a courier says so when none is connected. */
+  async templates(storeId: string) {
+    const courier = await this.deps.courierConnected(storeId);
+    return {
+      courierConnected: courier,
+      templates: REPORT_TEMPLATES.map((t) => ({
+        key: t.key, title: t.title, description: t.description, reportType: t.reportType, frequency: t.frequency, weekday: t.weekday, dayOfMonth: t.dayOfMonth, sendTime: t.sendTime, format: t.format,
+        needsCourier: t.needsCourier, available: !t.needsCourier || courier, unavailableReason: t.needsCourier && !courier ? 'Needs a courier' : null,
+      })),
+    };
+  }
+
+  private async template(storeId: string, key: string) {
+    const template = findReportTemplate(key);
+    if (!template) throw new AppError('Unknown report template', 404, 'REPORT_TEMPLATE_NOT_FOUND');
+    if (template.needsCourier && !(await this.deps.courierConnected(storeId))) throw new AppError('This report needs a courier. Connect one first.', 409, 'REPORT_TEMPLATE_NEEDS_COURIER');
+    return template;
+  }
+
+  /** "Turn on": an ordinary schedule made from the template (same path as a hand-made one), sent to the person who turned it on. The merchant can edit it afterwards. */
+  async turnOnTemplate(storeId: string, userId: string, key: string) {
+    const template = await this.template(storeId, key);
+    return this.create(storeId, userId, {
+      reportType: template.reportType, frequency: template.frequency, weekday: template.weekday, dayOfMonth: template.dayOfMonth, sendTime: template.sendTime, format: template.format, memberUserIds: [userId], externalEmails: [],
+    });
+  }
+
+  /**
+   * "Send me a sample now": the report for the period a real send would cover, with current data, once, to the signed-in user only.
+   * It never reaches other recipients and does not touch any schedule.
+   */
+  async sendSample(storeId: string, userId: string, key: string) {
+    const template = await this.template(storeId, key);
+    const store = await this.repository.storeInfo(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const [member] = await this.repository.members(storeId, [userId]);
+    if (!member) throw new AppError('You are not a member of this store', 403, 'FORBIDDEN');
+    const period = periodFor(template.frequency, this.now(), store.ianaTimezone);
+    let reportId: string;
+    try {
+      reportId = (await this.deps.reports.create(storeId, userId, { type: template.reportType, ...period })).id;
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'REPORT_ALREADY_EXISTS') reportId = (error.details as { reportId: string }).reportId;
+      else if (error instanceof AppError && error.code === 'REPORT_BLOCKED') throw new AppError('There is not enough connected data to make this report yet.', 409, 'REPORT_BLOCKED', error.details);
+      else throw error;
+    }
+    const snapshot = (await this.deps.reports.get(storeId, reportId)) as unknown as EmailSnapshot;
+    const pdf = template.format === 'EMAIL_PDF' ? await this.deps.pdf(storeId, reportId) : null;
+    const linkUrl = template.format === 'EMAIL_LINK' ? (await this.deps.links.create(storeId, userId, { reportId, expiresInDays: 30 })).url : null;
+    const email = buildReportEmail({ snapshot, linkUrl, pdfAttached: pdf !== null, unsubscribeUrl: null, openUrl: frontendUrl('/reports') });
+    await this.deps.send({
+      to: member.user.email, ...email, subject: `Sample: ${email.subject}`, idempotencyKey: `metrico-report-sample/${storeId}/${userId}/${key}/${this.now().toISOString().slice(0, 16)}`,
+      ...(pdf ? { attachments: [{ filename: pdf.filename, content: pdf.body.toString('base64') }] } : {}),
+    });
+    return { sent: true, to: 'you', period };
   }
 
   // ---- unsubscribe -------------------------------------------------------------------------------------------------
