@@ -161,6 +161,8 @@ export interface Cohort {
   /** First-order month, `YYYY-MM`. */
   cohort: string;
   customers: number;
+  /** Customers in the cohort with a second order in the data we read, and their share of the cohort. */
+  boughtAgain: { customers: number; share: number | null };
   months: CohortMonth[];
 }
 
@@ -219,7 +221,8 @@ export function buildCohorts(facts: CustomerOrderFact[], opts: { today: string; 
           contribution,
         });
       }
-      return { cohort, customers: members.length, months };
+      const again = members.filter((m) => m.orders.length >= 2).length;
+      return { cohort, customers: members.length, boughtAgain: { customers: again, share: ratio(again, members.length) }, months };
     });
   return { cohorts, unverifiedFirstOrder, keyedCustomers };
 }

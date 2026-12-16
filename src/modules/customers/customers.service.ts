@@ -7,6 +7,7 @@ import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { CustomersRepository } from './customers.repository.js';
 import { buildRetention, CAMPAIGN_RETENTION_CONFIG } from './campaign-retention.js';
 import { buildDiscountSummary, type DiscountOrderFact } from './discount-buyers.js';
+import { customerSummary, type MoneyInput } from './customer-summary.js';
 import { addMonths, buildBreakdown, buildCohorts, channelOf, periodMetrics, productOf, type CustomerOrderFact } from './customer-aggregates.js';
 
 export const CUSTOMERS_CONTRACT_VERSION = 1;
@@ -28,7 +29,7 @@ type Quality = { code: string; severity: 'INFO' | 'WARNING'; message: string; co
 export class CustomersService {
   constructor(
     private readonly repository = new CustomersRepository(),
-    private readonly money: Pick<MoneyService, 'orderLevel'> = moneyService,
+    private readonly money: Pick<MoneyService, 'orderLevel'> & Partial<Pick<MoneyService, 'read'>> = moneyService,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -72,6 +73,17 @@ export class CustomersService {
     return { ...buildDiscountSummary(facts, { from, to }), currency: store.currencyCode, truncated: level.truncated, courierConnected: level.shipping.courierConnected };
   }
 
+  /** Ad spend and net profit for the same dates from the Money statement; null (Unknown) when it cannot be read. */
+  private async moneyFigures(storeId: string, from: string, to: string): Promise<MoneyInput | null> {
+    if (!this.money.read) return null;
+    try {
+      const statement = await this.money.read(storeId, { from, to, days: 30, groupBy: 'month', compare: false });
+      return { adSpend: statement.total.adSpend.amount, netProfit: statement.total.netProfit.amount };
+    } catch {
+      return null;
+    }
+  }
+
   async read(storeId: string, query: CustomersQuery) {
     const store = await this.repository.storeSettings(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
@@ -111,6 +123,9 @@ export class CustomersService {
     if (level.counts.otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out.', count: level.counts.otherCurrency });
 
     const courierConnected = level.shipping.courierConnected;
+    const period = periodMetrics(facts, { from, to });
+    const previous = query.compare ? periodMetrics(facts, { from: prevFrom, to: prevTo }) : null;
+    const [currentMoney, previousMoney] = await Promise.all([this.moneyFigures(storeId, from, to), previous ? this.moneyFigures(storeId, prevFrom, prevTo) : Promise.resolve(null)]);
     return {
       contractVersion: CUSTOMERS_CONTRACT_VERSION,
       range: { from, to, timezone: store.ianaTimezone },
@@ -133,8 +148,9 @@ export class CustomersService {
         mode: courierConnected ? ('COURIER_CONNECTED_OUTCOMES_PENDING' as const) : ('NO_COURIER' as const),
         note: courierConnected ? 'Courier-confirmed revenue does not feed customer values yet. Refused cash-on-delivery orders still count as purchases.' : 'Revenue is assumed at order creation. Connect a courier to count only delivered orders.',
       },
-      period: periodMetrics(facts, { from, to }),
-      previous: query.compare ? periodMetrics(facts, { from: prevFrom, to: prevTo }) : null,
+      period,
+      previous,
+      summary: customerSummary({ facts, current: period, previous, currentMoney, previousMoney }),
       cohorts: { maxMonths: COHORT_MONTHS, firstCohort, items: cohortResult.cohorts, customersLeftOut: cohortResult.unverifiedFirstOrder },
       breakdowns: {
         channel: buildBreakdown(facts, channelOf, { firstCohort, limit: BREAKDOWN_LIMIT }),
