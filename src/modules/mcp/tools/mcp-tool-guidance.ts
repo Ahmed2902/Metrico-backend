@@ -175,9 +175,12 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     answers: 'Why parcels come back, who caused it, what returns cost and which areas return more than average.',
     states: 'Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified.',
     courier: 'Needs a connected courier. Without one the answer says to connect a courier.',
+  },
   metrico_get_cancelled_orders: {
     answers: 'How many orders were cancelled before shipping and why.',
     states: 'Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_month_pace: {
     answers: 'Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit.',
     states: 'A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.',
@@ -187,6 +190,7 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
     states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',
     courier: 'Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.',
+  },
   metrico_explain_metric: {
     answers: 'How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs.',
     states: 'An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier.',
@@ -196,6 +200,7 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     answers: 'Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify.',
     states: 'A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details.',
     courier: NO_COURIER_USE,
+  },
   metrico_what_if: {
     answers: 'What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate.',
     states: 'Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved.',

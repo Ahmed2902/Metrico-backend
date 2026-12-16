@@ -15,6 +15,8 @@ orderDetailRouter.use(requireAuth, requireStoreMembership, requireActiveSubscrip
 // Orders cancelled before shipping, by reason (AHM-308). Counts only, no order or customer data.
 orderDetailRouter.get('/cancelled', async (req, res) => {
   res.json(await cancelledBeforeShippingService.read(req.context.storeId!, cancelledQuerySchema.parse(req.query)));
+});
+
 // Home's "Needs attention": orders waiting too long, with order numbers only (AHM-314).
 orderDetailRouter.get('/needs-attention', async (req, res) => {
   res.json(await needsAttentionService.read(req.context.storeId!));
