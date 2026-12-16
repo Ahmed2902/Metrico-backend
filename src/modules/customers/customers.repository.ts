@@ -15,6 +15,11 @@ export interface OrderCustomerRow {
   campaign: string | null;
 }
 
+export interface OrderDiscountRow {
+  orderId: string;
+  discountCodes: string[];
+}
+
 const clean = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
   const text = value.trim().toLowerCase().slice(0, 60);
@@ -54,6 +59,16 @@ export class CustomersRepository {
           campaign: campaigns.get(o.id) ?? null,
         });
       }
+    }
+    return out;
+  }
+
+  /** Discount codes of each order. Codes are the merchant's own, not customer data. */
+  async discountCodes(storeId: string, orderIds: string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    for (let i = 0; i < orderIds.length; i += CHUNK) {
+      const rows = await prisma.order.findMany({ where: { storeId, id: { in: orderIds.slice(i, i + CHUNK) } }, select: { id: true, discountCodes: true } });
+      for (const row of rows) out.set(row.id, row.discountCodes);
     }
     return out;
   }

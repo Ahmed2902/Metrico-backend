@@ -1,3 +1,4 @@
+import './product-list-wiring.js';
 import './outcome-measurers.js';
 import './finding-sources.js';
 import './demo-dataset-steps.js';

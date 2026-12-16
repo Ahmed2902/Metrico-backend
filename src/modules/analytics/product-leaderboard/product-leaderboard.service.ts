@@ -18,6 +18,8 @@ import {
 } from '../../analytics-core/index.js';
 import type { FreshenEconomics } from '../../analytics-core/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
+import { logger } from '../../../lib/logger.js';
+import { breakEvenRoas, filterCounts, matchesFilter, productTags, returnRatePct, type ProductFilter } from './product-status.js';
 import { ProductLeaderboardReadRepository } from './product-leaderboard.read.repository.js';
 
 
@@ -35,7 +37,13 @@ const SORT_METRIC: Record<ProductLeaderboardSort, string> = {
   MARGIN_HIGH: 'MARGIN_PCT_DESCENDING',
 };
 
-export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sort?: ProductLeaderboardSort };
+/** What the list needs from other modules. Structural, so those modules are not imported here. */
+export interface ProductEnrichment {
+  breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null }>> };
+  stock: { read(storeId: string, now: Date): Promise<{ products: Map<string, { state: 'KNOWN' | 'UNKNOWN'; reason: string | null; available: number | null; daysOfCover: number | null; atRisk: boolean }> }> };
+}
+
+export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sort?: ProductLeaderboardSort; filter?: ProductFilter };
 
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 
@@ -75,7 +83,16 @@ export class ProductLeaderboardService {
     private readonly productRepository: ProductLeaderboardReadRepository =
       new ProductLeaderboardReadRepository(),
     private readonly freshen?: FreshenEconomics,
+    private enrichment: ProductEnrichment | null = null,
   ) {}
+
+  /**
+   * Break-even ROAS and stock come from modules that depend on this one (ads, inventory), so the composition root hands them in
+   * (src/routes.ts) instead of this module importing them. Without them those columns are Unknown with a reason.
+   */
+  useEnrichment(enrichment: ProductEnrichment) {
+    this.enrichment = enrichment;
+  }
 
   async read(storeId: string, query: ProductLeaderboardQuery, now = new Date()) {
     const store = await this.loadStore(storeId);
@@ -133,6 +150,52 @@ export class ProductLeaderboardService {
           )
         );
       });
+    // Extra columns and quick filters (AHM-310). A read that fails leaves its columns Unknown; the list itself still answers.
+    const [contributions, stocks] = await Promise.all([
+      (this.enrichment ? this.enrichment.breakEven.productContributions(storeId) : Promise.resolve(null)).catch((err: unknown) => {
+        logger.warn({ err, storeId }, 'Products list: break-even ROAS not read; it stays Unknown');
+        return null;
+      }),
+      (this.enrichment ? this.enrichment.stock.read(storeId, now) : Promise.resolve(null)).catch((err: unknown) => {
+        logger.warn({ err, storeId }, 'Products list: stock not read; it stays Unknown');
+        return null;
+      }),
+    ]);
+    const totalSold = rankedIds.reduce((sum, id) => sum + (current.get(id)?.soldUnits ?? 0), 0);
+    const totalRefunded = rankedIds.reduce((sum, id) => sum + (current.get(id)?.refundedUnits ?? 0), 0);
+    const storeReturnRate = returnRatePct(totalSold, totalRefunded);
+    const extras = new Map(
+      rankedIds.map((id) => {
+        const metrics = current.get(id) ?? emptyProductMetrics();
+        const stockRow = stocks?.products.get(id) ?? null;
+        const contribution = contributions?.get(id) ?? null;
+        const tags = productTags(
+          {
+            soldUnits: metrics.soldUnits,
+            refundedUnits: metrics.refundedUnits,
+            comparisonSoldUnits: (comparison.get(id) ?? emptyProductMetrics()).soldUnits,
+            stock: stockRow ? { available: stockRow.available, atRisk: stockRow.atRisk, state: stockRow.state } : null,
+          },
+          storeReturnRate,
+        );
+        return [
+          id,
+          {
+            tags,
+            returnRate: { value: returnRatePct(metrics.soldUnits, metrics.refundedUnits), basis: 'SHOPIFY_REFUNDS' as const, unitsSold: metrics.soldUnits, unitsRefunded: metrics.refundedUnits },
+            breakEvenRoas: contribution
+              ? { value: breakEvenRoas(contribution.contributionRatio), reason: contribution.contributionRatio === null ? 'COST_OR_REVENUE_UNKNOWN' : contribution.contributionRatio <= 0 ? 'NO_POSITIVE_CONTRIBUTION' : null }
+              : { value: null, reason: 'NOT_AVAILABLE' },
+            stock: stockRow
+              ? { state: stockRow.state, reason: stockRow.reason, available: stockRow.available, daysOfCover: stockRow.daysOfCover, atRisk: stockRow.atRisk }
+              : { state: 'UNKNOWN' as const, reason: stocks ? 'NO_FORECAST' : 'NOT_AVAILABLE', available: null, daysOfCover: null, atRisk: false },
+          },
+        ] as const;
+      }),
+    );
+    const chips = filterCounts(rankedIds.map((id) => extras.get(id)!.tags));
+    const filter = query.filter ?? 'ALL';
+    const shownIds = rankedIds.filter((id) => matchesFilter(extras.get(id)!.tags, filter));
     const unknownMarginProducts = rankedIds.filter(
       (productId) =>
         productMarginPct(
@@ -162,6 +225,9 @@ export class ProductLeaderboardService {
         sort,
         limit: query.limit,
         windowActiveProducts: rankedIds.length,
+        filter,
+        chips,
+        storeReturnRate: storeReturnRate,
         unknownMarginProducts,
         catalogProducts,
       },
@@ -170,7 +236,7 @@ export class ProductLeaderboardService {
         comparison: withMargin(comparisonTotals),
         change: metricChanges(currentTotals, comparisonTotals),
       },
-      items: rankedIds.slice(0, query.limit).map((productId, index) => {
+      items: shownIds.slice(0, query.limit).map((productId, index) => {
         const currentMetrics = current.get(productId) ?? emptyProductMetrics();
         const comparisonMetrics = comparison.get(productId) ?? emptyProductMetrics();
         return {
@@ -179,6 +245,7 @@ export class ProductLeaderboardService {
           current: withMargin(currentMetrics),
           comparison: withMargin(comparisonMetrics),
           change: metricChanges(currentMetrics, comparisonMetrics),
+          ...extras.get(productId)!,
         };
       }),
     };

@@ -6,6 +6,7 @@ import { orderValues, moneyService, type MoneyService } from '../business-perfor
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { CustomersRepository } from './customers.repository.js';
 import { buildRetention, CAMPAIGN_RETENTION_CONFIG } from './campaign-retention.js';
+import { buildDiscountSummary, type DiscountOrderFact } from './discount-buyers.js';
 import { addMonths, buildBreakdown, buildCohorts, channelOf, periodMetrics, productOf, type CustomerOrderFact } from './customer-aggregates.js';
 
 export const CUSTOMERS_CONTRACT_VERSION = 1;
@@ -48,6 +49,27 @@ export class CustomersService {
       return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, campaign: a?.campaign ?? null };
     });
     return { ...buildRetention(facts, today), currency: store.currencyCode, truncated: level.truncated };
+  }
+
+  /** Discounts and whether discount buyers come back (AHM-309). Aggregates only: no customer key, name or order leaves this method. */
+  async discounts(storeId: string, query: CustomersQuery) {
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const to = query.to ?? today;
+    const from = query.from ?? addDateDays(today, -(query.days - 1));
+    if (from > to) throw new AppError('from must not be after to', 400, 'CUSTOMERS_BAD_RANGE');
+    // Orders after the range are read too: a first-time buyer "came back" by ordering later.
+    const level = await this.money.orderLevel(storeId, from, today > to ? today : to, store.currencyCode);
+    const ids = level.rows.map((r) => r.orderId);
+    const [attributes, codes] = await Promise.all([this.repository.rows(storeId, ids), this.repository.discountCodes(storeId, ids)]);
+    const facts: DiscountOrderFact[] = level.rows.map((r) => {
+      const a = attributes.get(r.orderId);
+      const values = orderValues(r.money);
+      const discount = r.money.discounts.known === r.money.discounts.total ? r.money.discounts.amount : null;
+      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, customerOrderIndex: a?.customerOrderIndex ?? null, date: r.date, netRevenue: values.netRevenue, contribution: values.contribution, discount, discountCodes: codes.get(r.orderId) ?? [] };
+    });
+    return { ...buildDiscountSummary(facts, { from, to }), currency: store.currencyCode, truncated: level.truncated, courierConnected: level.shipping.courierConnected };
   }
 
   async read(storeId: string, query: CustomersQuery) {
