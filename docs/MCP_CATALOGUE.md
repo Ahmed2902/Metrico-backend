@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (38)
+## Tools (39)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Start with `metrico_start_here`.
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
+| `metrico_get_brain_coverage` | How complete the merchant’s Business Brain is, and which questions only the owner can answer to improve the advice most. | none |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
@@ -244,6 +245,14 @@ Stock for each product variant: on hand, available (sellable now), committed to 
 - **Value states:** Untracked stock is Unknown, never zero; a forecast with too little sales history says so instead of guessing.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status`
+
+### `metrico_get_brain_coverage`
+
+How complete the merchant’s Business Brain is (a 0-100 score over fixed topics, with product-cost coverage counted gradually) and the ranked questions only the owner can answer, each with what answering it unlocks. Questions come from fixed rules, not generated text. Use it to ask the merchant the most valuable missing thing. Read-only; the Brain is edited in the Metrico app. Value states: Fixed rules, no generated text. Product-cost coverage counts gradually; when no stock can be judged that topic is left out, not counted as zero. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** Fixed rules, no generated text. Product-cost coverage counts gradually; when no stock can be judged that topic is left out, not counted as zero.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** none
 
 ### `metrico_start_here`
 
