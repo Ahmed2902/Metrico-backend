@@ -17,3 +17,6 @@ export type { BreakEven, BreakEvenMissing, ProductContribution, ProductEconomics
 export { costPerDeliveredOrderService, CostPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
 export { buildCostPerDeliveredOrder, costChange, COST_MIN_GROUP_DELIVERED } from './cost-per-delivered-order.js';
 export type { CostOrder, CostGroup, CostPerDeliveredOrder, CostComponentKey } from './cost-per-delivered-order.js';
+export { guardrailsService, GuardrailsService, guardrailsQuerySchema } from './guardrails.service.js';
+export { evaluateGuardrails } from './guardrails.js';
+export type { Guardrail, Guardrails, GuardrailLimits } from './guardrails.js';

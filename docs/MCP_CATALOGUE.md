@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (39)
+## Tools (40)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ Start with `metrico_start_here`.
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
+| `metrico_get_guardrails` | Whether the merchant’s own limits (daily ad spend, minimum margin, maximum refusal rate) are crossed, by how much and what it costs. | `days`, `from`, `to` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
@@ -253,6 +254,14 @@ Operational problems on Home: open orders not fulfilled after the merchant’s s
 - **Value states:** A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** none
+
+### `metrico_get_guardrails`
+
+The hard limits the merchant set in the Brain (maximum daily ad spend, minimum contribution margin %, maximum refusal rate %) checked against real numbers. Each limit is CROSSED (with the number, the limit and the money at stake), OK, NOT_SET (nothing runs), UNKNOWN (the number is not known, never treated as fine) or NEEDS_COURIER. Crossed limits come first and outrank ordinary findings. Advice only: guardrails never act on any platform. Read-only. Value states: An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform. Courier: The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.
+
+- **Value states:** An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.
+- **Courier mode:** The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.
+- **Inputs:** `days`, `from`, `to`
 
 ### `metrico_start_here`
 

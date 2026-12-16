@@ -6,6 +6,7 @@ import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
 import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
+import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
@@ -24,4 +25,9 @@ businessPerformanceRouter.get('/money', async (req, res) => {
 // Cost per delivered order (13.6): shipping, COD fees, packaging and return loss divided by delivered orders.
 businessPerformanceRouter.get('/cost-per-order', async (req, res) => {
   res.json(await costPerDeliveredOrderService.read(req.context.storeId!, costPerOrderQuerySchema.parse(req.query)));
+});
+
+// Guardrails (AHM-292): the merchant's hard limits from the Brain, checked against real numbers. Advice only.
+businessPerformanceRouter.get('/guardrails', async (req, res) => {
+  res.json(await guardrailsService.read(req.context.storeId!, guardrailsQuerySchema.parse(req.query)));
 });
