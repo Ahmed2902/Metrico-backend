@@ -6,6 +6,7 @@ import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
 import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
+import { healthScoreService } from './health-score.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
@@ -19,6 +20,11 @@ businessPerformanceRouter.get('/', async (req, res) => {
 // Money in & out (04.6): gross sales to net profit, grouped by day, week or month, with a comparison period.
 businessPerformanceRouter.get('/money', async (req, res) => {
   res.json(await moneyService.read(req.context.storeId!, moneyQuerySchema.parse(req.query)));
+});
+
+// Business health score: five parts, each explained, with a weekly trend (AHM-297).
+businessPerformanceRouter.get('/health-score', async (req, res) => {
+  res.json(await healthScoreService.read(req.context.storeId!));
 });
 
 // Cost per delivered order (13.6): shipping, COD fees, packaging and return loss divided by delivered orders.

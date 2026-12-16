@@ -22,6 +22,7 @@ export const DEPRECATED_TOOL_ALIASES: Readonly<Record<string, string>> = {
   stride_get_tracking: 'metrico_get_tracking',
   stride_get_event_delivery: 'metrico_get_event_delivery',
   stride_get_lost_stuck: 'metrico_get_lost_stuck',
+  stride_get_health_score: 'metrico_get_health_score',
   stride_get_right_now: 'metrico_get_right_now',
   stride_get_returns: 'metrico_get_returns',
   stride_get_money_summary: 'metrico_get_money_summary',

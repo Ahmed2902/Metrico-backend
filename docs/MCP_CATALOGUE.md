@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (41)
+## Tools (42)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ Start with `metrico_start_here`.
 | `metrico_get_lost_stuck` | Which parcels are lost, damaged or stuck with the courier, and how much money is in them. | `page`, `limit` |
 | `metrico_get_right_now` | Which open parcels are waiting on you, out for delivery, in transit, not picked up or coming back, and the cash still to collect. | none |
 | `metrico_get_returns` | Why parcels come back, who caused it, what returns cost and which areas return more than average. | `days`, `from`, `to` |
+| `metrico_get_health_score` | How the business is doing in one number, which part pulls it down and what to open to fix it. | none |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
@@ -256,6 +257,14 @@ Why parcels come back (AHM-311): return rate against the previous period, the re
 - **Courier mode:** Needs a connected courier. Without one the answer says to connect a courier.
 - **Inputs:** `days`, `from`, `to`
 
+### `metrico_get_health_score`
+
+A 0 to 100 health score for the business from five explained parts: margin against target (default 20%), ad efficiency against break-even, cash on delivery collected against on the road, delivery rate, and data coverage (product costs known). Each part has its own score, the number behind it and the screen to fix it. A part with Unknown inputs is left out and the score says how many parts it is based on, never filled with a guess. Cash and delivery need a connected courier. Includes a weekly trend of margin, ad efficiency and data coverage. Read-only. Value states: A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0. Courier: Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.
+
+- **Value states:** A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.
+- **Courier mode:** Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.
+- **Inputs:** none
+
 ### `metrico_get_tracking`
 
 Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only. Value states: Google Ads is Beta; sessions without consent are not counted. No personal data is returned. Courier: Does not read the courier. Works the same with or without a courier connected.
@@ -420,6 +429,7 @@ These still work for one release and are not listed by `tools/list`. A call thro
 | `stride_get_tracking` | `metrico_get_tracking` |
 | `stride_get_event_delivery` | `metrico_get_event_delivery` |
 | `stride_get_lost_stuck` | `metrico_get_lost_stuck` |
+| `stride_get_health_score` | `metrico_get_health_score` |
 | `stride_get_right_now` | `metrico_get_right_now` |
 | `stride_get_returns` | `metrico_get_returns` |
 | `stride_get_money_summary` | `metrico_get_money_summary` |

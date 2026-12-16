@@ -5,6 +5,7 @@ import { START_HERE_RULES, nextSteps } from './mcp-start-here.js';
 import { UNLISTED_LEGACY_TOOLS, canonicalToolName } from './mcp-tool-names.js';
 import { ADS_MCP_TOOLS, adsMcpToolExecutor } from './ads-mcp-tools.js';
 import { DELIVERY_HEALTH_MCP_TOOLS, deliveryHealthMcpToolExecutor } from './delivery-health-mcp-tools.js';
+import { HEALTH_SCORE_MCP_TOOLS, healthScoreMcpToolExecutor } from './health-score-mcp-tools.js';
 import { LOST_STUCK_MCP_TOOLS, lostStuckMcpToolExecutor } from './lost-stuck-mcp-tools.js';
 import { INVENTORY_MCP_TOOLS, inventoryMcpToolExecutor } from './inventory-mcp-tools.js';
 import { STOREFRONT_MCP_TOOLS, storefrontMcpToolExecutor } from './storefront-mcp-tools.js';
@@ -115,6 +116,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
   ...ADS_MCP_TOOLS,
   ...DELIVERY_HEALTH_MCP_TOOLS,
   ...LOST_STUCK_MCP_TOOLS,
+  ...HEALTH_SCORE_MCP_TOOLS,
   ...STOREFRONT_MCP_TOOLS,
   ...INVENTORY_MCP_TOOLS,
   {
@@ -451,6 +453,7 @@ export class McpToolExecutor {
     if (creativesMcpToolExecutor.has(name)) return creativesMcpToolExecutor.call(storeId, name, rawArguments);
     if (adsMcpToolExecutor.has(name)) return adsMcpToolExecutor.call(storeId, name, rawArguments);
     if (deliveryHealthMcpToolExecutor.has(name)) return deliveryHealthMcpToolExecutor.call(storeId, name, rawArguments);
+    if (healthScoreMcpToolExecutor.has(name)) return healthScoreMcpToolExecutor.call(storeId, name, rawArguments);
     if (lostStuckMcpToolExecutor.has(name)) return lostStuckMcpToolExecutor.call(storeId, name, rawArguments);
     if (storefrontMcpToolExecutor.has(name)) return storefrontMcpToolExecutor.call(storeId, name, rawArguments);
     if (inventoryMcpToolExecutor.has(name)) return inventoryMcpToolExecutor.call(storeId, name, rawArguments);
