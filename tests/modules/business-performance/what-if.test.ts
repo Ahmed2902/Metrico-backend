@@ -81,3 +81,18 @@ describe('what-if (AHM-296)', () => {
     expect(r).toMatchObject({ neverBreaksEven: true, breakEvenRoas: null, breakEvenCpa: null });
   });
 });
+
+describe('what-if scenarios (batch)', () => {
+  it('reads the store once and gives each scenario its own result, with delivery rate typed in percent', async () => {
+    const { WhatIfService } = await import('../../../src/modules/business-performance/what-if.service.js');
+    let reads = 0;
+    const money = { read: async () => { reads += 1; return { range: { from: 'a', to: 'b', timezone: 'UTC' }, currency: 'USD', courier: { connected: false }, total: statement() } as never; } };
+    const service = new WhatIfService(money, { read: async () => { throw new Error('no courier'); } } as never);
+    const result = await service.readScenarios('s', { days: 30 }, [{ label: 'Price up', overrides: { price: 120 } }, { label: 'Cheaper stock', overrides: { productCost: 50 } }]);
+    expect(reads).toBe(1);
+    expect(result.scenarios).toHaveLength(2);
+    expect(result.scenarios[0]!.scenario.price).toBe(120);
+    expect(result.scenarios[1]!.scenario.profitPerOrder).toBe(39);
+    expect(result.today.profitPerOrder).toBe(27);
+  });
+});

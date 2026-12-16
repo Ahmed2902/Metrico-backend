@@ -1,6 +1,6 @@
 import { brainService, type BrainService } from '../business-knowledge/index.js';
 import { rightNowService, type RightNowService } from '../shipments/index.js';
-import { adEfficiencyPart, cashPart, dataCoveragePart, deliveryPart, healthScore, marginPart } from './health-score.js';
+import { adEfficiencyPart, cashPart, dataCoveragePart, deliveryPart, healthDelta, healthGroups, healthLabel, healthScore, marginPart, strongestAndRisk } from './health-score.js';
 import { moneyService, type MoneyService } from './money.service.js';
 
 export const HEALTH_DAYS = 30;
@@ -16,7 +16,7 @@ export class HealthScoreService {
 
   async read(storeId: string) {
     const [statement, brainRead, board, weekly] = await Promise.all([
-      this.money.read(storeId, { days: HEALTH_DAYS, groupBy: 'month', compare: false }),
+      this.money.read(storeId, { days: HEALTH_DAYS, groupBy: 'month', compare: true }),
       this.brain.read(storeId),
       this.rightNow.read(storeId).catch(() => null),
       // History is context: a failed read leaves the trend out, never the score.
@@ -37,10 +37,17 @@ export class HealthScoreService {
       .filter((b) => Date.parse(`${b.to}T00:00:00Z`) - Date.parse(`${b.from}T00:00:00Z`) === 6 * 86_400_000)
       .slice(-HEALTH_HISTORY_WEEKS)
       .map((b) => ({ from: b.from, to: b.to, ...pick(healthScore([marginPart(b.statement, target), adEfficiencyPart(b.statement), dataCoveragePart(b.statement)])) }));
+    const overall = healthScore(parts);
+    const delta = healthDelta(statement.total, statement.comparison?.total ?? null, target);
     return {
       currency: statement.currency,
       range: statement.range,
-      ...healthScore(parts),
+      ...overall,
+      groups: healthGroups(parts),
+      label: healthLabel(overall.score, delta),
+      delta,
+      deltaNote: 'Change in score against the previous 30 days, counting margin, ad efficiency and data coverage only (cash and delivery are not kept per period).',
+      ...strongestAndRisk(parts),
       history,
       historyNote: 'The weekly trend counts margin, ad efficiency and data coverage only; cash and delivery are not kept per week.',
     };
@@ -50,7 +57,7 @@ export class HealthScoreService {
 const pick = (s: ReturnType<typeof healthScore>) => ({ score: s.score, basedOn: s.basedOn.parts });
 
 /** Cash on delivery still to collect, summed over open parcels. Null (Unknown) when any open parcel has no amount. */
-function onRoadCash(groups: Array<{ group: string; cashToCollect: { amount: number; shipmentsWithoutAmount: number } }>): number | null {
+export function onRoadCash(groups: Array<{ group: string; cashToCollect: { amount: number; shipmentsWithoutAmount: number } }>): number | null {
   let total = 0;
   // Parcels coming back will not pay, so they are not cash on the road.
   for (const g of groups.filter((x) => x.group !== 'COMING_BACK')) {

@@ -119,3 +119,43 @@ export function healthScore(parts: HealthPart[]) {
     parts,
   };
 }
+
+export type GroupKey = 'profitability' | 'ads' | 'operations';
+const GROUPS: Array<{ key: GroupKey; label: string; parts: PartKey[] }> = [
+  { key: 'profitability', label: 'Profitability', parts: ['margin'] },
+  { key: 'ads', label: 'Ads', parts: ['adEfficiency'] },
+  { key: 'operations', label: 'Operations', parts: ['cash', 'delivery', 'dataCoverage'] },
+];
+
+/** The five parts rolled into three groups, each a weighted mean of the parts that count. A group with no counted part is null, never 0. */
+export function healthGroups(parts: HealthPart[]) {
+  return GROUPS.map((g) => {
+    const counted = parts.filter((p) => g.parts.includes(p.key) && p.score !== null);
+    const weight = counted.reduce((s, p) => s + p.weight, 0);
+    return { key: g.key, label: g.label, score: weight > 0 ? Math.round(counted.reduce((s, p) => s + p.weight * (p.score as number), 0) / weight) : null };
+  });
+}
+
+/** The best and the weakest counted part, with the number behind each, for the "Strongest" and "Main risk" rows. */
+export function strongestAndRisk(parts: HealthPart[]) {
+  const counted = parts.filter((p) => p.score !== null).sort((a, b) => (b.score as number) - (a.score as number));
+  const view = (p: HealthPart | undefined) => (p ? { key: p.key, label: p.label, score: p.score, display: p.valueLabel } : null);
+  return counted.length >= 2 ? { strongest: view(counted[0]), mainRisk: view(counted[counted.length - 1]) } : { strongest: null, mainRisk: null };
+}
+
+/** A plain label from the score and its change over the previous 30 days. Null when there is no score. */
+export function healthLabel(score: number | null, delta: number | null): string | null {
+  if (score === null) return null;
+  if (delta !== null && delta >= 5) return 'Growing strong';
+  if (delta !== null && delta <= -5) return 'Slipping';
+  return score >= 75 ? 'Healthy' : score >= 50 ? 'Steady' : 'Needs attention';
+}
+
+/** Change against the previous 30 days on the parts that are kept per period (margin, ad efficiency, data coverage), so both sides count the same parts. */
+export function healthDelta(current: Statement, previous: Statement | null, target: number | null): number | null {
+  if (!previous) return null;
+  const score = (s: Statement) => healthScore([marginPart(s, target), adEfficiencyPart(s), dataCoveragePart(s)]).score;
+  const now = score(current);
+  const before = score(previous);
+  return now === null || before === null ? null : now - before;
+}
