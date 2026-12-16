@@ -178,6 +178,9 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
   metrico_get_cancelled_orders: {
     answers: 'How many orders were cancelled before shipping and why.',
     states: 'Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed.',
+  metrico_get_month_pace: {
+    answers: 'Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit.',
+    states: 'A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.',
     courier: NO_COURIER_USE,
   },
   metrico_get_event_delivery: {
