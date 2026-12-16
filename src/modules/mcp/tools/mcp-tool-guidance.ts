@@ -201,6 +201,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved.',
     courier: 'Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.',
   },
+  metrico_get_guardrails: {
+    answers: 'Whether the merchant’s own limits (daily ad spend, minimum margin, maximum refusal rate) are crossed, by how much and what it costs.',
+    states: 'An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.',
+    courier: 'The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.',
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',

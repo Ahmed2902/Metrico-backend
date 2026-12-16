@@ -25,3 +25,6 @@ export { metricExplainService, MetricExplainService, explainQuerySchema } from '
 export { explainMetric, EXPLAIN_METRICS } from './metric-explain.js';
 export { whatIfService, WhatIfService, whatIfQuerySchema } from './what-if.service.js';
 export type { WhatIfQuery } from './what-if.service.js';
+export { guardrailsService, GuardrailsService, guardrailsQuerySchema } from './guardrails.service.js';
+export { evaluateGuardrails } from './guardrails.js';
+export type { Guardrail, Guardrails, GuardrailLimits } from './guardrails.js';

@@ -9,6 +9,7 @@ import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-pe
 import { monthPaceService } from './month-pace.service.js';
 import { healthScoreService } from './health-score.service.js';
 import { explainQuerySchema, metricExplainService } from './metric-explain.service.js';
+import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 import { whatIfQuerySchema, whatIfService } from './what-if.service.js';
 
@@ -44,4 +45,7 @@ businessPerformanceRouter.get('/cost-per-order', async (req, res) => {
 // Break-even "what if" (AHM-296): the store's real per-order numbers with the merchant's changes applied. Nothing is saved.
 businessPerformanceRouter.get('/what-if', async (req, res) => {
   res.json(await whatIfService.read(req.context.storeId!, whatIfQuerySchema.parse(req.query)));
+// Guardrails (AHM-292): the merchant's hard limits from the Brain, checked against real numbers. Advice only.
+businessPerformanceRouter.get('/guardrails', async (req, res) => {
+  res.json(await guardrailsService.read(req.context.storeId!, guardrailsQuerySchema.parse(req.query)));
 });

@@ -65,6 +65,10 @@ export const sectionSchemas = {
       monthlyRevenueTarget: nullableNumber(1_000_000_000),
       /** Hours an open order may wait before Home's "Needs attention" lists it (AHM-314). Null: 24. */
       unfulfilledAfterHours: nullableNumber(720),
+      // Guardrails (AHM-292): hard limits the Advisor checks. Null = not set, and nothing runs. Advice only; nothing acts on a platform.
+      maxDailyAdSpend: nullableNumber(1_000_000_000),
+      minContributionMarginPercent: nullableNumber(100),
+      maxRefusalRatePercent: nullableNumber(100),
     })
     .strict(),
   RULES: z.object({ items: list(z.object({ id, text: text(LIMITS.rule.text) }).strict(), LIMITS.rule.items) }).strict(),
@@ -118,7 +122,7 @@ export const sectionSchemas = {
 
 export const emptyValue: Record<BrainSection, unknown> = {
   BRAND_VOICE: { voice: '', tone: '' },
-  GOALS: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null, unfulfilledAfterHours: null },
+  GOALS: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null, unfulfilledAfterHours: null, maxDailyAdSpend: null, minContributionMarginPercent: null, maxRefusalRatePercent: null },
   RULES: { items: [] },
   NOTES: { items: [] },
   SEASONALITY: { items: [] },
