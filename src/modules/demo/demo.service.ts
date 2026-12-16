@@ -98,7 +98,8 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), 
 type Dataset = Awaited<ReturnType<typeof createDemoDataset>>;
 type Entry = { dataset: Promise<Dataset>; users: number; usedAt: number; fingerprint: string };
 const entries = new Map<string, Entry>();
-const MAX_DATASETS = 1;
+/** One per store and scenario, so a store open on both scenarios (or two tabs) is not refused. Idle ones are evicted first. */
+const MAX_DATASETS = 3;
 const TTL_MS = 15 * 60_000;
 
 /** Short-lived isolated temporary storage. Never seeds merchant PostgreSQL or Redis. */
