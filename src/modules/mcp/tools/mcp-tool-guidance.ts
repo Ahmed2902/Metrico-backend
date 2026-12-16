@@ -192,6 +192,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier.',
     courier: 'deliveryRate and codCollected need a connected courier; without one the answer says to connect a courier.',
   },
+  metrico_get_needs_attention: {
+    answers: 'Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify.',
+    states: 'A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',
