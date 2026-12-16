@@ -332,6 +332,23 @@ export class CostService {
     return { orderId, orderDate: order.shopifyCreatedAt, ...resolved!.costs };
   }
 
+  /**
+   * Product cost of whole orders, from the same resolver as the Money screen. An order whose cost is missing for any line is
+   * Unknown (total null), never a partial sum. Orders that do not exist for the store are left out.
+   */
+  async orderCogsTotals(storeId: string, orderIds: string[]): Promise<Map<string, { total: number | null; currency: string }>> {
+    const out = new Map<string, { total: number | null; currency: string }>();
+    if (orderIds.length === 0) return out;
+    const store = await this.store(storeId);
+    for (let i = 0; i < orderIds.length; i += PAGE) {
+      const orders = await this.repository.ordersWithLinesByIds(storeId, orderIds.slice(i, i + PAGE));
+      for (const { orderId, costs } of await this.resolveBatch(storeId, store.currencyCode, orders)) {
+        out.set(orderId, { total: costs.totals.cogs.status === 'KNOWN' ? costs.totals.cogs.total : null, currency: costs.currency });
+      }
+    }
+    return out;
+  }
+
   /** Share of units and orders in the range whose COGS is known. */
   async coverage(storeId: string, range: { from?: string; to?: string; days: number }) {
     const store = await this.store(storeId);

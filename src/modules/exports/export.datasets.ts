@@ -91,3 +91,32 @@ export const PRODUCT_COLUMNS: ReadonlyArray<Column<ProductExportRow>> = [
   { header: 'Published (store time)', value: (r) => r.publishedAt, blank: 'Not published', width: 20 },
   { header: 'Updated (store time)', value: (r) => r.shopifyUpdatedAt, width: 20 },
 ];
+
+/** A lost or stuck parcel, as a courier claim needs it (AHM-293). Order name and tracking number only: no customer data. */
+export interface LostStuckExportRow {
+  kind: string;
+  orderName: string | null;
+  trackingNumber: string | null;
+  status: string;
+  courierStatus: string | null;
+  daysStuck: number;
+  currency: string | null;
+  codAmount: number | null;
+  productCost: number | null;
+  amountAtStake: number | null;
+  lastEvent: { occurredAt: string; label: string } | null;
+}
+
+export const LOST_STUCK_COLUMNS: ReadonlyArray<Column<LostStuckExportRow>> = [
+  { header: 'Problem', value: (r) => (r.kind === 'LOST_OR_DAMAGED' ? 'Lost or damaged' : 'Stuck'), width: 16 },
+  { header: 'Order', value: (r) => r.orderName, width: 14 },
+  { header: 'Tracking number', value: (r) => r.trackingNumber, width: 20 },
+  { header: 'Status', value: (r) => r.status, width: 18 },
+  { header: 'Courier status', value: (r) => r.courierStatus, width: 22 },
+  { header: 'Days in this status', kind: 'number', value: (r) => r.daysStuck },
+  { header: 'Currency', value: (r) => r.currency },
+  { header: 'Cash on delivery', kind: 'number', value: (r) => r.codAmount },
+  { header: 'Product cost', kind: 'number', value: (r) => r.productCost },
+  { header: 'Amount at stake', kind: 'number', value: (r) => r.amountAtStake },
+  { header: 'Last courier event', value: (r) => (r.lastEvent ? `${r.lastEvent.occurredAt.slice(0, 16).replace('T', ' ')} UTC ${r.lastEvent.label}` : null), width: 34 },
+];
