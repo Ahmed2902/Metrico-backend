@@ -401,7 +401,6 @@ These still work for one release and are not listed by `tools/list`. A call thro
 | `stride_get_report` | `metrico_get_report` |
 | `stride_get_tracking` | `metrico_get_tracking` |
 | `stride_get_event_delivery` | `metrico_get_event_delivery` |
-| `stride_get_lost_stuck` | `metrico_get_lost_stuck` |
 | `stride_get_money_summary` | `metrico_get_money_summary` |
 | `stride_get_top_creatives` | `metrico_get_top_creatives` |
 | `stride_get_creative_analysis` | `metrico_get_creative_analysis` |
