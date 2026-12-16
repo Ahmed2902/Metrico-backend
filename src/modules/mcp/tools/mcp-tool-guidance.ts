@@ -166,6 +166,16 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'The amount at stake is null (Unknown) when a product cost is Unknown, never 0. Lost or damaged is read from the courier’s own status text. Built against mocked courier data until Bosta is verified.',
     courier: 'Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.',
   },
+  metrico_get_right_now: {
+    answers: 'Which open parcels are waiting on you, out for delivery, in transit, not picked up or coming back, and the cash still to collect.',
+    states: 'Without a courier only Shopify fulfilment counts are given, and fulfilment is not delivery proof. Cash with no amount is counted apart, never as 0.',
+    courier: 'Needs a connected courier for the parcel groups.',
+  },
+  metrico_get_returns: {
+    answers: 'Why parcels come back, who caused it, what returns cost and which areas return more than average.',
+    states: 'Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified.',
+    courier: 'Needs a connected courier. Without one the answer says to connect a courier.',
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',

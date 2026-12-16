@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (39)
+## Tools (41)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -35,6 +35,8 @@ Start with `metrico_start_here`.
 | `metrico_get_ads` | What the Ads screen shows: spend, results, trend, groups and campaign types for Meta, TikTok and Google Ads. | `view` (required), `days`, `from`, `to`, `provider`, `id`, `page`, `limit`, `search`, `campaignId` |
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
 | `metrico_get_lost_stuck` | Which parcels are lost, damaged or stuck with the courier, and how much money is in them. | `page`, `limit` |
+| `metrico_get_right_now` | Which open parcels are waiting on you, out for delivery, in transit, not picked up or coming back, and the cash still to collect. | none |
+| `metrico_get_returns` | Why parcels come back, who caused it, what returns cost and which areas return more than average. | `days`, `from`, `to` |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
@@ -238,6 +240,22 @@ List parcels that are lost or damaged (the courier’s own status says so) or st
 - **Courier mode:** Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.
 - **Inputs:** `page`, `limit`
 
+### `metrico_get_right_now`
+
+The Delivery “Right now” board (AHM-312): open parcels grouped into waiting on you (courier exception), out for delivery, in transit, not picked up yet and coming back, each with a count, the oldest parcel in days and the cash still to collect. Without a connected courier it says so and gives only what Shopify knows (unfulfilled and partly fulfilled orders), never delivery proof. Read-only. Value states: Without a courier only Shopify fulfilment counts are given, and fulfilment is not delivery proof. Cash with no amount is counted apart, never as 0. Courier: Needs a connected courier for the parcel groups.
+
+- **Value states:** Without a courier only Shopify fulfilment counts are given, and fulfilment is not delivery proof. Cash with no amount is counted apart, never as 0.
+- **Courier mode:** Needs a connected courier for the parcel groups.
+- **Inputs:** none
+
+### `metrico_get_returns`
+
+Why parcels come back (AHM-311): return rate against the previous period, the reasons (read from the courier’s own wording, grouped by who caused it), what returns cost (null/Unknown unless every return has both the send and the return fee) and the areas that return more than the store average (areas with too few parcels are hidden). Needs a connected courier. Built against mocked courier data until Bosta is verified. Read-only. Value states: Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified. Courier: Needs a connected courier. Without one the answer says to connect a courier.
+
+- **Value states:** Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified.
+- **Courier mode:** Needs a connected courier. Without one the answer says to connect a courier.
+- **Inputs:** `days`, `from`, `to`
+
 ### `metrico_get_tracking`
 
 Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only. Value states: Google Ads is Beta; sessions without consent are not counted. No personal data is returned. Courier: Does not read the courier. Works the same with or without a courier connected.
@@ -402,6 +420,8 @@ These still work for one release and are not listed by `tools/list`. A call thro
 | `stride_get_tracking` | `metrico_get_tracking` |
 | `stride_get_event_delivery` | `metrico_get_event_delivery` |
 | `stride_get_lost_stuck` | `metrico_get_lost_stuck` |
+| `stride_get_right_now` | `metrico_get_right_now` |
+| `stride_get_returns` | `metrico_get_returns` |
 | `stride_get_money_summary` | `metrico_get_money_summary` |
 | `stride_get_top_creatives` | `metrico_get_top_creatives` |
 | `stride_get_creative_analysis` | `metrico_get_creative_analysis` |

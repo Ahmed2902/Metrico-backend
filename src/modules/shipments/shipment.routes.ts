@@ -6,6 +6,8 @@ import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { courierHealthService } from './courier-health.service.js';
 import { lostStuckService } from './lost-stuck.service.js';
+import { returnsQuerySchema, returnsService } from './returns.service.js';
+import { rightNowService } from './right-now.service.js';
 import { shipmentDetailService } from './shipment-detail.service.js';
 import { shipmentLinkService } from './shipment-link.service.js';
 
@@ -24,6 +26,12 @@ shipmentRouter.get('/health', async (req, res) => {
 shipmentRouter.get('/lost-stuck', async (req, res) => {
   const query = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(req.query);
   res.json(await lostStuckService.read(req.context.storeId!, query.page, query.limit));
+});
+shipmentRouter.get('/returns', async (req, res) => {
+  res.json(await returnsService.read(req.context.storeId!, returnsQuerySchema.parse(req.query)));
+});
+shipmentRouter.get('/right-now', async (req, res) => {
+  res.json(await rightNowService.read(req.context.storeId!));
 });
 shipmentRouter.get('/unmatched', async (req, res) => {
   const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().uuid().optional() }).parse(req.query);
