@@ -71,6 +71,8 @@ describeDatabase('Ads reads with a real database (AHM-194)', () => {
     // Genuine orders: a, b, c, f. Evidence on three of them (test and cancelled orders are not in the count).
     expect(res.totalOrders).toBe(4);
     expect(res.ordersWithEvidence).toBe(3);
+    // No delivered shipment is linked to these orders, so nothing is credited as delivered (and the query is valid SQL).
+    await expect(new AdsRepository().deliveredByProvider(s.storeId, window.from, window.to, 'EGP')).resolves.toEqual([]);
   });
 
   it('groups orders by region with a null key for orders that have none, and leaves out test and cancelled orders', async () => {
