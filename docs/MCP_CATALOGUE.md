@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (38)
+## Tools (39)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Start with `metrico_start_here`.
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
+| `metrico_get_cancelled_orders` | How many orders were cancelled before shipping and why. | `days`, `from`, `to` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
@@ -245,6 +246,14 @@ Stock for each product variant: on hand, available (sellable now), committed to 
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status`
 
+### `metrico_get_cancelled_orders`
+
+How many orders were cancelled before they shipped and why: count, share of all orders, change against the previous period, and a split by Shopify’s cancel reason (customer changed mind, out of stock, payment declined, fraud, staff, other, no reason given). Orders cancelled after a fulfilment are not counted. Counts only; no order or customer data. Same in both courier modes. Read-only. Value states: Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** `days`, `from`, `to`
+
 ### `metrico_start_here`
 
 The first call in a conversation. Returns who the store is, whether a courier is connected, the rules for reading Metrico’s numbers, and an ordered list of the tools to call next for each kind of question. Value states: Courier mode is none or bosta; each next step says whether its data is ready, partial or not connected. Nothing is guessed. Courier: Reports courierMode (none or bosta). Without a courier the next steps leave out courier-only questions and say a courier is needed.
@@ -398,6 +407,7 @@ These still work for one release and are not listed by `tools/list`. A call thro
 | `stride_get_inventory` | `metrico_get_inventory` |
 | `stride_get_customers` | `metrico_get_customers` |
 | `stride_get_ads` | `metrico_get_ads` |
+| `stride_get_cancelled_orders` | `metrico_get_cancelled_orders` |
 | `stride_get_finding` | `metrico_get_finding` |
 | `stride_list_findings` | `metrico_list_findings` |
 | `stride_get_cost_coverage` | `metrico_get_cost_coverage` |
