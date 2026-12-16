@@ -175,6 +175,10 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     answers: 'Why parcels come back, who caused it, what returns cost and which areas return more than average.',
     states: 'Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified.',
     courier: 'Needs a connected courier. Without one the answer says to connect a courier.',
+  metrico_get_cancelled_orders: {
+    answers: 'How many orders were cancelled before shipping and why.',
+    states: 'Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed.',
+    courier: NO_COURIER_USE,
   },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
