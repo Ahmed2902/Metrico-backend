@@ -160,4 +160,27 @@ describe('Net profit breakdown lines (AHM-316)', () => {
     expect(sum).toBeCloseTo(v('netProfit'), 6);
     expect(m.discounts!.goodWhen).toBe('down');
   });
+  it('totals the cost parts, apart from returned-parcel loss, and gives each per order', () => {
+    const current = period('2026-03-04', '2026-03-04', [order('2026-03-04'), order('2026-03-04')]);
+    const previous = period('2026-03-02', '2026-03-02', [order('2026-03-02')]);
+    const m = buildMoneyMetrics({ current, previous });
+    const parts = ['cogs', 'shippingCost', 'paymentFees', 'otherCosts', 'adSpend', 'fixedCosts', 'oneOffExpenses'].map((k) => m[k]!.value ?? 0);
+    expect(m.totalCosts!.value).toBeCloseTo(parts.reduce((a, b) => a + b, 0), 6);
+    expect(m.totalCosts!.goodWhen).toBe('down');
+    expect(m.totalCostsShareOfSales!.value).toBeCloseTo(((m.totalCosts!.value ?? 0) / (m.netRevenue!.value ?? 1)) * 100, 6);
+    expect(m.costPerOrder!.value).toBeCloseTo((m.totalCosts!.value ?? 0) / 2, 6);
+    expect(m.cogsPerOrder!.value).toBe(m.cogs!.value! / 2);
+    expect(m.shippingPerOrder!.value).toBe(m.shippingCost!.value! / 2);
+    expect(m.costPerOrder!.previous).toBeCloseTo((m.totalCosts!.previous ?? 0) / 1, 6);
+  });
+
+  it('is Unknown, not a smaller total, when one cost part is Unknown, and has no per-order figure with no orders', () => {
+    const unknown = period('2026-03-04', '2026-03-04', [order('2026-03-04', { cogsUnit: unknownValue() })]);
+    const m = buildMoneyMetrics({ current: unknown, previous: null });
+    expect(m.cogs!.value).toBeNull();
+    expect(m.totalCosts!.value).toBeNull();
+    expect(m.costPerOrder!.value).toBeNull();
+    const none = period('2026-03-04', '2026-03-04', []);
+    expect(buildMoneyMetrics({ current: none, previous: null }).costPerOrder!.value).toBeNull();
+  });
 });

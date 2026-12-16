@@ -110,7 +110,35 @@ function derivedMetrics(
       }),
     ] as const;
   };
+  // Total costs: every cost part except returned-parcel loss, which the screen keeps apart. One Unknown part makes the total
+  // Unknown (never a smaller sum), so the parts always add up to it.
+  const costParts = (s: Statement) => [s.costs.cogs, s.costs.shippingCost, s.costs.paymentFees, s.costs.otherCosts, s.adSpend, s.fixedCosts, s.oneOffExpenses];
+  const totalCostsOf = (s: Statement) => {
+    const amounts = costParts(s).map((line) => line.amount);
+    return amounts.some((amount) => amount === null) ? null : amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
+  };
+  const totalCosts: Derived = { value: totalCostsOf };
+  const totalCostsShareOfSales: Derived = {
+    value: (s) => {
+      const total = totalCostsOf(s);
+      const net = s.revenue.netRevenue.amount;
+      return total !== null && net !== null && net > 0 ? (total / net) * 100 : null;
+    },
+  };
+  const perOrder = (pick: (s: Statement) => number | null): Derived => ({
+    value: (s) => {
+      const amount = pick(s);
+      return s.orders > 0 && amount !== null ? amount / s.orders : null;
+    },
+  });
   return Object.fromEntries([
+    build('totalCosts', totalCosts, 'down', null, ['SHOPIFY']),
+    build('totalCostsShareOfSales', totalCostsShareOfSales, 'down', null, ['SHOPIFY']),
+    build('costPerOrder', perOrder(totalCostsOf), 'down', null, ['SHOPIFY']),
+    build('cogsPerOrder', perOrder((s) => s.costs.cogs.amount), 'down', null, ['SHOPIFY']),
+    build('adSpendPerOrder', perOrder((s) => s.adSpend.amount), 'down', null, ['SHOPIFY']),
+    build('shippingPerOrder', perOrder((s) => s.costs.shippingCost.amount), 'down', null, ['SHOPIFY']),
+    build('otherCostsPerOrder', perOrder((s) => s.costs.otherCosts.amount), 'down', null, ['SHOPIFY']),
     build('profitPerOrder', profitPerOrder, 'up', null, ['SHOPIFY']),
     build('roasOnDelivered', roasOnDelivered, 'up', input.revenueState ?? null, ['SHOPIFY']),
   ]);
