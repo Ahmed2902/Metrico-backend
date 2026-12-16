@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (38)
+## Tools (39)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Start with `metrico_start_here`.
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
+| `metrico_get_month_pace` | Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit. | none |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
@@ -245,6 +246,14 @@ Stock for each product variant: on hand, available (sellable now), committed to 
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status`
 
+### `metrico_get_month_pace`
+
+Where the current month (store time zone) is heading: sales, ad spend, contribution after ads and net profit so far and projected for the month end, compared with the Brain’s monthly revenue target and target margin when set (on pace, ahead or behind, with the gap). A projection (completed-day average times days left, weekday-shaped with four weeks of history, fixed monthly costs counted for the whole month), not a result. A line is null (Unknown) when a day’s input is Unknown, never 0. With fewer than 3 full days it says too early. Read-only. Value states: A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** none
+
 ### `metrico_start_here`
 
 The first call in a conversation. Returns who the store is, whether a courier is connected, the rules for reading Metrico’s numbers, and an ordered list of the tools to call next for each kind of question. Value states: Courier mode is none or bosta; each next step says whether its data is ready, partial or not connected. Nothing is guessed. Courier: Reports courierMode (none or bosta). Without a courier the next steps leave out courier-only questions and say a courier is needed.
@@ -398,6 +407,7 @@ These still work for one release and are not listed by `tools/list`. A call thro
 | `stride_get_inventory` | `metrico_get_inventory` |
 | `stride_get_customers` | `metrico_get_customers` |
 | `stride_get_ads` | `metrico_get_ads` |
+| `stride_get_month_pace` | `metrico_get_month_pace` |
 | `stride_get_finding` | `metrico_get_finding` |
 | `stride_list_findings` | `metrico_list_findings` |
 | `stride_get_cost_coverage` | `metrico_get_cost_coverage` |

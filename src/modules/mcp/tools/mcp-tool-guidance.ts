@@ -161,6 +161,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Google Ads is Beta. Provider-reported conversions are not Shopify purchases; a missing figure is null with a reason.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_month_pace: {
+    answers: 'Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit.',
+    states: 'A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',

@@ -1,0 +1,99 @@
+import { addDateDays } from '../../lib/store-dates.js';
+
+/**
+ * Month-to-date pace (AHM-295). Pure. For the current month in the store time zone: what happened so far and where the month
+ * is heading for sales, ad spend, contribution after ads and net profit.
+ *
+ * Projection: the average of the completed days so far times the days still to come (today counts as it stands and is not
+ * projected), shaped by a weekday factor when there are at least four weeks of history. Fixed monthly costs are counted for
+ * the whole month; one-off expenses only as booked. A missing day makes the line Unknown (null), never 0.
+ */
+export const PACE_CONFIG = { minDays: 3, weekdayHistoryDays: 28, onPaceTolerance: 0.03 } as const;
+
+export interface PaceDay {
+  date: string;
+  netRevenue: number | null;
+  adSpend: number | null;
+  contributionAfterAds: number | null;
+  fixedCosts: number | null;
+  oneOffExpenses: number | null;
+}
+type DayKey = 'netRevenue' | 'adSpend' | 'contributionAfterAds';
+
+const round = (n: number, places = 2) => Math.round(n * 10 ** places) / 10 ** places;
+const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+const sum = (values: Array<number | null>): number | null => (values.some((v) => v === null) ? null : round(values.reduce<number>((s, v) => s + (v as number), 0)));
+
+/** How much a weekday differs from the average day over the history. 1 when there is not enough history or an input is Unknown. */
+function weekdayFactors(history: PaceDay[], key: DayKey): number[] {
+  const flat = [1, 1, 1, 1, 1, 1, 1];
+  if (history.length < PACE_CONFIG.weekdayHistoryDays) return flat;
+  const values = history.map((d) => d[key]);
+  if (values.some((v) => v === null)) return flat;
+  const mean = (values as number[]).reduce((s, v) => s + v, 0) / values.length;
+  if (mean <= 0) return flat;
+  return flat.map((_, wd) => {
+    const same = history.filter((d) => weekday(d.date) === wd).map((d) => d[key] as number);
+    return same.length >= 3 ? same.reduce((s, v) => s + v, 0) / same.length / mean : 1;
+  });
+}
+
+function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: string[]) {
+  const actual = sum(monthDays.map((d) => d[key]));
+  const done = sum(completed.map((d) => d[key]));
+  if (actual === null || done === null) return { actual, projected: null };
+  const average = done / completed.length;
+  const factors = weekdayFactors(history, key);
+  const rest = remaining.reduce((s, date) => s + average * factors[weekday(date)]!, 0);
+  return { actual, projected: round(actual + rest) };
+}
+
+export type PaceStatus = 'ON_PACE' | 'AHEAD' | 'BEHIND';
+const status = (projected: number, target: number): { status: PaceStatus; gap: number } => {
+  const gap = round(projected - target);
+  return { status: Math.abs(gap) <= target * PACE_CONFIG.onPaceTolerance ? 'ON_PACE' : gap > 0 ? 'AHEAD' : 'BEHIND', gap };
+};
+
+export function monthPace(input: { today: string; days: PaceDay[]; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
+  const month = input.today.slice(0, 7);
+  const first = `${month}-01`;
+  const total = daysInMonth(month);
+  const monthDays = input.days.filter((d) => d.date >= first && d.date <= input.today);
+  const completed = monthDays.filter((d) => d.date < input.today);
+  const history = input.days.filter((d) => d.date < input.today && d.date >= addDateDays(input.today, -PACE_CONFIG.weekdayHistoryDays));
+  const elapsed = Number(input.today.slice(8, 10));
+  const daysLeft = total - elapsed;
+  const remaining: string[] = [];
+  for (let i = 1; i <= daysLeft; i++) remaining.push(addDateDays(input.today, i));
+
+  const base = { month, today: input.today, daysInMonth: total, daysElapsed: elapsed, daysLeft };
+  if (completed.length < PACE_CONFIG.minDays) return { ...base, state: 'TOO_EARLY' as const, reason: `Too early to project: ${PACE_CONFIG.minDays} full days of the month are needed.` };
+
+  const weekdayShaped = history.length >= PACE_CONFIG.weekdayHistoryDays;
+  const sales = project('netRevenue', monthDays, completed, history, remaining);
+  const adSpend = project('adSpend', monthDays, completed, history, remaining);
+  const contribution = project('contributionAfterAds', monthDays, completed, history, remaining);
+  const fixedSoFar = sum(monthDays.map((d) => d.fixedCosts));
+  const oneOff = sum(monthDays.map((d) => d.oneOffExpenses));
+  // Fixed costs are charged per day, so the whole month is what they are so far over the days so far, times the days in the month.
+  const fixedMonth = fixedSoFar === null ? null : round((fixedSoFar / elapsed) * total);
+  const profitSoFar = sum(monthDays.map((d) => (d.contributionAfterAds === null || d.fixedCosts === null || d.oneOffExpenses === null ? null : d.contributionAfterAds - d.fixedCosts - d.oneOffExpenses)));
+  const profitProjected = contribution.projected === null || fixedMonth === null || oneOff === null ? null : round(contribution.projected - fixedMonth - oneOff);
+
+  const target = input.goals.monthlyRevenueTarget;
+  const margin = sales.projected !== null && sales.projected > 0 && profitProjected !== null ? round((profitProjected / sales.projected) * 100, 1) : null;
+  const marginTarget = input.goals.targetMarginPercent;
+  return {
+    ...base,
+    state: 'PROJECTED' as const,
+    weekdayAdjusted: weekdayShaped,
+    sales: { actual: sales.actual, projected: sales.projected },
+    adSpend: { actual: adSpend.actual, projected: adSpend.projected },
+    contributionAfterAds: { actual: contribution.actual, projected: contribution.projected },
+    netProfit: { actual: profitSoFar, projected: profitProjected },
+    target: target === null || sales.projected === null ? null : { ...status(sales.projected, target), target },
+    margin: { projected: margin, target: marginTarget, gapPoints: margin !== null && marginTarget !== null ? round(margin - marginTarget, 1) : null },
+    basis: 'Projection = the average of the completed days so far times the days still to come' + (weekdayShaped ? ', shaped by how each weekday usually sells' : '') + '. Fixed monthly costs are counted for the whole month. It is a projection, not a result.',
+  };
+}

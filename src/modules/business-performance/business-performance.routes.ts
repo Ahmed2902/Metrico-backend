@@ -6,6 +6,7 @@ import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
 import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
+import { monthPaceService } from './month-pace.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
@@ -19,6 +20,11 @@ businessPerformanceRouter.get('/', async (req, res) => {
 // Money in & out (04.6): gross sales to net profit, grouped by day, week or month, with a comparison period.
 businessPerformanceRouter.get('/money', async (req, res) => {
   res.json(await moneyService.read(req.context.storeId!, moneyQuerySchema.parse(req.query)));
+});
+
+// Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).
+businessPerformanceRouter.get('/month-pace', async (req, res) => {
+  res.json(await monthPaceService.read(req.context.storeId!));
 });
 
 // Cost per delivered order (13.6): shipping, COD fees, packaging and return loss divided by delivered orders.
