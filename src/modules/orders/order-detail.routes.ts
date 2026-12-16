@@ -4,11 +4,17 @@ import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { cancelledBeforeShippingService, cancelledQuerySchema } from './cancelled-before-shipping.service.js';
 import { orderDetailService } from './order-detail.service.js';
 
 // Mounted under /v1/stores/:storeId/orders.
 export const orderDetailRouter = Router({ mergeParams: true });
 orderDetailRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+
+// Orders cancelled before shipping, by reason (AHM-308). Counts only, no order or customer data.
+orderDetailRouter.get('/cancelled', async (req, res) => {
+  res.json(await cancelledBeforeShippingService.read(req.context.storeId!, cancelledQuerySchema.parse(req.query)));
+});
 
 orderDetailRouter.get('/:orderId/detail', async (req, res) => {
   const { orderId } = z.object({ orderId: z.string().uuid() }).parse(req.params);
