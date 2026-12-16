@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (38)
+## Tools (39)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Start with `metrico_start_here`.
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
+| `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
@@ -244,6 +245,14 @@ Stock for each product variant: on hand, available (sellable now), committed to 
 - **Value states:** Untracked stock is Unknown, never zero; a forecast with too little sales history says so instead of guessing.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status`
+
+### `metrico_what_if`
+
+Answers "what if I raise the price by 50, or my delivery rate drops to 60%?". Starts from the store’s real per-order numbers for the range and returns profit per order, contribution margin, break-even ROAS and break-even CPA for today and for the scenario side by side. Pass only the inputs to change (per-order amounts in the store currency; deliveryRate in percent). A missing input is Unknown, not zero, and a delivery rate typed without a courier is marked Assumed. Read-only: nothing is saved or changed. Value states: Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved. Courier: Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.
+
+- **Value states:** Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved.
+- **Courier mode:** Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.
+- **Inputs:** `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate`
 
 ### `metrico_start_here`
 

@@ -161,6 +161,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Google Ads is Beta. Provider-reported conversions are not Shopify purchases; a missing figure is null with a reason.',
     courier: NO_COURIER_USE,
   },
+  metrico_what_if: {
+    answers: 'What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate.',
+    states: 'Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved.',
+    courier: 'Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.',
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',
