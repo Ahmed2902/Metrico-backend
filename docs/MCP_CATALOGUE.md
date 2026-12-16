@@ -407,7 +407,6 @@ These still work for one release and are not listed by `tools/list`. A call thro
 | `stride_get_inventory` | `metrico_get_inventory` |
 | `stride_get_customers` | `metrico_get_customers` |
 | `stride_get_ads` | `metrico_get_ads` |
-| `stride_get_month_pace` | `metrico_get_month_pace` |
 | `stride_get_finding` | `metrico_get_finding` |
 | `stride_list_findings` | `metrico_list_findings` |
 | `stride_get_cost_coverage` | `metrico_get_cost_coverage` |
