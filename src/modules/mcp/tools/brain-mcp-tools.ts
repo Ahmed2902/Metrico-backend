@@ -127,7 +127,16 @@ export function compactBrain(read: Awaited<ReturnType<BrainService['read']>>) {
     rules: list('RULES').map((r) => cut(r.text, 300)),
     notes: notes.slice(0, NOTES_SHOWN).map((n) => ({ text: cut(n.text), author: n.authorName ?? null, date: String(n.createdAt).slice(0, 10) })),
     seasonality: list('SEASONALITY').map((s) => ({ name: s.name, startDate: s.startDate, endDate: s.endDate, expectedEffect: s.expectedEffect })),
-    competitors: list('COMPETITORS').map((c) => ({ name: c.name, website: c.website ?? null, positioning: c.positioning, note: c.note })),
+    competitors: list('COMPETITORS').map((c, i) => ({
+      name: c.name,
+      website: c.website ?? null,
+      positioning: c.positioning,
+      note: c.note,
+      facebookPage: c.facebookPage ?? null,
+      // A link only (AHM-305): Metrico never fetches or stores anything from the Ad Library.
+      adLibraryUrl: (get('COMPETITORS') as unknown as { adLibraryLinks?: Array<{ url: string }> }).adLibraryLinks?.[i]?.url ?? null,
+      latestPriceNotes: [...((c.priceNotes as Array<{ date: string; text: string }>) ?? [])].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3).map((n) => ({ date: n.date, text: cut(n.text, 400) })),
+    })),
     adPolicy: { approvedClaims: policy.approvedClaims, bannedWords: policy.bannedWords },
     personas: list('PERSONAS').map((p) => ({ name: p.name, description: cut(p.description, 600) })),
     productFacts: facts.slice(0, PRODUCT_FACTS_SHOWN).map((f) => ({ productId: f.productId, hero: f.hero, facts: cut(f.facts) })),

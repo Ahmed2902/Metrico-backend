@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isFacebookUrl } from './competitor-links.js';
+
 /**
  * Business Brain sections (AHM-174, 03.1). Every field has a size limit so a connected AI gets a small, predictable response.
  * Customer personal data is refused in personas.
@@ -34,7 +36,7 @@ export const LIMITS = {
   rule: { text: 300, items: 50 },
   note: { text: 1000, items: 100 },
   season: { name: 80, effect: 300, items: 24 },
-  competitor: { name: 80, website: 200, note: 300, items: 20 },
+  competitor: { name: 80, website: 200, note: 300, items: 20, pageUrl: 300, pageId: 25, priceNote: 400, priceNotes: 30 },
   adPolicy: { claim: 160, claims: 50, word: 60, words: 100 },
   persona: { name: 80, description: 600, items: 12 },
   productFact: { facts: 800, items: 100 },
@@ -89,7 +91,14 @@ export const sectionSchemas = {
     .object({
       items: list(
         z
-          .object({ id, name: text(LIMITS.competitor.name), website: z.url({ protocol: /^https?$/ }).max(LIMITS.competitor.website).optional(), positioning: z.enum(['LOWER', 'SIMILAR', 'HIGHER']), note: optionalText(LIMITS.competitor.note) })
+          .object({ id, name: text(LIMITS.competitor.name), website: z.url({ protocol: /^https?$/ }).max(LIMITS.competitor.website).optional(), positioning: z.enum(['LOWER', 'SIMILAR', 'HIGHER']),
+            note: optionalText(LIMITS.competitor.note),
+            // Meta Ad Library (AHM-305). Both optional; the page ID wins when both are given.
+            facebookPage: z.url({ protocol: /^https?$/ }).max(LIMITS.competitor.pageUrl).refine(isFacebookUrl, 'Use a facebook.com page link').optional(),
+            facebookPageId: z.string().trim().regex(/^\d{5,25}$/, 'A Facebook page ID is digits only').optional(),
+            // Dated notes on the competitor's prices and offers. Who and when it was saved live in the section history.
+            priceNotes: list(z.object({ date: dateOnly, text: text(LIMITS.competitor.priceNote) }).strict(), LIMITS.competitor.priceNotes).default([]),
+          })
           .strict(),
         LIMITS.competitor.items,
       ),
