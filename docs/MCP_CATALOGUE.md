@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (41)
+## Tools (42)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ Start with `metrico_start_here`.
 | `metrico_get_lost_stuck` | Which parcels are lost, damaged or stuck with the courier, and how much money is in them. | `page`, `limit` |
 | `metrico_get_right_now` | Which open parcels are waiting on you, out for delivery, in transit, not picked up or coming back, and the cash still to collect. | none |
 | `metrico_get_returns` | Why parcels come back, who caused it, what returns cost and which areas return more than average. | `days`, `from`, `to` |
+| `metrico_get_health_score` | How the business is doing in one number, which part pulls it down and what to open to fix it. | none |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
@@ -255,6 +256,14 @@ Why parcels come back (AHM-311): return rate against the previous period, the re
 - **Value states:** Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified.
 - **Courier mode:** Needs a connected courier. Without one the answer says to connect a courier.
 - **Inputs:** `days`, `from`, `to`
+
+### `metrico_get_health_score`
+
+A 0 to 100 health score for the business from five explained parts: margin against target (default 20%), ad efficiency against break-even, cash on delivery collected against on the road, delivery rate, and data coverage (product costs known). Each part has its own score, the number behind it and the screen to fix it. A part with Unknown inputs is left out and the score says how many parts it is based on, never filled with a guess. Cash and delivery need a connected courier. Includes a weekly trend of margin, ad efficiency and data coverage. Read-only. Value states: A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0. Courier: Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.
+
+- **Value states:** A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.
+- **Courier mode:** Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.
+- **Inputs:** none
 
 ### `metrico_get_tracking`
 

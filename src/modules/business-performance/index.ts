@@ -19,3 +19,5 @@ export { buildCostPerDeliveredOrder, costChange, COST_MIN_GROUP_DELIVERED } from
 export type { CostOrder, CostGroup, CostPerDeliveredOrder, CostComponentKey } from './cost-per-delivered-order.js';
 export { monthPaceService, MonthPaceService } from './month-pace.service.js';
 export { monthPace, PACE_CONFIG } from './month-pace.js';
+export { healthScoreService, HealthScoreService } from './health-score.service.js';
+export { healthScore, HEALTH_CONFIG } from './health-score.js';

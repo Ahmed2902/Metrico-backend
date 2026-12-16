@@ -183,6 +183,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_health_score: {
+    answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
+    states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',
+    courier: 'Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.',
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',
