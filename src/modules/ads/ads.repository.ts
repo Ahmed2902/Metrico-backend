@@ -77,6 +77,22 @@ export class AdsRepository {
     };
   }
 
+  /**
+   * Orders the first-party evidence credits to a platform whose forward shipment was delivered, with their order value. The same
+   * order filters as `firstPartyResults`, so the three columns (platform, store, delivered) describe the same orders.
+   */
+  async deliveredByProvider(storeId: string, from: Date, to: Date, currency: string) {
+    const rows = await prisma.$queryRaw<Array<{ provider: string | null; orders: bigint; revenue: Prisma.Decimal | null }>>(Prisma.sql`
+      SELECT e."provider" AS provider, COUNT(*) AS orders, COALESCE(SUM(o."currentTotalAmount"), 0) AS revenue
+      FROM "OrderAttributionEvidence" e
+      JOIN "Order" o ON o."id" = e."orderId"
+      WHERE e."storeId" = ${storeId}::uuid AND e."supersededAt" IS NULL AND e."state" = 'ATTRIBUTED' AND e."paid" = TRUE
+        AND EXISTS (SELECT 1 FROM "CourierShipment" s WHERE s."linkedOrderId" = o."id" AND s."storeId" = o."storeId" AND s."kind" = 'FORWARD' AND s."status" = 'DELIVERED' AND s."successorShipmentId" IS NULL)
+        AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
+      GROUP BY e."provider"`);
+    return rows.map((r): FirstPartyResultRow => ({ provider: r.provider, orders: num(r.orders), revenue: num(r.revenue) }));
+  }
+
   /** Orders and order value per region key. Orders with no region row come back under a null key. */
   async ordersByRegion(storeId: string, from: Date, to: Date, currency: string): Promise<RegionRow[]> {
     const rows = await prisma.$queryRaw<Array<{ region_key: string | null; orders: bigint; revenue: Prisma.Decimal | null }>>(Prisma.sql`
