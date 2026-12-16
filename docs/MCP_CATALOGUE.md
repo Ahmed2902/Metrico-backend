@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (38)
+## Tools (39)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ Start with `metrico_start_here`.
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
+| `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
@@ -244,6 +245,14 @@ Stock for each product variant: on hand, available (sellable now), committed to 
 - **Value states:** Untracked stock is Unknown, never zero; a forecast with too little sales history says so instead of guessing.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status`
+
+### `metrico_explain_metric`
+
+Explain one headline number: the formula in plain words, each input with its value, state (known, partial, unknown) and source, the date range, what is missing, and whether the inputs add up to the number shown. Metrics: sales, netProfit, contributionAfterAds, adSpend, roas, breakEvenRoas, deliveryRate, codCollected. An Unknown input makes the result Unknown or Partial and is named, never shown as 0. deliveryRate and codCollected need a connected courier. The inputs are lines of the same Money read the screens use. Read-only. Value states: An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier. Courier: deliveryRate and codCollected need a connected courier; without one the answer says to connect a courier.
+
+- **Value states:** An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier.
+- **Courier mode:** deliveryRate and codCollected need a connected courier; without one the answer says to connect a courier.
+- **Inputs:** `metric` (required), `days`, `from`, `to`
 
 ### `metrico_start_here`
 
