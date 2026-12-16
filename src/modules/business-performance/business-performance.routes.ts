@@ -11,7 +11,8 @@ import { healthScoreService } from './health-score.service.js';
 import { explainQuerySchema, metricExplainService } from './metric-explain.service.js';
 import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
-import { whatIfQuerySchema, whatIfService } from './what-if.service.js';
+import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
+import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
 businessPerformanceRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription);
@@ -54,4 +55,14 @@ businessPerformanceRouter.get('/what-if', async (req, res) => {
 // Guardrails (AHM-292): the merchant's hard limits from the Brain, checked against real numbers. Advice only.
 businessPerformanceRouter.get('/guardrails', async (req, res) => {
   res.json(await guardrailsService.read(req.context.storeId!, guardrailsQuerySchema.parse(req.query)));
+});
+
+// Several what-if scenarios against one baseline, for the ROAS scenarios table. Nothing is saved.
+businessPerformanceRouter.post('/what-if/scenarios', async (req, res) => {
+  res.json(await whatIfService.readScenarios(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query), whatIfScenariosSchema.parse(req.body).scenarios));
+});
+
+// Business Overview extras: profit breakdown lines, margin warning, KPI series, RTO by city, month so far, what ad platforms claim.
+businessPerformanceRouter.get('/overview', async (req, res) => {
+  res.json(await businessOverviewService.read(req.context.storeId!, overviewQuerySchema.parse(req.query)));
 });

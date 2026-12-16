@@ -170,3 +170,33 @@ export function buildWhatIf(baseline: WhatIfBaseline, overrides: WhatIfOverrides
     missing: baseline.missing,
   };
 }
+
+export const AD_TARGET_KINDS = ['roas', 'adSpend', 'adCostPerOrder', 'netProfit'] as const;
+export type AdTargetKind = (typeof AD_TARGET_KINDS)[number];
+
+/**
+ * Ad plan for one scenario (the Finance scenarios table): type one of ROAS, ad spend, ad cost per order or the net profit you
+ * want, and the others follow. Orders are the range's order count; profit per order is the scenario's profit before ads.
+ * Fixed costs and one-offs are subtracted when known; if they are Unknown the planned net profit is Unknown, never a smaller guess.
+ */
+export function adPlan(input: { orders: number; price: number | null; profitPerOrder: number | null; fixedAndOneOff: number | null; target: { kind: AdTargetKind; value: number } }) {
+  const { orders, price, profitPerOrder, fixedAndOneOff, target } = input;
+  const empty = { roas: null, adSpend: null, adCostPerOrder: null, netProfit: null, netMargin: null };
+  if (orders <= 0 || price === null || profitPerOrder === null) return empty;
+  const revenue = orders * price;
+  const before = orders * profitPerOrder;
+  let spend: number | null;
+  if (target.kind === 'roas') spend = target.value > 0 ? revenue / target.value : null;
+  else if (target.kind === 'adSpend') spend = target.value;
+  else if (target.kind === 'adCostPerOrder') spend = target.value * orders;
+  else spend = before - (fixedAndOneOff ?? 0) - target.value;
+  if (spend === null || spend < 0) return empty;
+  const netProfit = fixedAndOneOff === null ? null : round(before - spend - fixedAndOneOff);
+  return {
+    roas: spend > 0 ? round(revenue / spend) : null,
+    adSpend: round(spend),
+    adCostPerOrder: round(spend / orders),
+    netProfit: target.kind === 'netProfit' ? target.value : netProfit,
+    netMargin: netProfit !== null && revenue > 0 ? round(netProfit / revenue, 4) : null,
+  };
+}

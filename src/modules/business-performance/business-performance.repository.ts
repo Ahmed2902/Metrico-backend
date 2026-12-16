@@ -56,6 +56,15 @@ export class BusinessPerformanceRepository {
     }));
   }
 
+  /** Closed courier parcels with the instant they closed, for per-day courier figures (RTO exposure). */
+  async courierClosedDaily(storeId: string, from: Date, to: Date) {
+    const rows = await prisma.courierShipment.findMany({
+      where: { storeId, provider: 'BOSTA', status: { in: ['DELIVERED', 'RETURNED'] }, statusOccurredAt: { gte: from, lte: to } },
+      select: { status: true, codAmount: true, currencyCode: true, statusOccurredAt: true },
+    });
+    return rows.flatMap((r) => (r.statusOccurredAt ? [{ status: r.status as 'DELIVERED' | 'RETURNED', codAmount: r.codAmount === null ? null : Number(r.codAmount), currencyCode: r.currencyCode, at: r.statusOccurredAt }] : []));
+  }
+
   /** Card payments the gateways report as paid in the instant window, and whether any gateway is connected. For the money flow. */
   async gatewayCash(storeId: string, from: Date, to: Date) {
     const [connections, rows] = await Promise.all([

@@ -18,6 +18,8 @@ function statement(o: { fees?: Line; spend?: Line } = {}): Statement {
       otherCosts: { ...line(100), byCategory: {} },
     },
     adSpend: o.spend ?? line(2_000),
+    fixedCosts: line(0),
+    oneOffExpenses: line(0),
   } as unknown as Statement;
 }
 
@@ -79,5 +81,33 @@ describe('what-if (AHM-296)', () => {
   it('flags a scenario that never breaks even', () => {
     const r = evaluate(noCourier(), { productCost: 95 });
     expect(r).toMatchObject({ neverBreaksEven: true, breakEvenRoas: null, breakEvenCpa: null });
+  });
+});
+
+describe('what-if scenarios (batch)', () => {
+  it('reads the store once and gives each scenario its own result, with delivery rate typed in percent', async () => {
+    const { WhatIfService } = await import('../../../src/modules/business-performance/what-if.service.js');
+    let reads = 0;
+    const money = { read: async () => { reads += 1; return { range: { from: 'a', to: 'b', timezone: 'UTC' }, currency: 'USD', courier: { connected: false }, total: statement() } as never; } };
+    const service = new WhatIfService(money, { read: async () => { throw new Error('no courier'); } } as never);
+    const result = await service.readScenarios('s', { days: 30 }, [{ label: 'Price up', overrides: { price: 120 } }, { label: 'Cheaper stock', overrides: { productCost: 50 } }]);
+    expect(reads).toBe(1);
+    expect(result.scenarios).toHaveLength(2);
+    expect(result.scenarios[0]!.scenario.price).toBe(120);
+    expect(result.scenarios[1]!.scenario.profitPerOrder).toBe(39);
+    expect(result.today.profitPerOrder).toBe(27);
+  });
+});
+
+describe('ad plan', () => {
+  it('derives the other three from the one typed; Unknown fixed costs make net profit Unknown', async () => {
+    const { adPlan } = await import('../../../src/modules/business-performance/what-if.js');
+    const base = { orders: 100, price: 100, profitPerOrder: 27, fixedAndOneOff: 500 };
+    expect(adPlan({ ...base, target: { kind: 'roas', value: 10 } })).toEqual({ roas: 10, adSpend: 1000, adCostPerOrder: 10, netProfit: 1200, netMargin: 0.12 });
+    expect(adPlan({ ...base, target: { kind: 'adSpend', value: 1000 } }).roas).toBe(10);
+    expect(adPlan({ ...base, target: { kind: 'adCostPerOrder', value: 10 } }).adSpend).toBe(1000);
+    expect(adPlan({ ...base, target: { kind: 'netProfit', value: 1200 } })).toMatchObject({ adSpend: 1000, roas: 10 });
+    expect(adPlan({ ...base, fixedAndOneOff: null, target: { kind: 'roas', value: 10 } }).netProfit).toBeNull();
+    expect(adPlan({ ...base, profitPerOrder: null, target: { kind: 'roas', value: 10 } }).adSpend).toBeNull();
   });
 });
