@@ -23,3 +23,5 @@ export { healthScoreService, HealthScoreService } from './health-score.service.j
 export { healthScore, HEALTH_CONFIG } from './health-score.js';
 export { metricExplainService, MetricExplainService, explainQuerySchema } from './metric-explain.service.js';
 export { explainMetric, EXPLAIN_METRICS } from './metric-explain.js';
+export { whatIfService, WhatIfService, whatIfQuerySchema } from './what-if.service.js';
+export type { WhatIfQuery } from './what-if.service.js';

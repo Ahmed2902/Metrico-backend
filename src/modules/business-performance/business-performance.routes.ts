@@ -10,6 +10,7 @@ import { monthPaceService } from './month-pace.service.js';
 import { healthScoreService } from './health-score.service.js';
 import { explainQuerySchema, metricExplainService } from './metric-explain.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
+import { whatIfQuerySchema, whatIfService } from './what-if.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
 businessPerformanceRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription);
@@ -38,4 +39,9 @@ businessPerformanceRouter.get('/explain/:metric', async (req, res) => {
 // Cost per delivered order (13.6): shipping, COD fees, packaging and return loss divided by delivered orders.
 businessPerformanceRouter.get('/cost-per-order', async (req, res) => {
   res.json(await costPerDeliveredOrderService.read(req.context.storeId!, costPerOrderQuerySchema.parse(req.query)));
+});
+
+// Break-even "what if" (AHM-296): the store's real per-order numbers with the merchant's changes applied. Nothing is saved.
+businessPerformanceRouter.get('/what-if', async (req, res) => {
+  res.json(await whatIfService.read(req.context.storeId!, whatIfQuerySchema.parse(req.query)));
 });

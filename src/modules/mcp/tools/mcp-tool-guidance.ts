@@ -196,6 +196,10 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     answers: 'Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify.',
     states: 'A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details.',
     courier: NO_COURIER_USE,
+  metrico_what_if: {
+    answers: 'What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate.',
+    states: 'Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved.',
+    courier: 'Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.',
   },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
