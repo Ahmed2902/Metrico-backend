@@ -5,11 +5,13 @@ import { toJsonSafe } from '../../meta/index.js';
 import { canViewMoney } from '../../stores/index.js';
 import { analyticsRangeQuerySchema } from '../../analytics-core/index.js';
 import { PRODUCT_LEADERBOARD_SORTS, productLeaderboardService } from './product-leaderboard.service.js';
+import { PRODUCT_FILTERS } from './product-status.js';
 
 const productLeaderboardQuerySchema = analyticsRangeQuerySchema.and(
   z.object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     sort: z.enum(PRODUCT_LEADERBOARD_SORTS).default('REVENUE'),
+    filter: z.enum(PRODUCT_FILTERS).default('ALL'),
   }),
 );
 

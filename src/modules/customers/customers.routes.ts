@@ -18,3 +18,8 @@ customersRouter.get('/', async (req, res) => {
 customersRouter.get('/campaigns', requireCapability('viewMoney'), async (req, res) => {
   res.json(await customersService.campaignRetention(req.context.storeId!));
 });
+
+// What discounts cost in margin and whether discount buyers come back (AHM-309). Money and aggregates only.
+customersRouter.get('/discounts', requireCapability('viewMoney'), async (req, res) => {
+  res.json(await customersService.discounts(req.context.storeId!, customersQuerySchema.parse(req.query)));
+});

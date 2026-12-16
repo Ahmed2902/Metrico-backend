@@ -175,6 +175,9 @@ describe('ProductLeaderboardService', () => {
       sort: 'REVENUE',
       limit: 2,
       windowActiveProducts: 3,
+      filter: 'ALL',
+      chips: { ALL: 3, SELLING: 2, STALLED: 1, LOW_STOCK: 0, HIGH_RETURN_RATE: 0 },
+      storeReturnRate: 11.1,
       unknownMarginProducts: 3,
       catalogProducts: 5,
     });
