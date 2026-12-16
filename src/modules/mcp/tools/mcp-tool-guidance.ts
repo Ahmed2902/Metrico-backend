@@ -161,6 +161,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Google Ads is Beta. Provider-reported conversions are not Shopify purchases; a missing figure is null with a reason.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_needs_attention: {
+    answers: 'Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify.',
+    states: 'A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',
