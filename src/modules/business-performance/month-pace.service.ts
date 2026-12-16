@@ -1,0 +1,39 @@
+import { AppError } from '../../errors/app-error.js';
+import { addDateDays, storeDate } from '../../lib/store-dates.js';
+import { brainService, type BrainService } from '../business-knowledge/index.js';
+import { monthPace, PACE_CONFIG, type PaceDay } from './month-pace.js';
+import { moneyService, type MoneyService } from './money.service.js';
+
+/** Month-to-date pace for the Home card and the Money line (AHM-295). Same daily Money statement as the Money screen, so the numbers agree. */
+export class MonthPaceService {
+  constructor(
+    private readonly money: Pick<MoneyService, 'read' | 'resolveRange'> = moneyService,
+    private readonly brain: Pick<BrainService, 'read'> = brainService,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  async read(storeId: string, timeZone?: string) {
+    const { store } = await this.money.resolveRange(storeId, { days: 1 });
+    const tz = timeZone ?? store.ianaTimezone;
+    const today = storeDate(this.now(), tz);
+    const from = [`${today.slice(0, 7)}-01`, addDateDays(today, -PACE_CONFIG.weekdayHistoryDays)].sort()[0]!;
+    const [statement, brainRead] = await Promise.all([this.money.read(storeId, { from, to: today, days: 30, groupBy: 'day', compare: false }), this.brain.read(storeId)]);
+    if ((statement.dataQuality ?? []).some((q) => q.code === 'ORDERS_TRUNCATED')) throw new AppError('Too many orders to project the month in one read', 409, 'MONTH_PACE_TRUNCATED');
+    const days: PaceDay[] = (statement.buckets ?? []).map((b) => ({
+      date: b.from,
+      netRevenue: b.statement.revenue.netRevenue.amount,
+      adSpend: b.statement.adSpend.amount,
+      contributionAfterAds: b.statement.contributionAfterAds.amount,
+      fixedCosts: b.statement.fixedCosts.amount,
+      oneOffExpenses: b.statement.oneOffExpenses.amount,
+    }));
+    const goals = (brainRead.sections as unknown as Record<string, { value: { monthlyRevenueTarget?: number | null; targetMarginPercent?: number | null } }>).GOALS?.value;
+    return {
+      currency: statement.currency,
+      courier: { connected: statement.courier.mode !== 'NO_COURIER', note: statement.courier.mode === 'NO_COURIER' ? 'Sales are assumed at order creation.' : undefined },
+      ...monthPace({ today, days, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
+    };
+  }
+}
+
+export const monthPaceService = new MonthPaceService();

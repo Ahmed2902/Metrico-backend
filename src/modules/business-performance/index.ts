@@ -17,3 +17,14 @@ export type { BreakEven, BreakEvenMissing, ProductContribution, ProductEconomics
 export { costPerDeliveredOrderService, CostPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
 export { buildCostPerDeliveredOrder, costChange, COST_MIN_GROUP_DELIVERED } from './cost-per-delivered-order.js';
 export type { CostOrder, CostGroup, CostPerDeliveredOrder, CostComponentKey } from './cost-per-delivered-order.js';
+export { monthPaceService, MonthPaceService } from './month-pace.service.js';
+export { monthPace, PACE_CONFIG } from './month-pace.js';
+export { healthScoreService, HealthScoreService } from './health-score.service.js';
+export { healthScore, HEALTH_CONFIG } from './health-score.js';
+export { metricExplainService, MetricExplainService, explainQuerySchema } from './metric-explain.service.js';
+export { explainMetric, EXPLAIN_METRICS } from './metric-explain.js';
+export { whatIfService, WhatIfService, whatIfQuerySchema } from './what-if.service.js';
+export type { WhatIfQuery } from './what-if.service.js';
+export { guardrailsService, GuardrailsService, guardrailsQuerySchema } from './guardrails.service.js';
+export { evaluateGuardrails } from './guardrails.js';
+export type { Guardrail, Guardrails, GuardrailLimits } from './guardrails.js';

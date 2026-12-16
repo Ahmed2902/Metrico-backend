@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (38)
+## Tools (49)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -34,8 +34,19 @@ Start with `metrico_start_here`.
 | `metrico_get_creative_analysis` | How one creative performs: hook, hold, retention, funnel and a diagnosis. | `adId`, `days`, `from`, `to`, `provider`, `mediaType`, `limit` |
 | `metrico_get_ads` | What the Ads screen shows: spend, results, trend, groups and campaign types for Meta, TikTok and Google Ads. | `view` (required), `days`, `from`, `to`, `provider`, `id`, `page`, `limit`, `search`, `campaignId` |
 | `metrico_get_event_delivery` | Whether purchase events reached each ad platform, and what failed. | `days`, `from`, `to`, `provider`, `compare` |
+| `metrico_get_lost_stuck` | Which parcels are lost, damaged or stuck with the courier, and how much money is in them. | `page`, `limit` |
+| `metrico_get_right_now` | Which open parcels are waiting on you, out for delivery, in transit, not picked up or coming back, and the cash still to collect. | none |
+| `metrico_get_returns` | Why parcels come back, who caused it, what returns cost and which areas return more than average. | `days`, `from`, `to` |
+| `metrico_get_health_score` | How the business is doing in one number, which part pulls it down and what to open to fix it. | none |
 | `metrico_get_tracking` | What visitors did on the storefront: funnel, sessions and first-party attribution. | `view` (required), `days`, `from`, `to`, `id`, `page`, `limit`, `channel`, `provider`, `checkoutCompleted`, `purchased`, `pathLimit` |
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
+| `metrico_get_cancelled_orders` | How many orders were cancelled before shipping and why. | `days`, `from`, `to` |
+| `metrico_get_month_pace` | Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit. | none |
+| `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
+| `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
+| `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
+| `metrico_get_guardrails` | Whether the merchant’s own limits (daily ad spend, minimum margin, maximum refusal rate) are crossed, by how much and what it costs. | `days`, `from`, `to` |
+| `metrico_get_brain_coverage` | How complete the merchant’s Business Brain is, and which questions only the owner can answer to improve the advice most. | none |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
 | `metrico_get_snapshot` | How the whole business is doing across commerce, ads, storefront and recommendations. | `days`, `fresh` |
@@ -229,9 +240,41 @@ Check whether the purchase signal reached Meta, TikTok and Google Ads (Beta) bef
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `days`, `from`, `to`, `provider`, `compare`
 
+### `metrico_get_lost_stuck`
+
+List parcels that are lost or damaged (the courier’s own status says so) or stuck in one status longer than that status allows, with order, tracking number, courier status, days stuck, cash on delivery, product cost, the amount at stake (product cost plus cash to collect) and the last courier event. Totals give the parcel count and the amount at stake; the amount is null (Unknown) whenever a product cost is Unknown, never 0, and the known part is given apart. Needs a connected courier: without one the answer says to connect a courier. Built against mocked courier data until a Bosta account confirms the status wording. Read-only: Metrico never files the claim. Value states: The amount at stake is null (Unknown) when a product cost is Unknown, never 0. Lost or damaged is read from the courier’s own status text. Built against mocked courier data until Bosta is verified. Courier: Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.
+
+- **Value states:** The amount at stake is null (Unknown) when a product cost is Unknown, never 0. Lost or damaged is read from the courier’s own status text. Built against mocked courier data until Bosta is verified.
+- **Courier mode:** Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.
+- **Inputs:** `page`, `limit`
+
+### `metrico_get_right_now`
+
+The Delivery “Right now” board (AHM-312): open parcels grouped into waiting on you (courier exception), out for delivery, in transit, not picked up yet and coming back, each with a count, the oldest parcel in days and the cash still to collect. Without a connected courier it says so and gives only what Shopify knows (unfulfilled and partly fulfilled orders), never delivery proof. Read-only. Value states: Without a courier only Shopify fulfilment counts are given, and fulfilment is not delivery proof. Cash with no amount is counted apart, never as 0. Courier: Needs a connected courier for the parcel groups.
+
+- **Value states:** Without a courier only Shopify fulfilment counts are given, and fulfilment is not delivery proof. Cash with no amount is counted apart, never as 0.
+- **Courier mode:** Needs a connected courier for the parcel groups.
+- **Inputs:** none
+
+### `metrico_get_returns`
+
+Why parcels come back (AHM-311): return rate against the previous period, the reasons (read from the courier’s own wording, grouped by who caused it), what returns cost (null/Unknown unless every return has both the send and the return fee) and the areas that return more than the store average (areas with too few parcels are hidden). Needs a connected courier. Built against mocked courier data until Bosta is verified. Read-only. Value states: Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified. Courier: Needs a connected courier. Without one the answer says to connect a courier.
+
+- **Value states:** Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified.
+- **Courier mode:** Needs a connected courier. Without one the answer says to connect a courier.
+- **Inputs:** `days`, `from`, `to`
+
+### `metrico_get_health_score`
+
+A 0 to 100 health score for the business from five explained parts: margin against target (default 20%), ad efficiency against break-even, cash on delivery collected against on the road, delivery rate, and data coverage (product costs known). Each part has its own score, the number behind it and the screen to fix it. A part with Unknown inputs is left out and the score says how many parts it is based on, never filled with a guess. Cash and delivery need a connected courier. Includes a weekly trend of margin, ad efficiency and data coverage. Read-only. Value states: A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0. Courier: Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.
+
+- **Value states:** A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.
+- **Courier mode:** Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.
+- **Inputs:** none
+
 ### `metrico_get_tracking`
 
-Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only. Value states: Google Ads is Beta; sessions without consent are not counted. No personal data is returned. Courier: Does not read the courier. Works the same with or without a courier connected.
+Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=leaks: where orders are lost, ranked by source and funnel step against the store’s own average rate and the previous period (sources with too few visits are never ranked), the checkouts that did not finish with an estimated worth, and a channel-by-step table. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only. Value states: Google Ads is Beta; sessions without consent are not counted. No personal data is returned. Courier: Does not read the courier. Works the same with or without a courier connected.
 
 - **Value states:** Google Ads is Beta; sessions without consent are not counted. No personal data is returned.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
@@ -244,6 +287,62 @@ Stock for each product variant: on hand, available (sellable now), committed to 
 - **Value states:** Untracked stock is Unknown, never zero; a forecast with too little sales history says so instead of guessing.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status`
+
+### `metrico_get_cancelled_orders`
+
+How many orders were cancelled before they shipped and why: count, share of all orders, change against the previous period, and a split by Shopify’s cancel reason (customer changed mind, out of stock, payment declined, fraud, staff, other, no reason given). Orders cancelled after a fulfilment are not counted. Counts only; no order or customer data. Same in both courier modes. Read-only. Value states: Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** `days`, `from`, `to`
+
+### `metrico_get_month_pace`
+
+Where the current month (store time zone) is heading: sales, ad spend, contribution after ads and net profit so far and projected for the month end, compared with the Brain’s monthly revenue target and target margin when set (on pace, ahead or behind, with the gap). A projection (completed-day average times days left, weekday-shaped with four weeks of history, fixed monthly costs counted for the whole month), not a result. A line is null (Unknown) when a day’s input is Unknown, never 0. With fewer than 3 full days it says too early. Read-only. Value states: A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** none
+
+### `metrico_explain_metric`
+
+Explain one headline number: the formula in plain words, each input with its value, state (known, partial, unknown) and source, the date range, what is missing, and whether the inputs add up to the number shown. Metrics: sales, netProfit, contributionAfterAds, adSpend, roas, breakEvenRoas, deliveryRate, codCollected. An Unknown input makes the result Unknown or Partial and is named, never shown as 0. deliveryRate and codCollected need a connected courier. The inputs are lines of the same Money read the screens use. Read-only. Value states: An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier. Courier: deliveryRate and codCollected need a connected courier; without one the answer says to connect a courier.
+
+- **Value states:** An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier.
+- **Courier mode:** deliveryRate and codCollected need a connected courier; without one the answer says to connect a courier.
+- **Inputs:** `metric` (required), `days`, `from`, `to`
+
+### `metrico_get_needs_attention`
+
+Operational problems on Home: open orders not fulfilled after the merchant’s set number of hours (Brain goals, default 24), with the count, the oldest age, up to 10 order numbers (never buyer details) and a link that opens the list in Shopify admin. A check that cannot be answered (Shopify’s risk analysis is not synced yet) says so instead of reporting zero. Metrico never fulfils or cancels an order. Read-only. Value states: A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** none
+
+### `metrico_what_if`
+
+Answers "what if I raise the price by 50, or my delivery rate drops to 60%?". Starts from the store’s real per-order numbers for the range and returns profit per order, contribution margin, break-even ROAS and break-even CPA for today and for the scenario side by side. Pass only the inputs to change (per-order amounts in the store currency; deliveryRate in percent). A missing input is Unknown, not zero, and a delivery rate typed without a courier is marked Assumed. Read-only: nothing is saved or changed. Value states: Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved. Courier: Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.
+
+- **Value states:** Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved.
+- **Courier mode:** Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.
+- **Inputs:** `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate`
+
+### `metrico_get_guardrails`
+
+The hard limits the merchant set in the Brain (maximum daily ad spend, minimum contribution margin %, maximum refusal rate %) checked against real numbers. Each limit is CROSSED (with the number, the limit and the money at stake), OK, NOT_SET (nothing runs), UNKNOWN (the number is not known, never treated as fine) or NEEDS_COURIER. Crossed limits come first and outrank ordinary findings. Advice only: guardrails never act on any platform. Read-only. Value states: An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform. Courier: The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.
+
+- **Value states:** An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.
+- **Courier mode:** The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.
+- **Inputs:** `days`, `from`, `to`
+
+### `metrico_get_brain_coverage`
+
+How complete the merchant’s Business Brain is (a 0-100 score over fixed topics, with product-cost coverage counted gradually) and the ranked questions only the owner can answer, each with what answering it unlocks. Questions come from fixed rules, not generated text. Use it to ask the merchant the most valuable missing thing. Read-only; the Brain is edited in the Metrico app. Value states: Fixed rules, no generated text. Product-cost coverage counts gradually; when no stock can be judged that topic is left out, not counted as zero. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** Fixed rules, no generated text. Product-cost coverage counts gradually; when no stock can be judged that topic is left out, not counted as zero.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** none
 
 ### `metrico_start_here`
 

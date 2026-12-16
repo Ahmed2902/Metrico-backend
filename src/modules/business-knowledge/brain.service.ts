@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError } from '../../errors/app-error.js';
 import { BrainConflictError, BrainRepository } from './brain.repository.js';
+import { adLibraryUrl, countryFromTimezone } from './competitor-links.js';
 import { BRAIN_SECTIONS, LIMITS, SECTION_SLUGS, emptyValue, sectionSchemas, type BrainSection } from './brain.schema.js';
 
 type Item = { id?: string } & Record<string, unknown>;
@@ -32,7 +33,13 @@ export class BrainService {
     const sections = Object.fromEntries(
       BRAIN_SECTIONS.map((section) => {
         const row = rows.get(section);
-        return [section, { slug: SECTION_SLUGS[section], value: row?.value ?? emptyValue[section], version: row?.version ?? 0, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null }];
+        const value = row?.value ?? emptyValue[section];
+        const base = { slug: SECTION_SLUGS[section], value, version: row?.version ?? 0, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
+        // Meta Ad Library links are built on read from the competitor, never stored and never fetched (AHM-305). They sit beside the value so a read value can be sent back unchanged.
+        if (section !== 'COMPETITORS') return [section, base];
+        const country = countryFromTimezone(store.ianaTimezone);
+        const items = ((value as { items?: Array<{ id?: string; name: string; facebookPageId?: string }> }).items ?? []);
+        return [section, { ...base, adLibraryLinks: items.map((c) => ({ id: c.id ?? null, name: c.name, url: adLibraryUrl({ name: c.name, pageId: c.facebookPageId }, country) })) }];
       }),
     );
     return { currencyCode: store.currencyCode, timeZone: store.ianaTimezone, sections, limits: LIMITS };

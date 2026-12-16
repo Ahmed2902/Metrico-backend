@@ -11,6 +11,7 @@ const NOW = new Date('2026-03-20T10:00:00.000Z');
 const repo = (over: Record<string, unknown> = {}) => ({
   storeSettings: vi.fn().mockResolvedValue({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }),
   firstPartyResults: vi.fn().mockResolvedValue({ rows: [], totalOrders: 0, ordersWithEvidence: 0 }),
+  deliveredByProvider: vi.fn().mockResolvedValue([]),
   ordersByRegion: vi.fn().mockResolvedValue([]),
   courierConnected: vi.fn().mockResolvedValue(false),
   courierOutcomesByRegion: vi.fn().mockResolvedValue([]),
@@ -99,6 +100,32 @@ describe('Ads overview (AHM-194)', () => {
     expect(res.firstParty).toMatchObject({ orders: 10, ordersWithEvidence: 8, coverage: 0.8 });
     // TikTok has no provider rows: unknown, not zero.
     expect(res.channels.find((c) => c.provider === 'TIKTOK')!.providerReported).toMatchObject({ clicks: null, purchases: null, purchaseValue: null });
+  });
+
+  it('puts platform, store and delivered side by side per channel (AHM-290)', async () => {
+    const repository = repo({
+      firstPartyResults: vi.fn().mockResolvedValue({ rows: [{ provider: 'META', orders: 4, revenue: 1000 }], totalOrders: 10, ordersWithEvidence: 8 }),
+      courierConnected: vi.fn().mockResolvedValue(true),
+      deliveredByProvider: vi.fn().mockResolvedValue([{ provider: 'META', orders: 2, revenue: 500 }]),
+    });
+    const { service } = build({ repository, spendRead: spend(days) });
+    const res = await service.overview(storeId, range);
+    const meta = res.channels.find((c) => c.provider === 'META')!;
+    expect(meta.comparison.platform).toEqual({ orders: 5, revenue: 1500 });
+    expect(meta.comparison.store).toEqual({ orders: 4, revenue: 1000 });
+    expect(meta.comparison.delivered).toMatchObject({ state: 'COURIER', orders: 2, revenue: 500 });
+    expect(meta.comparison.platformOverStorePercent).toEqual({ orders: 25, revenue: 50 });
+    expect(meta.comparison.storeOverDeliveredPercent).toEqual({ orders: 100, revenue: 100 });
+    // A channel the platform reports nothing for is Unknown, not 0.
+    const tiktok = res.channels.find((c) => c.provider === 'TIKTOK')!;
+    expect(tiktok.comparison.platform).toEqual({ orders: null, revenue: null });
+    expect(tiktok.comparison.platformOverStorePercent).toEqual({ orders: null, revenue: null });
+  });
+
+  it('asks to connect a courier instead of showing a delivered column without one (AHM-290)', async () => {
+    const { service } = build({ spendRead: spend(days) });
+    const meta = (await service.overview(storeId, range)).channels.find((c) => c.provider === 'META')!;
+    expect(meta.comparison.delivered).toMatchObject({ state: 'NO_COURIER', orders: null, revenue: null, message: 'Connect a courier to see this.' });
   });
 
   it('says Unknown, not zero, when no order has attribution evidence', async () => {

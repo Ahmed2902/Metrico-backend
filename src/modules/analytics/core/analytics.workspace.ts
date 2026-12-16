@@ -14,6 +14,9 @@ import type { CollectionAnalyticsReadService } from '../collections/collection-a
 import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { CommerceAnalyticsService, type FreshenEconomics } from '../../analytics-core/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
+import { buildOverviewMetrics } from './overview-metrics.js';
+import { readOverviewSeries } from './overview-series.js';
+import { logger } from '../../../lib/logger.js';
 import {
   legacyContributionAfterAds,
   legacyMer,
@@ -39,7 +42,7 @@ export class AnalyticsWorkspace {
     advertisingReadRepository: AdvertisingAnalyticsReadRepository = new AdvertisingAnalyticsReadRepository(),
     commerceReadRepository?: CommerceAnalyticsReadRepository,
     private readonly collectionReadService?: CollectionAnalyticsReadService,
-    advertisingRepository: AdvertisingAnalyticsRepository = repository,
+    private readonly advertisingRepository: AdvertisingAnalyticsRepository = repository,
     freshen?: FreshenEconomics,
   ) {
     this.commerce = new CommerceAnalyticsService(repository, commerceReadRepository, freshen);
@@ -63,6 +66,14 @@ export class AnalyticsWorkspace {
               this.repository.getLatestSuccessfulOrderHistorySync(storeId),
             ),
       ]);
+
+    // Daily series are an add-on: if they cannot be read the numbers still come back, without sparklines.
+    const series = await readOverviewSeries(this.repository, this.advertisingRepository, store, windows).catch(
+      (error: unknown) => {
+        logger.warn({ storeId, error }, 'overview series unavailable');
+        return undefined;
+      },
+    );
 
     const adEvidence = resolveLegacyAdvertisingEvidence(advertising.currencies, store.currencyCode);
     const currentSpend = adEvidence.current.spend;
@@ -110,6 +121,15 @@ export class AnalyticsWorkspace {
         profitLabel: 'CONTRIBUTION_AFTER_ADS_NOT_NET_PROFIT',
       },
       commerce,
+      metrics: buildOverviewMetrics({
+        current: { commerce: commerce.current, profit: currentProfitability, ads: adEvidence.current },
+        comparison: {
+          commerce: commerce.comparison,
+          profit: comparisonProfitability,
+          ads: adEvidence.comparison,
+        },
+        series,
+      }),
       profitability: {
         current: currentProfitability,
         comparison: comparisonProfitability,

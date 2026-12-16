@@ -6,7 +6,12 @@ import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
 import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
+import { monthPaceService } from './month-pace.service.js';
+import { healthScoreService } from './health-score.service.js';
+import { explainQuerySchema, metricExplainService } from './metric-explain.service.js';
+import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
+import { whatIfQuerySchema, whatIfService } from './what-if.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
 businessPerformanceRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription);
@@ -21,7 +26,32 @@ businessPerformanceRouter.get('/money', async (req, res) => {
   res.json(await moneyService.read(req.context.storeId!, moneyQuerySchema.parse(req.query)));
 });
 
+// Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).
+businessPerformanceRouter.get('/month-pace', async (req, res) => {
+  res.json(await monthPaceService.read(req.context.storeId!));
+});
+
+// Business health score: five parts, each explained, with a weekly trend (AHM-297).
+businessPerformanceRouter.get('/health-score', async (req, res) => {
+  res.json(await healthScoreService.read(req.context.storeId!));
+});
+
+// "How it adds up": the formula, inputs and what is missing behind one headline number (AHM-289).
+businessPerformanceRouter.get('/explain/:metric', async (req, res) => {
+  res.json(await metricExplainService.read(req.context.storeId!, explainQuerySchema.parse({ ...req.query, metric: req.params.metric })));
+});
+
 // Cost per delivered order (13.6): shipping, COD fees, packaging and return loss divided by delivered orders.
 businessPerformanceRouter.get('/cost-per-order', async (req, res) => {
   res.json(await costPerDeliveredOrderService.read(req.context.storeId!, costPerOrderQuerySchema.parse(req.query)));
+});
+
+// Break-even "what if" (AHM-296): the store's real per-order numbers with the merchant's changes applied. Nothing is saved.
+businessPerformanceRouter.get('/what-if', async (req, res) => {
+  res.json(await whatIfService.read(req.context.storeId!, whatIfQuerySchema.parse(req.query)));
+});
+
+// Guardrails (AHM-292): the merchant's hard limits from the Brain, checked against real numbers. Advice only.
+businessPerformanceRouter.get('/guardrails', async (req, res) => {
+  res.json(await guardrailsService.read(req.context.storeId!, guardrailsQuerySchema.parse(req.query)));
 });

@@ -161,6 +161,61 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Google Ads is Beta. Provider-reported conversions are not Shopify purchases; a missing figure is null with a reason.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_lost_stuck: {
+    answers: 'Which parcels are lost, damaged or stuck with the courier, and how much money is in them.',
+    states: 'The amount at stake is null (Unknown) when a product cost is Unknown, never 0. Lost or damaged is read from the courier’s own status text. Built against mocked courier data until Bosta is verified.',
+    courier: 'Needs a connected courier. Without one the answer says to connect a courier; it is not reported as clean.',
+  },
+  metrico_get_right_now: {
+    answers: 'Which open parcels are waiting on you, out for delivery, in transit, not picked up or coming back, and the cash still to collect.',
+    states: 'Without a courier only Shopify fulfilment counts are given, and fulfilment is not delivery proof. Cash with no amount is counted apart, never as 0.',
+    courier: 'Needs a connected courier for the parcel groups.',
+  },
+  metrico_get_returns: {
+    answers: 'Why parcels come back, who caused it, what returns cost and which areas return more than average.',
+    states: 'Return cost is null (Unknown) unless every return has both fees; areas with too few parcels are hidden. Built against mocked courier data until Bosta is verified.',
+    courier: 'Needs a connected courier. Without one the answer says to connect a courier.',
+  },
+  metrico_get_cancelled_orders: {
+    answers: 'How many orders were cancelled before shipping and why.',
+    states: 'Only orders that never had a fulfilment count; an order with no cancel reason is its own bucket, not guessed.',
+    courier: NO_COURIER_USE,
+  },
+  metrico_get_month_pace: {
+    answers: 'Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit.',
+    states: 'A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.',
+    courier: NO_COURIER_USE,
+  },
+  metrico_get_health_score: {
+    answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
+    states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',
+    courier: 'Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.',
+  },
+  metrico_explain_metric: {
+    answers: 'How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs.',
+    states: 'An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier.',
+    courier: 'deliveryRate and codCollected need a connected courier; without one the answer says to connect a courier.',
+  },
+  metrico_get_needs_attention: {
+    answers: 'Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify.',
+    states: 'A check that cannot be answered (Shopify risk analysis is not synced) says so; it is never reported as zero problems. Order numbers only, no buyer details.',
+    courier: NO_COURIER_USE,
+  },
+  metrico_what_if: {
+    answers: 'What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate.',
+    states: 'Starts from the store’s real numbers; a missing input is Unknown, never zero. A delivery rate typed without a courier is Assumed. Nothing is saved.',
+    courier: 'Without a courier the delivery rate starts empty and is Assumed until typed. With one it starts from the courier-confirmed rate.',
+  },
+  metrico_get_guardrails: {
+    answers: 'Whether the merchant’s own limits (daily ad spend, minimum margin, maximum refusal rate) are crossed, by how much and what it costs.',
+    states: 'An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.',
+    courier: 'The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.',
+  },
+  metrico_get_brain_coverage: {
+    answers: 'How complete the merchant’s Business Brain is, and which questions only the owner can answer to improve the advice most.',
+    states: 'Fixed rules, no generated text. Product-cost coverage counts gradually; when no stock can be judged that topic is left out, not counted as zero.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',
     states: 'Delivery is not attribution. A platform with no events yet is Unknown, not healthy.',

@@ -2,6 +2,7 @@ import type { CostScopeType, Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { CostLine, ItemRow, OverrideRow, ShopifyCostRow } from './cost-resolver.js';
 import { orderLineEconomicsRepository } from './order-line-economics.repository.js';
+import { BULK_NOTE_PREFIX, bulkNote, parseBulkNote } from './bulk-cost.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
 
@@ -150,6 +151,10 @@ export class CostRepository {
     return prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderLinesSelect });
   }
 
+  ordersWithLinesByIds(storeId: string, ids: string[]) {
+    return prisma.order.findMany({ where: { storeId, id: { in: ids } }, select: orderLinesSelect });
+  }
+
   async ordersWithLines(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
     return prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
@@ -206,6 +211,104 @@ export class CostRepository {
       },
     });
     return rows.map(overrideRow);
+  }
+
+  // --- bulk cost as a share of price (AHM-313) --------------------------------------------------------------------
+
+  /** Live variants of the store, with the product title, for the cost list and the bulk change. */
+  async variantsForCosts(storeId: string, search: string | undefined, take: number) {
+    const term = search?.trim();
+    const rows = await prisma.productVariant.findMany({
+      where: {
+        storeId,
+        deletedAt: null,
+        product: { deletedAt: null },
+        ...(term
+          ? { OR: [{ title: { contains: term, mode: 'insensitive' } }, { sku: { contains: term, mode: 'insensitive' } }, { product: { title: { contains: term, mode: 'insensitive' } } }] }
+          : {}),
+      },
+      orderBy: [{ product: { title: 'asc' } }, { position: 'asc' }, { id: 'asc' }],
+      take,
+      select: { id: true, productId: true, title: true, sku: true, price: true, product: { select: { title: true } } },
+    });
+    return rows.map((row) => ({
+      variantId: row.id,
+      productId: row.productId,
+      productTitle: row.product.title,
+      variantTitle: row.title,
+      sku: row.sku,
+      price: row.price === null ? null : num(row.price),
+    }));
+  }
+
+  /** The open variant-level override of each variant, if any. */
+  async openVariantOverrides(storeId: string, variantIds: string[]): Promise<Map<string, { id: string; note: string | null }>> {
+    if (variantIds.length === 0) return new Map();
+    const rows = await prisma.cogsOverride.findMany({
+      where: { storeId, scopeType: 'VARIANT', scopeId: { in: variantIds }, effectiveUntil: null },
+      select: { id: true, scopeId: true, note: true },
+    });
+    return new Map(rows.map((row) => [row.scopeId, { id: row.id, note: row.note }]));
+  }
+
+  /** Adds the batch's overrides together. A variant whose open override started at or after `at` is skipped, never overwritten. */
+  async applyBulk(
+    storeId: string,
+    batchId: string,
+    percent: number,
+    currencyCode: string,
+    at: Date,
+    userId: string | null,
+    rows: Array<{ variantId: string; amount: number }>,
+  ): Promise<{ applied: number; conflicts: string[] }> {
+    return prisma.$transaction(async (tx) => {
+      let applied = 0;
+      const conflicts: string[] = [];
+      for (const row of rows) {
+        const latest = await tx.cogsOverride.findFirst({ where: { storeId, scopeType: 'VARIANT', scopeId: row.variantId }, orderBy: { effectiveFrom: 'desc' } });
+        if (latest && latest.effectiveFrom.getTime() >= at.getTime()) {
+          conflicts.push(row.variantId);
+          continue;
+        }
+        const close = latest && (latest.effectiveUntil === null || latest.effectiveUntil.getTime() > at.getTime()) ? latest.id : null;
+        if (close) await tx.cogsOverride.update({ where: { id: close }, data: { effectiveUntil: at } });
+        await tx.cogsOverride.create({
+          data: { storeId, scopeType: 'VARIANT', scopeId: row.variantId, amount: row.amount, currencyCode, effectiveFrom: at, note: bulkNote(batchId, percent, close), createdByUserId: userId },
+        });
+        applied += 1;
+      }
+      if (applied > 0) await orderLineEconomicsRepository.touchCosts(storeId, new Date(), at, tx);
+      return { applied, conflicts };
+    }, { timeout: 60_000 });
+  }
+
+  async bulkRows(storeId: string, batchId: string) {
+    const rows = await prisma.cogsOverride.findMany({ where: { storeId, note: { startsWith: `${BULK_NOTE_PREFIX}${batchId};` } } });
+    return rows.map(overrideRow);
+  }
+
+  /** Puts back what the batch replaced. A row that was changed again after the batch is left alone and reported. */
+  async undoBulk(storeId: string, rows: OverrideDetail[]): Promise<{ restored: number; changedSince: string[] }> {
+    return prisma.$transaction(async (tx) => {
+      let restored = 0;
+      const changedSince: string[] = [];
+      let earliest: Date | null = null;
+      for (const row of rows) {
+        const newer = await tx.cogsOverride.count({ where: { storeId, scopeType: 'VARIANT', scopeId: row.scopeId, effectiveFrom: { gt: row.effectiveFrom } } });
+        const current = await tx.cogsOverride.findUnique({ where: { id: row.id }, select: { effectiveUntil: true } });
+        if (newer > 0 || !current || current.effectiveUntil !== null) {
+          changedSince.push(row.scopeId);
+          continue;
+        }
+        const parsed = parseBulkNote(row.note);
+        await tx.cogsOverride.delete({ where: { id: row.id } });
+        if (parsed?.closedOverrideId) await tx.cogsOverride.update({ where: { id: parsed.closedOverrideId }, data: { effectiveUntil: null } });
+        restored += 1;
+        if (!earliest || row.effectiveFrom < earliest) earliest = row.effectiveFrom;
+      }
+      if (restored > 0 && earliest) await orderLineEconomicsRepository.touchCosts(storeId, new Date(), earliest, tx);
+      return { restored, changedSince };
+    }, { timeout: 60_000 });
   }
 
   async allItems(storeId: string): Promise<ItemRow[]> {

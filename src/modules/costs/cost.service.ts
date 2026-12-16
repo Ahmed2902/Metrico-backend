@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { resolveOrderCosts, summariseCoverage, type ItemRow, type ResolvedOrderCosts } from './cost-resolver.js';
@@ -6,9 +7,12 @@ import {
   toCostLine,
   type ItemVersionRow,
 } from './cost.repository.js';
-import type { CogsOverrideInput, CostItemCreateInput, CostItemVersionInput } from './cost.schema.js';
+import { parseBulkNote, planBulkPercent } from './bulk-cost.js';
+import type { BulkPercentInput, CogsOverrideInput, CostItemCreateInput, CostItemVersionInput } from './cost.schema.js';
 
 const PAGE = 500;
+const MAX_VARIANTS_LISTED = 10_000;
+const MAX_BULK = 2_000;
 const MAX_ORDERS_FOR_COVERAGE = 50_000;
 
 const overlaps = (a: { effectiveFrom: Date; effectiveUntil: Date | null }, b: { effectiveFrom: Date; effectiveUntil: Date | null }) =>
@@ -235,6 +239,90 @@ export class CostService {
     );
   }
 
+  // --- bulk cost as a share of price (AHM-313) --------------------------------------------------------------------
+
+  private async variantCostRows(storeId: string, search: string | undefined) {
+    const variants = await this.repository.variantsForCosts(storeId, search, MAX_VARIANTS_LISTED);
+    const [costs, open] = await Promise.all([
+      this.unitCostsAt(storeId, variants.map((v) => ({ variantId: v.variantId, productId: v.productId }))),
+      this.repository.openVariantOverrides(storeId, variants.map((v) => v.variantId)),
+    ]);
+    return variants.map((v) => {
+      const cost = costs.get(v.variantId)!;
+      const override = open.get(v.variantId) ?? null;
+      return {
+        ...v,
+        unitCost: cost.unitCost,
+        hasCost: cost.status === 'KNOWN',
+        source: cost.source,
+        /** A cost that was set as a share of the price, until the merchant edits it. */
+        setAsPercentOfPrice: parseBulkNote(override?.note ?? null)?.percent ?? null,
+        currentOverrideId: override?.id ?? null,
+      };
+    });
+  }
+
+  /** The cost list with its coverage. "Only missing" lists the variants with no known cost; the coverage counts every variant the search matches. */
+  async listVariantCosts(storeId: string, query: { onlyMissing: boolean; search?: string; page: number; limit: number }) {
+    const rows = await this.variantCostRows(storeId, query.search);
+    const known = rows.filter((r) => r.hasCost).length;
+    const shown = query.onlyMissing ? rows.filter((r) => !r.hasCost) : rows;
+    const start = (query.page - 1) * query.limit;
+    return {
+      coverage: { known, total: rows.length, missing: rows.length - known },
+      page: query.page,
+      limit: query.limit,
+      total: shown.length,
+      truncated: rows.length >= MAX_VARIANTS_LISTED,
+      variants: shown.slice(start, start + query.limit).map(({ currentOverrideId: _omit, ...row }) => row),
+    };
+  }
+
+  /**
+   * Sets the unit cost of many variants to a share of their price. A cost already known (Shopify or the merchant's) is
+   * kept unless `replaceExisting` is set. Returns the batch id so the change can be undone.
+   */
+  async applyBulkPercent(storeId: string, userId: string | null, input: BulkPercentInput) {
+    const store = await this.store(storeId);
+    const all = await this.variantCostRows(storeId, input.filter?.search);
+    let target = all;
+    if (input.variantIds) {
+      const wanted = new Set(input.variantIds);
+      target = all.filter((r) => wanted.has(r.variantId));
+      if (target.length !== wanted.size) throw new AppError('Some variants are not in this store', 404, 'COST_SCOPE_NOT_FOUND');
+    } else if (input.filter?.onlyMissing) {
+      target = all.filter((r) => !r.hasCost);
+    }
+    if (target.length > MAX_BULK) throw new AppError(`Change at most ${MAX_BULK} variants at a time; narrow the filter`, 400, 'COST_BULK_TOO_LARGE');
+    const plan = planBulkPercent(
+      target.map((r) => ({ variantId: r.variantId, productId: r.productId, price: r.price, hasCost: r.hasCost, currentOverrideId: r.currentOverrideId })),
+      input.percent,
+      input.replaceExisting,
+    );
+    const batchId = randomUUID();
+    const result = await this.repository.applyBulk(storeId, batchId, input.percent, store.currencyCode, this.now(), userId, plan.apply);
+    return {
+      batchId,
+      percent: input.percent,
+      applied: result.applied,
+      skipped: [...plan.skipped, ...result.conflicts.map((variantId) => ({ variantId, reason: 'CHANGED_JUST_NOW' as const }))],
+      counts: {
+        applied: result.applied,
+        skippedNoPrice: plan.skipped.filter((s) => s.reason === 'NO_PRICE').length,
+        skippedHasCost: plan.skipped.filter((s) => s.reason === 'HAS_COST').length,
+        skippedChangedJustNow: result.conflicts.length,
+      },
+    };
+  }
+
+  /** Puts back what the batch replaced (the previous costs and their dates). Variants changed again since are left as they are and listed. */
+  async undoBulkPercent(storeId: string, batchId: string) {
+    const rows = await this.repository.bulkRows(storeId, batchId);
+    if (rows.length === 0) throw new AppError('That bulk change was not found, or was already undone', 404, 'COST_BATCH_NOT_FOUND');
+    const result = await this.repository.undoBulk(storeId, rows);
+    return { batchId, restored: result.restored, changedSince: result.changedSince };
+  }
+
   /** Every cost that applies to one order, line by line, with its source and the version used. */
   async orderCosts(storeId: string, orderId: string) {
     const store = await this.store(storeId);
@@ -242,6 +330,23 @@ export class CostService {
     if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
     const [resolved] = await this.resolveBatch(storeId, store.currencyCode, [order]);
     return { orderId, orderDate: order.shopifyCreatedAt, ...resolved!.costs };
+  }
+
+  /**
+   * Product cost of whole orders, from the same resolver as the Money screen. An order whose cost is missing for any line is
+   * Unknown (total null), never a partial sum. Orders that do not exist for the store are left out.
+   */
+  async orderCogsTotals(storeId: string, orderIds: string[]): Promise<Map<string, { total: number | null; currency: string }>> {
+    const out = new Map<string, { total: number | null; currency: string }>();
+    if (orderIds.length === 0) return out;
+    const store = await this.store(storeId);
+    for (let i = 0; i < orderIds.length; i += PAGE) {
+      const orders = await this.repository.ordersWithLinesByIds(storeId, orderIds.slice(i, i + PAGE));
+      for (const { orderId, costs } of await this.resolveBatch(storeId, store.currencyCode, orders)) {
+        out.set(orderId, { total: costs.totals.cogs.status === 'KNOWN' ? costs.totals.cogs.total : null, currency: costs.currency });
+      }
+    }
+    return out;
   }
 
   /** Share of units and orders in the range whose COGS is known. */

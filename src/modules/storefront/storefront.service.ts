@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { adsService, type AdsService } from '../ads/index.js';
+import { moneyService } from '../business-performance/index.js';
 import { billingService } from '../billing/index.js';
 import {
   SESSION_PAGE_MAX,
@@ -16,6 +17,7 @@ import {
 } from './storefront.model.js';
 import { StorefrontRepository } from './storefront.repository.js';
 import { FUNNEL_CHAIN_CONFIG } from './funnel-chain.js';
+import { channelTable, funnelLeaks, unfinishedCheckouts } from './funnel-leaks.js';
 import { loadCampaignChains } from './funnel-chain.source.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -60,12 +62,24 @@ async function planAllowsPaths(storeId: string): Promise<boolean> {
   }
 }
 
+/** Average order value for the dates from the Money statement (the same figure Home shows). Unknown (null) when it cannot be read. */
+async function moneyAov(storeId: string, from: string, to: string): Promise<number | null> {
+  try {
+    const statement = await moneyService.read(storeId, { from, to, days: 30, groupBy: 'month', compare: false });
+    const revenue = statement.total.revenue.netRevenue.amount;
+    return revenue !== null && statement.total.orders > 0 ? Math.round((revenue / statement.total.orders) * 100) / 100 : null;
+  } catch {
+    return null;
+  }
+}
+
 export class StorefrontService {
   constructor(
     private readonly repository: Pick<StorefrontRepository, 'storeSettings' | 'funnelRows' | 'orderLinkage' | 'listSessions' | 'getSession' | 'getTimeline' | 'attributionRows' | 'attributionCoverage' | 'attributionPaths'> = new StorefrontRepository(),
     private readonly ads: Pick<AdsService, 'overview'> = adsService,
     private readonly now: () => Date = () => new Date(),
     private readonly canSeePaths: (storeId: string) => Promise<boolean> = planAllowsPaths,
+    private readonly averageOrderValue: (storeId: string, from: string, to: string) => Promise<number | null> = moneyAov,
   ) {}
 
   private async window(storeId: string, query: { from?: string; to?: string; days: number; excludeToday?: boolean }) {
@@ -100,6 +114,35 @@ export class StorefrontService {
       byDevice: { state: 'NOT_CAPTURED' as const, reason: 'The pixel does not record the visitor’s device, so the funnel cannot be split by device.' },
       purchases: reconcilePurchases({ ...linkage, funnelPurchases: rows.reduce((s, r) => s + r.purchaseOrders, 0) }),
       notes: STOREFRONT_NOTES,
+    };
+  }
+
+  /** Where orders are lost, what unfinished checkouts were worth, and the channel-by-step table (AHM-307). */
+  async leaks(storeId: string, rawQuery: FunnelQuery) {
+    const query = funnelQuerySchema.parse(rawQuery);
+    const { store, from, to, days, window } = await this.window(storeId, query);
+    const prevTo = addDateDays(from, -1);
+    const prevFrom = addDateDays(prevTo, -(days.length - 1));
+    const prevDays: string[] = [];
+    for (let d = prevFrom; d <= prevTo; d = addDateDays(d, 1)) prevDays.push(d);
+    const prevWindow = dateWindow(prevFrom, prevTo, store.ianaTimezone);
+    const [rows, previousRows, aov] = await Promise.all([
+      this.repository.funnelRows(storeId, window.instantFrom, window.instantTo, store.ianaTimezone),
+      this.repository.funnelRows(storeId, prevWindow.instantFrom, prevWindow.instantTo, store.ianaTimezone),
+      this.averageOrderValue(storeId, from, to),
+    ]);
+    const leaks = funnelLeaks(rows, previousRows, days, prevDays);
+    return {
+      contractVersion: STOREFRONT_CONTRACT_VERSION,
+      range: { from, to, timezone: store.ianaTimezone, days: days.length },
+      previousRange: { from: prevFrom, to: prevTo },
+      leaks: leaks.ranked,
+      hiddenForTooFewVisits: leaks.hiddenForTooFewVisits,
+      minStepVisits: leaks.minStepVisits,
+      unfinishedCheckouts: unfinishedCheckouts(leaks.totals, leaks.previousTotals, aov),
+      channels: channelTable(rows, days),
+      byCollection: { state: 'NOT_CAPTURED' as const, reason: 'The pixel does not record which collection a visitor came through, so there is no collection view.' },
+      notes: ['Orders lost = how many more orders the source would have made at the store’s own average rate for that step. Rows under the visit minimum are never ranked.'],
     };
   }
 

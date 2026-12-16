@@ -130,3 +130,58 @@ describeDatabase('cost model with a real database (AHM-179)', () => {
     expect((await service().orderCosts(s.storeId, o.id)).lines[0]!.cogs).toMatchObject({ unitCost: 55, source: 'MANUAL' });
   });
 });
+
+describeDatabase('bulk cost as a share of price (AHM-313)', () => {
+  const service = () => new CostService(undefined, () => new Date('2026-03-10T12:00:00.000Z'));
+
+  async function second(s: Awaited<ReturnType<typeof setup>>, price: number | null) {
+    const u = randomUUID();
+    return prisma.productVariant.create({ data: { storeId: s.storeId, productId: s.product.id, shopifyVariantId: `v2-${u}`, title: 'L', price } });
+  }
+
+  it('sets only the missing costs, keeps a known one, reports the coverage, and undo restores the previous cost', async () => {
+    const s = await setup();
+    await prisma.productVariant.update({ where: { id: s.variant.id }, data: { price: 200 } });
+    const other = await second(s, 300);
+    const noPrice = await second(s, null);
+    // `other` already has a merchant cost.
+    const svc = service();
+    await svc.setOverride(s.storeId, 'u1', { scopeType: 'VARIANT', scopeId: other.id, amount: 70, effectiveFrom: new Date('2026-03-01T00:00:00.000Z') });
+
+    const before = await svc.listVariantCosts(s.storeId, { onlyMissing: false, page: 1, limit: 50 });
+    expect(before.coverage).toEqual({ known: 1, total: 3, missing: 2 });
+    expect((await svc.listVariantCosts(s.storeId, { onlyMissing: true, page: 1, limit: 50 })).variants).toHaveLength(2);
+
+    const done = await svc.applyBulkPercent(s.storeId, 'u1', { filter: { onlyMissing: false }, percent: 40, replaceExisting: false });
+    expect(done.counts).toMatchObject({ applied: 1, skippedNoPrice: 1, skippedHasCost: 1 });
+    const after = await svc.listVariantCosts(s.storeId, { onlyMissing: false, page: 1, limit: 50 });
+    const byId = new Map(after.variants.map((r) => [r.variantId, r]));
+    expect(byId.get(s.variant.id)).toMatchObject({ unitCost: 80, hasCost: true, setAsPercentOfPrice: 40 });
+    expect(byId.get(other.id)).toMatchObject({ unitCost: 70, setAsPercentOfPrice: null });
+    expect(byId.get(noPrice.id)).toMatchObject({ unitCost: null, hasCost: false });
+
+    // Replace the merchant's cost on request, then undo: the earlier cost and its dates come back.
+    const replaced = await svc.applyBulkPercent(s.storeId, 'u1', { variantIds: [other.id], percent: 50, replaceExisting: true });
+    expect(replaced.counts.applied).toBe(1);
+    expect((await svc.unitCostsAt(s.storeId, [{ variantId: other.id, productId: s.product.id }])).get(other.id)!.unitCost).toBe(150);
+    expect(await svc.undoBulkPercent(s.storeId, replaced.batchId)).toMatchObject({ restored: 1, changedSince: [] });
+    expect((await svc.unitCostsAt(s.storeId, [{ variantId: other.id, productId: s.product.id }])).get(other.id)!.unitCost).toBe(70);
+    const restored = await prisma.cogsOverride.findFirst({ where: { scopeId: other.id, amount: 70 } });
+    expect(restored?.effectiveUntil).toBeNull();
+
+    // Undo of the first batch removes the estimate.
+    await svc.undoBulkPercent(s.storeId, done.batchId);
+    expect((await svc.listVariantCosts(s.storeId, { onlyMissing: false, page: 1, limit: 50 })).coverage.known).toBe(1);
+    await expect(svc.undoBulkPercent(s.storeId, done.batchId)).rejects.toMatchObject({ code: 'COST_BATCH_NOT_FOUND' });
+  });
+
+  it('leaves a variant alone that was changed again after the batch', async () => {
+    const s = await setup();
+    await prisma.productVariant.update({ where: { id: s.variant.id }, data: { price: 200 } });
+    const svc = service();
+    const done = await svc.applyBulkPercent(s.storeId, 'u1', { variantIds: [s.variant.id], percent: 40, replaceExisting: false });
+    const later = new CostService(undefined, () => new Date('2026-03-11T12:00:00.000Z'));
+    await later.setOverride(s.storeId, 'u1', { scopeType: 'VARIANT', scopeId: s.variant.id, amount: 55, effectiveFrom: new Date('2026-03-11T12:00:00.000Z') });
+    expect(await svc.undoBulkPercent(s.storeId, done.batchId)).toMatchObject({ restored: 0, changedSince: [s.variant.id] });
+  });
+});

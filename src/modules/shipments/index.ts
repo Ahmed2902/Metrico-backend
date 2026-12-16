@@ -13,3 +13,10 @@ export { summariseCourierOutcomes, COURIER_OUTCOME_MIN_GROUP } from './courier-o
 export type { CourierOutcomeSummary, GroupOutcome, OutcomeOrder, OutcomeShipment, RateValue } from './courier-outcomes.js';
 export { courierProductFindingSource, createCourierProductFindingSource, COURIER_PRODUCT_FINDINGS_DAYS } from './courier-product-findings.source.js';
 export { courierProductFindingDrafts } from './courier-product-findings.js';
+export { lostStuckService, LostStuckService } from './lost-stuck.service.js';
+export { lostAndStuck, lostStuckKind } from './lost-stuck.js';
+export type { LostStuckRow, LostStuckTotals, LostStuckKind } from './lost-stuck.js';
+export { rightNowService, RightNowService } from './right-now.service.js';
+export { rightNowBoard, RIGHT_NOW_GROUPS } from './right-now.js';
+export { returnsService, ReturnsService } from './returns.service.js';
+export { returnsBreakdown, normaliseReturnReason } from './return-reasons.js';

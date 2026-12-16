@@ -16,11 +16,11 @@ export const STOREFRONT_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_get_tracking',
     title: 'Storefront funnel, sessions and first-party attribution',
     description:
-      'Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only.',
+      'Read what the Metrico Pixel observed. view=funnel: sessions through product view, add to cart, checkout and purchase, by day and by source, with the purchase stage reconciled to Shopify orders for the same period (the difference is explained); device is not recorded, so there is no device split. view=leaks: where orders are lost, ranked by source and funnel step against the store’s own average rate and the previous period (sources with too few visits are never ranked), the checkouts that did not finish with an estimated worth, and a channel-by-step table. view=sessions: a page of sessions, no personal data (no visitor id, checkout token, click id or full URL; paths are masked, click ids appear only as the kind present); view=session with id: one session with its touches and timeline. view=attribution: Shopify orders by first-party source and touch path (last non-direct model, with coverage) next to what each ad platform reports for itself, kept apart and labelled, Google Ads always "Google Ads (Beta)". Observed behaviour shows where the funnel changes, not why. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
-        view: { enum: ['funnel', 'sessions', 'session', 'attribution'] },
+        view: { enum: ['funnel', 'leaks', 'sessions', 'session', 'attribution'] },
         days: { type: 'integer', minimum: 1, maximum: 365, description: 'Window in days ending today. Defaults to 30 (sessions: 7, at most 90).' },
         from: { type: 'string', description: 'YYYY-MM-DD, with to.' },
         to: { type: 'string', description: 'YYYY-MM-DD, with from.' },
@@ -43,7 +43,7 @@ export const STOREFRONT_MCP_TOOLS: readonly McpToolDefinition[] = [
 
 const input = z
   .object({
-    view: z.enum(['funnel', 'sessions', 'session', 'attribution']),
+    view: z.enum(['funnel', 'leaks', 'sessions', 'session', 'attribution']),
     days: z.number().int().min(1).max(365).optional(),
     from: z.string().optional(),
     to: z.string().optional(),
@@ -63,7 +63,7 @@ const names = new Set(STOREFRONT_MCP_TOOLS.map((t) => t.name));
 const asQuery = (value: Record<string, unknown>) => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, typeof v === 'boolean' ? String(v) : v]));
 
 export class StorefrontMcpToolExecutor {
-  constructor(private readonly storefront: Pick<StorefrontService, 'funnel' | 'sessions' | 'session' | 'attribution'> = storefrontService) {}
+  constructor(private readonly storefront: Pick<StorefrontService, 'funnel' | 'leaks' | 'sessions' | 'session' | 'attribution'> = storefrontService) {}
 
   has(name: string) {
     return names.has(name);
@@ -74,6 +74,7 @@ export class StorefrontMcpToolExecutor {
     const { view, id, ...rest } = input.parse(raw ?? {});
     const query = asQuery(rest);
     if (view === 'funnel') return this.storefront.funnel(storeId, query);
+    if (view === 'leaks') return this.storefront.leaks(storeId, query);
     if (view === 'attribution') return this.storefront.attribution(storeId, query);
     if (view === 'sessions') return this.storefront.sessions(storeId, query);
     if (!id) throw new Error('id is required for view=session');

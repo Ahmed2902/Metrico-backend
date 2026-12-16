@@ -1,4 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
+import { advertisingPeriods, buildAdvertisingMetrics } from './advertising-metrics.js';
 import {
   aggregateMeta,
   emptyMetaMetrics,
@@ -22,7 +23,7 @@ import {
   type AdvertisingEntityPeriod,
 } from './advertising-entity-analytics.read.repository.js';
 import type { AnalyticsRepository } from '../../analytics-core/index.js';
-import { inRange, pagination, splitMeta, windowResponse } from '../../analytics-core/index.js';
+import { inRange, pagination, roasDrivers, splitMeta, windowResponse } from '../../analytics-core/index.js';
 import type { AnalyticsWindows } from '../../analytics-core/index.js';
 import { CanonicalCreativeVideoRetentionService } from '../../analytics-core/index.js';
 import { CreativeAdvertisingReadRepository } from './creative-advertising.read.repository.js';
@@ -119,7 +120,7 @@ export class AdvertisingAnalyticsService {
 
   async overview(store: StoreContext, windows: AnalyticsWindows) {
     const selectedAccounts = store.metaConnection?.selectedAdAccountIds ?? [];
-    const [rows, overviewMeta] = await Promise.all([
+    const [rows, overviewMeta, dailyRows] = await Promise.all([
       this.readRepository.getOverviewAggregateRows({
         storeId: store.id,
         selectedAccountIds: selectedAccounts,
@@ -129,6 +130,14 @@ export class AdvertisingAnalyticsService {
         comparisonTo: windows.comparison.metaTo,
       }),
       this.readRepository.getOverviewMeta(store.id, selectedAccounts),
+      // Daily rows only feed the sparklines; the overview still answers without them.
+      (async () =>
+        this.repository.getMetaRows(
+          store.id,
+          selectedAccounts,
+          windows.comparison.metaFrom,
+          windows.current.metaTo,
+        ))().catch(() => null),
     ]);
     const rowFor = (period: AdvertisingOverviewPeriod, currency: string) =>
       rows.find((row) => row.period === period && row.accountCurrency === currency);
@@ -158,7 +167,23 @@ export class AdvertisingAnalyticsService {
       currencies: [...currencies].sort().map((currency) => {
         const current = overviewMetrics(rowFor('CURRENT', currency));
         const comparison = overviewMetrics(rowFor('COMPARISON', currency));
-        return { currency, current, comparison, change: metricChanges(current, comparison) };
+        return {
+          currency,
+          current,
+          comparison,
+          change: metricChanges(current, comparison),
+          roasDrivers: roasDrivers(current, comparison),
+          metrics: buildAdvertisingMetrics(
+            current,
+            comparison,
+            dailyRows
+              ? advertisingPeriods(
+                  dailyRows.filter((row) => row.accountCurrency === currency),
+                  windows,
+                )
+              : null,
+          ),
+        };
       }),
     };
   }

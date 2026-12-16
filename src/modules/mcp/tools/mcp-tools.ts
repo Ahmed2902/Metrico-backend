@@ -5,6 +5,15 @@ import { START_HERE_RULES, nextSteps } from './mcp-start-here.js';
 import { UNLISTED_LEGACY_TOOLS, canonicalToolName } from './mcp-tool-names.js';
 import { ADS_MCP_TOOLS, adsMcpToolExecutor } from './ads-mcp-tools.js';
 import { DELIVERY_HEALTH_MCP_TOOLS, deliveryHealthMcpToolExecutor } from './delivery-health-mcp-tools.js';
+import { HEALTH_SCORE_MCP_TOOLS, healthScoreMcpToolExecutor } from './health-score-mcp-tools.js';
+import { LOST_STUCK_MCP_TOOLS, lostStuckMcpToolExecutor } from './lost-stuck-mcp-tools.js';
+import { CANCELLED_MCP_TOOLS, cancelledMcpToolExecutor } from './cancelled-mcp-tools.js';
+import { MONTH_PACE_MCP_TOOLS, monthPaceMcpToolExecutor } from './month-pace-mcp-tools.js';
+import { EXPLAIN_MCP_TOOLS, explainMcpToolExecutor } from './explain-mcp-tools.js';
+import { GUARDRAILS_MCP_TOOLS, guardrailsMcpToolExecutor } from './guardrails-mcp-tools.js';
+import { NEEDS_ATTENTION_MCP_TOOLS, needsAttentionMcpToolExecutor } from './needs-attention-mcp-tools.js';
+import { WHAT_IF_MCP_TOOLS, whatIfMcpToolExecutor } from './what-if-mcp-tools.js';
+import { BRAIN_COVERAGE_MCP_TOOLS, brainCoverageMcpToolExecutor } from './brain-coverage-mcp-tools.js';
 import { INVENTORY_MCP_TOOLS, inventoryMcpToolExecutor } from './inventory-mcp-tools.js';
 import { STOREFRONT_MCP_TOOLS, storefrontMcpToolExecutor } from './storefront-mcp-tools.js';
 import { CREATIVES_MCP_TOOLS, creativesMcpToolExecutor } from './creatives-mcp-tools.js';
@@ -113,8 +122,17 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
   ...CREATIVES_MCP_TOOLS,
   ...ADS_MCP_TOOLS,
   ...DELIVERY_HEALTH_MCP_TOOLS,
+  ...LOST_STUCK_MCP_TOOLS,
+  ...HEALTH_SCORE_MCP_TOOLS,
   ...STOREFRONT_MCP_TOOLS,
   ...INVENTORY_MCP_TOOLS,
+  ...CANCELLED_MCP_TOOLS,
+  ...MONTH_PACE_MCP_TOOLS,
+  ...EXPLAIN_MCP_TOOLS,
+  ...NEEDS_ATTENTION_MCP_TOOLS,
+  ...WHAT_IF_MCP_TOOLS,
+  ...GUARDRAILS_MCP_TOOLS,
+  ...BRAIN_COVERAGE_MCP_TOOLS,
   {
     name: 'metrico_start_here',
     title: 'Start here',
@@ -449,8 +467,17 @@ export class McpToolExecutor {
     if (creativesMcpToolExecutor.has(name)) return creativesMcpToolExecutor.call(storeId, name, rawArguments);
     if (adsMcpToolExecutor.has(name)) return adsMcpToolExecutor.call(storeId, name, rawArguments);
     if (deliveryHealthMcpToolExecutor.has(name)) return deliveryHealthMcpToolExecutor.call(storeId, name, rawArguments);
+    if (healthScoreMcpToolExecutor.has(name)) return healthScoreMcpToolExecutor.call(storeId, name, rawArguments);
+    if (lostStuckMcpToolExecutor.has(name)) return lostStuckMcpToolExecutor.call(storeId, name, rawArguments);
     if (storefrontMcpToolExecutor.has(name)) return storefrontMcpToolExecutor.call(storeId, name, rawArguments);
+    if (cancelledMcpToolExecutor.has(name)) return cancelledMcpToolExecutor.call(storeId, name, rawArguments);
+    if (monthPaceMcpToolExecutor.has(name)) return monthPaceMcpToolExecutor.call(storeId, name, rawArguments);
+    if (explainMcpToolExecutor.has(name)) return explainMcpToolExecutor.call(storeId, name, rawArguments);
+    if (needsAttentionMcpToolExecutor.has(name)) return needsAttentionMcpToolExecutor.call(storeId, name, rawArguments);
+    if (whatIfMcpToolExecutor.has(name)) return whatIfMcpToolExecutor.call(storeId, name, rawArguments);
+    if (guardrailsMcpToolExecutor.has(name)) return guardrailsMcpToolExecutor.call(storeId, name, rawArguments);
     if (inventoryMcpToolExecutor.has(name)) return inventoryMcpToolExecutor.call(storeId, name, rawArguments);
+    if (brainCoverageMcpToolExecutor.has(name)) return brainCoverageMcpToolExecutor.call(storeId, name, rawArguments);
     const args = rawArguments ?? {};
     switch (name) {
       case 'metrico_start_here': {

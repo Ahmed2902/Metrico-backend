@@ -14,6 +14,7 @@ import {
   type UnifiedPaidEntityService,
 } from '../advertising/index.js';
 import { AD_PROVIDERS, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
+import { roasDrivers } from '../analytics-core/index.js';
 import { EGYPT_GOVERNORATES, UNKNOWN_REGION } from '../regions/index.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, providerLabel, type AdsProvider } from './ads-labels.js';
 import { AdsRepository } from './ads.repository.js';
@@ -79,7 +80,7 @@ const sum = (rows: Totals[]): Totals => ({
 
 export class AdsService {
   constructor(
-    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'firstPartyResults' | 'ordersByRegion' | 'courierConnected' | 'courierOutcomesByRegion' | 'dailyTrend' | 'campaignTypeTotals'> = new AdsRepository(),
+    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'firstPartyResults' | 'deliveredByProvider' | 'ordersByRegion' | 'courierConnected' | 'courierOutcomesByRegion' | 'dailyTrend' | 'campaignTypeTotals'> = new AdsRepository(),
     private readonly advertising: Pick<UnifiedAdvertisingService, 'read' | 'dailySpend'> = unifiedAdvertisingService,
     private readonly entities: Pick<UnifiedPaidEntityService, 'list'> = unifiedPaidEntityService,
     private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
@@ -125,13 +126,17 @@ export class AdsService {
       }
     }
     const firstParty = await this.repository.firstPartyResults(storeId, window.instantFrom, window.instantTo, store.currencyCode);
+    const courierConnected = await this.repository.courierConnected(storeId);
+    const delivered = courierConnected ? await this.repository.deliveredByProvider(storeId, window.instantFrom, window.instantTo, store.currencyCode) : null;
     const now = this.now();
 
     const channels = ADS_PROVIDERS.map((provider) => {
       const accounts = evidence?.accounts.filter((a) => a.provider === provider) ?? [];
       const connected = spendRead.connectedProviders.includes(provider);
       const line = statement.adSpend.byChannel[provider];
-      const providerEvidence = evidence?.providerEvidence.filter((p) => p.provider === provider && p.currency === store.currencyCode).at(0)?.current ?? null;
+      const providerEvidenceRow = evidence?.providerEvidence.filter((p) => p.provider === provider && p.currency === store.currencyCode).at(0) ?? null;
+      const providerEvidence = providerEvidenceRow?.current ?? null;
+      const roasInputs = (m: NonNullable<typeof providerEvidence>) => ({ sourceRows: m.sourceRows, spend: m.spend, impressions: m.impressions, clicks: m.clicks, purchases: m.providerConversions, purchaseValue: m.providerConversionValue });
       const credited = firstParty.rows.filter((r) => adChannelOfAcquisition(r.provider) === provider);
       const orders = credited.reduce((s, r) => s + r.orders, 0);
       const revenue = credited.reduce((s, r) => s + r.revenue, 0);
@@ -154,6 +159,8 @@ export class AdsService {
           purchases: providerEvidence?.providerConversions ?? null,
           purchaseValue: providerEvidence?.providerConversionValue ?? null,
           roas: providerEvidence?.providerRoas ?? null,
+          // What moved the platform ROAS since the previous period (AHM-306); null when the platform has no data to split.
+          roasDrivers: providerEvidence && providerEvidenceRow?.comparison ? roasDrivers(roasInputs(providerEvidence), roasInputs(providerEvidenceRow.comparison)) : null,
         },
         shopify: {
           label: 'Shopify orders credited by the Metrico pixel',
@@ -163,6 +170,25 @@ export class AdsService {
           revenue: firstParty.ordersWithEvidence === 0 ? null : round(revenue, 2),
           roas: firstParty.ordersWithEvidence > 0 && spend !== null && spend > 0 ? round(revenue / spend) : null,
         },
+        // Platform says vs store says vs courier delivered, side by side (AHM-290). Null is Unknown, never 0.
+        comparison: (() => {
+          const platformOrders = providerEvidence?.providerConversions ?? null;
+          const platformRevenue = providerEvidence?.providerConversionValue ?? null;
+          const storeOrders = firstParty.ordersWithEvidence === 0 ? null : orders;
+          const storeRevenue = firstParty.ordersWithEvidence === 0 ? null : round(revenue, 2);
+          const deliveredRows = delivered?.filter((r) => adChannelOfAcquisition(r.provider) === provider) ?? [];
+          const deliveredOrders = delivered === null ? null : deliveredRows.reduce((s, r) => s + r.orders, 0);
+          const deliveredRevenue = delivered === null ? null : round(deliveredRows.reduce((s, r) => s + r.revenue, 0), 2);
+          const over = (a: number | null, b: number | null) => (a !== null && b !== null && b > 0 ? round(((a - b) / b) * 100, 1) : null);
+          return {
+            platform: { orders: platformOrders, revenue: platformRevenue },
+            store: { orders: storeOrders, revenue: storeRevenue },
+            delivered: delivered === null ? { state: 'NO_COURIER' as const, message: 'Connect a courier to see this.', orders: null, revenue: null } : { state: 'COURIER' as const, message: null, orders: deliveredOrders, revenue: deliveredRevenue },
+            platformOverStorePercent: { orders: over(platformOrders, storeOrders), revenue: over(platformRevenue, storeRevenue) },
+            storeOverDeliveredPercent: { orders: over(storeOrders, deliveredOrders), revenue: over(storeRevenue, deliveredRevenue) },
+            decisionsUse: 'Metrico decisions use Shopify orders credited by the pixel (assumed at order creation until a courier confirms delivery), not the platform’s own count.',
+          };
+        })(),
         dataQuality: {
           freshness: { state: latestSyncedAt === null ? ('NO_DATA' as const) : hours! > STALE_SYNC_HOURS ? ('STALE' as const) : ('FRESH' as const), latestSyncedAt: latestSyncedAt?.toISOString() ?? null, hoursSinceSync: hours === null ? null : round(hours, 1), staleAfterHours: STALE_SYNC_HOURS },
           capabilityGaps: gaps,
