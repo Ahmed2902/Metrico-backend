@@ -187,6 +187,10 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
     states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',
     courier: 'Cash and delivery parts need a connected courier; without one they are left out with a prompt to connect.',
+  metrico_explain_metric: {
+    answers: 'How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs.',
+    states: 'An Unknown input makes the result Unknown or Partial and is named in missing; nothing missing is shown as 0. Sales are assumed at order creation without a courier.',
+    courier: 'deliveryRate and codCollected need a connected courier; without one the answer says to connect a courier.',
   },
   metrico_get_event_delivery: {
     answers: 'Whether purchase events reached each ad platform, and what failed.',

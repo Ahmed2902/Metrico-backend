@@ -21,3 +21,5 @@ export { monthPaceService, MonthPaceService } from './month-pace.service.js';
 export { monthPace, PACE_CONFIG } from './month-pace.js';
 export { healthScoreService, HealthScoreService } from './health-score.service.js';
 export { healthScore, HEALTH_CONFIG } from './health-score.js';
+export { metricExplainService, MetricExplainService, explainQuerySchema } from './metric-explain.service.js';
+export { explainMetric, EXPLAIN_METRICS } from './metric-explain.js';

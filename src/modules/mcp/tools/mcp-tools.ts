@@ -9,6 +9,7 @@ import { HEALTH_SCORE_MCP_TOOLS, healthScoreMcpToolExecutor } from './health-sco
 import { LOST_STUCK_MCP_TOOLS, lostStuckMcpToolExecutor } from './lost-stuck-mcp-tools.js';
 import { CANCELLED_MCP_TOOLS, cancelledMcpToolExecutor } from './cancelled-mcp-tools.js';
 import { MONTH_PACE_MCP_TOOLS, monthPaceMcpToolExecutor } from './month-pace-mcp-tools.js';
+import { EXPLAIN_MCP_TOOLS, explainMcpToolExecutor } from './explain-mcp-tools.js';
 import { INVENTORY_MCP_TOOLS, inventoryMcpToolExecutor } from './inventory-mcp-tools.js';
 import { STOREFRONT_MCP_TOOLS, storefrontMcpToolExecutor } from './storefront-mcp-tools.js';
 import { CREATIVES_MCP_TOOLS, creativesMcpToolExecutor } from './creatives-mcp-tools.js';
@@ -123,6 +124,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
   ...INVENTORY_MCP_TOOLS,
   ...CANCELLED_MCP_TOOLS,
   ...MONTH_PACE_MCP_TOOLS,
+  ...EXPLAIN_MCP_TOOLS,
   {
     name: 'metrico_start_here',
     title: 'Start here',
@@ -462,6 +464,7 @@ export class McpToolExecutor {
     if (storefrontMcpToolExecutor.has(name)) return storefrontMcpToolExecutor.call(storeId, name, rawArguments);
     if (cancelledMcpToolExecutor.has(name)) return cancelledMcpToolExecutor.call(storeId, name, rawArguments);
     if (monthPaceMcpToolExecutor.has(name)) return monthPaceMcpToolExecutor.call(storeId, name, rawArguments);
+    if (explainMcpToolExecutor.has(name)) return explainMcpToolExecutor.call(storeId, name, rawArguments);
     if (inventoryMcpToolExecutor.has(name)) return inventoryMcpToolExecutor.call(storeId, name, rawArguments);
     const args = rawArguments ?? {};
     switch (name) {

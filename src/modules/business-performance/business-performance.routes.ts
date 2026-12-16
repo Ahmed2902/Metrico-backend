@@ -8,6 +8,7 @@ import { businessPerformanceService } from './business-performance.service.js';
 import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
 import { monthPaceService } from './month-pace.service.js';
 import { healthScoreService } from './health-score.service.js';
+import { explainQuerySchema, metricExplainService } from './metric-explain.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
@@ -29,6 +30,9 @@ businessPerformanceRouter.get('/month-pace', async (req, res) => {
 // Business health score: five parts, each explained, with a weekly trend (AHM-297).
 businessPerformanceRouter.get('/health-score', async (req, res) => {
   res.json(await healthScoreService.read(req.context.storeId!));
+// "How it adds up": the formula, inputs and what is missing behind one headline number (AHM-289).
+businessPerformanceRouter.get('/explain/:metric', async (req, res) => {
+  res.json(await metricExplainService.read(req.context.storeId!, explainQuerySchema.parse({ ...req.query, metric: req.params.metric })));
 });
 
 // Cost per delivered order (13.6): shipping, COD fees, packaging and return loss divided by delivered orders.
