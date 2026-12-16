@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
-import { buildWhatIf, baselineFromStatement, WHAT_IF_INPUTS, type WhatIfInput, type WhatIfOverrides } from './what-if.js';
+import { adPlan, AD_TARGET_KINDS, buildWhatIf, baselineFromStatement, WHAT_IF_INPUTS, type AdTargetKind, type WhatIfInput, type WhatIfOverrides } from './what-if.js';
 import { moneyService, type MoneyService } from './money.service.js';
 
 const money = z.coerce.number().min(0).max(1_000_000_000);
@@ -35,6 +35,8 @@ export const whatIfScenariosSchema = z.object({
     .array(
       z.object({
         label: z.string().trim().min(1).max(40),
+        /** Type one of ROAS, ad spend, ad cost per order or net profit; the others follow. */
+        adTarget: z.object({ kind: z.enum(AD_TARGET_KINDS), value: z.number().min(0).max(1_000_000_000) }).optional(),
         overrides: z.object({
           price: money.optional(),
           productCost: money.optional(),
@@ -57,7 +59,7 @@ export class WhatIfService {
   ) {}
 
   /** Several scenarios against one baseline: the store is read once, each scenario only overrides what it types. */
-  async readScenarios(storeId: string, query: { from?: string; to?: string; days: number }, scenarios: Array<{ label: string; overrides: Partial<Record<WhatIfInput, number>> }>) {
+  async readScenarios(storeId: string, query: { from?: string; to?: string; days: number }, scenarios: Array<{ label: string; overrides: Partial<Record<WhatIfInput, number>>; adTarget?: { kind: AdTargetKind; value: number } }>) {
     const { statement, rate, courierConnected } = await this.load(storeId, query);
     const baseline = baselineFromStatement(statement.total, { rate, courierConnected });
     return {
@@ -69,7 +71,10 @@ export class WhatIfService {
       scenarios: scenarios.map((s) => {
         const overrides = toOverrides(s.overrides);
         const result = buildWhatIf(baseline, overrides);
-        return { label: s.label, scenario: result.scenario, inputs: result.inputs };
+        const fixed = statement.total.fixedCosts.state === 'KNOWN' && statement.total.oneOffExpenses.state === 'KNOWN' ? statement.total.fixedCosts.knownAmount + statement.total.oneOffExpenses.knownAmount : null;
+        const adTarget = s.adTarget ?? (statement.total.adSpend.state === 'KNOWN' ? { kind: 'adSpend' as const, value: statement.total.adSpend.knownAmount } : null);
+        const ads = adTarget ? adPlan({ orders: statement.total.orders, price: result.scenario.price, profitPerOrder: result.scenario.profitPerOrder, fixedAndOneOff: fixed, target: adTarget }) : null;
+        return { label: s.label, scenario: result.scenario, inputs: result.inputs, adPlan: ads, adPlanBasis: s.adTarget ? 'TYPED' : 'TODAYS_AD_SPEND' };
       }),
       missing: buildWhatIf(baseline, {}).missing,
     };

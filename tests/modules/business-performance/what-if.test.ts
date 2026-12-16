@@ -18,6 +18,8 @@ function statement(o: { fees?: Line; spend?: Line } = {}): Statement {
       otherCosts: { ...line(100), byCategory: {} },
     },
     adSpend: o.spend ?? line(2_000),
+    fixedCosts: line(0),
+    oneOffExpenses: line(0),
   } as unknown as Statement;
 }
 
@@ -94,5 +96,18 @@ describe('what-if scenarios (batch)', () => {
     expect(result.scenarios[0]!.scenario.price).toBe(120);
     expect(result.scenarios[1]!.scenario.profitPerOrder).toBe(39);
     expect(result.today.profitPerOrder).toBe(27);
+  });
+});
+
+describe('ad plan', () => {
+  it('derives the other three from the one typed; Unknown fixed costs make net profit Unknown', async () => {
+    const { adPlan } = await import('../../../src/modules/business-performance/what-if.js');
+    const base = { orders: 100, price: 100, profitPerOrder: 27, fixedAndOneOff: 500 };
+    expect(adPlan({ ...base, target: { kind: 'roas', value: 10 } })).toEqual({ roas: 10, adSpend: 1000, adCostPerOrder: 10, netProfit: 1200, netMargin: 0.12 });
+    expect(adPlan({ ...base, target: { kind: 'adSpend', value: 1000 } }).roas).toBe(10);
+    expect(adPlan({ ...base, target: { kind: 'adCostPerOrder', value: 10 } }).adSpend).toBe(1000);
+    expect(adPlan({ ...base, target: { kind: 'netProfit', value: 1200 } })).toMatchObject({ adSpend: 1000, roas: 10 });
+    expect(adPlan({ ...base, fixedAndOneOff: null, target: { kind: 'roas', value: 10 } }).netProfit).toBeNull();
+    expect(adPlan({ ...base, profitPerOrder: null, target: { kind: 'roas', value: 10 } }).adSpend).toBeNull();
   });
 });
