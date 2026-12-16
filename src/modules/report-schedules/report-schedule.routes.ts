@@ -36,6 +36,17 @@ reportScheduleRouter.get('/', async (req, res) => {
 reportScheduleRouter.post('/', allowed, writeLimit, async (req, res) => {
   res.status(201).json(await reportScheduleService.create(req.context.storeId!, req.context.userId ?? null, createSchema.parse(req.body)));
 });
+// Ready-made reports (AHM-294). Defined before /:scheduleId so "templates" is not read as an id.
+const templateParam = z.object({ templateKey: z.string().min(1).max(60) });
+reportScheduleRouter.get('/templates', async (req, res) => {
+  res.json(await reportScheduleService.templates(req.context.storeId!));
+});
+reportScheduleRouter.post('/templates/:templateKey/turn-on', allowed, writeLimit, async (req, res) => {
+  res.status(201).json(await reportScheduleService.turnOnTemplate(req.context.storeId!, req.context.userId!, templateParam.parse(req.params).templateKey));
+});
+reportScheduleRouter.post('/templates/:templateKey/sample', runLimit, async (req, res) => {
+  res.status(202).json(await reportScheduleService.sendSample(req.context.storeId!, req.context.userId!, templateParam.parse(req.params).templateKey));
+});
 reportScheduleRouter.get('/:scheduleId', async (req, res) => {
   res.json(await reportScheduleService.get(req.context.storeId!, idParam.parse(req.params).scheduleId));
 });
