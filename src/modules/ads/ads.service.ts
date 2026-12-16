@@ -14,6 +14,7 @@ import {
   type UnifiedPaidEntityService,
 } from '../advertising/index.js';
 import { AD_PROVIDERS, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
+import { roasDrivers } from '../analytics-core/index.js';
 import { EGYPT_GOVERNORATES, UNKNOWN_REGION } from '../regions/index.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, providerLabel, type AdsProvider } from './ads-labels.js';
 import { AdsRepository } from './ads.repository.js';
@@ -131,7 +132,9 @@ export class AdsService {
       const accounts = evidence?.accounts.filter((a) => a.provider === provider) ?? [];
       const connected = spendRead.connectedProviders.includes(provider);
       const line = statement.adSpend.byChannel[provider];
-      const providerEvidence = evidence?.providerEvidence.filter((p) => p.provider === provider && p.currency === store.currencyCode).at(0)?.current ?? null;
+      const providerEvidenceRow = evidence?.providerEvidence.filter((p) => p.provider === provider && p.currency === store.currencyCode).at(0) ?? null;
+      const providerEvidence = providerEvidenceRow?.current ?? null;
+      const roasInputs = (m: NonNullable<typeof providerEvidence>) => ({ sourceRows: m.sourceRows, spend: m.spend, impressions: m.impressions, clicks: m.clicks, purchases: m.providerConversions, purchaseValue: m.providerConversionValue });
       const credited = firstParty.rows.filter((r) => adChannelOfAcquisition(r.provider) === provider);
       const orders = credited.reduce((s, r) => s + r.orders, 0);
       const revenue = credited.reduce((s, r) => s + r.revenue, 0);
@@ -154,6 +157,8 @@ export class AdsService {
           purchases: providerEvidence?.providerConversions ?? null,
           purchaseValue: providerEvidence?.providerConversionValue ?? null,
           roas: providerEvidence?.providerRoas ?? null,
+          // What moved the platform ROAS since the previous period (AHM-306); null when the platform has no data to split.
+          roasDrivers: providerEvidence && providerEvidenceRow?.comparison ? roasDrivers(roasInputs(providerEvidence), roasInputs(providerEvidenceRow.comparison)) : null,
         },
         shopify: {
           label: 'Shopify orders credited by the Metrico pixel',
