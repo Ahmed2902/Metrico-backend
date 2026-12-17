@@ -9,7 +9,9 @@ export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   const mode = req.header('x-metrico-data-mode');
   if (mode && mode !== 'live' && mode !== 'demo')
     throw new AppError('Invalid data mode.', 400, 'INVALID_DATA_MODE');
-  if (mode === 'demo' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method))
+  // What-if scenarios are a POST only because they carry a body; they read and save nothing.
+  const readOnlyPost = req.method === 'POST' && /^\/v1\/stores\/[^/]+\/business-performance\/what-if\/scenarios$/.test(req.path);
+  if (mode === 'demo' && !readOnlyPost && !['GET', 'HEAD', 'OPTIONS'].includes(req.method))
     throw new AppError(
       'Demo data is read-only. Switch to Live Data to make changes.',
       409,
@@ -18,7 +20,7 @@ export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   if (
     mode === 'demo' &&
     req.method !== 'OPTIONS' &&
-    !/^\/v1\/stores\/[^/]+\/(?:analytics(?:\/|$)|intelligence(?:\/|$)|commerce(?:\/|$)|findings(?:\/|$)|ads(?:\/|$)|inventory(?:\/|$)|pixel\/(?:analytics|attribution|sessions|journeys)(?:\/|$)|integrations\/shopify\/(?:summary|products|inventory|orders|locations)(?:\/|$))/.test(
+    !/^\/v1\/stores\/[^/]+\/(?:analytics(?:\/|$)|intelligence(?:\/|$)|commerce(?:\/|$)|findings(?:\/|$)|ads(?:\/|$)|inventory(?:\/|$)|business-performance(?:\/|$)|delivery(?:\/|$)|shipments(?:\/|$)|costs(?:\/|$)|regions(?:\/|$)|customers(?:\/|$)|orders(?:\/|$)|pixel\/(?:analytics|attribution|sessions|journeys)(?:\/|$)|integrations\/shopify\/(?:summary|products|inventory|orders|locations)(?:\/|$))/.test(
       req.path,
     )
   ) {

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 
+import { demoDataMiddleware } from '../demo/index.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
@@ -15,7 +16,7 @@ import { businessOverviewService, overviewQuerySchema } from './overview.service
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
-businessPerformanceRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription);
+businessPerformanceRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription, demoDataMiddleware);
 
 businessPerformanceRouter.get('/', async (req, res) => {
   const range = analyticsRangeQuerySchema.parse(req.query);

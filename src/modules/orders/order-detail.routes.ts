@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
+import { demoDataMiddleware } from '../demo/index.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
@@ -10,7 +11,7 @@ import { orderDetailService } from './order-detail.service.js';
 
 // Mounted under /v1/stores/:storeId/orders.
 export const orderDetailRouter = Router({ mergeParams: true });
-orderDetailRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+orderDetailRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 
 // Orders cancelled before shipping, by reason (AHM-308). Counts only, no order or customer data.
 orderDetailRouter.get('/cancelled', async (req, res) => {
