@@ -96,14 +96,34 @@ export class PaymentFeeRepository {
       by: ['gatewayKey'],
       where: { storeId, order: { shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true } } },
       _count: { _all: true },
+      _sum: { amount: true },
     });
+    // Orders whose gateway amount is unknown are counted apart: they never add 0 to the method's total.
+    const unknown = await prisma.orderPaymentGateway.groupBy({
+      by: ['gatewayKey'],
+      where: { storeId, amount: null, order: { shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true } } },
+      _count: { _all: true },
+    });
+    const unknownOf = new Map(unknown.map((u) => [u.gatewayKey, u._count._all]));
     const names = await prisma.orderPaymentGateway.findMany({
       where: { storeId, gatewayKey: { in: rows.map((r) => r.gatewayKey) } },
       distinct: ['gatewayKey'],
       select: { gatewayKey: true, gatewayName: true },
     });
     const nameOf = new Map(names.map((n) => [n.gatewayKey, n.gatewayName]));
-    return rows.map((r) => ({ gatewayKey: r.gatewayKey, gatewayName: nameOf.get(r.gatewayKey) ?? r.gatewayKey, orders: r._count._all }));
+    return rows.map((r) => {
+      const orders = r._count._all;
+      const unknownAmountOrders = unknownOf.get(r.gatewayKey) ?? 0;
+      const knownAmount = r._sum.amount === null ? 0 : Number(r._sum.amount);
+      return {
+        gatewayKey: r.gatewayKey,
+        gatewayName: nameOf.get(r.gatewayKey) ?? r.gatewayKey,
+        orders,
+        // Null when no order of this method has a known amount; otherwise the known total, with the unknown count beside it.
+        amount: unknownAmountOrders === orders ? null : Math.round(knownAmount * 100) / 100,
+        unknownAmountOrders,
+      };
+    });
   }
 
   // --- ingestion (called by a Shopify sync, never by an HTTP route) ------------------------------------------------

@@ -14,7 +14,7 @@ import { monthPaceService } from '../../../src/modules/business-performance/mont
 import { costPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { deliveryService } from '../../../src/modules/delivery/index.js';
 import { returnsService, rightNowService } from '../../../src/modules/shipments/index.js';
-import { operatingCostService } from '../../../src/modules/costs/index.js';
+import { operatingCostService, paymentFeeService } from '../../../src/modules/costs/index.js';
 
 const storeId = demoId('biz-store');
 const catalog = {
@@ -63,6 +63,17 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         await monthPaceService.read(storeId);
         await costPerDeliveredOrderService.read(storeId, { days: 30 } as never);
         await operatingCostService.operating(storeId, { days: 30 } as never);
+      }), 120_000);
+
+    it('payment methods carry an amount beside the order count', async () =>
+      demo(async () => {
+        const { gateways } = await paymentFeeService.gateways(storeId, { days: 30 });
+        expect(gateways.length).toBeGreaterThan(0);
+        for (const g of gateways) {
+          expect(g.orders).toBeGreaterThan(0);
+          expect(g.amount === null || g.amount >= 0).toBe(true);
+          expect(g.unknownAmountOrders).toBeLessThanOrEqual(g.orders);
+        }
       }), 120_000);
 
     it('delivery and shipments read the demo parcels', async () =>
