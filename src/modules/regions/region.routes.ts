@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
+import { demoDataMiddleware } from '../demo/index.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireStoreMembership } from '../../middleware/store.middleware.js';
 import { regionService } from './region.service.js';
@@ -13,7 +14,7 @@ const rangeQuerySchema = z
 
 // Mounted under /v1/stores/:storeId/regions. Region names and counts only; never an address.
 export const regionRouter = Router({ mergeParams: true });
-regionRouter.use(requireAuth, requireStoreMembership);
+regionRouter.use(requireAuth, requireStoreMembership, demoDataMiddleware);
 regionRouter.get('/hierarchy', (_req, res) => {
   res.json(regionService.hierarchy());
 });

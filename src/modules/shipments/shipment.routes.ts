@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { courierHealthService } from './courier-health.service.js';
 import { lostStuckService } from './lost-stuck.service.js';
@@ -18,7 +19,7 @@ const idParam = z.object({ shipmentId: z.string().uuid() });
 
 // Mounted under /v1/stores/:storeId/shipments.
 export const shipmentRouter = Router({ mergeParams: true });
-shipmentRouter.use(requireAuth, requireStoreMembership);
+shipmentRouter.use(requireAuth, requireStoreMembership, demoDataMiddleware);
 
 shipmentRouter.get('/health', async (req, res) => {
   res.json(await courierHealthService.read(req.context.storeId!));

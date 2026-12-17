@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
@@ -41,7 +42,7 @@ const allowed = requireCapability('editCosts');
 
 // Mounted under /v1/stores/:storeId/costs. Everyone who may see money reads; only those who may edit costs change anything (04.1).
 export const costRouter = Router({ mergeParams: true });
-costRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, requireCapability('viewMoney'));
+costRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware, requireCapability('viewMoney'));
 
 costRouter.get('/cogs-overrides', async (req, res) => {
   res.json({ overrides: await costService.listOverrides(req.context.storeId!, cogsOverrideQuerySchema.parse(req.query)) });
