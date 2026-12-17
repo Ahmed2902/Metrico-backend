@@ -10,7 +10,8 @@ const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : descri
 const storeIds: string[] = [];
 const userIds: string[] = [];
 const auth = new ShopifyEmbeddedAuthRepository();
-const NOW = new Date('2026-12-10T10:00:00Z');
+// Sign-in reads the real clock, so the fake one must start from it or a fixed date eventually expires the invitation.
+const NOW = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
 const context = { storeName: 'Cairo Shop', myshopifyDomain: 'cairo.myshopify.com', inviterName: 'Owner' };
 
 afterEach(async () => {
