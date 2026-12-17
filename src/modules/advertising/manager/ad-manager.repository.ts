@@ -5,6 +5,11 @@ import { funnelOf, type DayFact, type ManagerIdentity } from './ad-manager.js';
 
 const MAX_ENTITIES = 5000;
 const num = (v: Prisma.Decimal | bigint | number | null | undefined) => (v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+const field = (data: Prisma.JsonValue | null, key: string): string | null => (data && typeof data === 'object' && !Array.isArray(data) && typeof data[key] === 'string' ? (data[key] as string) : null);
+function mediaOf(r: { format: string | null; providerData: Prisma.JsonValue | null; creative: { imageUrl: string | null; thumbnailUrl: string | null; videoId: string | null; deletedAt: Date | null } | null }) {
+  const gone = r.creative?.deletedAt != null;
+  return { format: r.format, imageUrl: gone ? null : (r.creative?.imageUrl ?? field(r.providerData, 'imageUrl')), thumbnailUrl: gone ? null : (r.creative?.thumbnailUrl ?? field(r.providerData, 'thumbnailUrl')), videoId: gone ? null : (r.creative?.videoId ?? field(r.providerData, 'videoId')) };
+}
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
 export class AdManagerRepository {
@@ -15,10 +20,10 @@ export class AdManagerRepository {
     const where = { accountId: { in: accountIds }, deletedAt: null, ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}) };
     if (kind === 'campaign') {
       const rows = await prisma.advertisingCampaign.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_ENTITIES, select: { id: true, name: true, status: true, effectiveStatus: true, objective: true, budgetAmount: true, budgetMode: true, accountId: true } });
-      return rows.map((r) => ({ id: r.id, name: r.name, status: r.status, effectiveStatus: r.effectiveStatus, provider: accountById.get(r.accountId)!.provider, accountName: accountById.get(r.accountId)!.name, currency: accountById.get(r.accountId)!.currency, objective: r.objective, budgetAmount: num(r.budgetAmount), budgetMode: r.budgetMode, campaign: null }));
+      return rows.map((r) => ({ id: r.id, name: r.name, status: r.status, effectiveStatus: r.effectiveStatus, provider: accountById.get(r.accountId)!.provider, accountName: accountById.get(r.accountId)!.name, currency: accountById.get(r.accountId)!.currency, objective: r.objective, budgetAmount: num(r.budgetAmount), budgetMode: r.budgetMode, campaign: null, media: null }));
     }
-    const rows = await prisma.advertisingAd.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_ENTITIES, select: { id: true, name: true, status: true, effectiveStatus: true, accountId: true, campaign: { select: { id: true, name: true, objective: true } } } });
-    return rows.map((r) => ({ id: r.id, name: r.name, status: r.status, effectiveStatus: r.effectiveStatus, provider: accountById.get(r.accountId)!.provider, accountName: accountById.get(r.accountId)!.name, currency: accountById.get(r.accountId)!.currency, objective: r.campaign?.objective ?? null, budgetAmount: null, budgetMode: null, campaign: r.campaign ? { id: r.campaign.id, name: r.campaign.name } : null }));
+    const rows = await prisma.advertisingAd.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_ENTITIES, select: { id: true, name: true, status: true, effectiveStatus: true, accountId: true, format: true, providerData: true, creative: { select: { imageUrl: true, thumbnailUrl: true, videoId: true, deletedAt: true } }, campaign: { select: { id: true, name: true, objective: true } } } });
+    return rows.map((r) => ({ id: r.id, name: r.name, status: r.status, effectiveStatus: r.effectiveStatus, provider: accountById.get(r.accountId)!.provider, accountName: accountById.get(r.accountId)!.name, currency: accountById.get(r.accountId)!.currency, objective: r.campaign?.objective ?? null, budgetAmount: null, budgetMode: null, campaign: r.campaign ? { id: r.campaign.id, name: r.campaign.name } : null, media: mediaOf(r) }));
   }
 
   /**

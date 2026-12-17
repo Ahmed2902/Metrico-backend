@@ -140,6 +140,8 @@ export interface ManagerIdentity {
   budgetAmount: number | null;
   budgetMode: string | null;
   campaign: { id: string; name: string } | null;
+  /** Artwork of an ad (ad level only). Null when the platform gave none or the creative was deleted. */
+  media: { format: string | null; imageUrl: string | null; thumbnailUrl: string | null; videoId: string | null } | null;
 }
 
 /** Spend as a share of the budget over the range: daily budgets are multiplied by the days in range, lifetime budgets used as is. Null when there is no budget. */
