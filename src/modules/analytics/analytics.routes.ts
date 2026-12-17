@@ -17,6 +17,7 @@ import { productLeaderboardController } from './product-leaderboard/product-lead
 import { reportController } from './reports/report.controller.js';
 import { tiktokMonitorController } from './tiktok-monitor/tiktok-monitor.controller.js';
 import { unifiedAnalyticsController } from './core/product-ads-analytics.controller.js';
+import { adManagerController } from './advertising-analytics/ad-manager.controller.js';
 
 export const analyticsRouter = Router({ mergeParams: true });
 analyticsRouter.use(
@@ -78,6 +79,12 @@ analyticsRouter.get('/unified/decisions', unifiedAnalyticsController.decisionLis
 analyticsRouter.get('/unified/data-quality', unifiedAnalyticsController.dataQuality);
 analyticsRouter.get('/advertising/unified', unifiedAnalyticsController.advertisingOverview);
 analyticsRouter.get('/advertising/unified/daily', advertisingDailyController.read);
+// Ad manager table. Campaign view is open to every plan; the ad view needs Pro like the ad list.
+analyticsRouter.get(
+  '/advertising/unified/manager',
+  (req, res, next) => (req.query.level === 'ad' ? requireBillingEntitlement('PRODUCT_ADS')(req, res, next) : next()),
+  adManagerController.read,
+);
 analyticsRouter.get('/advertising/unified/campaigns', unifiedAnalyticsController.campaigns);
 analyticsRouter.get('/advertising/unified/groups', unifiedAnalyticsController.groups);
 analyticsRouter.get('/advertising/unified/ads', unifiedAnalyticsController.ads);

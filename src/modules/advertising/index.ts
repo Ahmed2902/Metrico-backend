@@ -17,3 +17,4 @@ export { unifiedAdvertisingScopeService } from './scope/advertising-scope.servic
 export type { UnifiedAdvertisingScopeService } from './scope/advertising-scope.service.js';
 export { unifiedAdvertisingService } from './read/advertising.service.js';
 export type { UnifiedAdvertisingService } from './read/advertising.service.js';
+export { adManagerService, adManagerQuerySchema, AdManagerService } from './manager/ad-manager.service.js';
