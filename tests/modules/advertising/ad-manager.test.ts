@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { arrange, budgetUse, buildRow, funnelOf, statusGroup, type DayFact, type ManagerIdentity } from '../../../src/modules/advertising/manager/ad-manager.js';
 
-const identity = (o: Partial<ManagerIdentity> = {}): ManagerIdentity => ({ id: 'c1', name: 'Campaign', status: 'ACTIVE', effectiveStatus: 'ACTIVE', provider: 'META', accountName: 'A', currency: 'USD', objective: 'SALES', budgetAmount: 100, budgetMode: 'DAILY', campaign: null, ...o });
+const identity = (o: Partial<ManagerIdentity> = {}): ManagerIdentity => ({ id: 'c1', name: 'Campaign', status: 'ACTIVE', effectiveStatus: 'ACTIVE', provider: 'META', accountName: 'A', currency: 'USD', objective: 'SALES', budgetAmount: 100, budgetMode: 'DAILY', campaign: null, media: null, ...o });
 const fact = (date: string, o: Partial<DayFact> = {}): DayFact => ({ date, spend: 50, impressions: 1000, reach: 800, clicks: 30, conversions: 2, conversionValue: 200, funnel: { addToCart: 10, landingPageViews: 20, linkClicks: 25, outboundClicks: 22, video3s: 300, thruplay: 90 }, ...o });
 const dates = ['2026-12-01', '2026-12-02', '2026-12-03'];
 
