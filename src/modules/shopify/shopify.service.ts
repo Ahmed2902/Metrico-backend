@@ -1,3 +1,4 @@
+import { ORDER_HISTORY_RESOURCE, retryBackfillWithoutOptionalFields } from './order/shopify-order-backfill-retry.js';
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { profileBackgroundOperation } from '../../observability/operation-performance.js';
@@ -18,7 +19,6 @@ import { ShopifyWebhookRepository } from './webhook/shopify-webhook.repository.j
 import { ShopifyWebhookService } from './webhook/shopify-webhook.service.js';
 
 const CATALOG_INVENTORY_RESOURCE = 'CatalogInventory';
-const ORDER_HISTORY_RESOURCE = 'OrdersRefunds';
 const RECONCILIATION_RESOURCE = 'StoreReconciliation';
 const FALLBACK_RECONCILIATION_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const MANUAL_SYNC_CLAIM_STALE_MS = 30 * 60_000;
@@ -388,6 +388,22 @@ export class ShopifyService {
           'SHOPIFY_BULK_FAILED',
         );
         await this.integrationService.failSyncRun(syncRun.id, error);
+        // Shopify denied the optional customer or address fields: import the orders without them rather than not at all.
+        const retry = await retryBackfillWithoutOptionalFields(
+          { integration: this.integrationService, orders: this.orderService },
+          { mode: syncRun.mode, errorCode: inspection.errorCode },
+          syncContextBase,
+        );
+        if (retry) {
+          return {
+            syncRunId: retry.syncRunId,
+            status: 'RUNNING' as const,
+            resourceType: ORDER_HISTORY_RESOURCE,
+            providerOperationId: retry.operationId,
+            providerStatus: 'CREATED',
+            historyAccess: this.getOrderHistoryAccess(connection.scopes),
+          };
+        }
         return {
           syncRunId: syncRun.id,
           status: 'FAILED' as const,

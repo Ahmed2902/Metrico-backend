@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ShopifyBulkService } from '../../../src/modules/shopify/bulk/shopify-bulk.service.js';
 import type { ShopifyOrderRepository } from '../../../src/modules/shopify/order/shopify-order.repository.js';
-import { ShopifyOrderService } from '../../../src/modules/shopify/order/shopify-order.service.js';
+import { ShopifyOrderService, queryWithoutDeniedFields } from '../../../src/modules/shopify/order/shopify-order.service.js';
 import type { ShopifyApiService } from '../../../src/modules/shopify/shared/shopify-api.service.js';
 
 const syncContext = {
@@ -197,6 +197,13 @@ function buildService(options?: {
 }
 
 describe('ShopifyOrderService bulk history', () => {
+  it('drops only the optional field Shopify denies, so the order backfill still starts', () => {
+    const query = '{\n  orders {\n    sourceName\n    customer { id }\n    id\n  }\n}';
+    expect(queryWithoutDeniedFields(query, 'Access denied for customer field. Required access: protected customer data')).not.toContain('customer');
+    expect(queryWithoutDeniedFields(query, 'Access denied for customer field')).toContain('sourceName');
+    expect(queryWithoutDeniedFields(query, 'Throttled')).toBe(query);
+  });
+
   it('starts one Shopify bulk operation for order history', async () => {
     const { bulkService, service } = buildService();
 

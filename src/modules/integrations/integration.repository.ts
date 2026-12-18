@@ -307,6 +307,7 @@ export class IntegrationRepository {
       },
       select: {
         id: true,
+        mode: true,
         status: true,
         providerOperationId: true,
         recordsRead: true,

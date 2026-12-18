@@ -12,6 +12,7 @@ import type { ShopifyOrderService } from '../order/shopify-order.service.js';
 import { isShopifyComplianceTopic } from '../privacy/shopify-privacy.schema.js';
 import { ShopifyPrivacyService } from '../privacy/shopify-privacy.service.js';
 import type { ShopifyAuthService } from '../shared/shopify-auth.service.js';
+import { retryBackfillWithoutOptionalFields } from '../order/shopify-order-backfill-retry.js';
 import type { ShopifyRequestContext, ShopifySyncContext } from '../shopify.types.js';
 import { normalizeShopDomain } from '../shopify.utils.js';
 import { auditService } from '../../audit/index.js';
@@ -410,6 +411,12 @@ export class ShopifyWebhookService {
         'SHOPIFY_BULK_FAILED',
       );
       await this.integrationService.failSyncRun(syncRun.id, error);
+      // Shopify denied the optional customer or address fields: import the orders without them rather than not at all.
+      await retryBackfillWithoutOptionalFields(
+        { integration: this.integrationService, orders: this.orderService },
+        { mode: syncRun.mode, errorCode: inspection.errorCode },
+        context,
+      );
       return;
     }
 
