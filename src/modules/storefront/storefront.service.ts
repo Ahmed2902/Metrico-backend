@@ -10,7 +10,10 @@ import {
   STOREFRONT_CONTRACT_VERSION,
   STOREFRONT_NOTES,
   buildAttributionSources,
+  buildByDevice,
   buildFunnel,
+  funnelRates,
+  visitsOf,
   reconcilePurchases,
   toSafeSession,
   toSafeTimeline,
@@ -75,7 +78,7 @@ async function moneyAov(storeId: string, from: string, to: string): Promise<numb
 
 export class StorefrontService {
   constructor(
-    private readonly repository: Pick<StorefrontRepository, 'storeSettings' | 'funnelRows' | 'orderLinkage' | 'listSessions' | 'getSession' | 'getTimeline' | 'attributionRows' | 'attributionCoverage' | 'attributionPaths'> = new StorefrontRepository(),
+    private readonly repository: Pick<StorefrontRepository, 'storeSettings' | 'funnelRows' | 'deviceFunnelRows' | 'visitStats' | 'orderLinkage' | 'listSessions' | 'getSession' | 'getTimeline' | 'attributionRows' | 'attributionCoverage' | 'attributionPaths'> = new StorefrontRepository(),
     private readonly ads: Pick<AdsService, 'overview'> = adsService,
     private readonly now: () => Date = () => new Date(),
     private readonly canSeePaths: (storeId: string) => Promise<boolean> = planAllowsPaths,
@@ -96,22 +99,41 @@ export class StorefrontService {
   }
 
   /**
-   * The storefront funnel by day and by source, with the purchase stage reconciled to Shopify orders for the same period.
-   * Device is not recorded by the pixel, so it is reported as not captured instead of being split or guessed.
+   * The storefront funnel by day, by source and by device, with the purchase stage reconciled to Shopify orders for the same
+   * period, plus visit behaviour and the previous period's headline so the change can be shown. Sessions from before the
+   * device class was recorded are counted apart, never split or guessed.
    */
   async funnel(storeId: string, rawQuery: FunnelQuery) {
     const query = funnelQuerySchema.parse(rawQuery);
     const { store, from, to, days, window } = await this.window(storeId, query);
-    const [rows, linkage] = await Promise.all([
+    const prevTo = addDateDays(from, -1);
+    const prevFrom = addDateDays(prevTo, -(days.length - 1));
+    const prevWindow = dateWindow(prevFrom, prevTo, store.ianaTimezone);
+    const [rows, linkage, deviceRows, visits, previousVisits, previousRows] = await Promise.all([
       this.repository.funnelRows(storeId, window.instantFrom, window.instantTo, store.ianaTimezone),
       this.repository.orderLinkage(storeId, window.instantFrom, window.instantTo),
+      this.repository.deviceFunnelRows(storeId, window.instantFrom, window.instantTo),
+      this.repository.visitStats(storeId, window.instantFrom, window.instantTo),
+      this.repository.visitStats(storeId, prevWindow.instantFrom, prevWindow.instantTo),
+      this.repository.funnelRows(storeId, prevWindow.instantFrom, prevWindow.instantTo, store.ianaTimezone),
     ]);
     const funnel = buildFunnel(rows, days);
+    const previousTotals = buildFunnel(previousRows, []).totals;
+    const byDevice = buildByDevice(deviceRows);
     return {
       contractVersion: STOREFRONT_CONTRACT_VERSION,
       range: { from, to, timezone: store.ianaTimezone, days: days.length },
       ...funnel,
-      byDevice: { state: 'NOT_CAPTURED' as const, reason: 'The pixel does not record the visitor’s device, so the funnel cannot be split by device.' },
+      totals: {
+        ...funnel.totals,
+        // Null when the previous period had no sessions: a change from nothing is unknown, not a percentage.
+        previous: previousTotals.sessions > 0 ? { range: { from: prevFrom, to: prevTo }, sessions: previousTotals.sessions, purchaseSessions: previousTotals.purchaseSessions, rates: funnelRates(previousTotals) } : null,
+      },
+      byDevice:
+        byDevice.items.length > 0
+          ? { state: 'CAPTURED' as const, ...byDevice }
+          : { state: 'NOT_CAPTURED' as const, reason: 'No session in this period has a recorded device class yet.', notCaptured: byDevice.notCaptured },
+      visits: { ...visitsOf(visits), previous: previousVisits.sessions > 0 ? visitsOf(previousVisits) : null },
       purchases: reconcilePurchases({ ...linkage, funnelPurchases: rows.reduce((s, r) => s + r.purchaseOrders, 0) }),
       notes: STOREFRONT_NOTES,
     };

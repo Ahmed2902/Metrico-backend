@@ -107,6 +107,44 @@ export function sourceOf(channel: string | null, provider: string | null, paid: 
   return { key, label, channel, provider, paid };
 }
 
+/** Below this many sessions a device's rates are Unknown (null), never a rate from a handful of visits. */
+export const MIN_DEVICE_SESSIONS = 20;
+const NO_RATES: FunnelRates = { viewToCart: null, cartToCheckout: null, checkoutToPurchase: null, sessionToPurchase: null, checkoutDropOff: null };
+const DEVICE_LABELS: Record<string, string> = { DESKTOP: 'Desktop', MOBILE: 'Mobile', TABLET: 'Tablet', UNKNOWN: 'Unknown device' };
+
+export interface DeviceFunnelRow extends FunnelStages {
+  device: string | null;
+}
+
+/** The funnel per device class. Sessions from before device capture began (no class) are counted apart, never as a device. */
+export function buildByDevice(rows: DeviceFunnelRow[]) {
+  const items = rows
+    .filter((r) => r.device !== null)
+    .map((r) => ({ key: r.device as string, label: DEVICE_LABELS[r.device as string] ?? (r.device as string), ...r }))
+    .map(({ device: _device, ...r }) => ({ ...r, rates: r.sessions >= MIN_DEVICE_SESSIONS ? funnelRates(r) : NO_RATES }))
+    .sort((a, b) => b.sessions - a.sessions);
+  const notCaptured = rows.filter((r) => r.device === null).reduce((sum, r) => sum + r.sessions, 0);
+  return { items, notCaptured, minSessions: MIN_DEVICE_SESSIONS };
+}
+
+export interface VisitStats {
+  sessions: number;
+  /** Share (0-1) of sessions that viewed one page or none. Null with no sessions. */
+  onePageShare: number | null;
+  avgMinutesPerVisit: number | null;
+  avgPagesPerVisit: number | null;
+}
+
+export function visitsOf(raw: { sessions: number; onePage: number; avgSeconds: number | null; avgPages: number | null }): VisitStats {
+  if (raw.sessions === 0) return { sessions: 0, onePageShare: null, avgMinutesPerVisit: null, avgPagesPerVisit: null };
+  return {
+    sessions: raw.sessions,
+    onePageShare: round(raw.onePage / raw.sessions),
+    avgMinutesPerVisit: raw.avgSeconds === null ? null : round(raw.avgSeconds / 60, 2),
+    avgPagesPerVisit: raw.avgPages === null ? null : round(raw.avgPages, 2),
+  };
+}
+
 export interface FunnelSourceGroup extends SourceLabel, FunnelStages {
   rates: FunnelRates;
 }
@@ -250,6 +288,7 @@ export function toSafeTouch(touch: RawTouch) {
 
 export interface RawSession {
   id: string;
+  deviceClass?: string | null;
   startedAt: Date;
   endedAt: Date;
   eventCount: number;
@@ -282,7 +321,7 @@ export function toSafeSession(session: RawSession) {
     source: first?.source ?? sourceOf(null, null, null),
     landingPath: safePath(session.landingPageUrl) ?? first?.landingPath ?? null,
     referrerHost: safeHost(session.initialReferrerUrl) ?? first?.referrerHost ?? null,
-    device: { state: 'NOT_CAPTURED' as const, reason: 'The pixel does not record the visitor’s device.' },
+    device: session.deviceClass ? { state: 'CAPTURED' as const, class: session.deviceClass } : { state: 'NOT_CAPTURED' as const, reason: 'This session started before the device class was recorded.' },
     counts: {
       events: session.eventCount,
       pageViews: session.pageViewCount,

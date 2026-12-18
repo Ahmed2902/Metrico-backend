@@ -32,6 +32,8 @@ const adsOverview = { channels: [
 const repo = (over: Record<string, unknown> = {}) => ({
   storeSettings: vi.fn().mockResolvedValue({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }),
   funnelRows: vi.fn().mockResolvedValue([]),
+  deviceFunnelRows: vi.fn().mockResolvedValue([]),
+  visitStats: vi.fn().mockResolvedValue({ sessions: 0, onePage: 0, avgSeconds: null, avgPages: null }),
   orderLinkage: vi.fn().mockResolvedValue({ shopifyOrders: 0, ordersWithSession: 0 }),
   listSessions: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   getSession: vi.fn().mockResolvedValue(null),
@@ -54,6 +56,26 @@ describe('Storefront funnel read', () => {
     expect(res.byDevice.state).toBe('NOT_CAPTURED');
     expect(res.byDay).toHaveLength(30);
     expect(r.funnelRows).toHaveBeenCalledWith(storeId, expect.any(Date), expect.any(Date), 'Africa/Cairo');
+  });
+
+  it('splits the funnel by device, hides rates for few sessions, counts old sessions apart, and gives visits and the previous period', async () => {
+    const stage = { productViewSessions: 60, addToCartSessions: 30, cartViewSessions: 20, checkoutStartedSessions: 10, checkoutCompletedSessions: 6, purchaseSessions: 5 };
+    const r = repo({
+      deviceFunnelRows: vi.fn().mockResolvedValue([
+        { device: 'MOBILE', sessions: 100, ...stage },
+        { device: 'DESKTOP', sessions: 5, ...stage },
+        { device: null, sessions: 40, ...stage },
+      ]),
+      visitStats: vi.fn().mockResolvedValueOnce({ sessions: 200, onePage: 90, avgSeconds: 150, avgPages: 3.456 }).mockResolvedValueOnce({ sessions: 0, onePage: 0, avgSeconds: null, avgPages: null }),
+      funnelRows: vi.fn().mockResolvedValueOnce([frow({})]).mockResolvedValueOnce([frow({ sessions: 20, purchaseSessions: 2 })]),
+    });
+    const res = await make(r).s.funnel(storeId, {});
+    expect(res.byDevice).toMatchObject({ state: 'CAPTURED', notCaptured: 40 });
+    if (res.byDevice.state !== 'CAPTURED') throw new Error('expected devices');
+    expect(res.byDevice.items[0]).toMatchObject({ key: 'MOBILE', label: 'Mobile', sessions: 100, rates: { sessionToPurchase: 0.05 } });
+    expect(res.byDevice.items[1]).toMatchObject({ key: 'DESKTOP', rates: { sessionToPurchase: null, viewToCart: null } });
+    expect(res.visits).toMatchObject({ sessions: 200, onePageShare: 0.45, avgMinutesPerVisit: 2.5, avgPagesPerVisit: 3.46, previous: null });
+    expect(res.totals.previous).toMatchObject({ sessions: 20, purchaseSessions: 2, rates: { sessionToPurchase: 0.1 } });
   });
 
   it('can end yesterday so today does not look like a drop-off', async () => {
