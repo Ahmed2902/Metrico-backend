@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import type { AttributionRow, FunnelRow, RawSession, RawTimelineEvent } from './storefront.model.js';
+import type { AttributionRow, DeviceFunnelRow, FunnelRow, RawSession, RawTimelineEvent } from './storefront.model.js';
 import type { CampaignFunnelRead } from './funnel-chain.js';
 
 const num = (v: bigint | number | Prisma.Decimal | null | undefined) => Number(v ?? 0);
@@ -14,7 +14,7 @@ const TOUCH_SELECT = {
   tiktokCampaignExternalId: true, tiktokAdGroupExternalId: true, tiktokAdExternalId: true,
 } as const;
 const SESSION_SELECT = {
-  id: true, startedAt: true, endedAt: true, eventCount: true, pageViewCount: true, productViewCount: true, collectionViewCount: true,
+  id: true, deviceClass: true, startedAt: true, endedAt: true, eventCount: true, pageViewCount: true, productViewCount: true, collectionViewCount: true,
   searchCount: true, addToCartCount: true, cartViewCount: true, checkoutProgressCount: true, checkoutStartedAt: true, checkoutCompletedAt: true,
   orderId: true, orderLinkStatus: true, landingPageUrl: true, initialReferrerUrl: true, dataQualityFlags: true,
   touches: { orderBy: { ordinal: 'asc' as const }, select: TOUCH_SELECT },
@@ -65,6 +65,39 @@ export class StorefrontRepository {
       sessions: num(r.sessions), productViewSessions: num(r.pv), addToCartSessions: num(r.atc), cartViewSessions: num(r.cv),
       checkoutStartedSessions: num(r.cs), checkoutCompletedSessions: num(r.cc), purchaseSessions: num(r.ps), purchaseOrders: num(r.po),
     }));
+  }
+
+  /** The same stage counts per device class of the session. A null class is a session from before device capture began. */
+  async deviceFunnelRows(storeId: string, from: Date, to: Date): Promise<DeviceFunnelRow[]> {
+    const rows = await prisma.$queryRaw<Array<{ device: string | null; sessions: bigint; pv: bigint; atc: bigint; cv: bigint; cs: bigint; cc: bigint; ps: bigint }>>(Prisma.sql`
+      SELECT s."deviceClass" AS device,
+        COUNT(*) AS sessions,
+        COUNT(*) FILTER (WHERE s."productViewCount" > 0) AS pv,
+        COUNT(*) FILTER (WHERE s."addToCartCount" > 0) AS atc,
+        COUNT(*) FILTER (WHERE s."cartViewCount" > 0) AS cv,
+        COUNT(*) FILTER (WHERE s."checkoutStartedAt" IS NOT NULL) AS cs,
+        COUNT(*) FILTER (WHERE s."checkoutCompletedAt" IS NOT NULL) AS cc,
+        COUNT(*) FILTER (WHERE o."id" IS NOT NULL) AS ps
+      FROM "StorefrontSession" s
+      LEFT JOIN "Order" o ON o."id" = s."orderId" AND s."orderLinkStatus" = 'LINKED' AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
+      WHERE s."storeId" = ${storeId}::uuid AND s."startedAt" BETWEEN ${from} AND ${to}
+      GROUP BY 1`);
+    return rows.map((r) => ({
+      device: r.device, sessions: num(r.sessions), productViewSessions: num(r.pv), addToCartSessions: num(r.atc), cartViewSessions: num(r.cv),
+      checkoutStartedSessions: num(r.cs), checkoutCompletedSessions: num(r.cc), purchaseSessions: num(r.ps),
+    }));
+  }
+
+  /** How visitors behave on the site: one-page share, time and pages per visit, over sessions that started in the window. */
+  async visitStats(storeId: string, from: Date, to: Date) {
+    const [row] = await prisma.$queryRaw<Array<{ sessions: bigint; one_page: bigint; avg_seconds: number | null; avg_pages: number | null }>>(Prisma.sql`
+      SELECT COUNT(*) AS sessions,
+        COUNT(*) FILTER (WHERE s."pageViewCount" <= 1) AS one_page,
+        AVG(EXTRACT(EPOCH FROM (s."endedAt" - s."startedAt")))::float8 AS avg_seconds,
+        AVG(s."pageViewCount")::float8 AS avg_pages
+      FROM "StorefrontSession" s
+      WHERE s."storeId" = ${storeId}::uuid AND s."startedAt" BETWEEN ${from} AND ${to}`);
+    return { sessions: num(row?.sessions), onePage: num(row?.one_page), avgSeconds: row?.avg_seconds ?? null, avgPages: row?.avg_pages ?? null };
   }
 
   /**

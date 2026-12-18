@@ -91,6 +91,7 @@ describe('sessions carry no personal data', () => {
     const text = JSON.stringify(safe);
     for (const secret of ['SECRETFB', 'SECRETGWB', 'jane@example.com', 'fbclid', 'private']) expect(text).not.toContain(secret);
     expect(safe).toMatchObject({ durationSeconds: 330, landingPath: '/products/tee', referrerHost: 'l.facebook.com', purchase: { linked: true }, device: { state: 'NOT_CAPTURED' } });
+    expect(toSafeSession({ ...session, deviceClass: 'MOBILE' }).device).toEqual({ state: 'CAPTURED', class: 'MOBILE' });
     expect(safe.touches[0]).toMatchObject({ clickIdKinds: ['META', 'GOOGLE'], campaignExternalId: '111', adExternalId: '333', landingPath: '/products/tee' });
     expect(safe.source.label).toBe('Meta ads');
     expect(Object.keys(safe)).not.toEqual(expect.arrayContaining(['anonymousVisitorId', 'browserSessionId', 'shopifyCheckoutToken']));
