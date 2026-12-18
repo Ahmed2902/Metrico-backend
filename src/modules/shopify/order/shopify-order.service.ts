@@ -42,6 +42,12 @@ const regionQuery = (query: string) => {
   return env.SHOPIFY_ORDER_CUSTOMER_SYNC ? withOrderCustomerFields(withRegion) : withRegion;
 };
 
+/** The query with the optional customer or address selection removed when Shopify says that field is denied. */
+export function queryWithoutDeniedFields(query: string, message: string): string {
+  const withoutCustomer = /Access denied for customer field/i.test(message) ? withoutOrderCustomerFields(query) : query;
+  return /Access denied for shippingAddress field/i.test(message) ? withoutOrderRegionFields(withoutCustomer) : withoutCustomer;
+}
+
 const DETAIL_PAGE_SIZE = 250;
 const UPDATED_ORDER_PAGE_SIZE = 100;
 const RECONCILIATION_OVERLAP_MS = 5 * 60_000;
@@ -53,11 +59,21 @@ export class ShopifyOrderService {
     private readonly bulkService: ShopifyBulkService,
   ) {}
 
-  startBulkBackfill(input: ShopifySyncContext) {
-    return this.bulkService.startQuery(
-      input,
-      regionQuery(ORDER_HISTORY_BULK_QUERY),
-    );
+  /**
+   * Starts the order-history export. Optional customer and address fields are dropped when Shopify denies them (a store
+   * without protected customer data approval), so the orders still import without them.
+   */
+  async startBulkBackfill(input: ShopifySyncContext, options: { basic?: boolean } = {}) {
+    let query = options.basic ? ORDER_HISTORY_BULK_QUERY : regionQuery(ORDER_HISTORY_BULK_QUERY);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.bulkService.startQuery(input, query);
+      } catch (error) {
+        const fallback = queryWithoutDeniedFields(query, error instanceof AppError ? error.message : '');
+        if (attempt >= 2 || fallback === query) throw error;
+        query = fallback;
+      }
+    }
   }
 
   async inspectBulkBackfill(

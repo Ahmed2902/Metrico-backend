@@ -468,6 +468,7 @@ export class ShopifyWebhookRepository {
       },
       select: {
         id: true,
+        mode: true,
         status: true,
         providerOperationId: true,
         recordsRead: true,
