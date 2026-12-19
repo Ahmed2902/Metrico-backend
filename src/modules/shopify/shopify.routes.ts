@@ -8,6 +8,7 @@ import { shopifyCollectionController } from './collection/shopify-collection.con
 import { shopifyPrivacyController } from './privacy/shopify-privacy.controller.js';
 import { shopifyReadController } from './read/shopify-read.controller.js';
 import { shopifyController } from './shopify.controller.js';
+import { isShopifyDevelopmentStore } from './shared/shopify-development-store.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
 
@@ -33,6 +34,10 @@ shopifyStoreRouter.use(requireAuth, requireStoreMembership);
 // Status, disconnect and privacy exports stay reachable after expiry for recovery/compliance.
 shopifyStoreRouter.get('/status', shopifyReadController.status);
 shopifyStoreRouter.post('/disconnect', allowed, shopifyController.disconnect);
+// Demo data is offered on development stores only. Unconfirmed is false, so a real store never sees it.
+shopifyStoreRouter.get('/development-store', async (req, res) => {
+  res.json({ isDevelopmentStore: await isShopifyDevelopmentStore(req.context.storeId!) });
+});
 shopifyStoreRouter.get(
   '/privacy/data-requests',
   allowed,
