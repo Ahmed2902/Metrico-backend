@@ -37,8 +37,8 @@ import type {
 } from './shopify-order.types.js';
 
 /** The detail query, with the region fields only when the owner has switched region sync on. */
-const regionQuery = (query: string) => {
-  const withRegion = env.SHOPIFY_ORDER_REGION_SYNC ? withOrderRegionFields(query) : query;
+const regionQuery = (query: string, withoutAddress = false) => {
+  const withRegion = env.SHOPIFY_ORDER_REGION_SYNC && !withoutAddress ? withOrderRegionFields(query) : query;
   return env.SHOPIFY_ORDER_CUSTOMER_SYNC ? withOrderCustomerFields(withRegion) : withRegion;
 };
 
@@ -63,8 +63,8 @@ export class ShopifyOrderService {
    * Starts the order-history export. Optional customer and address fields are dropped when Shopify denies them (a store
    * without protected customer data approval), so the orders still import without them.
    */
-  async startBulkBackfill(input: ShopifySyncContext, options: { basic?: boolean } = {}) {
-    let query = options.basic ? ORDER_HISTORY_BULK_QUERY : regionQuery(ORDER_HISTORY_BULK_QUERY);
+  async startBulkBackfill(input: ShopifySyncContext, options: { basic?: boolean; withoutAddress?: boolean } = {}) {
+    let query = options.basic ? ORDER_HISTORY_BULK_QUERY : regionQuery(ORDER_HISTORY_BULK_QUERY, options.withoutAddress);
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await this.bulkService.startQuery(input, query);
