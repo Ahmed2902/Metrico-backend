@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../../src/config/env.js';
-import { BASIC_BACKFILL_MODE, retryBackfillWithoutOptionalFields } from '../../../src/modules/shopify/order/shopify-order-backfill-retry.js';
+import { BASIC_BACKFILL_MODE, NO_ADDRESS_BACKFILL_MODE, retryBackfillWithoutOptionalFields } from '../../../src/modules/shopify/order/shopify-order-backfill-retry.js';
 
 const context = { storeId: 's', shop: 'x.myshopify.com', accessToken: 't', connectionId: 'c', apiVersion: '2026-07' };
 
@@ -23,11 +23,24 @@ describe('order backfill retry when Shopify denies optional fields', () => {
 
   it('starts one basic export after ACCESS_DENIED when customer fields were requested', async () => {
     env.SHOPIFY_ORDER_CUSTOMER_SYNC = true;
+    env.SHOPIFY_ORDER_REGION_SYNC = false;
     const d = deps();
     const result = await retryBackfillWithoutOptionalFields(d as never, { mode: 'BACKFILL', errorCode: 'ACCESS_DENIED' }, context);
     expect(result).toEqual({ syncRunId: 'run-2', operationId: 'gid://shopify/BulkOperation/2' });
     expect(d.integration.startSyncRun).toHaveBeenCalledWith(expect.objectContaining({ mode: BASIC_BACKFILL_MODE }));
     expect(d.orders.startBulkBackfill).toHaveBeenCalledWith(expect.objectContaining({ syncRunId: 'run-2' }), { basic: true });
+  });
+
+  it('keeps customer fields and drops only addresses first, then falls back to basic', async () => {
+    env.SHOPIFY_ORDER_CUSTOMER_SYNC = true;
+    env.SHOPIFY_ORDER_REGION_SYNC = true;
+    const d = deps();
+    await retryBackfillWithoutOptionalFields(d as never, { mode: 'BACKFILL', errorCode: 'ACCESS_DENIED' }, context);
+    expect(d.integration.startSyncRun).toHaveBeenLastCalledWith(expect.objectContaining({ mode: NO_ADDRESS_BACKFILL_MODE }));
+    expect(d.orders.startBulkBackfill).toHaveBeenLastCalledWith(expect.anything(), { withoutAddress: true });
+    await retryBackfillWithoutOptionalFields(d as never, { mode: NO_ADDRESS_BACKFILL_MODE, errorCode: 'ACCESS_DENIED' }, context);
+    expect(d.integration.startSyncRun).toHaveBeenLastCalledWith(expect.objectContaining({ mode: BASIC_BACKFILL_MODE }));
+    expect(d.orders.startBulkBackfill).toHaveBeenLastCalledWith(expect.anything(), { basic: true });
   });
 
   it('does not retry the basic export, other errors, or when no optional field was requested', async () => {
