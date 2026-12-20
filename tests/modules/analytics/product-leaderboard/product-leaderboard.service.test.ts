@@ -105,6 +105,7 @@ function commerceRepository() {
 function productRepository() {
   return {
     getCatalogProductCount: vi.fn().mockResolvedValue(5),
+    listCatalogProductIds: vi.fn().mockResolvedValue([]),
     getProductsByIds: vi.fn().mockResolvedValue([
       {
         id: productA,
@@ -176,7 +177,7 @@ describe('ProductLeaderboardService', () => {
       limit: 2,
       windowActiveProducts: 3,
       filter: 'ALL',
-      chips: { ALL: 3, SELLING: 2, STALLED: 1, LOW_STOCK: 0, HIGH_RETURN_RATE: 0 },
+      chips: { ALL: 3, SELLING: 2, STALLED: 1, LOW_STOCK: 0, HIGH_RETURN_RATE: 0, NO_SALES: 0 },
       storeReturnRate: 11.1,
       unknownMarginProducts: 3,
       catalogProducts: 5,
@@ -226,6 +227,27 @@ describe('ProductLeaderboardService sort and margin (AHM-267)', () => {
     expect(titles(result)).toEqual(['Comparison only', 'Alpha', 'Beta']);
     expect(result.items.map((item) => item.current.marginPct)).toEqual([null, 40, -20]);
     expect(result.ranking).toMatchObject({ metric: 'NET_PRODUCT_REVENUE', sort: 'REVENUE', unknownMarginProducts: 1 });
+  });
+
+  it('lists catalog products that sold nothing, with zero sales and the NO_SALES tag, only with includeCatalog', async () => {
+    const neverSold = '55555555-5555-4555-8555-555555555555';
+    const products = productRepository() as unknown as { listCatalogProductIds: ReturnType<typeof vi.fn>; getProductsByIds: ReturnType<typeof vi.fn> };
+    products.listCatalogProductIds.mockResolvedValue([productA, neverSold]);
+    const base = await products.getProductsByIds();
+    products.getProductsByIds.mockResolvedValue([
+      ...base,
+      { id: neverSold, shopifyProductId: 'gid://shopify/Product/N', title: 'Never sold', handle: 'never-sold', productType: 'Shirts', vendor: 'Metrico', status: 'ACTIVE', tracksInventory: true, totalInventory: 7 },
+    ]);
+    const service = new ProductLeaderboardService(analyticsRepository(), commerceRepository(), products as unknown as ProductLeaderboardReadRepository);
+    const query = { from: '2026-08-20', to: '2026-09-18', days: 30, limit: 10 };
+    const without = await service.read(storeId, query, new Date('2026-09-18T12:00:00.000Z'));
+    expect(without.items.map((item) => item.product.title)).not.toContain('Never sold');
+    const withCatalog = await service.read(storeId, { ...query, includeCatalog: true }, new Date('2026-09-18T12:00:00.000Z'));
+    const item = withCatalog.items.find((entry) => entry.product.title === 'Never sold');
+    expect(item?.tags).toEqual(['NO_SALES']);
+    expect(item?.current.netProductRevenue).toBe(0);
+    expect(withCatalog.ranking.chips.NO_SALES).toBe(1);
+    expect(withCatalog.ranking.chips.ALL).toBe(without.ranking.chips.ALL + 1);
   });
 
   it('lists the lowest margin first and leaves an Unknown margin last, not first', async () => {

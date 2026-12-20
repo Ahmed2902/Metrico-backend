@@ -29,10 +29,16 @@ describe('Products list quick filters (AHM-310)', () => {
       productTags({ soldUnits: 4, refundedUnits: 0, comparisonSoldUnits: 0, stock: stock({ available: 0 }) }, 10),
     ];
     const counts = filterCounts(rows);
-    expect(counts).toEqual({ ALL: 3, SELLING: 2, STALLED: 1, LOW_STOCK: 2, HIGH_RETURN_RATE: 1 });
+    expect(counts).toEqual({ ALL: 3, SELLING: 2, STALLED: 1, LOW_STOCK: 2, HIGH_RETURN_RATE: 1, NO_SALES: 0 });
     for (const filter of ['SELLING', 'STALLED', 'LOW_STOCK', 'HIGH_RETURN_RATE'] as const) {
       expect(rows.filter((tags) => matchesFilter(tags, filter)).length).toBe(counts[filter]);
     }
+  });
+
+  it('tags a product with no sales in either window as NO_SALES', () => {
+    const tags = productTags({ soldUnits: 0, refundedUnits: 0, comparisonSoldUnits: 0, stock: null }, 5);
+    expect(tags).toEqual(['NO_SALES']);
+    expect(filterCounts([tags]).NO_SALES).toBe(1);
   });
 
   it('has no return rate with nothing sold, and no break-even ROAS without a positive contribution', () => {

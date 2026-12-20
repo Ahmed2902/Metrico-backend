@@ -19,6 +19,11 @@ export class ProductLeaderboardReadRepository {
     });
   }
 
+  async listCatalogProductIds(storeId: string) {
+    const rows = await prisma.product.findMany({ where: { storeId, deletedAt: null }, select: { id: true } });
+    return rows.map((row) => row.id);
+  }
+
   getProductsByIds(storeId: string, productIds: string[]) {
     if (productIds.length === 0) return Promise.resolve([]);
     return prisma.product.findMany({
