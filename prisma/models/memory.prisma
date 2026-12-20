@@ -1,0 +1,42 @@
+/// Store memory: durable facts, preferences, decisions and their outcomes that the merchant (or a connected AI, when the
+/// owner allows it) saves so the next conversation starts informed. Plain text only. Never customer data or secrets.
+
+enum StoreMemoryKind {
+  FACT
+  PREFERENCE
+  DECISION
+  OUTCOME
+  NOTE
+}
+
+enum StoreMemorySource {
+  USER
+  AI
+}
+
+model StoreMemory {
+  id              String            @id @default(uuid()) @db.Uuid
+  storeId         String            @db.Uuid
+  kind            StoreMemoryKind
+  title           String
+  body            String
+  source          StoreMemorySource
+  /// The AI client that saved it (for example the name it connected with). Null for entries a person wrote.
+  sourceClient    String?
+  createdByUserId String?           @db.Uuid
+  /// What it is about, for example PRODUCT / CAMPAIGN with the id and a readable label. Optional.
+  relatedType     String?
+  relatedId       String?
+  relatedLabel    String?
+  /// When the decision was taken, and when to look at its result.
+  occurredOn      DateTime?         @db.Date
+  followUpOn      DateTime?         @db.Date
+  archivedAt      DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, archivedAt, createdAt])
+  @@index([storeId, kind])
+}
