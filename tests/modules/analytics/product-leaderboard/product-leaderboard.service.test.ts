@@ -106,6 +106,7 @@ function productRepository() {
   return {
     getCatalogProductCount: vi.fn().mockResolvedValue(5),
     listCatalogProductIds: vi.fn().mockResolvedValue([]),
+    getProductImages: vi.fn().mockResolvedValue(new Map([[productA, 'https://cdn.example/a.png']])),
     getProductsByIds: vi.fn().mockResolvedValue([
       {
         id: productA,
@@ -246,6 +247,8 @@ describe('ProductLeaderboardService sort and margin (AHM-267)', () => {
     const item = withCatalog.items.find((entry) => entry.product.title === 'Never sold');
     expect(item?.tags).toEqual(['NO_SALES']);
     expect(item?.current.netProductRevenue).toBe(0);
+    // Shopify's own stock total answers when no forecast exists; no sales window means no days of cover.
+    expect(item?.stock).toMatchObject({ state: 'KNOWN', available: 7, daysOfCover: null });
     expect(withCatalog.ranking.chips.NO_SALES).toBe(1);
     expect(withCatalog.ranking.chips.ALL).toBe(without.ranking.chips.ALL + 1);
   });
