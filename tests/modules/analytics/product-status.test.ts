@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breakEvenRoas, filterCounts, matchesFilter, productTags, returnRatePct } from '../../../src/modules/analytics/product-leaderboard/product-status.js';
+import { breakEvenRoas, filterCounts, matchesFilter, productTags, productAdvice, returnRatePct } from '../../../src/modules/analytics/product-leaderboard/product-status.js';
 
 const stock = (over: Partial<{ available: number | null; atRisk: boolean; state: 'KNOWN' | 'UNKNOWN' }> = {}) => ({ available: 10, atRisk: false, state: 'KNOWN' as const, ...over });
 
@@ -39,6 +39,15 @@ describe('Products list quick filters (AHM-310)', () => {
     const tags = productTags({ soldUnits: 0, refundedUnits: 0, comparisonSoldUnits: 0, stock: null }, 5);
     expect(tags).toEqual(['NO_SALES']);
     expect(filterCounts([tags]).NO_SALES).toBe(1);
+  });
+
+  it('gives one plain next step per product, most urgent first', () => {
+    expect(productAdvice(['OUT_OF_STOCK', 'STALLED'])).toBe('RESTOCK');
+    expect(productAdvice(['SELLING', 'LOW_STOCK'])).toBe('RESTOCK_SOON');
+    expect(productAdvice(['SELLING', 'HIGH_RETURN_RATE'])).toBe('CHECK_RETURNS');
+    expect(productAdvice(['STALLED'])).toBe('REVIEW_STALLED');
+    expect(productAdvice(['SELLING'])).toBeNull();
+    expect(productAdvice(['NO_SALES'])).toBeNull();
   });
 
   it('has no return rate with nothing sold, and no break-even ROAS without a positive contribution', () => {

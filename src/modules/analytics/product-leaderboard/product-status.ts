@@ -48,6 +48,17 @@ export function productTags(input: ProductTagInput, storeReturnRatePct: number |
   return tags;
 }
 
+export type ProductAdviceCode = 'RESTOCK' | 'RESTOCK_SOON' | 'CHECK_RETURNS' | 'REVIEW_STALLED';
+
+/** One plain next step per product, from its tags alone (no probability, no money). The first that applies wins. */
+export function productAdvice(tags: readonly ProductTag[]): ProductAdviceCode | null {
+  if (tags.includes('OUT_OF_STOCK')) return 'RESTOCK';
+  if (tags.includes('LOW_STOCK')) return 'RESTOCK_SOON';
+  if (tags.includes('HIGH_RETURN_RATE')) return 'CHECK_RETURNS';
+  if (tags.includes('STALLED')) return 'REVIEW_STALLED';
+  return null;
+}
+
 export function matchesFilter(tags: readonly ProductTag[], filter: ProductFilter): boolean {
   if (filter === 'ALL') return true;
   if (filter === 'LOW_STOCK') return tags.includes('LOW_STOCK') || tags.includes('OUT_OF_STOCK');
