@@ -1,6 +1,9 @@
 import { DEPRECATED_RESOURCE_ALIASES, DEPRECATED_TOOL_ALIASES } from '../tools/mcp-tool-names.js';
 import { TOOL_GUIDANCE } from '../tools/mcp-tool-guidance.js';
 import { MCP_TOOLS } from '../tools/mcp-tools.js';
+import { MEMORY_MCP_TOOLS } from '../tools/memory-mcp-tools.js';
+
+const ALL_TOOLS = [...MCP_TOOLS, ...MEMORY_MCP_TOOLS];
 import { MAX_TOOL_RESPONSE_BYTES } from './response-limit.js';
 import { MCP_RESOURCES } from './mcp-protocol.service.js';
 
@@ -33,16 +36,16 @@ export function renderMcpCatalogue(): string {
   lines.push('');
   lines.push('Start with `metrico_start_here`.');
   lines.push('');
-  lines.push(`## Tools (${MCP_TOOLS.length})`);
+  lines.push(`## Tools (${ALL_TOOLS.length})`);
   lines.push('');
   lines.push('| Tool | Answers | Inputs |');
   lines.push('| --- | --- | --- |');
-  for (const tool of MCP_TOOLS) {
+  for (const tool of ALL_TOOLS) {
     lines.push(`| \`${tool.name}\` | ${cell(TOOL_GUIDANCE[tool.name]?.answers ?? tool.title)} | ${cell(inputs(tool.inputSchema))} |`);
   }
   lines.push('');
   lines.push('## Tool details');
-  for (const tool of MCP_TOOLS) {
+  for (const tool of ALL_TOOLS) {
     lines.push('');
     lines.push(`### \`${tool.name}\``);
     lines.push('');

@@ -22,6 +22,7 @@ import { reportScheduleRouter, reportUnsubscribeRouter } from './modules/report-
 import { reportRouter } from './modules/reports/index.js';
 import { memberListRouter, teamRouter } from './modules/team/team.routes.js';
 import { savedViewRouter } from './modules/saved-views/index.js';
+import { memoryRouter } from './modules/memory/index.js';
 import { tiktokRouter, tiktokStoreRouter } from './modules/tiktok/tiktok.routes.js';
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
 import { geoRouter } from './modules/geo/geo.routes.js';
@@ -100,6 +101,7 @@ router.use('/v1/public/reports', publicReportRouter);
 router.use('/v1/stores/:storeId/report-schedules', reportScheduleRouter);
 router.use('/v1/public/report-schedules', reportUnsubscribeRouter);
 router.use('/v1/stores/:storeId/saved-views', savedViewRouter);
+router.use('/v1/stores/:storeId/memory', memoryRouter);
 router.use('/v1/stores/:storeId/ai-connections', aiConnectionsRouter);
 router.use('/v1/stores/:storeId/geo', geoRouter);
 router.use('/v1/stores/:storeId/costs', costRouter);

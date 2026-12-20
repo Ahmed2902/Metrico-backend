@@ -312,6 +312,7 @@ model Store {
   reportPublicLinks               ReportPublicLink[]
   reportSchedules                 ReportSchedule[]
   savedViews                      SavedView[]
+  storeMemories                   StoreMemory[]
   findings                        Finding[]
   findingGeneration               FindingGeneration?
   findingOutcomes                 FindingOutcome[]

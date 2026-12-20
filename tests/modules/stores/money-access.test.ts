@@ -7,6 +7,7 @@ import { restrictMoneyResponse } from '../../../src/middleware/money-access.midd
 import { McpProtocolService, MONEY_ONLY_TOOLS } from '../../../src/modules/mcp/protocol/mcp-protocol.service.js';
 import { isMoneyFinding, isMoneyKey, scrubMoney } from '../../../src/modules/stores/money-access.js';
 import { MCP_TOOLS } from '../../../src/modules/mcp/tools/mcp-tools.js';
+import { MEMORY_MCP_TOOLS } from '../../../src/modules/mcp/tools/memory-mcp-tools.js';
 
 describe('which field names say money', () => {
   it.each(['revenue', 'netProductRevenue', 'grossSales', 'profit', 'netProfit', 'contributionAfterAds', 'adSpend', 'metaSpend', 'spendShare', 'roas', 'providerRoas', 'cpa', 'cogs', 'unitCost', 'costCoverage', 'shippingCost', 'paymentFees', 'codFee', 'codAmount', 'price', 'compareAtPrice', 'amount', 'budgetRemainingMinor', 'refunds', 'refundedUnits', 'discounts', 'tax', 'valuation', 'aov', 'ltv', 'revenue_per_customer', 'impact', 'targetMarginPercent', 'monthlyRevenueTarget'])('%s is money', (key) => {
@@ -114,7 +115,7 @@ describe('the AI tools for someone who may not see money', () => {
   const textOf = (response: { body: unknown }) => JSON.stringify(response.body);
 
   it('every money-only tool name is a real tool', () => {
-    const names = new Set(MCP_TOOLS.map((t) => t.name));
+    const names = new Set([...MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name));
     for (const name of MONEY_ONLY_TOOLS) expect(names.has(name), name).toBe(true);
   });
 
@@ -154,7 +155,7 @@ describe('every store router has an answer to "who may see money here"', () => {
   const mounted = [...routes.matchAll(/router\.use\('\/v1\/stores\/:storeId\/([a-z\-/]+)', (\w+)\)/g)].map((m) => ({ path: m[1]!, name: m[2]! }));
 
   /** Money by nature: a Viewer is refused before any data is read. */
-  const REFUSED = new Set(['business-performance', 'ads', 'creatives', 'geo', 'advertising/reconciliation', 'costs']);
+  const REFUSED = new Set(['memory', 'business-performance', 'ads', 'creatives', 'geo', 'advertising/reconciliation', 'costs']);
   /** Everything else is scrubbed on the way out by restrictMoneyResponse; listing it here records that someone decided. */
   const SCRUBBED = new Set(['demo', 'billing', 'integrations/shopify', 'integrations', 'analytics', 'pixel', 'commerce', 'delivery', 'shipments', 'orders', 'data-quality', 'reports', 'exports', 'report-links', 'report-schedules', 'saved-views', 'ai-connections', 'regions', 'integrations/meta/beta-access', 'integrations/meta', 'integrations/tiktok', 'integrations/google-ads', 'integrations/bosta', 'integrations/payment-gateways', 'intelligence', 'conversion-delivery', 'attribution', 'feature-flags', 'customers', 'event-delivery', 'tracking', 'inventory', 'business-brain', 'business-brain/coverage', 'findings', 'audit', 'sync-health', 'members', 'team', 'setup']);
 
