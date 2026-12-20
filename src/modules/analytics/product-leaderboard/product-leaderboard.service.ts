@@ -43,7 +43,7 @@ export interface ProductEnrichment {
   stock: { read(storeId: string, now: Date): Promise<{ products: Map<string, { state: 'KNOWN' | 'UNKNOWN'; reason: string | null; available: number | null; daysOfCover: number | null; atRisk: boolean }> }> };
 }
 
-export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sort?: ProductLeaderboardSort; filter?: ProductFilter };
+export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sort?: ProductLeaderboardSort; filter?: ProductFilter; includeCatalog?: boolean };
 
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 
@@ -109,7 +109,9 @@ export class ProductLeaderboardService {
 
     const current = metricsByProduct(rows, 'CURRENT');
     const comparison = metricsByProduct(rows, 'COMPARISON');
-    const candidateIds = [...new Set([...current.keys(), ...comparison.keys()])];
+    // includeCatalog also lists products that sold nothing in either window (zero sales, known), so nothing is hidden.
+    const catalogIds = query.includeCatalog ? await this.productRepository.listCatalogProductIds(storeId) : [];
+    const candidateIds = [...new Set([...current.keys(), ...comparison.keys(), ...catalogIds])];
     const [products, catalogProducts] = await Promise.all([
       this.productRepository.getProductsByIds(storeId, candidateIds),
       this.productRepository.getCatalogProductCount(storeId),

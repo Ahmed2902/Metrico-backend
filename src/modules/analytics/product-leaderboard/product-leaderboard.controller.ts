@@ -12,6 +12,7 @@ const productLeaderboardQuerySchema = analyticsRangeQuerySchema.and(
     limit: z.coerce.number().int().min(1).max(100).default(50),
     sort: z.enum(PRODUCT_LEADERBOARD_SORTS).default('REVENUE'),
     filter: z.enum(PRODUCT_FILTERS).default('ALL'),
+    includeCatalog: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   }),
 );
 

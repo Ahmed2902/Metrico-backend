@@ -4,14 +4,15 @@
  *
  *  - SELLING: units sold in the range.
  *  - STALLED: units sold in the period before, none in the range (the leaderboard reads both windows, so "before" is the comparison window).
+ *  - NO_SALES: no units sold in the range or the period before (a catalog product that never sold; its zero sales are known).
  *  - LOW_STOCK / OUT_OF_STOCK: from the product stock forecast the Inventory findings use (AHM-258). Unknown without a trusted forecast.
  *  - HIGH_RETURN_RATE: the refunded share of units is above the store's own by this many points, on at least this many units.
  */
 export const HIGH_RETURN_MARGIN_POINTS = 10;
 export const HIGH_RETURN_MIN_UNITS = 5;
 
-export type ProductTag = 'SELLING' | 'STALLED' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'HIGH_RETURN_RATE';
-export const PRODUCT_FILTERS = ['ALL', 'SELLING', 'STALLED', 'LOW_STOCK', 'HIGH_RETURN_RATE'] as const;
+export type ProductTag = 'SELLING' | 'STALLED' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'HIGH_RETURN_RATE' | 'NO_SALES';
+export const PRODUCT_FILTERS = ['ALL', 'SELLING', 'STALLED', 'LOW_STOCK', 'HIGH_RETURN_RATE', 'NO_SALES'] as const;
 export type ProductFilter = (typeof PRODUCT_FILTERS)[number];
 
 export interface ProductTagInput {
@@ -35,6 +36,7 @@ export function productTags(input: ProductTagInput, storeReturnRatePct: number |
   const tags: ProductTag[] = [];
   if (input.soldUnits > 0) tags.push('SELLING');
   else if (input.comparisonSoldUnits > 0) tags.push('STALLED');
+  else tags.push('NO_SALES');
   if (input.stock?.state === 'KNOWN') {
     if (input.stock.available !== null && input.stock.available <= 0) tags.push('OUT_OF_STOCK');
     else if (input.stock.atRisk) tags.push('LOW_STOCK');
