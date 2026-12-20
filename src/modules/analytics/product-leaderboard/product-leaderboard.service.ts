@@ -19,7 +19,7 @@ import {
 import type { FreshenEconomics } from '../../analytics-core/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
 import { logger } from '../../../lib/logger.js';
-import { breakEvenRoas, filterCounts, matchesFilter, productTags, returnRatePct, type ProductFilter } from './product-status.js';
+import { breakEvenRoas, filterCounts, matchesFilter, productAdvice, productTags, returnRatePct, type ProductFilter } from './product-status.js';
 import { ProductLeaderboardReadRepository } from './product-leaderboard.read.repository.js';
 
 
@@ -73,6 +73,14 @@ function metricsByProduct(
       .filter((row) => row.period === period)
       .map((row) => [row.productId, productMetrics(row)] as const),
   );
+}
+
+/** Shopify's own stock total for a product with no forecast (never sold, or no history): known units, no days of cover. */
+function catalogStock(product: { tracksInventory: boolean; totalInventory: number | null } | undefined) {
+  if (!product) return null;
+  if (!product.tracksInventory) return { state: 'UNKNOWN' as const, reason: 'NOT_TRACKED', available: null, daysOfCover: null, atRisk: false };
+  if (product.totalInventory === null) return null;
+  return { state: 'KNOWN' as const, reason: 'CATALOG_TOTAL', available: product.totalInventory, daysOfCover: null, atRisk: false };
 }
 
 export class ProductLeaderboardService {
@@ -176,7 +184,7 @@ export class ProductLeaderboardService {
             soldUnits: metrics.soldUnits,
             refundedUnits: metrics.refundedUnits,
             comparisonSoldUnits: (comparison.get(id) ?? emptyProductMetrics()).soldUnits,
-            stock: stockRow ? { available: stockRow.available, atRisk: stockRow.atRisk, state: stockRow.state } : null,
+            stock: stockRow ? { available: stockRow.available, atRisk: stockRow.atRisk, state: stockRow.state } : catalogStock(productById.get(id)),
           },
           storeReturnRate,
         );
@@ -190,7 +198,8 @@ export class ProductLeaderboardService {
               : { value: null, reason: 'NOT_AVAILABLE' },
             stock: stockRow
               ? { state: stockRow.state, reason: stockRow.reason, available: stockRow.available, daysOfCover: stockRow.daysOfCover, atRisk: stockRow.atRisk }
-              : { state: 'UNKNOWN' as const, reason: stocks ? 'NO_FORECAST' : 'NOT_AVAILABLE', available: null, daysOfCover: null, atRisk: false },
+              : catalogStock(productById.get(id)) ?? { state: 'UNKNOWN' as const, reason: stocks ? 'NO_FORECAST' : 'NOT_AVAILABLE', available: null, daysOfCover: null, atRisk: false },
+            advice: productAdvice(tags),
           },
         ] as const;
       }),
@@ -198,6 +207,7 @@ export class ProductLeaderboardService {
     const chips = filterCounts(rankedIds.map((id) => extras.get(id)!.tags));
     const filter = query.filter ?? 'ALL';
     const shownIds = rankedIds.filter((id) => matchesFilter(extras.get(id)!.tags, filter));
+    const images = await this.productRepository.getProductImages(storeId, shownIds.slice(0, query.limit));
     const unknownMarginProducts = rankedIds.filter(
       (productId) =>
         productMarginPct(
@@ -243,7 +253,7 @@ export class ProductLeaderboardService {
         const comparisonMetrics = comparison.get(productId) ?? emptyProductMetrics();
         return {
           rank: index + 1,
-          product: productById.get(productId)!,
+          product: { ...productById.get(productId)!, imageUrl: images.get(productId) ?? null },
           current: withMargin(currentMetrics),
           comparison: withMargin(comparisonMetrics),
           change: metricChanges(currentMetrics, comparisonMetrics),
