@@ -154,7 +154,7 @@ describe('every store router has an answer to "who may see money here"', () => {
   const mounted = [...routes.matchAll(/router\.use\('\/v1\/stores\/:storeId\/([a-z\-/]+)', (\w+)\)/g)].map((m) => ({ path: m[1]!, name: m[2]! }));
 
   /** Money by nature: a Viewer is refused before any data is read. */
-  const REFUSED = new Set(['business-performance', 'ads', 'creatives', 'geo', 'advertising/reconciliation', 'costs']);
+  const REFUSED = new Set(['memory', 'business-performance', 'ads', 'creatives', 'geo', 'advertising/reconciliation', 'costs']);
   /** Everything else is scrubbed on the way out by restrictMoneyResponse; listing it here records that someone decided. */
   const SCRUBBED = new Set(['demo', 'billing', 'integrations/shopify', 'integrations', 'analytics', 'pixel', 'commerce', 'delivery', 'shipments', 'orders', 'data-quality', 'reports', 'exports', 'report-links', 'report-schedules', 'saved-views', 'ai-connections', 'regions', 'integrations/meta/beta-access', 'integrations/meta', 'integrations/tiktok', 'integrations/google-ads', 'integrations/bosta', 'integrations/payment-gateways', 'intelligence', 'conversion-delivery', 'attribution', 'feature-flags', 'customers', 'event-delivery', 'tracking', 'inventory', 'business-brain', 'business-brain/coverage', 'findings', 'audit', 'sync-health', 'members', 'team', 'setup']);
 
