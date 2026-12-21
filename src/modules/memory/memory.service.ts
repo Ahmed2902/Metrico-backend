@@ -1,9 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
-import { featureFlagService } from '../feature-flags/index.js';
 import { MemoryRepository } from './memory.repository.js';
 import { looksSensitive, type MemoryCreateInput, type MemoryListInput, type MemoryUpdateInput } from './memory.schema.js';
-
-export const MEMORY_AI_WRITE_KEY = 'memory-ai-write';
 
 type Row = Awaited<ReturnType<MemoryRepository['create']>>;
 const day = (value: Date | null) => (value ? value.toISOString().slice(0, 10) : null);
@@ -42,23 +39,12 @@ export class MemoryService {
 
   async list(storeId: string, input: MemoryListInput) {
     const { items, total } = await this.repository.list(storeId, input);
-    return { items: items.map(toMemoryItem), total, aiWriteEnabled: await featureFlagService.isEnabled(storeId, MEMORY_AI_WRITE_KEY) };
-  }
-
-  /** An AI client may write only when the owner has switched that on for the store. */
-  async requireAiWrite(storeId: string) {
-    if (!(await featureFlagService.isEnabled(storeId, MEMORY_AI_WRITE_KEY))) {
-      throw new AppError(
-        'Saving to Metrico memory is switched off for this store. The owner can turn it on in Brain > Memory.',
-        403,
-        'MEMORY_AI_WRITE_DISABLED',
-      );
-    }
+    // AI saving is always on; the field stays so older pages keep working.
+    return { items: items.map(toMemoryItem), total, aiWriteEnabled: true };
   }
 
   async create(storeId: string, input: MemoryCreateInput, actor: MemoryActor) {
     refuseSensitive(input.title, input.body, input.relatedLabel);
-    if (actor.source === 'AI') await this.requireAiWrite(storeId);
     const row = await this.repository.create(storeId, input, {
       source: actor.source,
       userId: actor.userId,
@@ -67,9 +53,8 @@ export class MemoryService {
     return toMemoryItem(row);
   }
 
-  async update(storeId: string, id: string, input: MemoryUpdateInput, actor: MemoryActor) {
+  async update(storeId: string, id: string, input: MemoryUpdateInput, _actor: MemoryActor) {
     refuseSensitive(input.title, input.body, input.relatedLabel);
-    if (actor.source === 'AI') await this.requireAiWrite(storeId);
     const row = await this.repository.update(storeId, id, input);
     if (!row) throw new AppError('Memory not found', 404, 'MEMORY_NOT_FOUND');
     return toMemoryItem(row);
@@ -82,7 +67,6 @@ export class MemoryService {
   }
 
   async archiveByAi(storeId: string, id: string) {
-    await this.requireAiWrite(storeId);
     const row = await this.repository.update(storeId, id, { archived: true });
     if (!row) throw new AppError('Memory not found', 404, 'MEMORY_NOT_FOUND');
     return toMemoryItem(row);

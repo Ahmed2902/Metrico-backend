@@ -162,6 +162,10 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
         type: 'boolean',
         description: 'Bypass Metrico intelligence/dashboard caches when true. Use sparingly.',
       },
+      detail: {
+        enum: ['brief', 'full'],
+        description: 'brief (default) leaves out daily series and long lists to stay small; full returns everything.',
+      },
     }),
     outputSchema: objectOutputSchema,
     annotations: readAnnotations,
@@ -366,7 +370,29 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = RAW_MCP_TOOLS.filter(
 
 const contextInput = z.object({}).strict();
 const deliveryInput = z.object({ days }).strict();
-const snapshotInput = z.object({ days, fresh }).strict();
+const snapshotInput = z.object({ days, fresh, detail: z.enum(['brief', 'full']).optional() }).strict();
+
+/** The default snapshot answer: the same facts without the day-by-day series, the long knowledge block and the dashboard lists. */
+export function slimSnapshot(raw: unknown): unknown {
+  const drop = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(drop);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => key !== 'series').map(([key, v]) => [key, drop(v)]));
+    }
+    return value;
+  };
+  const snapshot = drop(raw) as Record<string, unknown>;
+  const context = snapshot.context && typeof snapshot.context === 'object' ? { ...(snapshot.context as Record<string, unknown>) } : null;
+  if (context) delete context.knowledge;
+  const { dashboardSections: _dashboard, ...rest } = snapshot;
+  void _dashboard;
+  return {
+    ...rest,
+    ...(context ? { context } : {}),
+    detail: 'brief',
+    left_out: 'Daily series, the knowledge block and dashboard lists. Ask for detail=full, or use metrico_get_daily_brief, metrico_get_changes, metrico_get_commerce and metrico_get_inventory.',
+  };
+}
 const searchInput = z
   .object({
     query: z.string().trim().min(1).max(300),
@@ -498,7 +524,11 @@ export class McpToolExecutor {
         contextInput.parse(args);
         return this.reads.context(storeId);
       case 'metrico_get_snapshot':
-        return this.reads.snapshot(storeId, snapshotInput.parse(args));
+      {
+        const { detail, ...input } = snapshotInput.parse(args);
+        const snapshot = await this.reads.snapshot(storeId, input);
+        return detail === 'full' ? snapshot : slimSnapshot(snapshot);
+      }
       case 'metrico_search': {
         const input = searchInput.parse(args);
         const requested = input.entityTypes?.length ? input.entityTypes : [...advisorEntityTypes];

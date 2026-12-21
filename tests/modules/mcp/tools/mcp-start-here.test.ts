@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { nextSteps } from '../../../../src/modules/mcp/tools/mcp-start-here.js';
+import { ADVISOR_MCP_TOOLS } from '../../../../src/modules/mcp/tools/advisor-mcp-tools.js';
 import { McpToolExecutor, MCP_TOOLS } from '../../../../src/modules/mcp/tools/mcp-tools.js';
+import { MEMORY_MCP_TOOLS } from '../../../../src/modules/mcp/tools/memory-mcp-tools.js';
 
 describe('metrico_start_here', () => {
-  const listed = new Set(MCP_TOOLS.map((t) => t.name));
+  const listed = new Set([...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name));
 
   it('only points at tools that exist', () => {
     for (const mode of ['none', 'bosta'] as const) for (const s of nextSteps(mode)) expect(listed.has(s.tool), s.tool).toBe(true);
@@ -17,9 +19,10 @@ describe('metrico_start_here', () => {
     expect(withBosta.when).toMatch(/delivery rate/i);
   });
 
-  it('puts the snapshot first and every step has a question and a reason', () => {
+  it('puts the daily brief first and every step has a question and a reason', () => {
     const steps = nextSteps('none');
-    expect(steps[0]!.tool).toBe('metrico_get_snapshot');
+    expect(steps[0]!.tool).toBe('metrico_get_daily_brief');
+    expect(steps.map((s) => s.tool)).toContain('metrico_get_snapshot');
     for (const s of steps) {
       expect(s.question.length).toBeGreaterThan(10);
       expect(s.when.length).toBeGreaterThan(10);
@@ -37,7 +40,7 @@ describe('metrico_start_here', () => {
     expect(result.store).toEqual({ id: 's1', name: 'Shop' });
     expect(result.knowledge).toBeUndefined();
     expect(result.rules.length).toBeGreaterThan(2);
-    expect(result.nextSteps[0].tool).toBe('metrico_get_snapshot');
+    expect(result.nextSteps[0].tool).toBe('metrico_get_daily_brief');
   });
 
   it('rejects arguments, like every other tool without inputs', async () => {

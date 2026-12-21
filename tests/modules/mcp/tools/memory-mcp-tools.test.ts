@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const memory = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), archiveByAi: vi.fn() }));
-vi.mock('../../../../src/modules/memory/memory.service.js', () => ({ memoryService: memory, MemoryService: class {}, MEMORY_AI_WRITE_KEY: 'memory-ai-write' }));
+vi.mock('../../../../src/modules/memory/memory.service.js', () => ({ memoryService: memory, MemoryService: class {} }));
 
 import { McpProtocolService } from '../../../../src/modules/mcp/protocol/mcp-protocol.service.js';
 import { MEMORY_MCP_TOOLS } from '../../../../src/modules/mcp/tools/memory-mcp-tools.js';
@@ -41,8 +41,8 @@ describe('Metrico memory over MCP', () => {
     expect(memory.create).toHaveBeenCalledWith('store', { kind: 'DECISION', title: 'Paused X', body: 'Below break-even' }, { source: 'AI', userId: 'u1', client: 'Claude' });
   });
 
-  it('turns a refused write (switch off) into a plain tool error, not a crash', async () => {
-    memory.create.mockRejectedValue(Object.assign(new Error('Saving to Metrico memory is switched off for this store.'), { code: 'X' }));
+  it('turns a refused write into a plain tool error, not a crash', async () => {
+    memory.create.mockRejectedValue(Object.assign(new Error('Memory keeps plain business notes only.'), { code: 'X' }));
     const owner = { canViewMoney: true, canEditSettings: true, userId: 'u1' };
     const result = await call(service, 'metrico_memory_save', { kind: 'NOTE', title: 't', body: 'b' }, owner);
     expect(result.status).toBe(200);

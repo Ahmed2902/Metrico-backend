@@ -1,9 +1,10 @@
 import { DEPRECATED_RESOURCE_ALIASES, DEPRECATED_TOOL_ALIASES } from '../tools/mcp-tool-names.js';
 import { TOOL_GUIDANCE } from '../tools/mcp-tool-guidance.js';
 import { MCP_TOOLS } from '../tools/mcp-tools.js';
+import { ADVISOR_MCP_TOOLS } from '../tools/advisor-mcp-tools.js';
 import { MEMORY_MCP_TOOLS } from '../tools/memory-mcp-tools.js';
 
-const ALL_TOOLS = [...MCP_TOOLS, ...MEMORY_MCP_TOOLS];
+const ALL_TOOLS = [...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS];
 import { MAX_TOOL_RESPONSE_BYTES } from './response-limit.js';
 import { MCP_RESOURCES } from './mcp-protocol.service.js';
 
