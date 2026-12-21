@@ -32,6 +32,19 @@ export class CustomersRepository {
     return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
   }
 
+  /** The latest finished order-history import: its mode, and whether any import since customer sync went on was denied by Shopify. */
+  async lastOrderImport(storeId: string): Promise<{ mode: string | null; deniedRecently: boolean } | null> {
+    const runs = await prisma.syncRun.findMany({
+      where: { provider: 'SHOPIFY', resourceType: 'OrdersRefunds', shopifyConnection: { storeId }, status: { in: ['SUCCEEDED', 'FAILED'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      select: { mode: true, status: true, lastError: true },
+    });
+    const latestSuccess = runs.find((run) => run.status === 'SUCCEEDED');
+    if (!latestSuccess) return null;
+    return { mode: latestSuccess.mode, deniedRecently: runs.some((run) => run.status === 'FAILED' && /ACCESS_DENIED|access denied|not approved/i.test(run.lastError ?? '')) };
+  }
+
   async rows(storeId: string, orderIds: string[]): Promise<Map<string, OrderCustomerRow>> {
     const out = new Map<string, OrderCustomerRow>();
     for (let i = 0; i < orderIds.length; i += CHUNK) {

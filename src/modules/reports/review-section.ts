@@ -1,0 +1,118 @@
+/**
+ * The "review" section of the weekly and monthly business review (the stored snapshot the review email and PDF are made from).
+ * It only composes reads that already exist (the overview with its own comparison period, the product list with its advice,
+ * the Brain goals, the courier outcomes). Nothing here recalculates money. A figure that cannot be read is null with a reason,
+ * never 0, and a part that cannot be read says why instead of being left out.
+ */
+export interface ReviewMetric {
+  key: string;
+  label: string;
+  value: number | null;
+  previous: number | null;
+  changePct: number | null;
+  /** UP means a rise is good news (revenue); DOWN means a fall is good news (refunds, ad spend). */
+  goodWhen: 'UP' | 'DOWN' | 'NONE';
+  state: string;
+  unit: 'MONEY' | 'COUNT' | 'RATIO';
+}
+export interface ReviewProduct {
+  title: string | null;
+  unitsSold: number | null;
+  netRevenue: number | null;
+  marginPct: number | null;
+  changePct: number | null;
+}
+export interface ReviewWatch {
+  title: string | null;
+  issue: 'OUT_OF_STOCK' | 'LOW_STOCK' | 'HIGH_RETURNS' | 'STALLED' | 'LOSING_MONEY';
+  detail: string;
+}
+export type ReviewPart<T> = { available: true; data: T } | { available: false; reason: string };
+
+const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const round = (value: number | null, digits = 2) => (value === null ? null : Math.round(value * 10 ** digits) / 10 ** digits);
+type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const METRICS: Array<{ key: string; label: string; unit: ReviewMetric['unit'] }> = [
+  { key: 'revenue', label: 'Sales', unit: 'MONEY' },
+  { key: 'orders', label: 'Orders', unit: 'COUNT' },
+  { key: 'aov', label: 'Average order value', unit: 'MONEY' },
+  { key: 'refunds', label: 'Refunds', unit: 'MONEY' },
+  { key: 'adSpend', label: 'Ad spend', unit: 'MONEY' },
+  { key: 'blendedRoas', label: 'Return on ad spend', unit: 'RATIO' },
+  { key: 'contributionAfterAds', label: 'Contribution after ads', unit: 'MONEY' },
+];
+
+/** Pure: the overview's metric map into the rows of the review. */
+export function reviewMetrics(metrics: Raw): ReviewMetric[] {
+  return METRICS.map(({ key, label, unit }) => {
+    const metric = (metrics?.[key] ?? {}) as Raw;
+    const unknown = metric.state === 'UNKNOWN' || metric.value === undefined;
+    const goodWhen = metric.goodWhen === 'UP' || metric.goodWhen === 'DOWN' ? metric.goodWhen : 'NONE';
+    return {
+      key, label, unit, goodWhen,
+      value: unknown ? null : round(num(metric.value)),
+      previous: round(num(metric.previous)),
+      changePct: round(num(metric.change), 1),
+      state: typeof metric.state === 'string' ? metric.state : 'UNKNOWN',
+    };
+  });
+}
+
+/** Pure: best sellers and the products that need a decision, from the product list. */
+export function reviewProducts(items: Raw[]): { top: ReviewProduct[]; watch: ReviewWatch[] } {
+  const top = items.slice(0, 5).map((row) => ({
+    title: row.product?.title ?? null,
+    unitsSold: num(row.current?.soldUnits),
+    netRevenue: round(num(row.current?.netProductRevenue)),
+    marginPct: round(num(row.current?.marginPct), 1),
+    changePct: round(num(row.change?.netProductRevenue), 1),
+  }));
+  const watch: ReviewWatch[] = [];
+  for (const row of items) {
+    const title = row.product?.title ?? null;
+    const contribution = num(row.current?.contributionBeforeAds);
+    if (row.advice === 'RESTOCK') watch.push({ title, issue: 'OUT_OF_STOCK', detail: 'Out of stock while it was selling.' });
+    else if (row.advice === 'RESTOCK_SOON') {
+      const cover = num(row.stock?.daysOfCover);
+      watch.push({ title, issue: 'LOW_STOCK', detail: cover === null ? 'Stock is low at the current pace.' : `About ${Math.round(cover)} days of stock left at the current pace.` });
+    } else if (contribution !== null && contribution < 0) watch.push({ title, issue: 'LOSING_MONEY', detail: 'Contribution before ads is negative.' });
+    else if (row.advice === 'CHECK_RETURNS') watch.push({ title, issue: 'HIGH_RETURNS', detail: 'Return rate is well above the store’s own.' });
+    else if (row.advice === 'REVIEW_STALLED') watch.push({ title, issue: 'STALLED', detail: 'Sold in the period before, nothing in this one.' });
+  }
+  return { top, watch: watch.slice(0, 8) };
+}
+
+/** Pure: how the period stands against the goals the merchant set in the Brain. A goal that is not set stays null. */
+export function reviewGoals(input: { targetRoas: number | null; monthlyRevenueTarget: number | null; roas: number | null; revenue: number | null; days: number; frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY' }) {
+  const roasMet = input.targetRoas === null || input.roas === null ? null : input.roas >= input.targetRoas;
+  const revenueShare = input.monthlyRevenueTarget === null || input.revenue === null || input.monthlyRevenueTarget <= 0 ? null : round((input.revenue / input.monthlyRevenueTarget) * 100, 1);
+  return {
+    targetRoas: input.targetRoas,
+    roas: input.roas,
+    roasMet,
+    monthlyRevenueTarget: input.monthlyRevenueTarget,
+    /** Only for a monthly review: sales as a share of the monthly target. A week is not compared with a monthly target. */
+    revenueShareOfMonthlyTargetPct: input.frequency === 'MONTHLY' ? revenueShare : null,
+    revenueTargetNote: input.frequency === 'MONTHLY' ? null : 'The revenue target is monthly; it is compared in the monthly review.',
+  };
+}
+
+export interface ReviewMemoryItem {
+  title: string;
+  kind: 'DECISION' | 'OUTCOME';
+  on: string | null;
+}
+/** Pure: the decisions and results the merchant recorded in the period, and decisions whose follow-up date has come. */
+export function reviewDecisions(items: Raw[], range: { from: string; to: string }) {
+  const inPeriod = (day: unknown) => typeof day === 'string' && day >= range.from && day <= range.to;
+  const recorded: ReviewMemoryItem[] = items
+    .filter((item) => (item.kind === 'DECISION' || item.kind === 'OUTCOME') && !item.archived && inPeriod(item.occurredOn))
+    .slice(0, 10)
+    .map((item) => ({ title: String(item.title), kind: item.kind, on: item.occurredOn ?? null }));
+  const followUpsDue = items
+    .filter((item) => item.kind === 'DECISION' && !item.archived && typeof item.followUpOn === 'string' && item.followUpOn <= range.to)
+    .slice(0, 10)
+    .map((item) => ({ title: String(item.title), decidedOn: item.occurredOn ?? null, followUpOn: item.followUpOn as string }));
+  return { recorded, followUpsDue };
+}

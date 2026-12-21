@@ -31,10 +31,11 @@ function setup(courier = false) {
 }
 
 describe('report templates (AHM-294)', () => {
-  it('lists the three templates and marks the courier one unavailable without a courier', async () => {
+  it('lists the six templates and marks the courier one unavailable without a courier', async () => {
     const { service } = setup(false);
     const { templates } = await service.templates('store');
-    expect(templates.map((t) => t.key)).toEqual(['MORNING_PROFIT_BRIEF', 'WEEKLY_REFUSAL_WATCH', 'MONTHLY_PROFIT_AND_LOSS']);
+    expect(templates.map((t) => t.key)).toEqual(['DAILY_BRIEF', 'WEEKLY_REVIEW', 'MONTHLY_REVIEW', 'MORNING_PROFIT_BRIEF', 'WEEKLY_REFUSAL_WATCH', 'MONTHLY_PROFIT_AND_LOSS']);
+    expect(templates.filter((t) => t.key.endsWith('_REVIEW')).every((t) => t.available)).toBe(true);
     expect(templates.find((t) => t.key === 'WEEKLY_REFUSAL_WATCH')).toMatchObject({ available: false, unavailableReason: 'Needs a courier' });
     expect(templates.find((t) => t.key === 'MORNING_PROFIT_BRIEF')).toMatchObject({ available: true, unavailableReason: null });
     expect((await setup(true).service.templates('store')).templates.every((t) => t.available)).toBe(true);

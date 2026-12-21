@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { env } from '../../config/env.js';
+
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { orderValues, moneyService, type MoneyService } from '../business-performance/index.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { identityCause } from './identity-cause.js';
 import { CustomersRepository } from './customers.repository.js';
 import { buildRetention, CAMPAIGN_RETENTION_CONFIG } from './campaign-retention.js';
 import { buildDiscountSummary, type DiscountOrderFact } from './discount-buyers.js';
@@ -122,6 +125,9 @@ export class CustomersService {
     if (level.counts.cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out.', count: level.counts.cancelled });
     if (level.counts.otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out.', count: level.counts.otherCurrency });
 
+    // A merchant who sees "not captured" needs the cause and the next step, not just the warning.
+    const lastImport = keyed < facts.length ? await this.repository.lastOrderImport(storeId).catch(() => null) : null;
+    const why = keyed < facts.length ? identityCause({ customerSyncEnabled: env.SHOPIFY_ORDER_CUSTOMER_SYNC, lastImportMode: lastImport?.mode ?? null, lastImportWasDenied: lastImport?.deniedRecently ?? false }) : null;
     const courierConnected = level.shipping.courierConnected;
     const period = periodMetrics(facts, { from, to });
     const previous = query.compare ? periodMetrics(facts, { from: prevFrom, to: prevTo }) : null;
@@ -136,6 +142,7 @@ export class CustomersService {
         ordersWithCustomer: keyed,
         guestOrders: facts.length - keyed,
         customersSeen: cohortResult.keyedCustomers,
+        why,
       },
       basis: {
         newOrReturning: "From Shopify's own order count for the customer on each order. An order with no count is Unknown, never guessed.",
