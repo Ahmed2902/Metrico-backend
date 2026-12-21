@@ -49,3 +49,12 @@ describe('publicReportView', () => {
     for (const internal of ['user-1', 'secret-report-id', 'secret-store', 'lastSuccessAt']) expect(text).not.toContain(internal);
   });
 });
+
+describe('public view and the review report', () => {
+  it('never shows the merchant’s recorded decisions to a link reader', async () => {
+    const { aggregateOnly } = await import('../../../src/modules/report-links/public-view.js');
+    const out = aggregateOnly({ review: { headline: [{ label: 'Sales', value: 5 }], decisions: { recorded: [{ title: 'Private plan' }] } } }).value as { review: Record<string, unknown> };
+    expect(out.review.decisions).toBeUndefined();
+    expect(out.review.headline).toBeDefined();
+  });
+});
