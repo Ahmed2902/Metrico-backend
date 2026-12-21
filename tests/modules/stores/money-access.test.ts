@@ -7,6 +7,7 @@ import { restrictMoneyResponse } from '../../../src/middleware/money-access.midd
 import { McpProtocolService, MONEY_ONLY_TOOLS } from '../../../src/modules/mcp/protocol/mcp-protocol.service.js';
 import { isMoneyFinding, isMoneyKey, scrubMoney } from '../../../src/modules/stores/money-access.js';
 import { MCP_TOOLS } from '../../../src/modules/mcp/tools/mcp-tools.js';
+import { ADVISOR_MCP_TOOLS } from '../../../src/modules/mcp/tools/advisor-mcp-tools.js';
 import { MEMORY_MCP_TOOLS } from '../../../src/modules/mcp/tools/memory-mcp-tools.js';
 
 describe('which field names say money', () => {
@@ -115,7 +116,7 @@ describe('the AI tools for someone who may not see money', () => {
   const textOf = (response: { body: unknown }) => JSON.stringify(response.body);
 
   it('every money-only tool name is a real tool', () => {
-    const names = new Set([...MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name));
+    const names = new Set([...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name));
     for (const name of MONEY_ONLY_TOOLS) expect(names.has(name), name).toBe(true);
   });
 

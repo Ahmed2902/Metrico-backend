@@ -7,6 +7,7 @@ import {
   McpProtocolService,
 } from '../../../../src/modules/mcp/protocol/mcp-protocol.service.js';
 import { MCP_TOOLS } from '../../../../src/modules/mcp/tools/mcp-tools.js';
+import { ADVISOR_MCP_TOOLS } from '../../../../src/modules/mcp/tools/advisor-mcp-tools.js';
 import { MEMORY_MCP_TOOLS } from '../../../../src/modules/mcp/tools/memory-mcp-tools.js';
 
 const storeId = '11111111-1111-4111-8111-111111111111';
@@ -77,7 +78,7 @@ describe('McpProtocolService', () => {
     );
 
     expect(tools.body).toMatchObject({
-      result: { tools: [...MCP_TOOLS, ...MEMORY_MCP_TOOLS], resultType: 'complete', ttlMs: 3_600_000, cacheScope: 'public' },
+      result: { tools: [...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS], resultType: 'complete', ttlMs: 3_600_000, cacheScope: 'public' },
     });
     expect(resources.body).toMatchObject({
       result: {

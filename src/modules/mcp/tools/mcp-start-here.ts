@@ -16,6 +16,13 @@ const step = (tool: string, when: string): NextStep => ({ tool, question: TOOL_G
  */
 export function nextSteps(courierMode: StartHereCourierMode): NextStep[] {
   const steps: NextStep[] = [
+    { tool: 'metrico_get_daily_brief', question: 'The one-page start of the day: headline numbers, what needs attention, top recommendations, month pace, health and decisions due.', when: 'First, for “how are we doing?” or “what should I do today?”.' },
+    { tool: 'metrico_get_action_queue', question: 'One ranked to-do list: recommendations, operational problems, restocks and decisions due for a result check.', when: 'For “what should I do next?”.' },
+    { tool: 'metrico_get_changes', question: 'What moved against the previous period, with the drivers ranked.', when: 'For “what changed and why?”.' },
+    { tool: 'metrico_get_verdicts', question: 'Scale, keep or cut for each ad campaign (Meta, TikTok, Google Ads) and a plain verdict for each product.', when: 'For “which campaigns should I scale or cut?” and “which products need attention?”.' },
+    { tool: 'metrico_get_forecast', question: 'Where the month is heading and which products will run out of stock.', when: 'For pacing, targets and restock timing.' },
+    { tool: 'metrico_get_benchmarks', question: 'How this period compares with the store’s own history and goals, and the best and worst campaigns.', when: 'For “is this good?”, judged only against the store’s own numbers.' },
+    { tool: 'metrico_memory_list', question: 'What Metrico remembers: facts, preferences, decisions and their outcomes.', when: 'At the start of a conversation and before recommending anything; save new decisions with metrico_memory_save.' },
     step('metrico_get_snapshot', 'First, for any broad question such as “how are we doing?” or “what needs attention?”.'),
     step('metrico_get_data_quality', 'Before trusting a number that is Partial, Estimated or Unknown, or when the merchant asks why something looks off.'),
     step('metrico_get_recommendations', 'For “what should I do?” and “why did Metrico flag this?”.'),

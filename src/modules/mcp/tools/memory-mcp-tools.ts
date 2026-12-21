@@ -4,7 +4,7 @@ import { MEMORY_KINDS, memoryCreateSchema, memoryService, memoryUpdateSchema } f
 
 /**
  * Store memory through MCP. Listing is read-only. Saving, changing and forgetting write only to Metrico's own memory (never to
- * Shopify, an ad account or any merchant system) and only when the owner has switched "Let my AI save to memory" on.
+ * Shopify, an ad account or any merchant system); the owner can see, archive and delete every entry on the Memory page.
  */
 export type MemoryToolDefinition = {
   name: string;
@@ -48,7 +48,7 @@ export const MEMORY_MCP_TOOLS: readonly MemoryToolDefinition[] = [
     name: 'metrico_memory_save',
     title: 'Save to Metrico memory',
     description:
-      'Save one durable item to Metrico memory: a FACT about the business, a PREFERENCE of the merchant, a DECISION that was taken (with occurredOn and, if a result should be checked later, followUpOn), an OUTCOME of an earlier decision, or a NOTE. Save only what the merchant stated or confirmed, one idea per entry, in plain words. Never save customer details, card numbers, emails, passwords or tokens. This writes only to Metrico memory and changes nothing in Shopify or any ad account. Refused unless the owner turned on AI saving.',
+      'Save one durable item to Metrico memory: a FACT about the business, a PREFERENCE of the merchant, a DECISION that was taken (with occurredOn and, if a result should be checked later, followUpOn), an OUTCOME of an earlier decision, or a NOTE. Save only what the merchant stated or confirmed, one idea per entry, in plain words. Never save customer details, card numbers, emails, passwords or tokens. This writes only to Metrico memory and changes nothing in Shopify or any ad account.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -69,7 +69,7 @@ export const MEMORY_MCP_TOOLS: readonly MemoryToolDefinition[] = [
     name: 'metrico_memory_update',
     title: 'Change a Metrico memory entry',
     description:
-      'Change an entry in Metrico memory, for example to record its OUTCOME text, move a follow-up date, correct a title or archive it (archived: true). Get the id from metrico_memory_list. Writes only to Metrico memory. Refused unless the owner turned on AI saving.',
+      'Change an entry in Metrico memory, for example to record its OUTCOME text, move a follow-up date, correct a title or archive it (archived: true). Get the id from metrico_memory_list. Writes only to Metrico memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -92,7 +92,7 @@ export const MEMORY_MCP_TOOLS: readonly MemoryToolDefinition[] = [
     name: 'metrico_memory_forget',
     title: 'Forget a Metrico memory entry',
     description:
-      'Archive an entry so it is no longer used. The merchant can still see it under Archived and restore or delete it for good in Metrico. Refused unless the owner turned on AI saving.',
+      'Archive an entry so it is no longer used. The merchant can still see it under Archived and restore or delete it for good in Metrico.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } }, required: ['id'], additionalProperties: false },
     outputSchema,
     annotations: { ...write, idempotentHint: true },

@@ -6,6 +6,7 @@ import { McpProtocolService, MCP_RESOURCES } from '../../../../src/modules/mcp/p
 import { DEPRECATED_TOOL_ALIASES } from '../../../../src/modules/mcp/tools/mcp-tool-names.js';
 import { TOOL_GUIDANCE } from '../../../../src/modules/mcp/tools/mcp-tool-guidance.js';
 import { MCP_TOOLS } from '../../../../src/modules/mcp/tools/mcp-tools.js';
+import { ADVISOR_MCP_TOOLS } from '../../../../src/modules/mcp/tools/advisor-mcp-tools.js';
 import { MEMORY_MCP_TOOLS } from '../../../../src/modules/mcp/tools/memory-mcp-tools.js';
 
 const modernHeaders = (method: string, name?: string) => ({ protocolVersion: '2026-07-28', method, ...(name ? { name } : {}) });
@@ -64,6 +65,6 @@ describe('the MCP catalogue (AHM-222)', () => {
       modernHeaders('tools/list'),
     );
     const listed = ((body as { result: { tools: Array<{ name: string }> } }).result.tools).map((t) => t.name);
-    expect(listed).toEqual([...MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name));
+    expect(listed).toEqual([...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name));
   });
 });

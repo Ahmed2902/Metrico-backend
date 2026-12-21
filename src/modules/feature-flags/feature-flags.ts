@@ -2,8 +2,6 @@
 export const ROLLOUT_KEYS = [
   'inventory-read',
   'frontend-read-path',
-  /** Lets a connected AI client save, change and forget Store memory. Off until the owner turns it on. */
-  'memory-ai-write',
 ] as const;
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
