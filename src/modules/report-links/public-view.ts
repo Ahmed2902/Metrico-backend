@@ -13,7 +13,7 @@ const REMOVED_KEYS = new Set(
   [
     'links', 'link', 'orderid', 'orderids', 'ordername', 'ordernames', 'orderexternalid', 'shopifyorderid', 'customer', 'customerid', 'customername',
     'customeremail', 'customerphone', 'email', 'phone', 'address', 'shippingaddress', 'billingaddress', 'firstname', 'lastname', 'fullname',
-    'trackingnumber', 'trackingnumbers', 'shipmentid', 'shipmentids', 'ip', 'ipaddress', 'userid', 'createdbyuserid', 'fix',
+    'decisions', 'trackingnumber', 'trackingnumbers', 'shipmentid', 'shipmentids', 'ip', 'ipaddress', 'userid', 'createdbyuserid', 'fix',
   ],
 );
 const MAX_DEPTH = 8;
