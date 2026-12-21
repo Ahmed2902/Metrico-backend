@@ -2,7 +2,8 @@ import { prisma } from '../../lib/prisma.js';
 
 export const ALERT_CONDITIONS = ['STALE', 'BUDGET_PAUSED', 'REAUTH_REQUIRED', 'IMPORT_FAILED'] as const;
 export type AlertCondition = (typeof ALERT_CONDITIONS)[number];
-export type NoticeKey = { provider: string; condition: AlertCondition };
+/** The condition is a sync condition for connections, or a business condition (provider STORE) written by the business alerts. */
+export type NoticeKey = { provider: string; condition: string };
 
 const LIVE = ['ACTIVE', 'REAUTH_REQUIRED'] as const;
 

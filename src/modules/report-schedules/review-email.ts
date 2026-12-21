@@ -60,6 +60,7 @@ export function buildReviewEmail(input: EmailInput) {
   const goals: Raw | null = isRecord(review.goals) && !('unavailable' in review.goals) ? review.goals : null;
   const delivery: Raw | null = isRecord(review.delivery) ? review.delivery : null;
   const unavailable = (v: unknown) => (isRecord(v) && 'unavailable' in v ? String(v.unavailable ?? 'Could not be read') : null);
+  const why: string[] = Array.isArray(review.why) ? review.why.map(String) : [];
   const compare = monthly ? 'the month before' : review.period?.frequency === 'DAILY' ? 'the day before' : 'the week before';
   const decisions: Raw | null = isRecord(review.decisions) && !('unavailable' in review.decisions) ? review.decisions : null;
   const recorded: Raw[] = Array.isArray(decisions?.recorded) ? decisions!.recorded : [];
@@ -83,6 +84,7 @@ export function buildReviewEmail(input: EmailInput) {
     ...(partial ? [`PARTIAL REPORT. Missing: ${missing.length ? missing.join(' | ') : 'some sources were not ready'}`, ''] : []),
     'How the period went',
     ...(headline.length ? headline.map((m) => `  ${m.label}: ${formatMetric(m, currency)} (${changeText(m.changePct)})`) : [`  ${unavailable(review.headline) ?? 'Not available'}`]),
+    ...why.map((l) => `  ${l}`),
     '',
     'Best sellers',
     ...(top.length ? top.map((p, i) => `  ${i + 1}. ${p.title ?? 'Unnamed product'}: ${money(p.netRevenue, currency)}, ${plain(p.unitsSold, 0)} sold`) : [`  ${unavailable(review.topProducts) ?? 'No sales in this period.'}`]),
@@ -128,6 +130,7 @@ export function buildReviewEmail(input: EmailInput) {
 <p style="margin:0 0 14px;color:#6b7280;font-size:13px;">${escapeHtml(period)} (${escapeHtml(snapshot.period.timezone)}), compared with ${escapeHtml(compare)}</p>
 ${partial ? `<div style="margin:0 0 12px;padding:10px 12px;background:#fff7e6;border:1px solid #f3d9a4;border-radius:8px;font-size:13px;"><strong>Partial report.</strong> ${missing.length ? missing.map(escapeHtml).join('<br>') : 'Some sources were not ready.'}</div>` : ''}
 ${heading('How the period went')}${headlineHtml}
+${why.length ? why.map((l) => `<p style="margin:10px 0 0;font-size:13px;color:#6b7280;">${escapeHtml(l)}</p>`).join('') : ''}
 ${heading('Best sellers')}${topHtml}
 ${heading('Needs a decision')}${watchHtml}
 ${goalLines.length ? `${heading('Your goals')}${goalLines.map((l) => `<p style="margin:0 0 6px;font-size:14px;">${escapeHtml(l)}</p>`).join('')}` : ''}

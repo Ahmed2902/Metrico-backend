@@ -47,3 +47,17 @@ describe('review decisions', () => {
     expect(view.followUpsDue.map((d) => d.title)).toEqual(['Pause TikTok']);
   });
 });
+
+import { reviewDrivers } from '../../../src/modules/reports/review-section.js';
+
+describe('review drivers', () => {
+  const m = (key: string, changePct: number | null) => ({ key, label: key, value: 1, previous: 1, changePct, goodWhen: 'UP' as const, state: 'KNOWN', unit: 'COUNT' as const });
+  it('states only measured differences and stays silent about unknown ones', () => {
+    expect(reviewDrivers([m('revenue', 20), m('orders', 10), m('aov', 9.1), m('adSpend', -30), m('blendedRoas', 15), m('refunds', 40)])).toEqual([
+      'Sales rose 20%: orders +10%, average order value +9.1%.',
+      'Ad spend fell 30%, return on ad spend +15%.',
+      'Refunds rose 40%.',
+    ]);
+    expect(reviewDrivers([m('revenue', null), m('orders', 5), m('refunds', 10)])).toEqual([]);
+  });
+});

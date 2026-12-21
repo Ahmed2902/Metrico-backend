@@ -2,7 +2,7 @@ import { analyticsWorkspace, productLeaderboardService } from '../analytics/inde
 import { brainService } from '../business-knowledge/index.js';
 import { memoryService } from '../memory/index.js';
 import { courierModeService, deliveryService } from '../delivery/index.js';
-import { reviewDecisions, reviewGoals, reviewMetrics, reviewProducts, type ReviewPart } from './review-section.js';
+import { reviewDecisions, reviewDrivers, reviewGoals, reviewMetrics, reviewProducts, type ReviewPart } from './review-section.js';
 
 type Range = { from: string; to: string; days: number };
 type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -42,6 +42,7 @@ export async function produceReview(storeId: string, range: Range) {
     period: { from: range.from, to: range.to, days: range.days, frequency },
     currency: overview.available ? (overview.data.currency as string) : null,
     headline: headline ?? { unavailable: overview.available ? null : overview.reason },
+    why: headline ? reviewDrivers(headline) : [],
     topProducts: productView ? productView.top : { unavailable: products.available ? null : products.reason },
     watchlist: productView ? productView.watch : { unavailable: products.available ? null : products.reason },
     goals: brain.available ? reviewGoals({ ...brain.data, roas, revenue, days: range.days, frequency }) : { unavailable: brain.reason },

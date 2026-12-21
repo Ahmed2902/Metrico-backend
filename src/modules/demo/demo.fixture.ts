@@ -878,6 +878,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   }
   await batches(metrics, (data) => client.advertisingDailyMetric.createMany({ data }));
   await batches(native, (data) => client.tikTokInsightDaily.createMany({ data }));
+  assignDemoCustomers(orders);
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
   await batches(gateways, (data) => client.orderPaymentGateway.createMany({ data }));
@@ -904,3 +905,23 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   });
 }
 
+/**
+ * Gives the demo orders repeat customers: a fixed pool of store-scoped keys (never a name or contact), assigned in order of
+ * purchase, so each customer's first order has index 1 and later ones count up. About a third of the orders come from a
+ * customer who has bought before, which gives the Customers page a repeat rate, cohorts and returning customers to show.
+ */
+export function assignDemoCustomers(orders: Array<{ processedAt?: unknown; customerKey?: string | null; customerOrderIndex?: number | null }>) {
+  const POOL = 120;
+  const seen = new Map<string, number>();
+  const time = (order: { processedAt?: unknown }) => (order.processedAt instanceof Date ? order.processedAt.getTime() : 0);
+  const ordered = [...orders].sort((a, b) => time(a) - time(b));
+  ordered.forEach((order, position) => {
+    // A deterministic spread that revisits earlier customers about one time in three.
+    const slot = position % 3 === 0 ? Math.floor(position / 3) % Math.max(1, Math.floor(POOL / 4)) : (position * 7) % POOL;
+    const key = `demo-customer-${String(slot).padStart(3, '0')}`;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    order.customerKey = key;
+    order.customerOrderIndex = count;
+  });
+}

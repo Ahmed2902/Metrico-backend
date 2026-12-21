@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { inflateSync } from 'node:zlib';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,5 +74,36 @@ describe('PDF writer', () => {
     expect(scalar(null)).toBe('Unknown');
     expect(scalar(0)).toBe('0');
     expect(scalar(true)).toBe('Yes');
+  });
+});
+
+describe('review PDF', () => {
+  it('prints the review sections, unknown figures as Unknown, and no raw key dump', () => {
+    const content = {
+      review: {
+        currency: 'USD',
+        headline: [{ key: 'revenue', label: 'Sales', unit: 'MONEY', value: 1500, changePct: 50 }, { key: 'adSpend', label: 'Ad spend', unit: 'MONEY', value: null, changePct: null }],
+        why: ['Sales rose 50%: orders +10%.'],
+        topProducts: [{ title: 'Blue Hoodie', unitsSold: 4, netRevenue: 400 }],
+        watchlist: [{ title: 'Cap', issue: 'OUT_OF_STOCK', detail: 'Out of stock while it was selling.' }],
+        goals: { targetRoas: null, roas: null },
+        delivery: { state: 'NEEDS_COURIER', reason: 'Connect a courier to see delivered orders.' },
+      },
+    };
+    const text = renderReportPdf(report({ type: 'WEEKLY_REVIEW', title: 'Weekly review', content })).toString('latin1');
+    // Page streams are deflated: inflate each one and read the text drawn on it.
+    const streams = [...text.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((m) => {
+      try {
+        return inflateSync(Buffer.from(m[1]!, 'latin1')).toString('latin1');
+      } catch {
+        return '';
+      }
+    });
+    const readable = streams.join('\n');
+    expect(readable).toContain('$1,500');
+    expect(readable).toContain('Unknown');
+    expect(readable).toContain('Blue Hoodie');
+    expect(readable).toContain('Connect a courier');
+    expect(readable).not.toContain('unitsSold');
   });
 });

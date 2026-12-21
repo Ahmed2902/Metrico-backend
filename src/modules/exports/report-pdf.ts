@@ -28,7 +28,7 @@ export interface ReportForPdf {
 const MAX_LIST = 25;
 const MAX_DEPTH = 6;
 const STATUS_COLOR: Record<string, RGB> = { COMPLETE: GOOD, PARTIAL: WARN, BLOCKED: BAD };
-const SECTION_TITLES: Record<string, string> = { commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality' };
+const SECTION_TITLES: Record<string, string> = { review: 'Review', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality' };
 
 /** `averageDeliveryDays` becomes "Average delivery days". */
 export function words(key: string): string {
@@ -63,6 +63,60 @@ function writeValue(doc: PdfDocument, label: string, value: unknown, indent: num
     return;
   }
   doc.field(label || 'Value', scalar(value), indent);
+}
+
+const money = (value: unknown, currency: unknown) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'Unknown';
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: typeof currency === 'string' ? currency : 'USD', maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 }).format(value);
+  } catch {
+    return String(value);
+  }
+};
+const change = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? `${value > 0 ? '+' : ''}${Math.round(value * 10) / 10}%` : 'no comparison');
+
+/** The weekly, monthly and daily review: headline figures with their change, what moved, best sellers, decisions, goals, delivery. */
+function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
+  const currency = review.currency;
+  const heading = (title: string) => {
+    doc.space(8);
+    doc.text(title, { size: 12, bold: true, gapAfter: 3 });
+  };
+  const unavailable = (v: unknown) => (isRecord(v) && 'unavailable' in v ? String(v.unavailable ?? 'Could not be read') : null);
+  heading('How the period went');
+  const headline = Array.isArray(review.headline) ? review.headline.filter(isRecord) : [];
+  if (headline.length === 0) doc.text(unavailable(review.headline) ?? 'Not available', { size: 9.5, color: MUTED });
+  for (const m of headline) {
+    const value = m.value === null || m.value === undefined ? 'Unknown' : m.unit === 'MONEY' ? money(m.value, currency) : m.unit === 'RATIO' ? `${scalar(m.value)}x` : scalar(m.value);
+    doc.field(String(m.label ?? ''), `${value}  (${change(m.changePct)})`);
+  }
+  for (const line of Array.isArray(review.why) ? review.why : []) doc.text(String(line), { size: 9, color: MUTED, indent: 4 });
+  heading('Best sellers');
+  const top = Array.isArray(review.topProducts) ? review.topProducts.filter(isRecord) : [];
+  if (top.length === 0) doc.text(unavailable(review.topProducts) ?? 'No sales in this period.', { size: 9.5, color: MUTED });
+  top.forEach((p, i) => doc.field(`${i + 1}. ${String(p.title ?? 'Unnamed product')}`, `${money(p.netRevenue, currency)}, ${scalar(p.unitsSold)} sold`));
+  heading('Needs a decision');
+  const watch = Array.isArray(review.watchlist) ? review.watchlist.filter(isRecord) : [];
+  if (watch.length === 0) doc.text(unavailable(review.watchlist) ?? 'Nothing flagged.', { size: 9.5, color: MUTED });
+  for (const w of watch) doc.field(String(w.title ?? 'Unnamed product'), `${words(String(w.issue ?? ''))}. ${String(w.detail ?? '')}`);
+  const goals = isRecord(review.goals) && !('unavailable' in review.goals) ? review.goals : null;
+  if (goals) {
+    heading('Your goals');
+    doc.field('Return on ad spend', goals.targetRoas === null || goals.targetRoas === undefined ? 'No target set' : `${scalar(goals.roas)}x against a target of ${scalar(goals.targetRoas)}x`);
+    if (goals.revenueShareOfMonthlyTargetPct !== null && goals.revenueShareOfMonthlyTargetPct !== undefined) doc.field('Sales against the monthly target', `${scalar(goals.revenueShareOfMonthlyTargetPct)}%`);
+  }
+  const decisions = isRecord(review.decisions) && !('unavailable' in review.decisions) ? review.decisions : null;
+  const recorded = Array.isArray(decisions?.recorded) ? decisions!.recorded.filter(isRecord) : [];
+  const due = Array.isArray(decisions?.followUpsDue) ? decisions!.followUpsDue.filter(isRecord) : [];
+  if (recorded.length || due.length) {
+    heading('Decisions and results');
+    for (const d of recorded) doc.field(d.kind === 'OUTCOME' ? 'Result' : 'Decision', String(d.title ?? ''));
+    for (const d of due) doc.field('Check the result of', `${String(d.title ?? '')} (follow-up was due ${String(d.followUpOn ?? '')})`);
+  }
+  if (isRecord(review.delivery)) {
+    heading('Delivery');
+    doc.text(review.delivery.state === 'AVAILABLE' ? 'Courier outcomes are in the courier section of the full report.' : String(review.delivery.reason ?? 'Delivery figures are not available.'), { size: 9.5, color: MUTED });
+  }
 }
 
 export function renderReportPdf(report: ReportForPdf): Buffer {
@@ -104,7 +158,8 @@ export function renderReportPdf(report: ReportForPdf): Buffer {
     doc.newPage();
     doc.text(SECTION_TITLES[section] ?? words(section), { size: 16, bold: true, gapAfter: 4 });
     doc.rule();
-    writeValue(doc, '', value, 0, 0);
+    if (section === 'review' && isRecord(value)) writeReview(doc, value);
+    else writeValue(doc, '', value, 0, 0);
   }
   return doc.build();
 }

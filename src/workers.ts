@@ -24,6 +24,7 @@ import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
 import { bostaHistoryImportService, bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
 import { reportScheduleService } from './modules/report-schedules/index.js';
+import { businessAlertsService } from './modules/business-alerts/index.js';
 import { syncAlertsService } from './modules/sync-alerts/index.js';
 import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
 
@@ -112,6 +113,8 @@ const workers = new WorkSignals(
       await findingOutcomeService.processDue(50);
       // Emails Owners and Admins about connections that are stale, paused, need reconnecting or failed to import (once a day each).
       await syncAlertsService.processDaily();
+      // Stock, spend-without-sales, sales drops and weak return on ad spend, for stores that turned business alerts on (once a week each).
+      await businessAlertsService.processDaily();
       logger.debug('Completed daily retention maintenance');
     },
   },

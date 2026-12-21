@@ -17,7 +17,7 @@ export type SyncAlertEmail = { to: string; storeName: string; myshopifyDomain: s
 export type SyncAlertSender = (email: SyncAlertEmail) => Promise<void>;
 
 export function describeAlert(key: NoticeKey) {
-  return LINES[key.condition](PROVIDER_LABEL[key.provider] ?? key.provider);
+  return LINES[key.condition as AlertCondition](PROVIDER_LABEL[key.provider] ?? key.provider);
 }
 
 export const sendSyncAlertEmail: SyncAlertSender = async ({ to, storeName, myshopifyDomain, day, alerts, operator }) => {
