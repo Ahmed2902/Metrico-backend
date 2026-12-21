@@ -6,6 +6,7 @@ import { AppError } from '../../errors/app-error.js';
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { orderValues, moneyService, type MoneyService } from '../business-performance/index.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { buildSegments } from './customer-segments.js';
 import { identityCause } from './identity-cause.js';
 import { CustomersRepository } from './customers.repository.js';
 import { buildRetention, CAMPAIGN_RETENTION_CONFIG } from './campaign-retention.js';
@@ -158,6 +159,7 @@ export class CustomersService {
       period,
       previous,
       summary: customerSummary({ facts, current: period, previous, currentMoney, previousMoney }),
+      segments: keyed > 0 ? buildSegments(facts, today) : null,
       cohorts: { maxMonths: COHORT_MONTHS, firstCohort, items: cohortResult.cohorts, customersLeftOut: cohortResult.unverifiedFirstOrder },
       breakdowns: {
         channel: buildBreakdown(facts, channelOf, { firstCohort, limit: BREAKDOWN_LIMIT }),

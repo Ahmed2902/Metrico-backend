@@ -116,3 +116,30 @@ export function reviewDecisions(items: Raw[], range: { from: string; to: string 
     .map((item) => ({ title: String(item.title), decidedOn: item.occurredOn ?? null, followUpOn: item.followUpOn as string }));
   return { recorded, followUpsDue };
 }
+
+const pct = (value: number) => `${value > 0 ? '+' : ''}${Math.round(value * 10) / 10}%`;
+/**
+ * Pure: plain-language lines saying what moved the headline, from the measured changes only. It states differences, never a
+ * cause it cannot prove, and says nothing about a number that is unknown or has no comparison.
+ */
+export function reviewDrivers(headline: ReviewMetric[]): string[] {
+  const by = Object.fromEntries(headline.map((m) => [m.key, m]));
+  const lines: string[] = [];
+  const sales = by.revenue;
+  if (sales?.changePct !== null && sales?.changePct !== undefined && sales.changePct !== 0) {
+    const parts: string[] = [];
+    if (by.orders?.changePct !== null && by.orders?.changePct !== undefined) parts.push(`orders ${pct(by.orders.changePct)}`);
+    if (by.aov?.changePct !== null && by.aov?.changePct !== undefined) parts.push(`average order value ${pct(by.aov.changePct)}`);
+    lines.push(`Sales ${sales.changePct > 0 ? 'rose' : 'fell'} ${pct(Math.abs(sales.changePct)).replace('+', '')}${parts.length ? `: ${parts.join(', ')}.` : '.'}`);
+  }
+  const spend = by.adSpend;
+  const roas = by.blendedRoas;
+  if (spend?.changePct !== null && spend?.changePct !== undefined && spend.changePct !== 0) {
+    lines.push(`Ad spend ${spend.changePct > 0 ? 'rose' : 'fell'} ${pct(Math.abs(spend.changePct)).replace('+', '')}${roas?.changePct !== null && roas?.changePct !== undefined ? `, return on ad spend ${pct(roas.changePct)}.` : '.'}`);
+  }
+  const refunds = by.refunds;
+  if (refunds?.changePct !== null && refunds?.changePct !== undefined && Math.abs(refunds.changePct) >= 25) {
+    lines.push(`Refunds ${refunds.changePct > 0 ? 'rose' : 'fell'} ${pct(Math.abs(refunds.changePct)).replace('+', '')}.`);
+  }
+  return lines;
+}
