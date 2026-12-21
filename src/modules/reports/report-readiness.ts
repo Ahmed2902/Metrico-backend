@@ -77,6 +77,23 @@ export const REPORT_TYPES: Record<string, ReportTypeSpec> = {
   },
 };
 
+
+REPORT_TYPES.DAILY_BRIEF = {
+  type: 'DAILY_BRIEF',
+  title: 'Daily brief',
+  sections: [{ section: 'review', required: ['SHOPIFY'], optional: [] }],
+};
+REPORT_TYPES.WEEKLY_REVIEW = {
+  type: 'WEEKLY_REVIEW',
+  title: 'Weekly review',
+  sections: [{ section: 'review', required: ['SHOPIFY'], optional: [] }],
+};
+REPORT_TYPES.MONTHLY_REVIEW = {
+  type: 'MONTHLY_REVIEW',
+  title: 'Monthly review',
+  sections: [{ section: 'review', required: ['SHOPIFY'], optional: [] }],
+};
+
 export const REPORT_TYPE_KEYS = Object.keys(REPORT_TYPES) as [string, ...string[]];
 
 export interface Readiness {

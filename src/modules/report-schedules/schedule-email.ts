@@ -3,6 +3,7 @@
  * A partial report is sent, and says what is missing in the first lines, never further down. A missing figure reads "Unknown".
  */
 import { escapeHtml } from '../auth/index.js';
+import { buildReviewEmail, isReviewSnapshot } from './review-email.js';
 
 export interface EmailSnapshot {
   title: string;
@@ -73,6 +74,7 @@ export function missingLines(snapshot: EmailSnapshot): string[] {
 }
 
 export function buildReportEmail(input: EmailInput) {
+  if (isReviewSnapshot(input.snapshot.content)) return buildReviewEmail(input);
   const { snapshot } = input;
   const partial = snapshot.completeness !== 'COMPLETE';
   const missing = missingLines(snapshot);

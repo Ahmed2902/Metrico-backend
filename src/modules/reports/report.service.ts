@@ -6,6 +6,7 @@ import { courierModeService, deliveryService } from '../delivery/index.js';
 import { syncHealthService } from '../sync-health/index.js';
 import { assessReadiness, REPORT_TYPES, type MissingItem, type ReportSource, type SourceReadiness, type SourceState } from './report-readiness.js';
 import { ReportRepository } from './report.repository.js';
+import { produceReview } from './review-producer.js';
 
 export const REPORT_CONTRACT_VERSION = 1;
 const MAX_PERIOD_DAYS = 366;
@@ -159,6 +160,7 @@ export class ReportService {
 
 function defaultProducers(): Record<string, Producer> {
   return {
+    review: produceReview,
     commerce: (storeId, range) => businessPerformanceService.read(storeId, range),
     fulfilment: async (storeId, range) => (await deliveryService.overview(storeId, range)).shopify,
     courierOutcomes: async (storeId, range) => (await deliveryService.overview(storeId, range)).courier,
