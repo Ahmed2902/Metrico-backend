@@ -23,6 +23,15 @@ const LINES: Array<{ key: string; goodWhen: MetricGoodWhen; pick: (s: Statement)
 type Day = { from: string; statement: Statement };
 
 /**
+ * Total costs: every cost part except returned-parcel loss, which the screen keeps apart. One Unknown part makes the total
+ * Unknown (never a smaller sum), so the parts always add up to it. The one place this sum is defined: the headline and each period use it.
+ */
+export function totalCostsOf(s: Statement): number | null {
+  const amounts = [s.costs.cogs, s.costs.shippingCost, s.costs.paymentFees, s.costs.otherCosts, s.adSpend, s.fixedCosts, s.oneOffExpenses].map((line) => line.amount);
+  return amounts.some((amount) => amount === null) ? null : amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
+}
+
+/**
  * Every Money line in the one metric shape: value, previous period, change, daily series with the previous period
  * aligned by day, share of net revenue and sources. Built from the statements the Money read already computed, so no
  * new calculation. `previous` is null when the comparison was not asked for.
@@ -109,13 +118,6 @@ function derivedMetrics(
         sources,
       }),
     ] as const;
-  };
-  // Total costs: every cost part except returned-parcel loss, which the screen keeps apart. One Unknown part makes the total
-  // Unknown (never a smaller sum), so the parts always add up to it.
-  const costParts = (s: Statement) => [s.costs.cogs, s.costs.shippingCost, s.costs.paymentFees, s.costs.otherCosts, s.adSpend, s.fixedCosts, s.oneOffExpenses];
-  const totalCostsOf = (s: Statement) => {
-    const amounts = costParts(s).map((line) => line.amount);
-    return amounts.some((amount) => amount === null) ? null : amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
   };
   const totalCosts: Derived = { value: totalCostsOf };
   const totalCostsShareOfSales: Derived = {

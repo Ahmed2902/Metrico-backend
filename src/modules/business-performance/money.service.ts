@@ -11,7 +11,7 @@ import { BusinessPerformanceRepository } from './business-performance.repository
 import { orderMoney } from './money-inputs.js';
 import { buildMoneyFlow, courierCash } from './money-flow.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
-import { buildCourierMetrics, buildMoneyMetrics } from './money-metrics.js';
+import { buildCourierMetrics, buildMoneyMetrics, totalCostsOf } from './money-metrics.js';
 import { AD_PROVIDERS, buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
 
 export const MONEY_CONTRACT_VERSION = 1;
@@ -288,7 +288,8 @@ export class MoneyService {
       },
       orders: current.counts,
       moneyFlow,
-      buckets,
+      /** Each period with its own total costs, so no screen adds the parts up again. Null when a part is Unknown. */
+      buckets: buckets.map((bucket) => ({ ...bucket, totalCosts: totalCostsOf(bucket.statement) })),
       total,
       comparison,
       /** Every line in the shared metric shape (AHM-315): previous period, change, goodWhen, daily series and share. */

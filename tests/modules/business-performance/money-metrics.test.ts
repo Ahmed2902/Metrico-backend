@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { changeTone } from '../../../src/modules/analytics-core/index.js';
-import { buildCourierMetrics, buildMoneyMetrics } from '../../../src/modules/business-performance/money-metrics.js';
+import { buildCourierMetrics, buildMoneyMetrics, totalCostsOf } from '../../../src/modules/business-performance/money-metrics.js';
 import { buildMoneyStatement, knownValue, measure, unknownValue, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
 
 const order = (date: string, over: Partial<OrderMoney> = {}): OrderMoney => ({
@@ -182,5 +182,15 @@ describe('Net profit breakdown lines (AHM-316)', () => {
     expect(m.costPerOrder!.value).toBeNull();
     const none = period('2026-03-04', '2026-03-04', []);
     expect(buildMoneyMetrics({ current: none, previous: null }).costPerOrder!.value).toBeNull();
+  });
+
+  it('gives each period a total that adds up to the headline, and none for a period with an Unknown part', () => {
+    const p = period('2026-03-04', '2026-03-05', [order('2026-03-04'), order('2026-03-05'), order('2026-03-05')]);
+    const totals = p.days.map((d) => totalCostsOf(d.statement));
+    expect(totals).toEqual([370, 740]);
+    expect(buildMoneyMetrics({ current: p, previous: null }).totalCosts!.value).toBe(1110);
+
+    const mixed = period('2026-03-04', '2026-03-05', [order('2026-03-04', { cogsUnit: unknownValue() }), order('2026-03-05')]);
+    expect(mixed.days.map((d) => totalCostsOf(d.statement))).toEqual([null, 370]);
   });
 });
