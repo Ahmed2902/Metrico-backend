@@ -15,7 +15,7 @@ describe('which field names say money', () => {
   it.each(['revenue', 'netProductRevenue', 'grossSales', 'profit', 'netProfit', 'contributionAfterAds', 'adSpend', 'metaSpend', 'spendShare', 'roas', 'providerRoas', 'cpa', 'cogs', 'unitCost', 'costCoverage', 'shippingCost', 'paymentFees', 'codFee', 'codAmount', 'price', 'compareAtPrice', 'amount', 'budgetRemainingMinor', 'refunds', 'refundedUnits', 'discounts', 'tax', 'valuation', 'aov', 'ltv', 'revenue_per_customer', 'impact', 'targetMarginPercent', 'monthlyRevenueTarget', 'originalTotal', 'subtotal', 'orderValue', 'netOrderValue', 'averageOrderValue', 'purchaseValue', 'conversionValue', 'stockValue', 'shareOfValue', 'linkedOrderTotal', 'cashAtRisk', 'returnLoss', 'breakEven', 'gross', 'net'])('%s is money', (key) => {
     expect(isMoneyKey(key)).toBe(true);
   });
-  it.each(['orders', 'orderCount', 'units', 'sessions', 'status', 'name', 'title', 'currencyCode', 'countryCode', 'reasonCode', 'errorCode', 'code', 'productId', 'sku', 'deliveredRate', 'conversionRate', 'repeatRate', 'lastSyncedAt', 'confidence', 'subject', 'why', 'severity', 'courierMode', 'value', 'values', 'knownValue', 'previousValue', 'cookieValue', 'total', 'totalOrders', 'netUnits', 'totalInventory'])('%s is not money', (key) => {
+  it.each(['orders', 'orderCount', 'units', 'sessions', 'status', 'name', 'title', 'currencyCode', 'countryCode', 'reasonCode', 'errorCode', 'code', 'productId', 'sku', 'deliveredRate', 'conversionRate', 'repeatRate', 'lastSyncedAt', 'confidence', 'subject', 'why', 'severity', 'courierMode', 'value', 'values', 'knownValue', 'previousValue', 'cookieValue', 'total', 'totalOrders', 'netUnits', 'totalInventory', 'currentSubtotalLineItemsQuantity'])('%s is not money', (key) => {
     expect(isMoneyKey(key)).toBe(false);
   });
 });
@@ -52,6 +52,21 @@ describe('scrubbing an answer for someone who may not see money', () => {
       byCurrency: [{ currencyCode: 'EGP', total: null }],
       page: { currency: 'EGP', items: [], total: 40 },
       metric: { key: 'spend', value: null, knownValue: null },
+    });
+  });
+
+  it('keeps the shape and counts of a cash section, without its figures', () => {
+    const scrubbed = scrubMoney({
+      groups: [{ count: 4, cashToCollect: { amount: 900, shipmentsWithAmount: 3, currency: 'EGP' } }],
+      cashAtRisk: { byCurrency: [{ currencyCode: 'EGP', amount: 300, total: 300 }], shipments: 2 },
+      cashMissing: { state: 'KNOWN', value: 50 },
+      cash: 70,
+    });
+    expect(scrubbed).toEqual({
+      groups: [{ count: 4, cashToCollect: { amount: null, shipmentsWithAmount: null, currency: 'EGP' } }],
+      cashAtRisk: { byCurrency: [{ currencyCode: 'EGP', amount: null, total: null }], shipments: 2 },
+      cashMissing: { state: 'KNOWN', value: null },
+      cash: null,
     });
   });
 
