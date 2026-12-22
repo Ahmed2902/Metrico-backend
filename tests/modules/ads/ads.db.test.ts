@@ -75,6 +75,26 @@ describeDatabase('Ads reads with a real database (AHM-194)', () => {
     await expect(new AdsRepository().deliveredByProvider(s.storeId, window.from, window.to, 'EGP')).resolves.toEqual([]);
   });
 
+  it('adds up units, product revenue and discounts of credited orders, and leaves a figure Unknown when one order lacks it', async () => {
+    const s = await setup();
+    const basket = (units: number | null, subtotal: number, discount: number) => ({ currentSubtotalLineItemsQuantity: units, currentSubtotalAmount: subtotal, currentTotalDiscountsAmount: discount });
+    const a = await s.order('2026-03-05', 300, basket(2, 280, 20));
+    const b = await s.order('2026-03-06', 100, basket(1, 90, 0));
+    const c = await s.order('2026-03-07', 100, basket(null, 90, 5));
+    const cancelled = await s.order('2026-03-08', 100, { ...basket(9, 900, 90), cancelledAt: at('2026-03-08') });
+    await s.evidence(a.id);
+    await s.evidence(b.id);
+    await s.evidence(c.id, { provider: 'TIKTOK' });
+    await s.evidence(cancelled.id);
+    const rows = await new AdsRepository().creditedBaskets(s.storeId, window.from, window.to, 'EGP');
+    expect(Object.fromEntries(rows.map((r) => [r.provider, r]))).toEqual({
+      META: { provider: 'META', orders: 2, units: 3, subtotal: 370, discounts: 20 },
+      TIKTOK: { provider: 'TIKTOK', orders: 1, units: null, subtotal: 90, discounts: 5 },
+    });
+    // Another store never sees them.
+    await expect(new AdsRepository().creditedBaskets(randomUUID(), window.from, window.to, 'EGP')).resolves.toEqual([]);
+  });
+
   it('groups orders by region with a null key for orders that have none, and leaves out test and cancelled orders', async () => {
     const s = await setup();
     const cairo = await s.order('2026-03-05', 100);

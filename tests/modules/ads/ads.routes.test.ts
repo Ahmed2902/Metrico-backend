@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 import type * as AdsServiceModule from '../../../src/modules/ads/ads.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), requireEntitlement: vi.fn(), overview: vi.fn(), entityList: vi.fn(), regions: vi.fn(), trend: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), requireEntitlement: vi.fn(), overview: vi.fn(), entityList: vi.fn(), regions: vi.fn(), trend: vi.fn(), board: vi.fn() }));
 
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
@@ -15,6 +15,8 @@ vi.mock('../../../src/modules/ads/ads.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof AdsServiceModule>()),
   adsService: { overview: mocks.overview, entityList: mocks.entityList, regions: mocks.regions, trend: mocks.trend },
 }));
+
+vi.mock('../../../src/modules/ads/ads-board.service.js', () => ({ adsBoardService: { board: mocks.board } }));
 
 import { app } from '../../../src/app.js';
 import { AppError } from '../../../src/errors/app-error.js';
@@ -28,7 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
   mocks.requireEntitlement.mockResolvedValue({ accessActive: true });
-  for (const fn of [mocks.overview, mocks.entityList, mocks.regions, mocks.trend]) fn.mockResolvedValue({ contractVersion: '1' });
+  for (const fn of [mocks.overview, mocks.entityList, mocks.regions, mocks.trend, mocks.board]) fn.mockResolvedValue({ contractVersion: '1' });
 });
 
 describe('Ads routes (AHM-194)', () => {
@@ -49,6 +51,16 @@ describe('Ads routes (AHM-194)', () => {
     expect(mocks.entityList).toHaveBeenLastCalledWith(store, 'CAMPAIGN', expect.objectContaining({ provider: 'META', limit: 5 }));
     expect((await request(app).get(`/v1/stores/${store}/ads/ads/${entity}`).set('authorization', auth)).status).toBe(200);
     expect(mocks.entityList).toHaveBeenLastCalledWith(store, 'AD', expect.anything(), entity);
+  });
+
+  it('serve the board to a member, and refuse a viewer and a stranger', async () => {
+    const url = `/v1/stores/${store}/ads/board?from=2026-03-01&to=2026-03-10`;
+    expect((await request(app).get(url)).status).toBe(401);
+    const viewer = await issueAccessToken(randomUUID(), [{ storeId: store, role: 'VIEWER' }]);
+    expect((await request(app).get(url).set('authorization', `Bearer ${viewer}`)).status).toBe(403);
+    expect(mocks.board).not.toHaveBeenCalled();
+    expect((await request(app).get(url).set('authorization', `Bearer ${await token(store)}`)).status).toBe(200);
+    expect(mocks.board).toHaveBeenCalledWith(store, expect.objectContaining({ from: '2026-03-01', to: '2026-03-10' }));
   });
 
   it('serve ad groups, one group and the daily trend (AHM-243)', async () => {

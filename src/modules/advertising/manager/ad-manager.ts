@@ -39,11 +39,13 @@ export function funnelOf(providerMetrics: unknown): DayFact['funnel'] {
     if (hits.length === 0) return null;
     return hits.reduce((s, a) => s + (Number(a.value) || 0), 0);
   };
+  const first = (types: string[]) => types.reduce<number | null>((found, type) => found ?? sum(actions, [type]), null);
   const video = (pm.videoMetrics ?? {}) as Record<string, unknown>;
   const inline = typeof pm.inlineLinkClicks === 'number' ? pm.inlineLinkClicks : pm.inlineLinkClicks == null ? null : Number(pm.inlineLinkClicks);
   return {
-    addToCart: actions ? sum(actions, ['add_to_cart', 'omni_add_to_cart']) : null,
-    landingPageViews: actions ? sum(actions, ['landing_page_view', 'omni_landing_page_view']) : null,
+    // Meta sends the same event under several names. The first name present is read; adding them would count it twice.
+    addToCart: first(['omni_add_to_cart', 'offsite_conversion.fb_pixel_add_to_cart', 'add_to_cart']),
+    landingPageViews: first(['omni_landing_page_view', 'landing_page_view']),
     linkClicks: Number.isFinite(inline) ? inline : null,
     outboundClicks: sum(pm.outboundClicks),
     video3s: sum(video.sec3),
