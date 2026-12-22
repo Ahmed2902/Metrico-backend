@@ -5,6 +5,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription, requireBillingEntitlement } from '../billing/index.js';
 import { demoDataMiddleware } from '../demo/index.js';
+import { adsBoardService } from './ads-board.service.js';
 import { adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema } from './ads.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -16,6 +17,10 @@ adsRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'
 
 adsRouter.get('/overview', async (req, res) => {
   res.json(await adsService.overview(req.context.storeId!, adsRangeSchema.parse(req.query)));
+});
+// ROAS on top, driver tiles, the by-platform table and the drill-downs, one view per platform tab (AHM-319).
+adsRouter.get('/board', async (req, res) => {
+  res.json(await adsBoardService.board(req.context.storeId!, adsRangeSchema.parse(req.query)));
 });
 adsRouter.get('/campaigns', async (req, res) => {
   res.json(await adsService.entityList(req.context.storeId!, 'CAMPAIGN', adsEntityQuerySchema.parse(req.query)));

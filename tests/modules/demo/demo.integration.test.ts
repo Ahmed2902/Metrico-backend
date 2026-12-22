@@ -18,6 +18,8 @@ import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { unifiedAdvertisingIntelligenceService } from '../../../src/modules/advertising/read/advertising-intelligence.service.js';
 import { unifiedPaidEntityService } from '../../../src/modules/advertising/paid-entity/paid-entity.service.js';
+import { adsBoardService } from '../../../src/modules/ads/ads-board.service.js';
+import { adsService } from '../../../src/modules/ads/ads.service.js';
 import { unifiedProductAdsIntelligenceService } from '../../../src/modules/intelligence/product-ads/product-ads-intelligence.service.js';
 import { unifiedDecisionService } from '../../../src/modules/intelligence/recommendations/decision.service.js';
 import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-monitor/tiktok-monitor.service.js';
@@ -343,6 +345,24 @@ describe('isolated demo through production repositories and rules', () => {
       );
       expect(campaignFinding?.entityName).toBeTruthy();
       expect(campaignFinding?.evidence.currency).toBe('USD');
+    }));
+});
+
+describe('demo Ads board (AHM-319)', () => {
+  it('fills the board from the demo dataset and agrees with the Ads overview', async () =>
+    demo(async () => {
+      const board = await adsBoardService.board(storeId, { from: '2026-09-23', to: '2026-10-22', days: 30 });
+      const overview = await adsService.overview(storeId, { from: '2026-09-23', to: '2026-10-22', days: 30 });
+      expect(board.state).toBe('OK');
+      const all = board.views!.all!;
+      const tiktok = overview.channels.find((c) => c.provider === 'TIKTOK')!;
+      expect(all.platforms.map((p) => p.channel)).toContain('tiktok');
+      expect(all.platforms.find((p) => p.channel === 'tiktok')!.spend.value).toBeCloseTo(tiktok.spend.amount!, 1);
+      expect(all.platforms.find((p) => p.channel === 'tiktok')!.roas.value).toBeCloseTo(tiktok.providerReported.roas!, 2);
+      expect(all.roas.previous).not.toBeNull();
+      expect(all.roas.series!.current).toHaveLength(30);
+      expect(all.drill.frequency.value).toBeGreaterThan(1);
+      expect(all.drill.unitsPerOrder.value).toBeGreaterThan(0);
     }));
 });
 

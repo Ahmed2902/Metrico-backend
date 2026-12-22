@@ -34,6 +34,30 @@ export interface TrendRow {
   conversionValue: number | null;
 }
 
+/** One ad's day, with what the board needs beyond the daily totals. */
+export interface AdFactRow {
+  accountId: string;
+  adId: string | null;
+  date: string;
+  currency: string | null;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  conversions: number | null;
+  conversionValue: number | null;
+  frequency: number | null;
+  providerMetrics: Prisma.JsonValue | null;
+}
+
+export interface CreditedBasketRow {
+  provider: string | null;
+  orders: number;
+  /** Null when an order of the group has no such figure yet, so a sum is never short without saying so. */
+  units: number | null;
+  subtotal: number | null;
+  discounts: number | null;
+}
+
 export interface CampaignTypeRow {
   campaignType: string | null;
   currency: string | null;
@@ -91,6 +115,44 @@ export class AdsRepository {
         AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
       GROUP BY e."provider"`);
     return rows.map((r): FirstPartyResultRow => ({ provider: r.provider, orders: num(r.orders), revenue: num(r.revenue) }));
+  }
+
+  /** Units, product revenue and discounts of the orders `firstPartyResults` credits to a platform. */
+  async creditedBaskets(storeId: string, from: Date, to: Date, currency: string): Promise<CreditedBasketRow[]> {
+    const rows = await prisma.$queryRaw<Array<{ provider: string | null; orders: bigint; units: bigint | null; subtotal: Prisma.Decimal | null; discounts: Prisma.Decimal | null }>>(Prisma.sql`
+      SELECT e."provider" AS provider, COUNT(*) AS orders,
+             CASE WHEN COUNT(o."currentSubtotalLineItemsQuantity") = COUNT(*) THEN SUM(o."currentSubtotalLineItemsQuantity") END AS units,
+             CASE WHEN COUNT(o."currentSubtotalAmount") = COUNT(*) THEN SUM(o."currentSubtotalAmount") END AS subtotal,
+             CASE WHEN COUNT(o."currentTotalDiscountsAmount") = COUNT(*) THEN SUM(o."currentTotalDiscountsAmount") END AS discounts
+      FROM "OrderAttributionEvidence" e
+      JOIN "Order" o ON o."id" = e."orderId"
+      WHERE e."storeId" = ${storeId}::uuid AND e."supersededAt" IS NULL AND e."state" = 'ATTRIBUTED' AND e."paid" = TRUE
+        AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
+      GROUP BY e."provider"`);
+    const nullable = (v: Prisma.Decimal | bigint | null) => (v === null ? null : num(v));
+    return rows.map((r) => ({ provider: r.provider, orders: num(r.orders), units: nullable(r.units), subtotal: nullable(r.subtotal), discounts: nullable(r.discounts) }));
+  }
+
+  /** Ad-level days, for frequency, the funnel steps and the fatigue check. */
+  async adFacts(accountIds: string[], from: Date, to: Date): Promise<AdFactRow[]> {
+    if (accountIds.length === 0) return [];
+    const rows = await prisma.advertisingDailyMetric.findMany({
+      where: { accountId: { in: accountIds }, level: 'AD', date: { gte: from, lte: to } },
+      select: { accountId: true, adId: true, date: true, currency: true, spend: true, impressions: true, clicks: true, conversions: true, conversionValue: true, frequency: true, providerMetrics: true },
+    });
+    return rows.map((r) => ({
+      accountId: r.accountId,
+      adId: r.adId,
+      date: r.date.toISOString().slice(0, 10),
+      currency: r.currency,
+      spend: num(r.spend),
+      impressions: num(r.impressions),
+      clicks: num(r.clicks),
+      conversions: r.conversions === null ? null : num(r.conversions),
+      conversionValue: r.conversionValue === null ? null : num(r.conversionValue),
+      frequency: r.frequency === null ? null : num(r.frequency),
+      providerMetrics: r.providerMetrics,
+    }));
   }
 
   /** Orders and order value per region key. Orders with no region row come back under a null key. */

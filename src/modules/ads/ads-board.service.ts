@@ -1,0 +1,136 @@
+import { AppError } from '../../errors/app-error.js';
+import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import { funnelOf, unifiedAdvertisingScopeService, type UnifiedAdvertisingScopeService } from '../advertising/index.js';
+import { creativeFatigueSignals } from '../intelligence/index.js';
+import { buildAdsBoard, type BoardCredited, type BoardPeriod, type BoardPlatformInput } from './ads-board.js';
+import { ADS_PROVIDERS, adChannelOfAcquisition, type AdsProvider } from './ads-labels.js';
+import { AdsRepository, type AdFactRow, type CreditedBasketRow, type TrendRow } from './ads.repository.js';
+import { ADS_CONTRACT_VERSION, adsRangeSchema, type AdsRange } from './ads.service.js';
+
+const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+const add = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+
+interface AdTotals { spend: number; impressions: number; clicks: number; purchases: number | null; value: number | null; weighted: number; weightedImpressions: number }
+const addFact = (t: AdTotals | undefined, r: AdFactRow): AdTotals => ({
+  spend: (t?.spend ?? 0) + r.spend,
+  impressions: (t?.impressions ?? 0) + r.impressions,
+  clicks: (t?.clicks ?? 0) + r.clicks,
+  purchases: add(t?.purchases ?? null, r.conversions),
+  value: add(t?.value ?? null, r.conversionValue),
+  weighted: (t?.weighted ?? 0) + (r.frequency !== null ? r.frequency * r.impressions : 0),
+  weightedImpressions: (t?.weightedImpressions ?? 0) + (r.frequency !== null ? r.impressions : 0),
+});
+const signalsInput = (t: AdTotals) => ({
+  impressions: t.impressions,
+  spend: t.spend,
+  frequency: t.weightedImpressions > 0 ? t.weighted / t.weightedImpressions : null,
+  ctr: t.impressions > 0 ? t.clicks / t.impressions : null,
+  cpa: t.purchases !== null && t.purchases > 0 ? t.spend / t.purchases : null,
+  roas: t.value !== null && t.spend > 0 ? t.value / t.spend : null,
+});
+
+/** Ads with fatigue symptoms by the rule the findings use. Null when no ad ran enough, or reports the frequency, to judge. */
+export function countFatiguedAds(current: AdFactRow[], previous: AdFactRow[]): number | null {
+  const byAd = (rows: AdFactRow[]) => {
+    const out = new Map<string, AdTotals>();
+    for (const r of rows) if (r.adId) out.set(r.adId, addFact(out.get(r.adId), r));
+    return out;
+  };
+  const accountOf = new Map(current.map((r) => [r.adId, r.accountId]));
+  const accountSpend = new Map<string, number>();
+  for (const r of current) accountSpend.set(r.accountId, (accountSpend.get(r.accountId) ?? 0) + r.spend);
+  const before = byAd(previous);
+  const states = [...byAd(current)].flatMap(([adId, now]) => {
+    const then = before.get(adId);
+    if (!then) return [];
+    const total = accountSpend.get(accountOf.get(adId)!) ?? 0;
+    return [creativeFatigueSignals(signalsInput(now), signalsInput(then), total > 0 ? now.spend / total : 0).state];
+  });
+  const judged = states.filter((s) => s !== 'UNKNOWN');
+  return judged.length === 0 ? null : judged.filter((s) => s === 'SIGNALS').length;
+}
+
+export class AdsBoardService {
+  constructor(
+    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'dailyTrend' | 'adFacts' | 'creditedBaskets' | 'firstPartyResults' | 'deliveredByProvider' | 'courierConnected'> = new AdsRepository(),
+    private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  async board(storeId: string, rawRange: AdsRange) {
+    const range = adsRangeSchema.parse(rawRange);
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const currency = store.currencyCode;
+    const to = range.to ?? storeDate(this.now(), store.ianaTimezone);
+    const from = range.from ?? addDateDays(to, -(range.days - 1));
+    const length = Math.round((day(to).getTime() - day(from).getTime()) / 86_400_000) + 1;
+    if (length < 1 || length > 366) throw new AppError('The range must be between 1 and 366 days', 400, 'ADS_BAD_RANGE');
+    const previousTo = addDateDays(from, -1);
+    const previousFrom = addDateDays(from, -length);
+    const base = { contractVersion: ADS_CONTRACT_VERSION, range: { from, to, timezone: store.ianaTimezone }, comparison: { from: previousFrom, to: previousTo }, currency };
+
+    let accounts: Awaited<ReturnType<UnifiedAdvertisingScopeService['resolve']>>['accounts'];
+    try {
+      accounts = (await this.scope.resolve({ storeId, provider: 'ALL' })).accounts;
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'PLAN_CHANNEL_SELECTION_REQUIRED') return { ...base, state: 'BLOCKED' as const, courierConnected: null, platforms: [], views: null };
+      throw error;
+    }
+    const courierConnected = await this.repository.courierConnected(storeId);
+    if (accounts.length === 0) return { ...base, state: 'NO_AD_ACCOUNT' as const, courierConnected, platforms: [], views: null };
+
+    const windows = { current: dateWindow(from, to, store.ianaTimezone), previous: dateWindow(previousFrom, previousTo, store.ianaTimezone) };
+    const baskets = {
+      current: await this.repository.creditedBaskets(storeId, windows.current.instantFrom, windows.current.instantTo, currency),
+      previous: await this.repository.creditedBaskets(storeId, windows.previous.instantFrom, windows.previous.instantTo, currency),
+    };
+
+    const platforms: BoardPlatformInput[] = [];
+    for (const provider of ADS_PROVIDERS) {
+      const ids = accounts.filter((a) => a.provider === provider).map((a) => a.id);
+      if (ids.length === 0) continue;
+      const [trend, facts] = await Promise.all([
+        this.repository.dailyTrend(ids, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', day(previousFrom), day(to)),
+        this.repository.adFacts(ids, day(previousFrom), day(to)),
+      ]);
+      const own = facts.filter((f) => f.currency === currency);
+      const inCurrent = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date >= from);
+      const inPrevious = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date < from);
+      platforms.push({
+        provider,
+        current: period(inCurrent(trend), inCurrent(own), baskets.current, provider, currency),
+        previous: period(inPrevious(trend), inPrevious(own), baskets.previous, provider, currency),
+        fatiguedAds: countFatiguedAds(inCurrent(own), inPrevious(own)),
+      });
+    }
+
+    const deliveredIn = async (window: (typeof windows)['current']) => {
+      const evidence = await this.repository.firstPartyResults(storeId, window.instantFrom, window.instantTo, currency);
+      if (evidence.ordersWithEvidence === 0) return null;
+      const connected = new Set(platforms.map((p) => p.provider));
+      const rows = await this.repository.deliveredByProvider(storeId, window.instantFrom, window.instantTo, currency);
+      return rows.filter((r) => { const channel = adChannelOfAcquisition(r.provider); return channel !== null && connected.has(channel); }).reduce((t, r) => t + r.revenue, 0);
+    };
+    const delivered = courierConnected ? { current: await deliveredIn(windows.current), previous: await deliveredIn(windows.previous) } : null;
+
+    return { ...base, state: 'OK' as const, courierConnected, ...buildAdsBoard({ from, to, previousFrom, previousTo, platforms, delivered }) };
+  }
+}
+
+function period(trend: TrendRow[], facts: AdFactRow[], baskets: CreditedBasketRow[], provider: AdsProvider, currency: string): BoardPeriod {
+  const funnels = facts.map((f) => funnelOf(f.providerMetrics));
+  const withFrequency = facts.filter((f) => f.frequency !== null && f.impressions > 0);
+  const credited = baskets.filter((b) => adChannelOfAcquisition(b.provider) === provider);
+  const all = (pick: (b: CreditedBasketRow) => number | null) => (credited.some((b) => pick(b) === null) ? null : credited.reduce((t, b) => t + pick(b)!, 0));
+  return {
+    days: trend.filter((r) => r.currency === currency).map((r) => ({ date: r.date, spend: r.spend, impressions: r.impressions, clicks: r.clicks, purchases: r.conversions, purchaseValue: r.conversionValue })),
+    partial: trend.some((r) => r.currency !== currency),
+    landingPageViews: funnels.reduce<number | null>((t, f) => add(t, f?.landingPageViews ?? null), null),
+    addToCart: funnels.reduce<number | null>((t, f) => add(t, f?.addToCart ?? null), null),
+    frequency: withFrequency.length ? { weighted: withFrequency.reduce((t, f) => t + f.frequency! * f.impressions, 0), impressions: withFrequency.reduce((t, f) => t + f.impressions, 0) } : null,
+    credited: { orders: credited.reduce((t, b) => t + b.orders, 0), units: all((b) => b.units), subtotal: all((b) => b.subtotal), discounts: all((b) => b.discounts) } satisfies BoardCredited,
+  };
+}
+
+export const adsBoardService = new AdsBoardService();
