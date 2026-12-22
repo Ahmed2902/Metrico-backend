@@ -54,6 +54,8 @@ export interface ScrubOptions {
 export function scrubMoney(value: unknown, options: ScrubOptions = {}): unknown {
   if (Array.isArray(value)) return value.filter((item) => !isMoneyFinding(item)).map((item) => scrubMoney(item, options));
   if (!isRecord(value)) return value;
+  // A Date has no fields of its own and a Decimal only internal ones: take what they are sent as, then check that for money too.
+  if (typeof value.toJSON === 'function') return scrubMoney(value.toJSON(), options);
 
   const namesMoney = NAMING_FIELDS.some((field) => typeof value[field] === 'string' && words(value[field] as string).some((w) => MONEY_WORD.test(w)));
   const unit = value.unit ?? value.currency ?? value.currencyCode;

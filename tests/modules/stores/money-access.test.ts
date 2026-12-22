@@ -3,6 +3,7 @@ import express from 'express';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 
+import { Prisma } from '../../../src/generated/prisma/client.js';
 import { restrictMoneyResponse } from '../../../src/middleware/money-access.middleware.js';
 import { McpProtocolService, MONEY_ONLY_TOOLS } from '../../../src/modules/mcp/protocol/mcp-protocol.service.js';
 import { isMoneyFinding, isMoneyKey, scrubMoney } from '../../../src/modules/stores/money-access.js';
@@ -34,6 +35,24 @@ describe('scrubbing an answer for someone who may not see money', () => {
       revenue: null,
       profit: null,
       products: [{ name: 'Mug', units: 8, revenue: null, unitCost: null, stock: 5, reasonCode: 'OK' }],
+    });
+  });
+
+  it('keeps dates and decimals as they are sent, and still hides money', () => {
+    const at = new Date('2026-12-22T10:00:00.000Z');
+    const scrubbed = scrubMoney({
+      runs: [{ finishedAt: at, startedAt: null }],
+      weight: new Prisma.Decimal('1.25'),
+      price: new Prisma.Decimal('9.99'),
+      paidOn: { refundedAt: at },
+      custom: { toJSON: () => ({ orders: 3, revenue: 50 }) },
+    });
+    expect(scrubbed).toEqual({
+      runs: [{ finishedAt: '2026-12-22T10:00:00.000Z', startedAt: null }],
+      weight: '1.25',
+      price: null,
+      paidOn: { refundedAt: null },
+      custom: { orders: 3, revenue: null },
     });
   });
 
