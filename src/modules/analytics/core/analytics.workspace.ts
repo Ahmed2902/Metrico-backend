@@ -371,10 +371,6 @@ export const analyticsWorkspace = new AnalyticsWorkspace(
   new CanonicalAnalyticsRepository(),
   // A report brings its window's line rows up to date (bounded), so a new order or a cost edit shows without waiting for the sweep.
   (storeId, from, to) => orderLineEconomicsService.ensureWindow(storeId, from, to),
-  // If spend cannot be read it is Unknown; the rest of the overview still comes back.
-  (storeId, from, to) =>
-    unifiedAdvertisingService.dailySpend(storeId, from, to).catch((error: unknown) => {
-      logger.warn({ storeId, error }, 'overview ad spend unavailable');
-      return { connectedProviders: [], days: [], blocked: 'AD_SPEND_READ_FAILED' };
-    }),
+  // A failed read fails the overview: answers are stored until source data changes, so an Unknown from a passing error would stick.
+  (storeId, from, to) => unifiedAdvertisingService.dailySpend(storeId, from, to),
 );

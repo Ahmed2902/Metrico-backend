@@ -2,8 +2,9 @@ import { SyncReadCache } from './sync-read-cache.js';
 
 // Results survive page refreshes, clock changes and process restarts. Only committed source-data
 // changes advance the SQL revision. A provider returning unchanged data cannot expire analytics.
-export const analyticsWorkspaceCachedReads = new SyncReadCache('analytics:workspace:v3');
-export const dashboardCachedReads = new SyncReadCache('analytics:dashboard:v2');
+// Raise the version when the calculation changes, or stores keep the old answer until their data changes.
+export const analyticsWorkspaceCachedReads = new SyncReadCache('analytics:workspace:v4');
+export const dashboardCachedReads = new SyncReadCache('analytics:dashboard:v3');
 export const intelligenceSnapshotCachedReads = new SyncReadCache('intelligence:snapshot:v2');
 
 export async function invalidateStoreDecisionCaches(storeId: string): Promise<void> {

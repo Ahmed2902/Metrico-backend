@@ -170,6 +170,9 @@ describe('AnalyticsWorkspace', () => {
 
     const blocked = (await read(spend(0, 'CHOOSE_CHANNEL'))).metrics;
     expect(blocked.adSpend).toMatchObject({ value: null, knownValue: null, state: 'UNKNOWN' });
+
+    // Answers are stored, so a passing error must fail the read and not be kept as Unknown.
+    await expect(read(vi.fn().mockRejectedValue(new Error('database busy')))).rejects.toThrow('database busy');
   });
 
   it('separates full-order-history authorization from synchronization readiness', async () => {
