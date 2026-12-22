@@ -6,8 +6,10 @@ export class BillingRepository {
     return prisma.storeSubscription.findUnique({ where: { storeId } });
   }
 
-  createSubscription(data: Prisma.StoreSubscriptionUncheckedCreateInput) {
-    return prisma.storeSubscription.create({ data });
+  /** A new store's first reads arrive together, so another request may have created the row: that row is then returned unchanged. */
+  async createSubscription(data: Prisma.StoreSubscriptionUncheckedCreateInput) {
+    await prisma.storeSubscription.createMany({ data: [data], skipDuplicates: true });
+    return prisma.storeSubscription.findUniqueOrThrow({ where: { storeId: data.storeId } });
   }
 
   updateSubscription(storeId: string, data: Prisma.StoreSubscriptionUncheckedUpdateInput) {

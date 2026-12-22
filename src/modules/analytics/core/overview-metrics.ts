@@ -17,6 +17,7 @@ interface ProfitPeriod {
 interface AdEvidence {
   evidenceAvailable: boolean;
   spend: number;
+  knownSpend?: number | null;
 }
 
 export interface OverviewMetricsInput {
@@ -24,6 +25,8 @@ export interface OverviewMetricsInput {
   comparison: { commerce: CommercePeriod; profit: ProfitPeriod; ads: AdEvidence };
   /** Daily series by metric key. A metric without one (contribution has no daily cost split) has series null. */
   series?: Partial<Record<string, MetricSeries>>;
+  /** The ad platforms behind the spend. */
+  adSources?: string[];
 }
 
 /**
@@ -36,6 +39,7 @@ export interface OverviewMetricsInput {
 export function buildOverviewMetrics(input: OverviewMetricsInput): Record<string, Metric> {
   const { current, comparison } = input;
   const series = (key: string) => input.series?.[key] ?? null;
+  const adSources = input.adSources ?? ['META'];
   const previousHasOrders = comparison.commerce.orders > 0;
   const prev = (value: number | null) => (previousHasOrders ? value : null);
   const prevAds = (value: number | null) => (comparison.ads.evidenceAvailable ? value : null);
@@ -82,23 +86,24 @@ export function buildOverviewMetrics(input: OverviewMetricsInput): Record<string
     adSpend: buildMetric({
       series: series('adSpend'),
       value: current.ads.evidenceAvailable ? current.ads.spend : null,
+      knownValue: current.ads.knownSpend ?? null,
       previous: prevAds(comparison.ads.spend),
       goodWhen: 'down',
-      sources: ['META'],
+      sources: adSources,
     }),
     blendedRoas: buildMetric({
       series: series('blendedRoas'),
       value: mer(current.commerce, current.ads),
       previous: prevAds(prev(mer(comparison.commerce, comparison.ads))),
       goodWhen: 'up',
-      sources: ['SHOPIFY', 'META'],
+      sources: ['SHOPIFY', ...adSources],
     }),
     contributionAfterAds: buildMetric({
       series: series('contributionAfterAds'),
       value: current.profit.contributionAfterAds,
       previous: prevAds(prev(comparison.profit.contributionAfterAds)),
       goodWhen: 'up',
-      sources: ['SHOPIFY', 'META'],
+      sources: ['SHOPIFY', ...adSources],
     }),
   };
 }

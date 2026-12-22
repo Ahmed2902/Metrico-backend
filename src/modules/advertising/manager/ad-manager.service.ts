@@ -52,9 +52,9 @@ export class AdManagerService {
       limit: query.limit,
       notes: [
         'Results and revenue are what each platform attributes to itself, not Shopify revenue.',
-        'Add to cart, landing page views and video figures are stored for Meta only; other platforms show null.',
+        'Add to cart, landing page views and video figures are available for Meta only.',
         'Reach and frequency are not additive across days, so they are shown for a single-day range only.',
-        'A day the platform sent no row for is null in the spend series, not 0.',
+        'A day the platform sent no data for is left empty in the spend chart.',
       ],
     };
   }

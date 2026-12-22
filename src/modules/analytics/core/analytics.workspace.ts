@@ -13,7 +13,9 @@ import { collectionAnalyticsReadService } from '../collections/collection-analyt
 import type { CollectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
 import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { CommerceAnalyticsService, type FreshenEconomics } from '../../analytics-core/index.js';
+import { unifiedAdvertisingService } from '../../advertising/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
+import { overviewAdSpend, type ReadDailyAdSpend } from './overview-ad-spend.js';
 import { buildOverviewMetrics } from './overview-metrics.js';
 import { readOverviewSeries } from './overview-series.js';
 import { logger } from '../../../lib/logger.js';
@@ -44,6 +46,8 @@ export class AnalyticsWorkspace {
     private readonly collectionReadService?: CollectionAnalyticsReadService,
     private readonly advertisingRepository: AdvertisingAnalyticsRepository = repository,
     freshen?: FreshenEconomics,
+    /** Spend of every connected ad platform for the headline metrics. Without it they use Meta alone. */
+    private readonly readDailyAdSpend?: ReadDailyAdSpend,
   ) {
     this.commerce = new CommerceAnalyticsService(repository, commerceReadRepository, freshen);
     this.advertisingService = new AdvertisingAnalyticsService(
@@ -55,7 +59,7 @@ export class AnalyticsWorkspace {
   async overview(storeId: string, query: AnalyticsRangeQuery, now = new Date()) {
     const { store, windows } = await this.context(storeId, query, now);
     const latestOrderHistoryAttempt = store.shopifyConnection?.syncRuns[0] ?? null;
-    const [commerce, advertising, profitabilityBase, latestSuccessfulOrderHistory] =
+    const [commerce, advertising, profitabilityBase, latestSuccessfulOrderHistory, dailyAdSpend] =
       await Promise.all([
         this.commerce.summary(store, windows),
         this.advertisingService.overview(store, windows),
@@ -65,10 +69,12 @@ export class AnalyticsWorkspace {
           : memoizeRequestRead(`analytics:order-history:${storeId}`, () =>
               this.repository.getLatestSuccessfulOrderHistorySync(storeId),
             ),
+        this.readDailyAdSpend?.(storeId, windows.comparison.fromDate, windows.current.toDate),
       ]);
+    const allAds = dailyAdSpend ? overviewAdSpend(dailyAdSpend, windows) : null;
 
     // Daily series are an add-on: if they cannot be read the numbers still come back, without sparklines.
-    const series = await readOverviewSeries(this.repository, this.advertisingRepository, store, windows).catch(
+    const series = await readOverviewSeries(this.repository, this.advertisingRepository, store, windows, allAds?.byDay).catch(
       (error: unknown) => {
         logger.warn({ storeId, error }, 'overview series unavailable');
         return undefined;
@@ -110,6 +116,13 @@ export class AnalyticsWorkspace {
       adSpend: legacySpendChange(adEvidence.current, adEvidence.comparison),
     };
 
+    // `metrics` covers every connected ad platform; `profitability`, `advertising` and `blended` below stay Meta-only, as their names say.
+    const headline = <C, P extends { contributionBeforeAds: number | null }, A extends { evidenceAvailable: boolean; spend: number }>(commercePeriod: C, profit: P, ads: A) => ({
+      commerce: commercePeriod,
+      profit: { ...profit, adSpend: ads.spend, contributionAfterAds: legacyContributionAfterAds(profit.contributionBeforeAds, ads) },
+      ads,
+    });
+
     return {
       window: windowResponse(windows),
       currency: store.currencyCode,
@@ -122,13 +135,10 @@ export class AnalyticsWorkspace {
       },
       commerce,
       metrics: buildOverviewMetrics({
-        current: { commerce: commerce.current, profit: currentProfitability, ads: adEvidence.current },
-        comparison: {
-          commerce: commerce.comparison,
-          profit: comparisonProfitability,
-          ads: adEvidence.comparison,
-        },
+        current: headline(commerce.current, currentProfitability, allAds?.current ?? adEvidence.current),
+        comparison: headline(commerce.comparison, comparisonProfitability, allAds?.comparison ?? adEvidence.comparison),
         series,
+        adSources: allAds?.sources,
       }),
       profitability: {
         current: currentProfitability,
@@ -361,4 +371,10 @@ export const analyticsWorkspace = new AnalyticsWorkspace(
   new CanonicalAnalyticsRepository(),
   // A report brings its window's line rows up to date (bounded), so a new order or a cost edit shows without waiting for the sweep.
   (storeId, from, to) => orderLineEconomicsService.ensureWindow(storeId, from, to),
+  // If spend cannot be read it is Unknown; the rest of the overview still comes back.
+  (storeId, from, to) =>
+    unifiedAdvertisingService.dailySpend(storeId, from, to).catch((error: unknown) => {
+      logger.warn({ storeId, error }, 'overview ad spend unavailable');
+      return { connectedProviders: [], days: [], blocked: 'AD_SPEND_READ_FAILED' };
+    }),
 );
