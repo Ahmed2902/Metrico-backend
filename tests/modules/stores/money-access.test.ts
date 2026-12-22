@@ -12,10 +12,10 @@ import { ADVISOR_MCP_TOOLS } from '../../../src/modules/mcp/tools/advisor-mcp-to
 import { MEMORY_MCP_TOOLS } from '../../../src/modules/mcp/tools/memory-mcp-tools.js';
 
 describe('which field names say money', () => {
-  it.each(['revenue', 'netProductRevenue', 'grossSales', 'profit', 'netProfit', 'contributionAfterAds', 'adSpend', 'metaSpend', 'spendShare', 'roas', 'providerRoas', 'cpa', 'cogs', 'unitCost', 'costCoverage', 'shippingCost', 'paymentFees', 'codFee', 'codAmount', 'price', 'compareAtPrice', 'amount', 'budgetRemainingMinor', 'refunds', 'refundedUnits', 'discounts', 'tax', 'valuation', 'aov', 'ltv', 'revenue_per_customer', 'impact', 'targetMarginPercent', 'monthlyRevenueTarget'])('%s is money', (key) => {
+  it.each(['revenue', 'netProductRevenue', 'grossSales', 'profit', 'netProfit', 'contributionAfterAds', 'adSpend', 'metaSpend', 'spendShare', 'roas', 'providerRoas', 'cpa', 'cogs', 'unitCost', 'costCoverage', 'shippingCost', 'paymentFees', 'codFee', 'codAmount', 'price', 'compareAtPrice', 'amount', 'budgetRemainingMinor', 'refunds', 'refundedUnits', 'discounts', 'tax', 'valuation', 'aov', 'ltv', 'revenue_per_customer', 'impact', 'targetMarginPercent', 'monthlyRevenueTarget', 'originalTotal', 'subtotal', 'orderValue', 'netOrderValue', 'averageOrderValue', 'purchaseValue', 'conversionValue', 'stockValue', 'shareOfValue', 'linkedOrderTotal', 'cashAtRisk', 'returnLoss', 'breakEven', 'gross', 'net'])('%s is money', (key) => {
     expect(isMoneyKey(key)).toBe(true);
   });
-  it.each(['orders', 'orderCount', 'units', 'sessions', 'status', 'name', 'title', 'currencyCode', 'countryCode', 'reasonCode', 'errorCode', 'code', 'productId', 'sku', 'deliveredRate', 'conversionRate', 'repeatRate', 'lastSyncedAt', 'confidence', 'subject', 'why', 'severity', 'courierMode'])('%s is not money', (key) => {
+  it.each(['orders', 'orderCount', 'units', 'sessions', 'status', 'name', 'title', 'currencyCode', 'countryCode', 'reasonCode', 'errorCode', 'code', 'productId', 'sku', 'deliveredRate', 'conversionRate', 'repeatRate', 'lastSyncedAt', 'confidence', 'subject', 'why', 'severity', 'courierMode', 'value', 'values', 'knownValue', 'previousValue', 'cookieValue', 'total', 'totalOrders', 'netUnits', 'totalInventory'])('%s is not money', (key) => {
     expect(isMoneyKey(key)).toBe(false);
   });
 });
@@ -36,6 +36,29 @@ describe('scrubbing an answer for someone who may not see money', () => {
       profit: null,
       products: [{ name: 'Mug', units: 8, revenue: null, unitCost: null, stock: 5, reasonCode: 'OK' }],
     });
+  });
+
+  it('hides an order line\u2019s totals and an amount written in a sentence', () => {
+    const scrubbed = scrubMoney({
+      lineItems: [{ title: 'Mug', quantity: 2, originalTotal: '710' }],
+      checks: [{ code: 'COD_MISMATCH', detail: 'Courier collects 1,500.5 EGP, order #12 is 710 EGP' }],
+      byCurrency: [{ currencyCode: 'EGP', total: 90 }],
+      page: { currency: 'EGP', items: [], total: 40 },
+      metric: { key: 'spend', value: null, knownValue: 55 },
+    });
+    expect(scrubbed).toEqual({
+      lineItems: [{ title: 'Mug', quantity: 2, originalTotal: null }],
+      checks: [{ code: 'COD_MISMATCH', detail: 'Courier collects [hidden], order #12 is [hidden]' }],
+      byCurrency: [{ currencyCode: 'EGP', total: null }],
+      page: { currency: 'EGP', items: [], total: 40 },
+      metric: { key: 'spend', value: null, knownValue: null },
+    });
+  });
+
+  it('leaves out the slow stock value finding, and keeps a stock finding without its amounts', () => {
+    const slow = { ruleId: 'inventory_slow_moving_value', area: 'INVENTORY', title: '90% of the stock value (109860 EGP) moves slowly' };
+    const reorder = { ruleId: 'inventory_reorder_now', area: 'INVENTORY', title: 'Reorder 40 units of Mug', why: 'It sells 3 a day, about 900 EGP a week' };
+    expect(scrubMoney({ items: [slow, reorder] })).toEqual({ items: [{ ...reorder, why: 'It sells 3 a day, about [hidden] a week' }] });
   });
 
   it('keeps dates and decimals as they are sent, and still hides money', () => {
@@ -75,11 +98,11 @@ describe('scrubbing an answer for someone who may not see money', () => {
         { key: 'x', label: 'Net', value: 55, unit: 'EGP', state: 'KNOWN' },
       ],
       series: [{ metric: 'Spend', points: [1, 2, 3] }, { metric: 'Orders', points: [1, 2, 3] }],
-      balance: { value: 10, currency: 'EGP' },
-    }) as { evidence: Array<{ value: unknown }>; series: Array<{ points: unknown }>; balance: { value: unknown } };
+      wallet: { value: 10, currency: 'EGP' },
+    }) as { evidence: Array<{ value: unknown }>; series: Array<{ points: unknown }>; wallet: { value: unknown } };
     expect(scrubbed.evidence.map((e) => e.value)).toEqual([null, 900, null]);
     expect(scrubbed.series.map((s) => s.points)).toEqual([null, [1, 2, 3]]);
-    expect(scrubbed.balance.value).toBeNull();
+    expect(scrubbed.wallet.value).toBeNull();
   });
 
   it('leaves findings about money out of a list, and keeps the rest', () => {
