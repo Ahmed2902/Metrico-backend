@@ -177,6 +177,9 @@ describeDatabase('Money in & out with a real database (AHM-184)', () => {
     expect(t.netProfit.amount).toBeCloseTo(233.3, 5);
     expect(res.buckets).toHaveLength(1);
     expect(res.buckets[0]!.statement.netProfit.amount).toBeCloseTo(t.netProfit.amount!, 6);
+    // 120 + 70 + 16.2 + 0 + 35.5 + 20 + 20, and the 15 returned-parcel loss stays apart.
+    expect(res.buckets[0]!.totalCosts).toBeCloseTo(281.7, 5);
+    expect(res.metrics.totalCosts!.value).toBeCloseTo(281.7, 5);
   });
 
   it('compares with the previous period of the same length', async () => {
