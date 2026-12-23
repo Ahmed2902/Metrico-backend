@@ -19,6 +19,6 @@ export type { LostStuckRow, LostStuckTotals, LostStuckKind } from './lost-stuck.
 export { rightNowService, RightNowService } from './right-now.service.js';
 export { rightNowBoard, RIGHT_NOW_GROUPS } from './right-now.js';
 export { returnsService, ReturnsService } from './returns.service.js';
-export { returnsBreakdown, normaliseReturnReason } from './return-reasons.js';
+export { returnsBreakdown, normaliseReturnReason, returnReasonSide } from './return-reasons.js';
 export { readRefusalsToday, summariseRefusals } from './refusals-today.js';
 export type { RefusalsToday } from './refusals-today.js';
