@@ -34,4 +34,20 @@ export const courierFindingRules: FindingRuleDescriptor[] = [
     nextCheck: 'Check the refusal rate again in a week, once this week’s parcels have a final outcome.',
     requiresCourier: true,
   },
+  {
+    ruleId: 'delivery_wrong_address_rising',
+    area: 'DELIVERY',
+    domain: 'shipments',
+    description: 'A growing share of returned parcels comes back because of a wrong or incomplete address.',
+    nextCheck: 'Tighten the address fields at checkout, then compare the share again after a month of deliveries.',
+    requiresCourier: true,
+  },
+  {
+    ruleId: 'delivery_area_returns_high',
+    area: 'DELIVERY',
+    domain: 'shipments',
+    description: 'One city or district sends back far more parcels than the store average.',
+    nextCheck: 'Confirm orders to this area before they ship; the rate is read again on the next daily run.',
+    requiresCourier: true,
+  },
 ];

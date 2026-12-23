@@ -25,6 +25,8 @@ import { loadCampaignChains } from './funnel-chain.source.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const rangeShape = { from: date.optional(), to: date.optional() };
+/** Rows in the top campaigns list. The totals beside it cover every campaign. */
+const TOP_UTM_CAMPAIGNS = 10;
 const together = (v: { from?: string; to?: string }) => Boolean(v.from) === Boolean(v.to);
 const togetherMessage = { message: 'from and to must be provided together' };
 
@@ -78,7 +80,7 @@ async function moneyAov(storeId: string, from: string, to: string): Promise<numb
 
 export class StorefrontService {
   constructor(
-    private readonly repository: Pick<StorefrontRepository, 'storeSettings' | 'funnelRows' | 'deviceFunnelRows' | 'visitStats' | 'orderLinkage' | 'listSessions' | 'getSession' | 'getTimeline' | 'attributionRows' | 'attributionCoverage' | 'attributionPaths'> = new StorefrontRepository(),
+    private readonly repository: Pick<StorefrontRepository, 'storeSettings' | 'funnelRows' | 'deviceFunnelRows' | 'visitStats' | 'utmCampaigns' | 'orderLinkage' | 'listSessions' | 'getSession' | 'getTimeline' | 'attributionRows' | 'attributionCoverage' | 'attributionPaths'> = new StorefrontRepository(),
     private readonly ads: Pick<AdsService, 'overview'> = adsService,
     private readonly now: () => Date = () => new Date(),
     private readonly canSeePaths: (storeId: string) => Promise<boolean> = planAllowsPaths,
@@ -109,13 +111,14 @@ export class StorefrontService {
     const prevTo = addDateDays(from, -1);
     const prevFrom = addDateDays(prevTo, -(days.length - 1));
     const prevWindow = dateWindow(prevFrom, prevTo, store.ianaTimezone);
-    const [rows, linkage, deviceRows, visits, previousVisits, previousRows] = await Promise.all([
+    const [rows, linkage, deviceRows, visits, previousVisits, previousRows, utm] = await Promise.all([
       this.repository.funnelRows(storeId, window.instantFrom, window.instantTo, store.ianaTimezone),
       this.repository.orderLinkage(storeId, window.instantFrom, window.instantTo),
       this.repository.deviceFunnelRows(storeId, window.instantFrom, window.instantTo),
       this.repository.visitStats(storeId, window.instantFrom, window.instantTo),
       this.repository.visitStats(storeId, prevWindow.instantFrom, prevWindow.instantTo),
       this.repository.funnelRows(storeId, prevWindow.instantFrom, prevWindow.instantTo, store.ianaTimezone),
+      this.repository.utmCampaigns(storeId, window.instantFrom, window.instantTo, TOP_UTM_CAMPAIGNS),
     ]);
     const funnel = buildFunnel(rows, days);
     const previousTotals = buildFunnel(previousRows, []).totals;
@@ -134,6 +137,8 @@ export class StorefrontService {
           ? { state: 'CAPTURED' as const, ...byDevice }
           : { state: 'NOT_CAPTURED' as const, reason: 'No session in this period has a recorded device class yet.', notCaptured: byDevice.notCaptured },
       visits: { ...visitsOf(visits), previous: previousVisits.sessions > 0 ? visitsOf(previousVisits) : null },
+      // The merchant's own utm_campaign tags. A visit without one is counted in totalSessions only (AHM-320).
+      utmCampaigns: { ...utm, totalSessions: funnel.totals.sessions },
       purchases: reconcilePurchases({ ...linkage, funnelPurchases: rows.reduce((s, r) => s + r.purchaseOrders, 0) }),
       notes: STOREFRONT_NOTES,
     };

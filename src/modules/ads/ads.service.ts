@@ -14,10 +14,10 @@ import {
   type UnifiedPaidEntityService,
 } from '../advertising/index.js';
 import { AD_PROVIDERS, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
-import { roasDrivers } from '../analytics-core/index.js';
+import { deliveredRoasDrivers, roasDrivers } from '../analytics-core/index.js';
 import { EGYPT_GOVERNORATES, UNKNOWN_REGION } from '../regions/index.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, providerLabel, type AdsProvider } from './ads-labels.js';
-import { AdsRepository } from './ads.repository.js';
+import { AdsRepository, type CreditedBasketRow, type FirstPartyResultRow, type ProductSalesMatch } from './ads.repository.js';
 import { breakEvenService, type BreakEvenService } from './break-even.service.js';
 import { logger } from '../../lib/logger.js';
 
@@ -50,6 +50,7 @@ const TREND_UNAVAILABLE = {
   device: { state: 'UNKNOWN' as const, reason: 'Delivery by device is not collected from any ad platform yet, so it is never split by guess.' },
 };
 const STALE_SYNC_HOURS = 48;
+const TOP_AD_PRODUCTS = 20;
 /** A region's delivery rate is shown as a rate only with at least this many finished shipments behind it. */
 export const MIN_DELIVERY_SAMPLE = 10;
 const REGION_BY_KEY = new Map(EGYPT_GOVERNORATES.map((g) => [`EG-${g.code}`, g]));
@@ -80,7 +81,7 @@ const sum = (rows: Totals[]): Totals => ({
 
 export class AdsService {
   constructor(
-    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'firstPartyResults' | 'deliveredByProvider' | 'ordersByRegion' | 'courierConnected' | 'courierOutcomesByRegion' | 'dailyTrend' | 'campaignTypeTotals'> = new AdsRepository(),
+    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'firstPartyResults' | 'deliveredByProvider' | 'creditedBaskets' | 'productSales' | 'ordersByRegion' | 'courierConnected' | 'courierOutcomesByRegion' | 'dailyTrend' | 'campaignTypeTotals'> = new AdsRepository(),
     private readonly advertising: Pick<UnifiedAdvertisingService, 'read' | 'dailySpend'> = unifiedAdvertisingService,
     private readonly entities: Pick<UnifiedPaidEntityService, 'list'> = unifiedPaidEntityService,
     private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
@@ -128,6 +129,18 @@ export class AdsService {
     const firstParty = await this.repository.firstPartyResults(storeId, window.instantFrom, window.instantTo, store.currencyCode);
     const courierConnected = await this.repository.courierConnected(storeId);
     const delivered = courierConnected ? await this.repository.deliveredByProvider(storeId, window.instantFrom, window.instantTo, store.currencyCode) : null;
+    // The period before, only for the delivered ROAS split: it needs orders, items and deliveries of both periods (AHM-306).
+    const length = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+    const before = dateWindow(addDateDays(from, -length), addDateDays(from, -1), store.ianaTimezone);
+    const [baskets, previousCredited, previousDelivered, previousBaskets] =
+      delivered && evidence
+        ? await Promise.all([
+            this.repository.creditedBaskets(storeId, window.instantFrom, window.instantTo, store.currencyCode),
+            this.repository.firstPartyResults(storeId, before.instantFrom, before.instantTo, store.currencyCode).then((r) => r.rows),
+            this.repository.deliveredByProvider(storeId, before.instantFrom, before.instantTo, store.currencyCode),
+            this.repository.creditedBaskets(storeId, before.instantFrom, before.instantTo, store.currencyCode),
+          ])
+        : [[], [], [], []];
     const now = this.now();
 
     const channels = ADS_PROVIDERS.map((provider) => {
@@ -187,6 +200,23 @@ export class AdsService {
             platformOverStorePercent: { orders: over(platformOrders, storeOrders), revenue: over(platformRevenue, storeRevenue) },
             storeOverDeliveredPercent: { orders: over(storeOrders, deliveredOrders), revenue: over(storeRevenue, deliveredRevenue) },
             decisionsUse: 'Metrico decisions use Shopify orders credited by the pixel (assumed at order creation until a courier confirms delivery), not the platform’s own count.',
+          };
+        })(),
+        // ROAS on delivered orders and what moved it (AHM-306). Null without a courier or without platform data for both periods.
+        deliveredRoas: (() => {
+          const previous = providerEvidenceRow?.comparison;
+          if (delivered === null || !providerEvidence || !previous) return null;
+          const total = <T extends { provider: string | null }>(rows: T[], pick: (row: T) => number | null) => {
+            const own = rows.filter((r) => adChannelOfAcquisition(r.provider) === provider).map(pick);
+            return own.some((v) => v === null) ? null : own.reduce<number>((s, v) => s + (v ?? 0), 0);
+          };
+          const inputs = (m: { spend: number | null; impressions: number | null; clicks: number | null }, rows: FirstPartyResultRow[], done: FirstPartyResultRow[], items: CreditedBasketRow[]) => ({
+            spend: m.spend, impressions: m.impressions, clicks: m.clicks,
+            orders: total(rows, (r) => r.orders), orderRevenue: total(rows, (r) => r.revenue), items: total(items, (r) => r.units), deliveredRevenue: total(done, (r) => r.revenue),
+          });
+          return {
+            note: 'Delivered value of the Shopify orders the pixel credits to this channel, over the platform’s spend. Orders still on the way are not counted yet, so a recent period can still rise.',
+            drivers: deliveredRoasDrivers(inputs(providerEvidence, firstParty.rows, delivered, baskets), inputs(previous, previousCredited, previousDelivered, previousBaskets)),
           };
         })(),
         dataQuality: {
@@ -313,6 +343,36 @@ export class AdsService {
     }
   }
 
+  /**
+   * Net sales of the orders the pixel credits to paid ads, per product, split by whether the campaign advertises that product
+   * (AHM-317). A campaign Metrico has no confirmed product for is `notKnown`: it is never counted as a mismatch.
+   */
+  async productSales(storeId: string, rawRange: AdsRange) {
+    const range = adsRangeSchema.parse(rawRange);
+    const { store, from, to, window } = await this.window(storeId, range);
+    const [rows, coverage] = await Promise.all([
+      this.repository.productSales(storeId, window.instantFrom, window.instantTo, store.currencyCode),
+      this.repository.firstPartyResults(storeId, window.instantFrom, window.instantTo, store.currencyCode),
+    ]);
+    // With no attribution evidence at all nothing is known; with evidence, a bucket no sale falls in is a real 0.
+    const known = coverage.ordersWithEvidence > 0;
+    const sales = (match: ProductSalesMatch, productId?: string) => (known ? round(rows.filter((r) => r.match === match && (productId === undefined || r.productId === productId)).reduce((s, r) => s + r.sales, 0), 2) : null);
+    const split = (productId?: string) => ({ matched: sales('MATCHED', productId), mismatched: sales('MISMATCHED', productId), noTag: sales('NO_TAG', productId), notKnown: sales('NOT_KNOWN', productId) });
+    const products = new Map(rows.map((r) => [r.productId, r.title]));
+    return {
+      contractVersion: ADS_CONTRACT_VERSION,
+      range: { from, to, timezone: store.ianaTimezone },
+      currency: store.currencyCode,
+      state: !known ? ('UNKNOWN' as const) : coverage.ordersWithEvidence === coverage.totalOrders ? ('KNOWN' as const) : ('PARTIAL' as const),
+      totals: split(),
+      /** Lines with no net sales figure yet. They are left out of the amounts above, so the amounts are a minimum while this is above 0. */
+      linesWithoutSales: rows.reduce((s, r) => s + r.unknownLines, 0),
+      orders: { withEvidence: coverage.ordersWithEvidence, total: coverage.totalOrders },
+      items: [...products].map(([id, title]) => ({ product: { id, title }, sales: round(rows.filter((r) => r.productId === id).reduce((s, r) => s + r.sales, 0), 2), ...split(id) })).sort((a, b) => b.sales - a.sales || a.product.id.localeCompare(b.product.id)).slice(0, TOP_AD_PRODUCTS),
+      notes: ['Net sales of Shopify orders whose last non-direct visit was a paid ad. The ad platforms’ own numbers are not used here.', 'A campaign advertises a product when one of its ads is linked to it, by you or with high confidence.'],
+    };
+  }
+
   /** Campaign or ad list with the same provider labels as the overview. Detail is the same list filtered to one id. */
   async entityList(storeId: string, kind: Extract<UnifiedPaidEntityKind, 'CAMPAIGN' | 'GROUP' | 'AD'>, rawQuery: AdsEntityQuery, entityId?: string) {
     const query = adsEntityQuerySchema.parse(rawQuery);
@@ -323,7 +383,9 @@ export class AdsService {
       this.now(),
     );
     const breakEven = await this.breakEvenFor(storeId, kind, result);
-    const items = result.items.map((entry) => ({ ...entry, channel: providerLabel(entry.entity.account.provider as AdsProvider), breakEven: breakEven.get(entry.entity.id) ?? null }));
+    // What moved this campaign, group or ad's ROAS (AHM-306), from the platform's own figures of both periods.
+    const inputs = (m: (typeof result.items)[number]['current']) => ({ sourceRows: m.sourceRows, spend: m.spend, impressions: m.impressions, clicks: m.clicks, purchases: m.providerConversions, purchaseValue: m.providerConversionValue });
+    const items = result.items.map((entry) => ({ ...entry, roasDrivers: entry.comparison ? roasDrivers(inputs(entry.current), inputs(entry.comparison)) : null, channel: providerLabel(entry.entity.account.provider as AdsProvider), breakEven: breakEven.get(entry.entity.id) ?? null }));
     if (entityId && items.length === 0) throw new AppError(`${kind === 'AD' ? 'Ad' : kind === 'GROUP' ? 'Ad group' : 'Campaign'} not found`, 404, 'ADS_ENTITY_NOT_FOUND');
     return { contractVersion: ADS_CONTRACT_VERSION, ...result, items };
   }

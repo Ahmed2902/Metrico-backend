@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { MIN_MAPPING_CONFIDENCE } from './break-even.repository.js';
 
 const num = (v: Prisma.Decimal | string | number | bigint | null) => (v === null ? 0 : Number(v));
 
@@ -56,6 +57,17 @@ export interface CreditedBasketRow {
   units: number | null;
   subtotal: number | null;
   discounts: number | null;
+}
+
+/** Whether the campaign an order is credited to advertises the product sold. NOT_KNOWN: the campaign is not synced, or no product is linked to it. */
+export type ProductSalesMatch = 'MATCHED' | 'MISMATCHED' | 'NO_TAG' | 'NOT_KNOWN';
+export interface ProductSalesRow {
+  productId: string;
+  title: string;
+  match: ProductSalesMatch;
+  sales: number;
+  /** Lines whose net sales are not known yet; not in `sales`. */
+  unknownLines: number;
 }
 
 export interface CampaignTypeRow {
@@ -148,6 +160,42 @@ export class AdsRepository {
       GROUP BY e."provider"`);
     const nullable = (v: Prisma.Decimal | bigint | null) => (v === null ? null : num(v));
     return rows.map((r) => ({ provider: r.provider, orders: num(r.orders), units: nullable(r.units), subtotal: nullable(r.subtotal), discounts: nullable(r.discounts) }));
+  }
+
+  /** Net sales per product of the orders `firstPartyResults` credits to an ad, by whether the winning campaign advertises the product (AHM-317). */
+  async productSales(storeId: string, from: Date, to: Date, currency: string): Promise<ProductSalesRow[]> {
+    const rows = await prisma.$queryRaw<Array<{ productId: string; title: string; match: ProductSalesMatch; sales: Prisma.Decimal | null; unknownLines: bigint }>>(Prisma.sql`
+      WITH credited AS (
+        SELECT e."orderId",
+               CASE e."provider" WHEN 'INSTAGRAM' THEN 'META' WHEN 'GOOGLE' THEN 'GOOGLE_ADS' ELSE e."provider" END AS provider,
+               NULLIF(e."touches" -> e."winningIndex" ->> 'campaignExternalId', '') AS campaign
+        FROM "OrderAttributionEvidence" e
+        JOIN "Order" o ON o."id" = e."orderId"
+        WHERE e."storeId" = ${storeId}::uuid AND e."supersededAt" IS NULL AND e."state" = 'ATTRIBUTED' AND e."paid" = TRUE
+          AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
+      ), advertised AS (
+        SELECT DISTINCT acc."provider"::text AS provider, c."providerEntityId" AS campaign, pm."productId"
+        FROM "AdvertisingProductMapping" pm
+        JOIN "AdvertisingAd" a ON a."id" = pm."adId"
+        JOIN "AdvertisingCampaign" c ON c."id" = a."campaignId"
+        JOIN "AdvertisingAccount" acc ON acc."id" = a."accountId"
+        WHERE acc."storeId" = ${storeId}::uuid
+          AND pm."validFrom" <= NOW() AND (pm."validUntil" IS NULL OR pm."validUntil" > NOW())
+          AND (pm."isMerchantConfirmed" = TRUE OR pm."confidence" >= ${MIN_MAPPING_CONFIDENCE})
+      ), lines AS (
+        SELECT f."productId", f."revenueNet",
+               CASE WHEN cr.campaign IS NULL THEN 'NO_TAG'
+                    WHEN EXISTS (SELECT 1 FROM advertised ad WHERE ad.provider = cr.provider AND ad.campaign = cr.campaign AND ad."productId" = f."productId") THEN 'MATCHED'
+                    WHEN EXISTS (SELECT 1 FROM advertised ad WHERE ad.provider = cr.provider AND ad.campaign = cr.campaign) THEN 'MISMATCHED'
+                    ELSE 'NOT_KNOWN' END AS match
+        FROM credited cr
+        JOIN "OrderLineEconomics" f ON f."orderId" = cr."orderId" AND f."storeId" = ${storeId}::uuid
+        WHERE f."productId" IS NOT NULL
+      )
+      SELECT l."productId", p."title", l.match, SUM(l."revenueNet") AS sales, COUNT(*) FILTER (WHERE l."revenueNet" IS NULL) AS "unknownLines"
+      FROM lines l JOIN "Product" p ON p."id" = l."productId"
+      GROUP BY 1, 2, 3`);
+    return rows.map((r) => ({ productId: r.productId, title: r.title, match: r.match, sales: num(r.sales), unknownLines: num(r.unknownLines) }));
   }
 
   /** Ad-level days, for frequency, the funnel steps and the fatigue check. */

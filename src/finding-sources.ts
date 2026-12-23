@@ -7,7 +7,7 @@ import { creativeFindingSource } from './modules/creatives/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
 import { deliveryHealthFindingSource, deliveryHealthService } from './modules/delivery-health/index.js';
 import { findingsService } from './modules/intelligence/index.js';
-import { courierProductFindingSource } from './modules/shipments/index.js';
+import { courierProductFindingSource, returnFindingSource } from './modules/shipments/index.js';
 import { inventoryFindingSource } from './modules/inventory/index.js';
 import { stockAdsFindingSource } from './modules/stock-ads/index.js';
 import { funnelChainFindingSource, storefrontFindingSource } from './modules/storefront/index.js';
@@ -36,6 +36,8 @@ findingsService.registerSource(funnelChainFindingSource);
 findingsService.registerSource(inventoryFindingSource);
 // Products the courier brings back far more often than the store average (AHM-266).
 findingsService.registerSource(courierProductFindingSource);
+// A rising share of wrong addresses, and an area that sends back far more parcels than the store average (AHM-311).
+findingsService.registerSource(returnFindingSource);
 // Courier charges above the merchant's expected rates (AHM-275).
 findingsService.registerSource(courierFeeFindingSource);
 // Stock read with ad spend: raises blocked by stock, spend on products about to run out, and ads for overstock (AHM-258).

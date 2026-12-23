@@ -32,8 +32,11 @@ export class BostaSyncRepository {
   }
 
   /** Remember that Bosta was asked, so an unchanged shipment moves to the back of the queue. */
-  markChecked(shipmentId: string) {
-    return prisma.courierShipment.update({ where: { id: shipmentId }, data: { lastSeenAt: new Date() } });
+  async markChecked(shipmentId: string, place: { city?: string; district?: string } = {}) {
+    await prisma.courierShipment.update({ where: { id: shipmentId }, data: { lastSeenAt: new Date() } });
+    // A shipment that came in by webhook has no destination yet: fill it, and never replace one already known.
+    if (place.city) await prisma.courierShipment.updateMany({ where: { id: shipmentId, destinationCity: null }, data: { destinationCity: place.city } });
+    if (place.district) await prisma.courierShipment.updateMany({ where: { id: shipmentId, destinationZone: null }, data: { destinationZone: place.district } });
   }
 
   async markReauthRequired(connectionId: string) {

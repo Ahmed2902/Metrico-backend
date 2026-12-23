@@ -12,6 +12,8 @@ const repo = (over: Record<string, unknown> = {}) => ({
   storeSettings: vi.fn().mockResolvedValue({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }),
   firstPartyResults: vi.fn().mockResolvedValue({ rows: [], totalOrders: 0, ordersWithEvidence: 0 }),
   deliveredByProvider: vi.fn().mockResolvedValue([]),
+  creditedBaskets: vi.fn().mockResolvedValue([]),
+  productSales: vi.fn().mockResolvedValue([]),
   ordersByRegion: vi.fn().mockResolvedValue([]),
   courierConnected: vi.fn().mockResolvedValue(false),
   courierOutcomesByRegion: vi.fn().mockResolvedValue([]),
@@ -120,6 +122,37 @@ describe('Ads overview (AHM-194)', () => {
     const tiktok = res.channels.find((c) => c.provider === 'TIKTOK')!;
     expect(tiktok.comparison.platform).toEqual({ orders: null, revenue: null });
     expect(tiktok.comparison.platformOverStorePercent).toEqual({ orders: null, revenue: null });
+  });
+
+  it('splits ROAS on delivered orders with a courier, from both periods, and is null without one (AHM-306)', async () => {
+    const platform = { sourceRows: 3, spend: 100, impressions: 1000, clicks: 50, ctr: 0.05, cpc: 2, providerConversions: 5, providerConversionValue: 1500, providerRoas: 15 };
+    const read = evidence({ providerEvidence: [{ provider: 'META', currency: 'EGP', current: platform, comparison: platform }] });
+    const inWindow = (current: unknown, previous: unknown) => vi.fn(async (_id: string, from: Date) => (from >= new Date('2026-02-28T12:00:00Z') ? current : previous));
+    const credited = (orders: number, revenue: number) => ({ rows: [{ provider: 'META', orders, revenue }], totalOrders: 10, ordersWithEvidence: 10 });
+    const repository = repo({
+      courierConnected: vi.fn().mockResolvedValue(true),
+      firstPartyResults: inWindow(credited(4, 1000), credited(4, 1000)),
+      deliveredByProvider: inWindow([{ provider: 'META', orders: 2, revenue: 500 }], [{ provider: 'META', orders: 3, revenue: 800 }]),
+      creditedBaskets: vi.fn().mockResolvedValue([{ provider: 'META', orders: 4, units: 8, subtotal: 1000, discounts: 0 }]),
+    });
+    const meta = (await build({ repository, spendRead: spend(days), read }).service.overview(storeId, range)).channels.find((c) => c.provider === 'META')!;
+    expect(meta.deliveredRoas!.drivers).toMatchObject({ status: 'OK', roas: { current: 5, previous: 8 }, biggest: 'deliveryRate' });
+    // The three days before 1 March, in the store's own time zone.
+    expect(repository.deliveredByProvider.mock.calls.map((c: unknown[]) => (c[1] as Date).toISOString())).toEqual(['2026-02-28T22:00:00.000Z', '2026-02-25T22:00:00.000Z']);
+
+    const without = (await build({ spendRead: spend(days), read }).service.overview(storeId, range)).channels.find((c) => c.provider === 'META')!;
+    expect(without.deliveredRoas).toBeNull();
+  });
+
+  it('splits product sales by campaign match, and is Unknown, not 0, with no attribution evidence (AHM-317)', async () => {
+    const row = (productId: string, match: string, sales: number, unknownLines = 0) => ({ productId, title: productId, match, sales, unknownLines });
+    const productSales = vi.fn().mockResolvedValue([row('a', 'MATCHED', 300), row('a', 'NO_TAG', 50), row('b', 'MISMATCHED', 400, 1)]);
+    const evidenceOf = (ordersWithEvidence: number) => vi.fn().mockResolvedValue({ rows: [], totalOrders: 4, ordersWithEvidence });
+    const known = await build({ repository: repo({ productSales, firstPartyResults: evidenceOf(4) }) }).service.productSales(storeId, range);
+    expect(known).toMatchObject({ state: 'KNOWN', totals: { matched: 300, mismatched: 400, noTag: 50, notKnown: 0 }, linesWithoutSales: 1 });
+    expect(known.items.map((i) => [i.product.id, i.sales, i.matched])).toEqual([['b', 400, 0], ['a', 350, 300]]);
+    const unknown = await build({ repository: repo({ firstPartyResults: evidenceOf(0) }) }).service.productSales(storeId, range);
+    expect(unknown).toMatchObject({ state: 'UNKNOWN', totals: { matched: null, mismatched: null, noTag: null, notKnown: null }, items: [] });
   });
 
   it('asks to connect a courier instead of showing a delivered column without one (AHM-290)', async () => {

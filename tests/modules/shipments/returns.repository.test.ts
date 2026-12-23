@@ -16,7 +16,7 @@ const run = (closed: { outgoing?: Leg[]; cameBack?: Leg[] }, all: Leg[]) => {
 describe('closedParcels', () => {
   it('counts a failed delivery whose return leg came back, with both fees, the city and the reason', () => {
     const f = refused(); const b = back();
-    expect(run({ cameBack: [b] }, [f, b])).toEqual([{ date: '2026-12-12', status: 'RETURNED', city: 'Cairo', reasonText: 'Customer refused', sendFee: 60, returnFee: 40 }]);
+    expect(run({ cameBack: [b] }, [f, b])).toEqual([{ date: '2026-12-12', status: 'RETURNED', city: 'Cairo', district: null, reasonText: 'Customer refused', sendFee: 60, returnFee: 40 }]);
   });
 
   it('counts one return once when the outgoing leg is marked RETURNED too', () => {
@@ -33,7 +33,7 @@ describe('closedParcels', () => {
 
   it('leaves the send fee unknown when only the return leg is known, never 0', () => {
     const b = back({ linkedOrderId: null, destinationCity: 'Giza' });
-    expect(run({ cameBack: [b] }, [])).toEqual([{ date: '2026-12-12', status: 'RETURNED', city: 'Giza', reasonText: null, sendFee: null, returnFee: 40 }]);
+    expect(run({ cameBack: [b] }, [])).toEqual([{ date: '2026-12-12', status: 'RETURNED', city: 'Giza', district: null, reasonText: null, sendFee: null, returnFee: 40 }]);
   });
 
   it('does not turn a delivered order into a return', () => {

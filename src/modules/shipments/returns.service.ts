@@ -37,6 +37,7 @@ export class ReturnsService {
       label: 'Reasons are read from the courier’s own wording and are built against mocked data until a Bosta account confirms it.',
       currency: store.currencyCode,
       window: { from: windows.current.fromDate, to: windows.current.toDate },
+      previousWindow: { from: windows.comparison.fromDate, to: windows.comparison.toDate },
       ...returnsBreakdown(current, previous),
       mayBeIncomplete: current.length >= RETURNS_LIMIT || previous.length >= RETURNS_LIMIT,
     };

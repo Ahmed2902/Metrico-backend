@@ -14,6 +14,9 @@ export type ShipmentUpdate = {
   providerShipmentId: string;
   trackingNumber?: string;
   merchantReference?: string;
+  /** Place names from the delivery API. The webhook body has none. */
+  destinationCity?: string;
+  destinationZone?: string;
   rawType?: string;
   rawState: string;
   source?: 'WEBHOOK' | 'POLL' | 'IMPORT';
@@ -191,6 +194,8 @@ export class BostaWebhookRepository {
             providerShipmentId: update.providerShipmentId,
             trackingNumber: update.trackingNumber,
             merchantReference: update.merchantReference,
+            destinationCity: update.destinationCity,
+            destinationZone: update.destinationZone,
             kind: update.kind,
             rawType: update.rawType,
             status,
@@ -213,6 +218,8 @@ export class BostaWebhookRepository {
             // Identifying fields fill gaps and never blank out a value already known.
             trackingNumber: existing.trackingNumber ?? update.trackingNumber,
             merchantReference: existing.merchantReference ?? update.merchantReference,
+            destinationCity: existing.destinationCity ?? update.destinationCity,
+            destinationZone: existing.destinationZone ?? update.destinationZone,
             ...(known && existing.kind === 'UNKNOWN' ? { kind: update.kind } : {}),
             ...(update.rawType && !existing.rawType ? { rawType: update.rawType } : {}),
             ...(isLatest

@@ -56,6 +56,17 @@ describe('BostaClient', () => {
     expect(await bare.getDelivery(auth, 'x')).toMatchObject({ state: 24, type: 'EXCHANGE' });
   });
 
+  it('reads the city and district names of the address, and nothing else from it', async () => {
+    const get = (dropOffAddress: unknown) => make(vi.fn(async () => json(200, { _id: 'x', state: 24, dropOffAddress }))).getDelivery(auth, 'x');
+    const documented = await get({ city: 'Cairo', zoneName: 'Nasr City', districtName: 'First District', firstLine: '12 Secret St', buildingNumber: '4' });
+    expect(documented).toMatchObject({ city: 'Cairo', district: 'First District' });
+    expect(JSON.stringify(documented)).not.toMatch(/Secret|"4"/);
+    expect(await get({ city: { name: 'Giza' }, zone: { name: 'Dokki' } })).toMatchObject({ city: 'Giza', district: 'Dokki' });
+    // An address in a shape we do not know never costs the shipment its status.
+    expect(await get('somewhere')).toMatchObject({ state: 24, city: undefined, district: undefined });
+    expect(await get({ city: 5 })).toMatchObject({ state: 24, city: undefined });
+  });
+
   it('url-encodes the id so it cannot change the path', async () => {
     const fetchMock = vi.fn(async () => json(200, {}));
     await make(fetchMock).getDelivery(auth, '../pickups?x=1');

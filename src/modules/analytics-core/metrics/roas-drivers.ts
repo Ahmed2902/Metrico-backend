@@ -63,30 +63,69 @@ export function roasDrivers(current: RoasInputs, previous: RoasInputs): RoasDriv
   const before = factors(previous);
   if (typeof before === 'string') return { status: 'NOT_AVAILABLE', reason: before };
 
-  const totalLog = Math.log(now.roas / before.roas);
-  if (Math.abs(totalLog) < 1e-9) return { status: 'NOTHING_TO_COMPARE', reason: 'NO_CHANGE' };
-  const roasChange = now.roas - before.roas;
+  return split(['cpm', 'clickRate', 'clickToPurchase', 'orderValue'], now, before);
+}
 
-  // Cost per 1000 impressions works against ROAS, so its log change enters with the opposite sign.
-  const logOf = (key: RoasDriverKey) =>
-    (key === 'cpm' ? -1 : 1) * Math.log(now[key] / before[key]);
-  const keys: RoasDriverKey[] = ['cpm', 'clickRate', 'clickToPurchase', 'orderValue'];
-  const drivers: RoasDriver[] = keys.map((key) => {
-    const share = logOf(key) / totalLog;
-    return {
-      key,
-      current: now[key],
-      previous: before[key],
-      contribution: share * roasChange,
-      sharePercent: share * 100,
-    };
+/** Shares the change of a product of factors out over them. Cost per 1000 impressions is the one factor that works against ROAS. */
+function split<K extends string>(keys: readonly K[], now: Record<K | 'roas', number>, before: Record<K | 'roas', number>) {
+  const totalLog = Math.log(now.roas / before.roas);
+  if (Math.abs(totalLog) < 1e-9) return { status: 'NOTHING_TO_COMPARE' as const, reason: 'NO_CHANGE' as const };
+  const roasChange = now.roas - before.roas;
+  const drivers = keys.map((key) => {
+    const share = ((key === 'cpm' ? -1 : 1) * Math.log(now[key] / before[key])) / totalLog;
+    return { key, current: now[key], previous: before[key], contribution: share * roasChange, sharePercent: share * 100 };
   });
   const biggest = [...drivers].sort((a, b) => Math.abs(b.sharePercent) - Math.abs(a.sharePercent))[0]!.key;
-  return {
-    status: 'OK',
-    roas: { current: now.roas, previous: before.roas },
-    roasChange,
-    drivers,
-    biggest,
+  return { status: 'OK' as const, roas: { current: now.roas, previous: before.roas }, roasChange, drivers, biggest };
+}
+
+/**
+ * The same split for ROAS on delivered orders (courier stores): the platform gives spend, impressions and clicks; Shopify orders the
+ * pixel credits give the orders, items and value; the courier gives how much of that value was delivered.
+ *
+ *   delivered ROAS = (1000 / CPM) × click rate × click-to-order × items per order × value per item × delivered share of the value
+ */
+export type DeliveredRoasDriverKey = 'cpm' | 'clickRate' | 'clickToOrder' | 'itemsPerOrder' | 'itemValue' | 'orderValue' | 'deliveryRate';
+export interface DeliveredRoasInputs {
+  spend: number | null;
+  impressions: number | null;
+  clicks: number | null;
+  /** Orders the pixel credits to the platform, their value and their items. Items are null when an order has no count. */
+  orders: number | null;
+  orderRevenue: number | null;
+  items: number | null;
+  deliveredRevenue: number | null;
+}
+export type DeliveredRoasDriversResult =
+  | { status: 'OK'; roas: { current: number; previous: number }; roasChange: number; drivers: Array<Omit<RoasDriver, 'key'> & { key: DeliveredRoasDriverKey }>; biggest: DeliveredRoasDriverKey }
+  | { status: 'NOTHING_TO_COMPARE'; reason: 'NO_PREVIOUS_SPEND' | 'NO_CURRENT_SPEND' | 'NO_CHANGE' }
+  | { status: 'NOT_AVAILABLE'; reason: 'NO_CLICKS' | 'NO_CREDITED_ORDERS' | 'NO_DELIVERED_ORDERS' };
+
+export function deliveredRoasDrivers(current: DeliveredRoasInputs, previous: DeliveredRoasInputs): DeliveredRoasDriversResult {
+  if ((previous.spend ?? 0) <= 0) return { status: 'NOTHING_TO_COMPARE', reason: 'NO_PREVIOUS_SPEND' };
+  if ((current.spend ?? 0) <= 0) return { status: 'NOTHING_TO_COMPARE', reason: 'NO_CURRENT_SPEND' };
+  const read = (m: DeliveredRoasInputs) => {
+    if (!m.clicks || !m.impressions) return 'NO_CLICKS' as const;
+    if (!m.orders || !m.orderRevenue) return 'NO_CREDITED_ORDERS' as const;
+    if (!m.deliveredRevenue) return 'NO_DELIVERED_ORDERS' as const;
+    const spend = m.spend!;
+    const items = m.items ?? 0;
+    return {
+      cpm: (spend / m.impressions) * 1000,
+      clickRate: m.clicks / m.impressions,
+      clickToOrder: m.orders / m.clicks,
+      itemsPerOrder: items / m.orders,
+      itemValue: items > 0 ? m.orderRevenue / items : 0,
+      orderValue: m.orderRevenue / m.orders,
+      deliveryRate: m.deliveredRevenue / m.orderRevenue,
+      roas: m.deliveredRevenue / spend,
+    };
   };
+  const now = read(current);
+  if (typeof now === 'string') return { status: 'NOT_AVAILABLE', reason: now };
+  const before = read(previous);
+  if (typeof before === 'string') return { status: 'NOT_AVAILABLE', reason: before };
+  // Order value is split into items and value per item only when both periods have the item count of every order.
+  const basket: DeliveredRoasDriverKey[] = now.itemsPerOrder > 0 && before.itemsPerOrder > 0 ? ['itemsPerOrder', 'itemValue'] : ['orderValue'];
+  return split<DeliveredRoasDriverKey>(['cpm', 'clickRate', 'clickToOrder', ...basket, 'deliveryRate'], now, before);
 }
