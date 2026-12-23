@@ -16,3 +16,58 @@ model SyncAlertNotice {
   @@unique([storeId, provider, condition, day])
   @@index([day])
 }
+
+/// Which urgent alerts a store wants by email, and when not to send them (AHM-299). No row means the defaults.
+model UrgentAlertSettings {
+  storeId         String   @id @db.Uuid
+  adsNoOrders   Boolean  @default(true)
+  adFunds         Boolean  @default(true)
+  refusals        Boolean  @default(true)
+  guardrails      Boolean  @default(true)
+  /// Store-local hours, 0 to 23. Nothing is sent from `quietFromHour` until `quietToHour`; equal hours mean no quiet time.
+  quietFromHour   Int      @default(23)
+  quietToHour     Int      @default(8)
+  updatedByUserId String?  @db.Uuid
+  updatedAt       DateTime @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+/// One urgent alert of a store (AHM-299). The unique key is what stops the same alert from being sent twice in a day.
+model UrgentAlert {
+  id        String            @id @default(uuid()) @db.Uuid
+  storeId   String            @db.Uuid
+  type      UrgentAlertType
+  /// What the alert is about and the period it counts for, for example `AD_FUNDS|2026-12-23`.
+  dedupeKey String
+  /// Numbers and wording only. No customer data.
+  headline  String
+  detail    String
+  screen    String
+  status    UrgentAlertStatus @default(PENDING)
+  claimedAt DateTime?
+  sentAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, dedupeKey])
+  @@index([storeId, status])
+  @@index([storeId, createdAt])
+}
+
+enum UrgentAlertType {
+  SPEND_NO_ORDERS
+  AD_FUNDS
+  REFUSALS
+  GUARDRAIL
+}
+
+enum UrgentAlertStatus {
+  /// Waiting for quiet hours to end, or for a send that worked.
+  PENDING
+  SENDING
+  SENT
+  /// Too old to be urgent by the time it could be sent.
+  EXPIRED
+}

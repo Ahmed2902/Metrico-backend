@@ -3,24 +3,14 @@ import { analyticsWorkspace, productLeaderboardService } from '../analytics/inde
 import { brainService } from '../business-knowledge/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { syncAlertsRepository, type SyncAlertsRepository } from '../sync-alerts/index.js';
+import { BUSINESS_ALERTS_FLAG, weekKey } from './alert-keys.js';
 import { evaluateBusinessAlerts, type BusinessAlertInput } from './business-alert-rules.js';
 import { sendBusinessAlertEmail, type BusinessAlertSender } from './business-alerts.email.js';
 
-export const BUSINESS_ALERTS_FLAG = 'business-alerts';
 const BATCH = 100;
 const MAX_EMAILS_PER_RUN = 500;
 type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-
-/** ISO week id, e.g. 2026-W52. An alert is sent at most once per condition per week, so a standing problem is not a daily email. */
-export function weekKey(date: Date): string {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const dayNumber = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNumber);
-  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
-  const week = Math.ceil(((d.getTime() - yearStart) / 86_400_000 + 1) / 7);
-  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
 
 export type BusinessAlertRun = { stores: number; enabledStores: number; alertedStores: number; alerts: number; emailsSent: number; emailsFailed: number };
 
@@ -105,3 +95,5 @@ async function readInput(storeId: string): Promise<BusinessAlertInput> {
 }
 
 export const businessAlertsService = new BusinessAlertsService();
+
+export { BUSINESS_ALERTS_FLAG, weekKey };

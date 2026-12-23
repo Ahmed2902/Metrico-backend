@@ -1,5 +1,6 @@
 import { adFundsFindingSource, adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
 import { adsTrendFindingSource } from './modules/analytics/index.js';
+import { urgentFindingSource } from './modules/business-alerts/index.js';
 import { discountFindingSource, moneyFindingSource } from './modules/business-performance/index.js';
 import { courierFeeFindingSource } from './modules/costs/index.js';
 import { creativeFindingSource } from './modules/creatives/index.js';
@@ -41,3 +42,5 @@ findingsService.registerSource(courierFeeFindingSource);
 findingsService.registerSource(stockAdsFindingSource);
 // Hook, body, call to action, fatigue, spend concentration and winners per creative, from the platform's own checkpoints (AHM-263).
 findingsService.registerSource(creativeFindingSource);
+// What the hourly urgent alerts email about, so nothing lives only in an email (AHM-299).
+findingsService.registerSource(urgentFindingSource);

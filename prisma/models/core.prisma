@@ -249,6 +249,8 @@ model Store {
   invitations                     StoreInvitation[]
   auditEntries                    AuditEntry[]
   syncAlertNotices                SyncAlertNotice[]
+  urgentAlertSettings             UrgentAlertSettings?
+  urgentAlerts                    UrgentAlert[]
   orderLineEconomics              OrderLineEconomics[]
   productEconomicsState           ProductEconomicsState?
   setupSkips                      SetupStepSkip[]

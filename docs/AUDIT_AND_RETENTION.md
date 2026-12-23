@@ -24,7 +24,7 @@ Every change that matters to a store writes one row to `AuditEntry`: who did it,
 | SHARING | public report link created or revoked, report email scheduled, changed or deleted |
 | AI | AI connection revoked |
 | BILLING | plan chosen, ad channel chosen, Shopify reported a subscription change (system) |
-| SETTINGS | inventory location and planning settings |
+| SETTINGS | inventory location and planning settings, urgent alert choices and quiet hours |
 
 An entry has: `action`, `category`, actor (`USER` with id and the name they had at the time, or `SYSTEM` for a worker or Shopify webhook), `target` (type and opaque id), a one-line `summary`, small `metadata`, and the time. The name is kept as a copy so the entry still reads correctly after the person is removed.
 
