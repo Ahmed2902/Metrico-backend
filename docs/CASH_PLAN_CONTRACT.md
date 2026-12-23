@@ -1,0 +1,124 @@
+# Contract v1: stock buying plan, cash forecast, price change results
+
+Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
+
+Shared rules
+- A number that cannot be worked out is `null` with a reason. Never 0, never invented. A total with missing parts is `null` plus `knownAmount` and a count of what is missing.
+- Amounts are plain numbers in the store currency (`currency` at the top of each answer). A record in another currency is converted with the existing FX module, or is unknown.
+- Dates are store-local `YYYY-MM-DD`. Weeks are Sunday to Saturday.
+- Everything here needs `viewMoney`. Viewers get nothing money-related. Writes need `editCosts`.
+- Without a courier, revenue is Assumed: say so in `courier.note`. Shopify fulfilment is not delivery proof.
+
+## A. Stock buying plan
+
+`GET /inventory/buying-plan?coverDays=30` (coverDays 7..120: how long the new stock should last after it arrives)
+```ts
+{
+  currency: string; today: string; coverDays: number;
+  totals: { suggestedCost: number|null; knownCost: number; unitsWithoutCost: number; openPurchases: number; dueNext30Days: number|null };
+  suppliers: Array<{
+    supplierName: string|null;            // null = no supplier set
+    terms: SupplierTerms|null;
+    orderBy: string|null;                 // earliest order date in the group
+    suggestedCost: number|null; knownCost: number; unitsWithoutCost: number;
+    items: Array<{
+      variantId: string; productId: string; productTitle: string; variantTitle: string|null; sku: string|null;
+      available: number|null; incoming: number|null; onOrder: number;   // onOrder: units on open purchases
+      unitsPerDay: number|null; stockOutDate: string|null;
+      status: 'REORDER_NOW'|'REORDER_SOON'|'OK';
+      orderBy: string|null; arrivesBy: string|null;                      // orderBy + lead time
+      suggestedUnits: number; unitCost: number|null; lineCost: number|null;
+      reason: string;                                                    // one plain sentence
+    }>
+  }>;
+  notPlanned: Array<{ variantId: string; productTitle: string; variantTitle: string|null; reason: string }>;  // no forecast, and why
+}
+```
+Suggested units = demand over (lead time + safety buffer + coverDays) minus available stock minus stock already coming, never below 0. Stock already coming = the larger of Shopify `incoming` and `onOrder`, so one delivery is not counted twice. The existing "Order at least N units" advice in `inventory-findings.ts` / `product-stock.ts` must not contradict this list: share one function.
+
+Supplier terms
+`GET /inventory/suppliers`, `PUT /inventory/suppliers/terms`
+```ts
+type SupplierTerms = { supplierName: string; depositPercent: number; balanceDue: 'ON_ORDER'|'ON_ARRIVAL'|'DAYS_AFTER_ARRIVAL'; balanceDays: number|null; }
+```
+Purchases
+`GET /inventory/purchases?status=&page=&limit=`, `GET /inventory/purchases/:id`, `POST /inventory/purchases`, `PUT /inventory/purchases/:id`, `POST /inventory/purchases/:id/status`, `POST /inventory/purchases/:id/payments/:paymentId/paid`
+```ts
+type Purchase = {
+  id: string; supplierName: string|null; status: 'PLANNED'|'ORDERED'|'RECEIVED'|'CANCELLED';
+  orderDate: string; expectedArrivalDate: string|null; receivedDate: string|null; notes: string|null; currency: string;
+  lines: Array<{ variantId: string|null; title: string; units: number; unitCost: number|null; lineCost: number|null }>;
+  total: number|null;
+  payments: Array<{ id: string; label: 'DEPOSIT'|'BALANCE'|'OTHER'; dueDate: string; amount: number; paidDate: string|null }>;
+  createdAt: string; updatedAt: string;
+}
+```
+Payments default from the supplier terms and can be edited. Nothing is deleted: a purchase is cancelled. Marking RECEIVED does not change Shopify stock; the screen says so.
+
+## B. Cash forecast
+
+`GET /business-performance/cash-forecast?weeks=13&includeSuggested=false&adSpendChangePercent=0` (weeks 4..13, change -100..200)
+```ts
+{
+  currency: string; today: string;
+  balance: { amount: number; asOfDate: string; ageDays: number } | null;    // null: the merchant has not entered it
+  settings: { codPayoutDelayDays: number|null; cardPayoutDelayDays: number|null; lowCashLevel: number|null };
+  courier: { connected: boolean; note?: string };
+  weeks: Array<{
+    from: string; to: string;
+    opening: number|null; closing: number|null;                               // null without a balance
+    in:  { cod: number|null; card: number|null; total: number|null };
+    out: { adSpend: number|null; stock: number|null; shippingAndFees: number|null; refunds: number|null; fixedCosts: number|null; oneOffs: number|null; total: number|null };
+    net: number|null;
+    stockPayments: Array<{ purchaseId: string|null; supplierName: string|null; label: string; dueDate: string; amount: number; suggested: boolean }>;
+  }>;
+  lowest: { week: string; closing: number } | null;
+  warning: { state: 'OK'|'BELOW_LEVEL'|'BELOW_ZERO'|'UNKNOWN'; week: string|null; shortBy: number|null; message: string };
+  assumptions: Array<{ key: string; text: string }>;                          // plain sentences: what it is built from
+  missing: Array<{ key: string; text: string; fixPath: string|null }>;        // what the merchant can fill in
+}
+```
+`GET/PUT /business-performance/cash-settings` (the three settings), `GET/POST /business-performance/cash-balances` (append-only history: amount, asOfDate, note).
+
+Rules
+- This is cash, not profit. Product cost is **not** a weekly cost line; buying stock is the cash event, taken from purchase payments. If there are no purchases, say so in `missing`.
+- `includeSuggested=true` adds the buying plan's suggested orders, on the supplier's terms, marked `suggested: true`. This answers "can I afford to restock and still run my ads?".
+- Future sales, ad spend, shipping and refunds use the recent daily pace, by the same method as `month-pace.ts` (extend it, no second projection engine). No growth is invented.
+- Cash already owed (delivered COD not paid out, card payments not paid out) comes in on its real date where a source gives one, else after the payout delay.
+- A payout delay the merchant has not set is not guessed: `cod`/`card` is null and `missing` asks for it.
+- If a courier is connected, expected COD uses the store's real delivery rate. If not, sales are assumed delivered, and `courier.note` says so.
+- `lowCashLevel` is its own setting. Do **not** reuse the Brain's `minCashPosition`: that one measures 30 days of money in minus fixed costs, not a balance.
+- An unpaid payment whose due date has passed counts in the current week.
+- `adSpendChangePercent` changes ad spend only; `assumptions` says that sales are kept as they are.
+
+## C. Price change results
+
+`GET /business-performance/price-changes?days=90&productId=&page=1&limit=20`
+```ts
+{
+  currency: string; recordingSince: string|null;
+  items: Array<{
+    id: string; variantId: string; productId: string; productTitle: string; variantTitle: string|null;
+    changedOn: string; oldPrice: number; newPrice: number; changePercent: number;
+    source: 'SHOPIFY'|'ORDERS';                                // ORDERS: read from what past orders were charged
+    windowDays: number;                                        // same length before and after, 7..28 complete days
+    before: Side; after: Side;
+    change: { unitsPerDayPercent: number|null; profitPerDay: number|null; profitTotal: number|null };
+    verdict: 'BETTER'|'WORSE'|'NO_CLEAR_CHANGE'|'TOO_EARLY'|'NOT_ENOUGH_SALES'|'COST_UNKNOWN';
+    alsoChanged: Array<{ key: 'AD_SPEND'|'OUT_OF_STOCK'|'DISCOUNTS'|'ANOTHER_PRICE_CHANGE'|'STORE_DEMAND'; text: string }>;
+    message: string;                                           // one plain sentence
+  }>;
+  pagination: { page: number; limit: number; total: number };
+}
+type Side = { from: string; to: string; units: number; inStockDays: number; unitsPerDay: number|null; netRevenue: number|null; profitPerUnit: number|null; profitPerDay: number|null };
+```
+Rules
+- Record a price change wherever Shopify variants are written (bulk sync, single sync, webhook). First sight of a variant is not a change. Same price is not a change. A late, older webhook must not record a false change.
+- Older changes are read from order lines' original unit price, only when the new price holds for several orders over more than one day. A single odd order, a draft order price or another currency is not a change.
+- Unit rate counts days the variant could be bought. Profit comes from the existing line economics after product cost, discounts and refunds; unknown cost gives COST_UNKNOWN, not a guess.
+- It shows what happened after the change, never "because of" it. `alsoChanged` lists other things that moved.
+
+## Advisor and MCP
+- Findings: `cash_runs_low` (money), `purchase_payment_due` (money), `price_change_worse` (money). Registered in `src/finding-sources.ts`, with money at stake and a named, numeric suggestion.
+- Read-only MCP tools: `metrico_get_cash_forecast`, `metrico_get_buying_plan`, `metrico_get_price_changes`, in the same style as the others, in `docs/MCP_CATALOGUE.md` and in `metrico_start_here`.
+- Demo dataset: a supplier with terms, one planned and one ordered purchase, a balance, settings and two price changes, so every screen has content in demo mode.
