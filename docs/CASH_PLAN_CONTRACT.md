@@ -1,4 +1,4 @@
-# Contract v1.4: stock buying plan, cash forecast, price change results
+# Contract v1.5: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -79,6 +79,10 @@ Fixed meanings (v1.4)
 - `dueNext30Days` adds unpaid payments due up to 30 days from today, overdue ones included. If one has no date or cannot be converted it is null, and `dueNext30DaysReason` says why.
 - The dates for ordered, received and paid are today or earlier; a later one is refused.
 - The supplier comes from the existing planning rule (variant, then product, then store default). The screen sets it with the existing `PUT /inventory/planning/overrides`, which needs `editSettings`.
+
+Safe writes (v1.5)
+- `POST /inventory/purchases` accepts an optional `clientRequestId` (UUID), unique per store and enforced by the database. A repeat with the same id answers 200 with the purchase that already exists, also when two requests arrive together. The id of another store is never matched.
+- `payments: []` on create or edit means "no payments" and is accepted when no payment is paid. The server does not build them again until the merchant asks by leaving `payments` out on a new purchase.
 
 ## B. Cash forecast
 
