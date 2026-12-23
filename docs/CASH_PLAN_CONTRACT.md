@@ -1,4 +1,4 @@
-# Contract v1: stock buying plan, cash forecast, price change results
+# Contract v1.1: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -49,11 +49,28 @@ type Purchase = {
   orderDate: string; expectedArrivalDate: string|null; receivedDate: string|null; notes: string|null; currency: string;
   lines: Array<{ variantId: string|null; title: string; units: number; unitCost: number|null; lineCost: number|null }>;
   total: number|null;
-  payments: Array<{ id: string; label: 'DEPOSIT'|'BALANCE'|'OTHER'; dueDate: string; amount: number; paidDate: string|null }>;
+  payments: Array<{ id: string; label: 'DEPOSIT'|'BALANCE'|'OTHER'; dueDate: string|null; amount: number; paidDate: string|null }>;
   createdAt: string; updatedAt: string;
 }
 ```
 Payments default from the supplier terms and can be edited. Nothing is deleted: a purchase is cancelled. Marking RECEIVED does not change Shopify stock; the screen says so.
+
+Requests and lists (v1.1)
+| Call | Body | Answer |
+| --- | --- | --- |
+| `GET /inventory/suppliers` | | `{ suppliers: Array<{ supplierName: string; terms: SupplierTerms\|null; variants: number }> }` |
+| `PUT /inventory/suppliers/terms` | `SupplierTerms` | `SupplierTerms` |
+| `GET /inventory/purchases` | | `{ currency, items: Purchase[], pagination: { page, limit, total } }` |
+| `POST /inventory/purchases` | `{ supplierName: string\|null, status: 'PLANNED'\|'ORDERED', orderDate, expectedArrivalDate: string\|null, notes: string\|null, lines: [{ variantId: string\|null, title, units, unitCost: number\|null }], payments?: [{ label, dueDate, amount }] }` | `Purchase` |
+| `PUT /inventory/purchases/:id` | the same without `status`; a payment sent with its `id` keeps its `paidDate` | `Purchase` |
+| `POST /inventory/purchases/:id/status` | `{ status, date?: 'YYYY-MM-DD' }` (ordered or received date) | `Purchase` |
+| `POST /inventory/purchases/:id/payments/:paymentId/paid` | `{ paidDate: 'YYYY-MM-DD'\|null }` (null undoes it) | `Purchase` |
+
+- `payments` left out on create: the server builds them from the supplier terms. The frontend never works them out. Without terms or a known total, no payment is made up: the list is empty and the forecast says so in `missing`.
+- `payments` left out on an edit leaves them as they are. An edit that would drop or change a **paid** payment is refused (409) until it is marked unpaid.
+- A `dueDate` that depends on an arrival date nobody has entered is null. The forecast lists that payment in `missing` instead of guessing a week.
+- Received and cancelled purchases are closed: only their payments can still be marked paid or unpaid. Unpaid payments of a cancelled purchase are not in the forecast.
+- Every variantId must belong to the store.
 
 ## B. Cash forecast
 
@@ -91,6 +108,11 @@ Rules
 - An unpaid payment whose due date has passed counts in the current week.
 - `adSpendChangePercent` changes ad spend only; `assumptions` says that sales are kept as they are.
 
+Requests (v1.1)
+- `PUT /business-performance/cash-settings`: any subset of the three settings; null clears one. Answer: the settings.
+- `POST /business-performance/cash-balances`: `{ amount, asOfDate, note: string|null }`, answer: the saved balance. A negative amount is allowed (overdraft); a future `asOfDate` is refused. `GET`: `{ currency, items: [{ id, amount, asOfDate, note, createdAt }] }`, newest first. The balance used is the latest `asOfDate`, then the latest saved.
+- The forecast starts from that balance and moves it to today only with cash movements that are really known since `asOfDate`. If they are not known, it starts from the balance as entered, and `assumptions` says so with the date.
+
 ## C. Price change results
 
 `GET /business-performance/price-changes?days=90&productId=&page=1&limit=20`
@@ -122,3 +144,4 @@ Rules
 - Findings: `cash_runs_low` (money), `purchase_payment_due` (money), `price_change_worse` (money). Registered in `src/finding-sources.ts`, with money at stake and a named, numeric suggestion.
 - Read-only MCP tools: `metrico_get_cash_forecast`, `metrico_get_buying_plan`, `metrico_get_price_changes`, in the same style as the others, in `docs/MCP_CATALOGUE.md` and in `metrico_start_here`.
 - Demo dataset: a supplier with terms, one planned and one ordered purchase, a balance, settings and two price changes, so every screen has content in demo mode.
+- Every GET above answers in demo mode with the usual `dataMode` envelope and demo scenarios. Writes stay blocked in demo.
