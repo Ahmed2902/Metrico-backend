@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAdsDecisionFindingSource } from '../../../src/modules/ads/ads-decisions.source.js';
 import type { AdviceTrust } from '../../../src/modules/ads/advice-trust.js';
-import type { BreakEven } from '../../../src/modules/business-performance/index.js';
+import { NO_LIMITS, type BreakEven } from '../../../src/modules/business-performance/index.js';
 
 const be: BreakEven = { roas: 2, cpa: 20, marginRatio: 0.5, state: 'KNOWN', coveredSpendShare: 1, neverBreaksEven: false, productsUsed: 1, missing: [], basis: 'test' };
 const metrics = (spend: number) => ({ evidenceAvailable: true, sourceRows: 7, spend, impressions: 40_000, clicks: 800, ctr: 0.02, cpc: 1, cpm: 1, providerConversions: 30, providerConversionValue: 9000, providerRoas: 1.6, costPerConversion: 20 });
 const attributed = (roas: number) => ({ state: 'KNOWN' as const, orders: 30, roas, orderValueRoas: roas * 1.2, providerRoas: 1.6, roasGap: 0.1, note: '' });
 
+const noLimits = { limits: async () => NO_LIMITS } as never;
 const trusted = { forStore: async () => new Map() } as never;
 
 describe('createAdsDecisionFindingSource', () => {
@@ -21,6 +22,7 @@ describe('createAdsDecisionFindingSource', () => {
     });
     const forEntities = vi.fn().mockResolvedValue(new Map([['c1', { breakEven: be, attributed: attributed(1.2), roasVsBreakEven: -0.4 }]]));
     const source = createAdsDecisionFindingSource({
+      guardrails: noLimits,
       entities: { list } as never,
       breakEven: { forEntities } as never,
       stores: { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }) } as never,
@@ -34,6 +36,7 @@ describe('createAdsDecisionFindingSource', () => {
 
   it('returns nothing when the store has no campaigns', async () => {
     const source = createAdsDecisionFindingSource({
+      guardrails: noLimits,
       entities: { list: async () => ({ window: { current: { from: 'a', to: 'b' }, comparison: { from: 'c', to: 'd' }, days: 7 }, pagination: { total: 0 }, items: [] }) } as never,
       breakEven: { forEntities: async () => new Map() } as never,
       stores: { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }) } as never,
@@ -50,6 +53,7 @@ describe('createAdsDecisionFindingSource', () => {
     const build = (items: ReturnType<typeof campaign>[], trust: Record<string, Partial<AdviceTrust> & { level: AdviceTrust['level'] }>) => {
       const results = new Map(items.map((i) => [i.entity.id, { breakEven: be, attributed: attributed(1.2), roasVsBreakEven: -0.4 }]));
       return createAdsDecisionFindingSource({
+        guardrails: noLimits,
         entities: { list: async () => ({ window: { current: { from: '2026-12-02', to: '2026-12-08' }, comparison: { from: '2026-11-25', to: '2026-12-01' }, days: 7 }, pagination: { total: items.length }, items }) } as never,
         breakEven: { forEntities: async () => results } as never,
         stores: { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }) } as never,
@@ -75,6 +79,7 @@ describe('createAdsDecisionFindingSource', () => {
       const source = build([campaign('m1', 'META', 7000)], { META: { level: 'UNTRUSTED' } });
       // Spend of 7000 with break-even 2 and credited 1.2 would cut; make it a campaign that spends but is fine.
       const fine = createAdsDecisionFindingSource({
+        guardrails: noLimits,
         entities: { list: async () => ({ window: { current: { from: '2026-12-02', to: '2026-12-08' }, comparison: { from: '2026-11-25', to: '2026-12-01' }, days: 7 }, pagination: { total: 1 }, items: [campaign('m1', 'META', 7000)] }) } as never,
         breakEven: { forEntities: async () => new Map([['m1', { breakEven: be, attributed: attributed(2.0), roasVsBreakEven: 0 }]]) } as never,
         stores: { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }) } as never,
@@ -103,6 +108,7 @@ describe('createAdsDecisionFindingSource', () => {
     it('keeps a fill-in-costs decision on an untrusted platform: it is not a budget change', async () => {
       const unknownBe: BreakEven = { ...be, roas: null, cpa: null, marginRatio: null, state: 'UNKNOWN', coveredSpendShare: null, missing: [{ code: 'PRODUCT_COST_MISSING', message: 'No product cost for Shirt.' }] };
       const source = createAdsDecisionFindingSource({
+        guardrails: noLimits,
         entities: { list: async () => ({ window: { current: { from: '2026-12-02', to: '2026-12-08' }, comparison: { from: '2026-11-25', to: '2026-12-01' }, days: 7 }, pagination: { total: 1 }, items: [campaign('m1', 'META', 7000)] }) } as never,
         breakEven: { forEntities: async () => new Map([['m1', { breakEven: unknownBe, attributed: attributed(1.2), roasVsBreakEven: null }]]) } as never,
         stores: { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }) } as never,

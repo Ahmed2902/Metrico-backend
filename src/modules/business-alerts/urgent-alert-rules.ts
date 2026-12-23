@@ -3,7 +3,7 @@
  * come out. An unknown number never raises an alert.
  */
 import type { AdFundsAccount, SpendToday } from '../ads/index.js';
-import type { Guardrail } from '../business-performance/index.js';
+import type { Guardrail, GuardrailKey } from '../business-performance/index.js';
 import type { RecommendationDraft } from '../intelligence/index.js';
 import type { RefusalsToday } from '../shipments/index.js';
 
@@ -58,6 +58,59 @@ function spendLimitToday(input: UrgentAlertInput) {
   const spend = input.spendToday?.totalSpend ?? null;
   return limit !== null && spend !== null && spend > limit ? { limit, spend, currency: input.spendToday!.currency } : null;
 }
+/** What each limit says when it is crossed, in the email and as a finding. The daily total is read on today's spend and has its own text. */
+type SlowGuardrail = { ruleId: string; headline: string; title: string; action: string; screen: UrgentAlertDraft['screen']; category: RecommendationDraft['category']; money: boolean };
+const channelText = (ruleId: string, label: string): SlowGuardrail => ({
+  ruleId,
+  headline: `${label} ad spend is over your daily limit`,
+  title: `${label} ad spend went over the daily limit you set`,
+  action: `Lower the ${label} budgets if this was not planned, or change the limit in the Business Brain.`,
+  screen: 'Ads',
+  category: 'CAMPAIGN_EFFICIENCY',
+  money: true,
+});
+const SLOW_GUARDRAILS: Record<Exclude<GuardrailKey, 'MAX_DAILY_AD_SPEND'>, SlowGuardrail> = {
+  MAX_DAILY_AD_SPEND_META: channelText('guardrail_meta_spend_crossed', 'Meta'),
+  MAX_DAILY_AD_SPEND_TIKTOK: channelText('guardrail_tiktok_spend_crossed', 'TikTok'),
+  MAX_DAILY_AD_SPEND_GOOGLE: channelText('guardrail_google_spend_crossed', 'Google Ads'),
+  MAX_CAMPAIGN_SPEND_SHARE: {
+    ruleId: 'guardrail_campaign_share_crossed',
+    headline: 'One campaign takes more of your ad spend than your limit',
+    title: 'One campaign takes more of your ad spend than the limit you set',
+    action: 'Move part of its budget to another campaign that covers its costs, or change the limit in the Business Brain.',
+    screen: 'Ads',
+    category: 'CAMPAIGN_EFFICIENCY',
+    money: false,
+  },
+  MIN_CONTRIBUTION_MARGIN: {
+    ruleId: 'guardrail_margin_crossed',
+    headline: 'Your margin is under your limit',
+    title: 'Your margin is under the limit you set',
+    action: 'Open Business to see which cost takes the biggest share, or change the limit in the Business Brain.',
+    screen: 'Business',
+    category: 'COMMERCE_HEALTH',
+    money: false,
+  },
+  MAX_REFUSAL_RATE: {
+    ruleId: 'guardrail_refusal_rate_crossed',
+    headline: 'Refusals are over your limit',
+    title: 'Refusals are over the limit you set',
+    action: 'Confirm cash-on-delivery orders before they ship, starting with the products and cities that come back most.',
+    screen: 'Delivery',
+    category: 'COMMERCE_HEALTH',
+    money: false,
+  },
+  MIN_CASH_POSITION: {
+    ruleId: 'guardrail_cash_crossed',
+    headline: 'Your cash position is under your limit',
+    title: 'Your cash position is under the limit you set',
+    action: 'Ask the courier when it pays out the cash it collected, and hold back spending that can wait.',
+    screen: 'Business',
+    category: 'COMMERCE_HEALTH',
+    money: true,
+  },
+};
+const slowText = (g: Guardrail) => SLOW_GUARDRAILS[g.key as keyof typeof SLOW_GUARDRAILS];
 const slowGuardrails = (input: UrgentAlertInput) => (input.guardrails ?? []).filter((g) => g.state === 'CROSSED' && g.key !== 'MAX_DAILY_AD_SPEND');
 
 export function evaluateUrgentAlerts(input: UrgentAlertInput, config = URGENT_ALERT_CONFIG): UrgentAlertDraft[] {
@@ -109,7 +162,7 @@ export function evaluateUrgentAlerts(input: UrgentAlertInput, config = URGENT_AL
   }
   // These are read over 30 days, so a limit stays crossed for a while. Once a week each, not every day.
   for (const g of slowGuardrails(input)) {
-    out.push({ type: 'GUARDRAIL', dedupeKey: `GUARDRAIL|${g.key}|${input.week}`, headline: g.key === 'MAX_REFUSAL_RATE' ? 'Refusals are over your limit' : 'Your margin is under your limit', detail: g.message, screen: g.key === 'MAX_REFUSAL_RATE' ? 'Delivery' : 'Business' });
+    out.push({ type: 'GUARDRAIL', dedupeKey: `GUARDRAIL|${g.key}|${input.week}`, headline: slowText(g).headline, detail: g.message, screen: slowText(g).screen });
   }
   return out;
 }
@@ -167,19 +220,19 @@ export function urgentFindingDrafts(input: UrgentAlertInput, now: Date): Recomme
     });
   }
   for (const g of slowGuardrails(input)) {
-    const refusal = g.key === 'MAX_REFUSAL_RATE';
+    const text = slowText(g);
     out.push({
       ...base, ...store,
-      ruleId: refusal ? 'guardrail_refusal_rate_crossed' : 'guardrail_margin_crossed',
-      category: 'COMMERCE_HEALTH',
+      ruleId: text.ruleId,
+      category: text.category,
       severity: 'HIGH',
-      title: refusal ? 'Refusals are over the limit you set' : 'Your margin is under the limit you set',
+      title: text.title,
       summary: g.message,
-      suggestedAction: refusal ? 'Confirm cash-on-delivery orders before they ship, starting with the products and cities that come back most.' : 'Open Business to see which cost takes the biggest share, or change the limit in the Business Brain.',
+      suggestedAction: text.action,
       observationStart: new Date(now.getTime() - 30 * 86_400_000),
       impactScore: 0.7,
       urgencyScore: 0.7,
-      evidence: { source: 'STORE', guardrail: { limitPercent: g.limit, actualPercent: g.actual } },
+      evidence: { source: 'STORE', guardrail: text.money ? { limitAmount: g.limit, actualAmount: g.actual } : { limitPercent: g.limit, actualPercent: g.actual } },
     });
   }
   return out;

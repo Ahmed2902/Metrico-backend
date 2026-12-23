@@ -10,7 +10,7 @@ export const GUARDRAILS_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_get_guardrails',
     title: 'Guardrails',
     description:
-      'The hard limits the merchant set in the Brain (maximum daily ad spend, minimum contribution margin %, maximum refusal rate %) checked against real numbers. Each limit is CROSSED (with the number, the limit and the money at stake), OK, NOT_SET (nothing runs), UNKNOWN (the number is not known, never treated as fine) or NEEDS_COURIER. Crossed limits come first and outrank ordinary findings. Advice only: guardrails never act on any platform. Read-only.',
+      'The hard limits the merchant set in the Brain (maximum daily ad spend in total and per channel, largest share of spend on one campaign, minimum contribution margin %, maximum refusal rate %, minimum cash position) checked against real numbers. Each limit is CROSSED (with the number, the limit and the money at stake), OK, NOT_SET (nothing runs), UNKNOWN (the number is not known, never treated as fine) or NEEDS_COURIER. Crossed limits come first and outrank ordinary findings. Advice only: guardrails never act on any platform. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {

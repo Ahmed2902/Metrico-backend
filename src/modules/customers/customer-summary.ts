@@ -43,7 +43,7 @@ function figures(facts: CustomerOrderFact[], metrics: PeriodMetrics, money: Mone
   const profitPerCustomer = money ? div(money.netProfit, customers) : null;
   const costPerNewCustomer = money ? div(money.adSpend, metrics.newCustomers) : null;
   const ratio = contributionPerCustomer !== null && costPerNewCustomer !== null && costPerNewCustomer > 0 ? round(contributionPerCustomer / costPerNewCustomer) : null;
-  return { customers, newCustomers: metrics.newCustomers, salesPerCustomer, contributionPerCustomer, profitPerCustomer, costPerNewCustomer, ratio, ordersPerCustomer: metrics.ordersPerCustomer, repeatRate: metrics.repeatRate };
+  return { contributionCoverage: contribution.coverage, customers, newCustomers: metrics.newCustomers, salesPerCustomer, contributionPerCustomer, profitPerCustomer, costPerNewCustomer, ratio, ordersPerCustomer: metrics.ordersPerCustomer, repeatRate: metrics.repeatRate };
 }
 
 /** Net revenue per day for new and returning orders. Keys carry the word sales so a viewer's money scrub nulls them. */
@@ -71,6 +71,8 @@ export function customerSummary(input: { facts: CustomerOrderFact[]; current: Pe
     salesPerCustomer: pair(cur.salesPerCustomer, prev?.salesPerCustomer),
     ordersPerCustomer: pair(cur.ordersPerCustomer, prev?.ordersPerCustomer),
     contributionPerCustomer: pair(cur.contributionPerCustomer, prev?.contributionPerCustomer),
+    /** Orders with a customer whose contribution is known, out of all of them: why the ratio is Unknown when it is. */
+    contributionCoverage: cur.contributionCoverage,
     profitPerCustomer: pair(cur.profitPerCustomer, prev?.profitPerCustomer),
     costPerNewCustomer: pair(cur.costPerNewCustomer, prev?.costPerNewCustomer),
     costRatio: pair(cur.ratio, prev?.ratio),

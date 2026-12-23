@@ -1,10 +1,12 @@
 import { customersService, ltvAdjusted, type CustomersService, type RetentionRead } from '../customers/index.js';
 import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
+import { guardrailsService, type GuardrailsService } from '../business-performance/index.js';
 import type { FindingDraftSource, RecommendationDraft } from '../intelligence/index.js';
 import { logger } from '../../lib/logger.js';
 import { adviceTrustService, applyAdviceTrust, trackingUntrustedDraft, type AdviceTrustService } from './advice-trust.js';
 import { lowRetentionDraft } from './campaign-retention-rules.js';
 import { adsDecisionDrafts, type AdsWeek, type CampaignDecisionInput, type DecisionWindow } from './ads-decisions.js';
+import { applyGuardrailLimits, type DailySpend } from './ads-decision-guardrails.js';
 import { ADS_DECISION_CONFIG } from './ads-decision.config.js';
 import type { AdsProvider } from './ads-labels.js';
 import { AdsRepository } from './ads.repository.js';
@@ -33,6 +35,8 @@ export interface CampaignDecisionInputs {
   window: DecisionWindow;
   /** The current week as store dates, the range ad spend per product is read for. */
   currentRange: { from: string; to: string };
+  /** Ad spend a day over the current week, every campaign, store currency. */
+  dailySpend: DailySpend;
 }
 
 /**
@@ -73,6 +77,12 @@ export async function loadCampaignDecisionInputs(storeId: string, now: Date, dep
   ]);
 
   const totalSpend = items.reduce((sum, entry) => sum + (entry.currency === store.currencyCode ? (entry.current.spend ?? 0) : 0), 0);
+  const byProvider: Record<string, number> = {};
+  for (const entry of items) {
+    if (entry.currency !== store.currencyCode) continue;
+    const provider = entry.entity.account.provider;
+    byProvider[provider] = (byProvider[provider] ?? 0) + (entry.current.spend ?? 0) / config.windowDays;
+  }
   const decisionWindow: DecisionWindow = {
     now,
     currentStart: dayStart(window.current.from),
@@ -129,7 +139,7 @@ export async function loadCampaignDecisionInputs(storeId: string, now: Date, dep
       ltv: retention ? ltvCampaign(retention, `${EVIDENCE_PROVIDER[entry.entity.account.provider as AdsProvider]}:${entry.entity.providerEntityId}`, current.spend, MIN_NEW_CUSTOMERS_FOR_COST) : null,
     });
   }
-  return { inputs, window: decisionWindow, currentRange: { from: window.current.from, to: window.current.to } };
+  return { inputs, window: decisionWindow, currentRange: { from: window.current.from, to: window.current.to }, dailySpend: { total: totalSpend / config.windowDays, byProvider } };
 }
 
 /**
@@ -143,14 +153,17 @@ export function createAdsDecisionFindingSource(
     breakEven?: Pick<BreakEvenService, 'forEntities'>;
     stores?: Pick<AdsRepository, 'storeSettings'>;
     trust?: Pick<AdviceTrustService, 'forStore'>;
+    guardrails?: Pick<GuardrailsService, 'limits'>;
   } = {},
 ): FindingDraftSource {
   const trust = deps.trust ?? adviceTrustService;
+  const guardrails = deps.guardrails ?? guardrailsService;
   return async (storeId, now) => {
     const loaded = await loadCampaignDecisionInputs(storeId, now, deps);
     if (!loaded) return [];
     const config = ADS_DECISION_CONFIG;
-    const { inputs, window: decisionWindow } = loaded;
+    const { inputs, window: decisionWindow, dailySpend } = loaded;
+    const limits = await guardrails.limits(storeId);
 
     // Can the numbers be trusted? An untrusted platform gets one tracking decision instead of cut and scale decisions (AHM-255).
     const trusts = await trust.forStore(storeId, config.trust);
@@ -162,7 +175,7 @@ export function createAdsDecisionFindingSource(
       try {
         const verdict = trusts.get(input.provider);
         if (input.current.spend > 0) spending.add(input.provider);
-        const made = adsDecisionDrafts(input, decisionWindow, config);
+        const made = adsDecisionDrafts(input, decisionWindow, config).map((draft) => applyGuardrailLimits(draft, input, limits, dailySpend));
         if (verdict?.level === 'UNTRUSTED') {
           const kept = made.filter((draft) => draft.decision?.action !== 'CUT' && draft.decision?.action !== 'SCALE');
           held.set(input.provider, (held.get(input.provider) ?? 0) + (made.length - kept.length));

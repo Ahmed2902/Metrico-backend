@@ -88,6 +88,8 @@ const EXPLANATIONS: Record<string, string> = {
   spendLimit: 'The daily ad spend limit set in the Business Brain.',
   dailyAverage: 'Refused parcels on a usual day, averaged over the days before today.',
   averageOverDays: 'How many days the average is taken over.',
+  limitAmount: 'The limit set in the Business Brain, in the store currency.',
+  actualAmount: 'The measured value over the last 30 days, in the store currency.',
   limitPercent: 'The limit set in the Business Brain, in percent.',
   actualPercent: 'The measured value over the last 30 days, in percent.',
   daysOfCover: 'How many days the current stock lasts at the recent sales pace.',

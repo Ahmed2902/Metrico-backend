@@ -209,7 +209,7 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
   metrico_get_guardrails: {
     answers: 'Whether the merchant’s own limits (daily ad spend, minimum margin, maximum refusal rate) are crossed, by how much and what it costs.',
     states: 'An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.',
-    courier: 'The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.',
+    courier: 'The refusal rate and cash position limits need a courier; without one they say "Connect a courier to use this limit" and do not run.',
   },
   metrico_get_brain_coverage: {
     answers: 'How complete the merchant’s Business Brain is, and which questions only the owner can answer to improve the advice most.',
