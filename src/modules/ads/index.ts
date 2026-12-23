@@ -16,3 +16,5 @@ export type { AdviceTrust, AdviceTrustLevel, TrustReason } from './advice-trust.
 export { lowRetentionDraft, LOW_RETENTION_CONFIG } from './campaign-retention-rules.js';
 export { adFundsService, AdFundsService, adFundsFindingSource, createAdFundsFindingSource } from './ad-funds.service.js';
 export type { AdFundsAccount, AdFundsStatus } from './ad-funds.js';
+export { spendTodayService, SpendTodayService } from './spend-today.service.js';
+export type { SpendToday, CampaignSpendToday } from './spend-today.service.js';

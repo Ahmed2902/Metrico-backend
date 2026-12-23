@@ -24,13 +24,13 @@ import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
 import { bostaHistoryImportService, bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
 import { reportScheduleService } from './modules/report-schedules/index.js';
-import { businessAlertsService } from './modules/business-alerts/index.js';
+import { businessAlertsService, urgentAlertsService } from './modules/business-alerts/index.js';
 import { syncAlertsService } from './modules/sync-alerts/index.js';
 import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.service.js';
 
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
 // durable signal; failed deliveries retain their explicit retry deadline. Reporting reconciliation
-// and retention maintenance are the only daily schedules.
+// and retention maintenance are the only daily schedules; urgent alerts are the only hourly one.
 const workers = new WorkSignals(
   {
     shopifySync: async () => (await shopifyService.processManualSyncQueue(2)).claimed > 0,
@@ -87,6 +87,13 @@ const workers = new WorkSignals(
       await fxService.refresh();
       const next = await fxService.nextRefreshAt();
       await prisma.$executeRaw`SELECT metrico_schedule_work('fxRefresh', ${next}::timestamptz)`;
+    },
+    // The one hourly check: a short list of problems that cannot wait for 03:00, from stored data, for stores that turned alerts on (AHM-299).
+    urgentAlerts: async () => {
+      // Booked first, so a failed run is retried by the signal queue and never ends the hourly rhythm.
+      const next = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + 3_600_000 + 5 * 60_000);
+      await prisma.$executeRaw`SELECT metrico_schedule_work('urgentAlerts', ${next}::timestamptz)`;
+      await urgentAlertsService.processHourly();
     },
     retention: async () => {
       // Bosta deliveries are applied when they arrive; this sweep retries any that failed (no worker signal exists for them).

@@ -39,6 +39,7 @@ export const AUDIT_ACTIONS = {
   'billing.plan_changed': { category: 'BILLING', label: 'Chose a plan', owner: 'billing.service' },
   'billing.ad_provider_changed': { category: 'BILLING', label: 'Chose the ad channel', owner: 'billing.service' },
   'billing.subscription_updated': { category: 'BILLING', label: 'Shopify reported a subscription change', owner: 'billing.service' },
+  'settings.urgent_alerts_changed': { category: 'SETTINGS', label: 'Changed the urgent alerts', owner: 'business-alerts' },
   'settings.inventory_changed': { category: 'SETTINGS', label: 'Changed an inventory setting', owner: 'inventory' },
 } as const satisfies Record<string, { category: AuditCategory; label: string; owner: string }>;
 
@@ -120,6 +121,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'billing.ad_provider_changed', method: 'PATCH', pattern: /^\/billing\/ad-provider$/, pick: ['provider'], summary: (c) => `Chose ${text(c.body.provider) ?? 'an'} ad channel` },
 
   // Settings
+  { action: 'settings.urgent_alerts_changed', method: 'PUT', pattern: /^\/urgent-alerts\/settings$/, summary: () => 'Changed the urgent alert settings' },
   { action: 'settings.inventory_changed', method: 'PATCH', pattern: /^\/inventory\/locations\/(?<id>[^/]+)$/, target: { type: 'location', group: 'id' }, summary: () => 'Changed an inventory location setting' },
   { action: 'settings.inventory_changed', method: 'PUT', pattern: /^\/inventory\/planning\/overrides$/, summary: () => 'Changed an inventory planning override' },
   { action: 'settings.inventory_changed', method: 'DELETE', pattern: /^\/inventory\/planning\/overrides\/(?<id>[^/]+)$/, target: { type: 'planning_override', group: 'id' }, summary: () => 'Removed an inventory planning override' },

@@ -18,4 +18,20 @@ export const courierFindingRules: FindingRuleDescriptor[] = [
     nextCheck: 'Review the flagged parcels and dispute them with the courier; the fees are compared again on the next daily run.',
     requiresCourier: true,
   },
+  {
+    ruleId: 'delivery_refusals_spike',
+    area: 'DELIVERY',
+    domain: 'shipments',
+    description: 'More than twice the usual number of parcels were refused at the door today.',
+    nextCheck: 'Look again tomorrow, and check whether the refusals share a product, a city or a campaign.',
+    requiresCourier: true,
+  },
+  {
+    ruleId: 'guardrail_refusal_rate_crossed',
+    area: 'DELIVERY',
+    domain: 'business-performance',
+    description: 'The refusal rate is over the limit the merchant set.',
+    nextCheck: 'Check the refusal rate again in a week, once this week’s parcels have a final outcome.',
+    requiresCourier: true,
+  },
 ];
