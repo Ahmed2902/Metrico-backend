@@ -19,3 +19,17 @@ missing number is never shown as 0.
 `GET /v1/stores/:storeId/shipments/:shipmentId` is the shipment sidebar: courier fields (fee and COD null when not reported,
 with an `unknown` object giving the reason), the linked order, the status history (`statusHistory`, oldest first) and the
 link history. No receiver details are stored or returned.
+
+## Refusal risk on open COD orders (AHM-302)
+
+`GET /v1/stores/:storeId/orders/refusal-risk` lists cash-on-delivery orders that have not shipped and whose buyer refused parcels from this store before. Advice only: Metrico does not hold, cancel or message anyone.
+
+```json
+{ "state": "AVAILABLE", "note": "…", "historyDays": 365, "openCodOrders": 12, "buyerUnknown": 3, "truncated": false,
+  "orders": [{ "orderId": "…", "name": "#1042", "createdAt": "…", "refusedOrders": 2, "finishedOrders": 3, "label": "Refused before: 2 of last 3" }] }
+```
+
+- `NEEDS_COURIER`: no courier is connected; the counts are null. `UNKNOWN`: none of the open orders has a customer to match (guest orders, or customer sync is off).
+- The buyer is matched by `Order.customerKey`, the store-scoped hash that already exists. It is never returned, never compared across stores, and no name, phone or address is read. It is not offered to AI tools (MCP).
+- Counted: the buyer's 10 newest finished orders in 365 days. A flag needs at least one refusal and a third of those orders refused. Parcels that came back because of the courier or a store mistake (by the courier's own wording) are left out; a return with no stated reason counts as a refusal.
+- A buyer who orders as a guest with a different phone or email is a different customer in Shopify, so this can miss repeat refusers.

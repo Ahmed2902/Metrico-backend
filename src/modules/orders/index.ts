@@ -5,3 +5,4 @@ export { cancelledBeforeShippingService, CancelledBeforeShippingService, cancell
 export { cancelledBreakdown, normaliseCancelReason } from './cancelled-before-shipping.js';
 export { needsAttentionService, NeedsAttentionService } from './needs-attention.service.js';
 export { needsAttention, unfulfilledCheck, DEFAULT_UNFULFILLED_HOURS } from './needs-attention.js';
+export { refusalRiskService, RefusalRiskService } from './refusal-risk.service.js';

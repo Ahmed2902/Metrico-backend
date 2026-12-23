@@ -31,6 +31,9 @@ export function normaliseReturnReason(text: string | null | undefined): ReturnRe
   return 'OTHER';
 }
 
+/** Who caused it, from the courier's own wording. */
+export const returnReasonSide = (text: string | null | undefined): ReturnSide => SIDE[normaliseReturnReason(text)];
+
 export interface ReturnShipment {
   /** Store-local day the shipment closed, `YYYY-MM-DD`. */
   date: string;
