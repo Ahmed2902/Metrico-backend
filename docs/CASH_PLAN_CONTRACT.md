@@ -1,4 +1,4 @@
-# Contract v1.1: stock buying plan, cash forecast, price change results
+# Contract v1.2: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -112,6 +112,14 @@ Requests (v1.1)
 - `PUT /business-performance/cash-settings`: any subset of the three settings; null clears one. Answer: the settings.
 - `POST /business-performance/cash-balances`: `{ amount, asOfDate, note: string|null }`, answer: the saved balance. A negative amount is allowed (overdraft); a future `asOfDate` is refused. `GET`: `{ currency, items: [{ id, amount, asOfDate, note, createdAt }] }`, newest first. The balance used is the latest `asOfDate`, then the latest saved.
 - The forecast starts from that balance and moves it to today only with cash movements that are really known since `asOfDate`. If they are not known, it starts from the balance as entered, and `assumptions` says so with the date.
+
+Fixed values (v1.2)
+- `lowest.week` and `warning.week` are the week's `from` date.
+- `warning.state` is `BELOW_ZERO` if any week closes below zero, else `BELOW_LEVEL` if any week closes below `lowCashLevel`. `warning.week` is the first week that does. `UNKNOWN` without a balance or when a week cannot be worked out.
+- `warning.shortBy` is how much is missing at the lowest week: measured to 0 for `BELOW_ZERO`, to `lowCashLevel` for `BELOW_LEVEL`. Null otherwise.
+- `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`; others may be added, so show the text of an unknown key.
+- `assumptions[].key` includes `ad_spend_change` when `adSpendChangePercent` is not 0.
+- `stockPayments[].label`: `DEPOSIT`, `BALANCE` or `OTHER`, as on purchases.
 
 ## C. Price change results
 
