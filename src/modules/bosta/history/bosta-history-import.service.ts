@@ -261,6 +261,8 @@ export class BostaHistoryImportService {
       providerShipmentId: delivery.id,
       trackingNumber: delivery.trackingNumber,
       merchantReference: delivery.businessReference,
+      destinationCity: delivery.city,
+      destinationZone: delivery.district,
       rawType: type,
       rawState: String(delivery.state),
       source: 'IMPORT',

@@ -20,14 +20,14 @@ export const PRECISION_SOURCE_LABELS: Record<RecommendationAttributionPrecision,
 
 const WORDS: Record<string, string> = { roas: 'ROAS', cpa: 'CPA', ctr: 'CTR', cpc: 'CPC', cpm: 'CPM', ad: 'Ad', ads: 'Ads', id: 'ID', url: 'URL' };
 const CURRENCY_LEAVES = new Set([
-  'remainingFunds', 'spendCap', 'spendLimit', 'averageDailySpend',
+  'limitAmount', 'actualAmount', 'remainingFunds', 'spendCap', 'spendLimit', 'averageDailySpend',
   'spend', 'revenue', 'netRevenue', 'purchaseValue', 'cpa', 'cpc', 'cpm', 'orderValue', 'refunds', 'discounts',
   'contributionBeforeAds', 'contributionAfterAds', 'netProfit', 'revenueBase', 'shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost', 'knownFeeCost', 'knownProductCost', 'cost', 'previousCost', 'previousNetRevenue', 'mappedMetaSpend', 'sharedAdSpend', 'mappedProviderValue', 'totalMetaSpend', 'revenuePerCustomer', 'baselineRevenuePerCustomer', 'breakEvenCpa', 'budgetAmount', 'contributionPerOrder', 'adCostPerOrder',
 ]);
 const COUNT_LEAVES = new Set([
   'impressions', 'reach', 'clicks', 'purchases', 'units', 'orders', 'newOrders', 'returningOrders', 'unknownCustomerOrders',
   'sessions', 'lines', 'linesWithCost', 'feeLines', 'feeLinesKnown', 'productViewSessions', 'addToCartSessions', 'cartViewSessions', 'checkoutStartSessions', 'checkoutCompletedSessions',
-  'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth', 'creditedOrders', 'heldDecisions', 'refusedOrders',
+  'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth', 'creditedOrders', 'heldDecisions', 'refusedOrders', 'returnedParcels', 'wrongAddressParcels', 'finishedParcels',
 ]);
 
 /** What a number means, keyed by the last part of the evidence path. Plain words, one sentence, no jargon. */
@@ -88,6 +88,10 @@ const EXPLANATIONS: Record<string, string> = {
   spendLimit: 'The daily ad spend limit set in the Business Brain.',
   dailyAverage: 'Refused parcels on a usual day, averaged over the days before today.',
   averageOverDays: 'How many days the average is taken over.',
+  wrongAddressSharePercent: 'Share of returned parcels that came back because of a wrong or incomplete address.',
+  previousWrongAddressSharePercent: 'The same share in the period before.',
+  areaReturnRatePercent: 'Share of finished parcels to this area that came back.',
+  storeReturnRatePercent: 'Share of all finished parcels that came back.',
   limitAmount: 'The limit set in the Business Brain, in the store currency.',
   actualAmount: 'The measured value over the last 30 days, in the store currency.',
   limitPercent: 'The limit set in the Business Brain, in percent.',

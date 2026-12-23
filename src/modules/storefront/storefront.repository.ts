@@ -101,6 +101,37 @@ export class StorefrontRepository {
   }
 
   /**
+   * Visits by the first `utm_campaign` each one arrived with (AHM-320), largest first, and how many visits carried one at all.
+   * The tag is the merchant's own text. One that holds an @ may be somebody's address, so it is never returned.
+   */
+  async utmCampaigns(storeId: string, from: Date, to: Date, limit: number) {
+    const rows = await prisma.$queryRaw<Array<{ campaign: string; source: string | null; medium: string | null; sessions: bigint; atc: bigint; cs: bigint; ps: bigint; tagged: bigint; campaigns: bigint }>>(Prisma.sql`
+      SELECT t.campaign, t.source, t.medium,
+        COUNT(*) AS sessions,
+        COUNT(*) FILTER (WHERE s."addToCartCount" > 0) AS atc,
+        COUNT(*) FILTER (WHERE s."checkoutStartedAt" IS NOT NULL) AS cs,
+        COUNT(*) FILTER (WHERE o."id" IS NOT NULL) AS ps,
+        SUM(COUNT(*)) OVER () AS tagged,
+        COUNT(*) OVER () AS campaigns
+      FROM "StorefrontSession" s
+      JOIN LATERAL (
+        SELECT LEFT(BTRIM("utmCampaign"), 120) AS campaign, NULLIF(LEFT(LOWER(BTRIM("utmSource")), 60), '') AS source, NULLIF(LEFT(LOWER(BTRIM("utmMedium")), 60), '') AS medium
+        FROM "StorefrontSessionTouch" WHERE "sessionId" = s."id" AND BTRIM(COALESCE("utmCampaign", '')) <> '' ORDER BY "ordinal" ASC LIMIT 1
+      ) t ON TRUE
+      LEFT JOIN "Order" o ON o."id" = s."orderId" AND s."orderLinkStatus" = 'LINKED' AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
+      WHERE s."storeId" = ${storeId}::uuid AND s."startedAt" BETWEEN ${from} AND ${to}
+        AND CONCAT(t.campaign, t.source, t.medium) NOT LIKE '%@%'
+      GROUP BY 1, 2, 3
+      ORDER BY COUNT(*) DESC, 1, 2, 3
+      LIMIT ${limit}`);
+    return {
+      taggedSessions: num(rows[0]?.tagged),
+      campaigns: num(rows[0]?.campaigns),
+      items: rows.map((r) => ({ campaign: r.campaign, source: r.source, medium: r.medium, sessions: num(r.sessions), addToCartSessions: num(r.atc), checkoutStartedSessions: num(r.cs), purchaseSessions: num(r.ps) })),
+    };
+  }
+
+  /**
    * Sessions grouped by the ad campaign of their first touch that carries a campaign id (AHM-260), with each stage counted once
    * per session. `paidSessions` is every session whose first touch was a paid click, `campaignSessions` how many of those
    * carry a campaign id, so the caller can tell how much of the paid traffic the join covers.

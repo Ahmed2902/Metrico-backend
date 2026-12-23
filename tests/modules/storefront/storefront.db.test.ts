@@ -178,4 +178,21 @@ describeDatabase('Storefront funnel, sessions and attribution with a real databa
     expect(res.totals.rates.sessionToPurchase).toBeNull();
     expect(res.purchases).toMatchObject({ shopifyOrders: 0, coverage: null });
   });
+
+  it('lists visits by UTM campaign with their purchases, and never returns a tag that holds an address (AHM-320)', async () => {
+    const s = await setup();
+    const o = await s.order('#1', '2026-03-08T09:30:00.000Z', 500);
+    const tag = (utmCampaign: string | null, utmSource: string | null = 'Facebook') => ({ utmCampaign, utmSource, utmMedium: 'cpc' });
+    await s.session('2026-03-08T09:00:00.000Z', { orderId: o.id, orderLinkStatus: 'LINKED', addToCartCount: 1 }, tag('eid'));
+    await s.session('2026-03-08T10:00:00.000Z', {}, tag(' eid '));
+    await s.session('2026-03-08T11:00:00.000Z', {}, tag('winter', 'tiktok'));
+    await s.session('2026-03-08T12:00:00.000Z', {}, tag('buyer@example.com'));
+    await s.session('2026-03-08T13:00:00.000Z', {}, tag(null));
+    const read = await service().funnel(s.storeId, { from: '2026-03-08', to: '2026-03-08' });
+    expect(read.utmCampaigns).toMatchObject({ taggedSessions: 3, campaigns: 2, totalSessions: 5 });
+    expect(read.utmCampaigns.items).toEqual([
+      { campaign: 'eid', source: 'facebook', medium: 'cpc', sessions: 2, addToCartSessions: 1, checkoutStartedSessions: 0, purchaseSessions: 1 },
+      { campaign: 'winter', source: 'tiktok', medium: 'cpc', sessions: 1, addToCartSessions: 0, checkoutStartedSessions: 0, purchaseSessions: 0 },
+    ]);
+  });
 });

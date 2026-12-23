@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { prisma } from '../../../src/lib/prisma.js';
+import { AdsRepository } from '../../../src/modules/ads/ads.repository.js';
 import { BreakEvenService } from '../../../src/modules/ads/break-even.service.js';
 import type { Line, Statement, ValueState } from '../../../src/modules/business-performance/money-statement.js';
 
@@ -79,7 +80,7 @@ async function fixture() {
 
   const service = new BreakEvenService(undefined, undefined, { read: async () => ({ total: statement() }) as never }, () => NOW);
   const entity = (c: { id: string; providerEntityId: string }, spendAmount: number, providerRoas: number | null) => ({ id: c.id, providerEntityId: c.providerEntityId, provider: 'META' as const, currency: 'EGP', spend: spendAmount, providerRoas });
-  return { storeId: store.id, c1, c2, c3, service, entity };
+  return { storeId: store.id, c1, c2, c3, service, entity, pa, pb, order, evidence };
 }
 
 describeDatabase('Break-even per campaign with a real database (AHM-249)', () => {
@@ -143,5 +144,27 @@ describeDatabase('Break-even per campaign with a real database (AHM-249)', () =>
     const result = (await f.service.forEntities(f.storeId, 'CAMPAIGN', [f.entity(f.c1, 400, 3.5)], window)).get(f.c1.id)!;
     expect(result.attributed.orders).toBe(2);
     expect(other.storeId).not.toBe(f.storeId);
+  });
+
+  it('splits credited product sales by whether the campaign advertises the product (AHM-317)', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const [wrong, untagged, unlinked, cancelled] = [
+      await f.order('#4', '2026-03-05T09:00:00.000Z', 90, f.pb.id, 80, 10),
+      await f.order('#5', '2026-03-05T09:00:00.000Z', 70, f.pa.id, 60, 10),
+      await f.order('#6', '2026-03-05T09:00:00.000Z', 40, f.pa.id, 30, 10),
+      await f.order('#7', '2026-03-05T09:00:00.000Z', 999, f.pa.id, 999, 10),
+    ];
+    await prisma.order.update({ where: { id: cancelled.id }, data: { cancelledAt: at('2026-03-06T09:00:00.000Z') } });
+    await f.evidence(wrong.id, f.c1.providerEntityId, '2026-03-05T09:00:00.000Z'); // campaign 1 advertises product A only
+    await f.evidence(untagged.id, '', '2026-03-05T09:00:00.000Z');
+    await f.evidence(unlinked.id, f.c3.providerEntityId, '2026-03-05T09:00:00.000Z'); // campaign 3 has only a guessed product
+    await f.evidence(cancelled.id, f.c1.providerEntityId, '2026-03-05T09:00:00.000Z');
+    const read = (storeId: string) => new AdsRepository().productSales(storeId, at('2026-03-01T00:00:00.000Z'), at('2026-03-10T23:59:59.000Z'), 'EGP');
+    const rows = await read(f.storeId);
+    expect(rows.map((r) => [r.title, r.match, r.sales]).sort()).toEqual([
+      ['Product A', 'MATCHED', 1000], ['Product A', 'NOT_KNOWN', 30], ['Product A', 'NO_TAG', 60], ['Product B', 'MATCHED', 500], ['Product B', 'MISMATCHED', 80],
+    ]);
+    expect((await read(other.storeId)).map((r) => r.match)).toEqual(['MATCHED', 'MATCHED']);
   });
 });

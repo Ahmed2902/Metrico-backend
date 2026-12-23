@@ -46,7 +46,13 @@ const codeOrValue = z.union([
   z.looseObject({ code: z.union([z.number(), z.string()]).optional(), value: z.string().optional() }),
 ]);
 
+// Bosta's documented address has `city`, `zoneName` and `districtName`; older responses nest them as objects. Only place names are read:
+// the street, the building and the receiver are never parsed (AHM-311).
+const placeName = z.union([z.string(), z.looseObject({ name: z.string().nullish() })]).nullish().catch(undefined);
+const addressSchema = z.looseObject({ city: placeName, zone: placeName, zoneName: placeName, district: placeName, districtName: placeName }).nullish().catch(undefined);
+
 const deliverySchema = z.looseObject({
+  dropOffAddress: addressSchema,
   _id: z.union([z.string(), z.number()]).optional(),
   trackingNumber: z.union([z.string(), z.number()]).optional(),
   state: codeOrValue.optional(),
@@ -68,6 +74,9 @@ export type BostaDelivery = {
   businessReference?: string;
   updatedAt?: Date;
   createdAt?: Date;
+  /** Where the parcel goes, as names only: the city, and the district (or zone) inside it. */
+  city?: string;
+  district?: string;
 };
 
 /** One page of the (Unconfirmed) search. `bytes` is the response size, for the usage budget. */
@@ -192,6 +201,10 @@ function extractList(body: unknown): unknown[] | null {
   return null;
 }
 
+function place(value: z.infer<typeof placeName>): string | undefined {
+  return (typeof value === 'string' ? value : value?.name)?.trim().slice(0, 100) || undefined;
+}
+
 function parseDelivery(record: unknown): BostaDelivery | null {
   const parsed = deliverySchema.safeParse(record);
   if (!parsed.success) return null;
@@ -210,6 +223,8 @@ function parseDelivery(record: unknown): BostaDelivery | null {
     businessReference: d.businessReference?.trim() || undefined,
     updatedAt: date(d.updatedAt),
     createdAt: date(d.createdAt),
+    city: place(d.dropOffAddress?.city),
+    district: place(d.dropOffAddress?.districtName) ?? place(d.dropOffAddress?.district) ?? place(d.dropOffAddress?.zoneName) ?? place(d.dropOffAddress?.zone),
   };
 }
 

@@ -48,6 +48,10 @@ adsRouter.get('/ads', requireBillingEntitlement('PRODUCT_ADS'), async (req, res)
 adsRouter.get('/ads/:id', requireBillingEntitlement('PRODUCT_ADS'), async (req, res) => {
   res.json(await adsService.entityList(req.context.storeId!, 'AD', adsEntityQuerySchema.parse(req.query), idParams.parse(req.params).id));
 });
+// Which product sales came from a campaign that advertises the product (AHM-317). Links ads to products, so it is Pro like the ads list.
+adsRouter.get('/product-sales', requireBillingEntitlement('PRODUCT_ADS'), async (req, res) => {
+  res.json(await adsService.productSales(req.context.storeId!, adsRangeSchema.parse(req.query)));
+});
 adsRouter.get('/regions', async (req, res) => {
   res.json(await adsService.regions(req.context.storeId!, adsRangeSchema.parse(req.query)));
 });

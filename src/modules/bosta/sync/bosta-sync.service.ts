@@ -61,7 +61,7 @@ export class BostaSyncService {
         const type = delivery.type ?? shipment.rawType ?? undefined;
         if (delivery.state === undefined || String(delivery.state) === shipment.rawState) {
           // Nothing readable, or nothing new. Either way no history is written.
-          await this.repository.markChecked(shipment.id);
+          await this.repository.markChecked(shipment.id, { city: delivery.city, district: delivery.district });
           result.unchanged += 1;
           continue;
         }
@@ -72,6 +72,8 @@ export class BostaSyncService {
           providerShipmentId: shipment.providerShipmentId,
           trackingNumber: delivery.trackingNumber,
           merchantReference: delivery.businessReference,
+          destinationCity: delivery.city,
+          destinationZone: delivery.district,
           rawType: type,
           rawState: String(delivery.state),
           source: 'POLL',

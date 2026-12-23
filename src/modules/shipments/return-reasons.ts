@@ -39,6 +39,8 @@ export interface ReturnShipment {
   date: string;
   status: 'DELIVERED' | 'RETURNED';
   city: string | null;
+  /** The district or zone inside the city, when the courier gives one. */
+  district?: string | null;
   /** The courier's exception reason text from the last failed attempt, if any. Never returned. */
   reasonText: string | null;
   /** Fee for the send leg and for the bring-back leg. Null when the courier reported none. */
@@ -79,11 +81,18 @@ function cost(returns: readonly ReturnShipment[]) {
   };
 }
 
-function areas(closed: readonly ReturnShipment[], previous: readonly ReturnShipment[]) {
+const cityOf = (c: ReturnShipment) => c.city;
+/** A district is only named with its city: two cities can have a district of the same name. */
+const districtOf = (c: ReturnShipment) => (c.city && c.district ? `${c.city}, ${c.district}` : null);
+
+function areas(closed: readonly ReturnShipment[], previous: readonly ReturnShipment[], areaOf: (c: ReturnShipment) => string | null) {
   const storeRate = pct(closed.filter((c) => c.status === 'RETURNED').length, closed.length);
   const group = (list: readonly ReturnShipment[]) => {
     const m = new Map<string, ReturnShipment[]>();
-    for (const c of list) if (c.city) m.set(c.city, [...(m.get(c.city) ?? []), c]);
+    for (const c of list) {
+      const area = areaOf(c);
+      if (area) m.set(area, [...(m.get(area) ?? []), c]);
+    }
     return m;
   };
   const now = group(closed);
@@ -108,12 +117,14 @@ export function returnsBreakdown(current: readonly ReturnShipment[], previous: r
   return {
     closedParcels: current.length,
     returned: returned.length,
+    previousReturned: prevReturned.length,
     returnRate: pct(returned.length, current.length),
     previousReturnRate: previous.length > 0 ? pct(prevReturned.length, previous.length) : null,
     why: reasons.map((r) => ({ ...r, previousSharePercent: prevReturned.length > 0 ? (prevShares.get(r.reason) ?? null) : null })),
     who: bySide(reasons, returned.length),
     cost: cost(returned),
-    areas: areas(current, previous),
-    drivers: { state: 'NOT_AVAILABLE' as const, reason: 'The courier driver is not stored yet, so returns cannot be ranked by driver.' },
+    areas: areas(current, previous, cityOf),
+    districts: areas(current, previous, districtOf),
+    drivers: { state: 'NOT_AVAILABLE' as const, reason: 'Bosta’s documentation names no driver on a delivery, so returns cannot be ranked by driver yet.' },
   };
 }

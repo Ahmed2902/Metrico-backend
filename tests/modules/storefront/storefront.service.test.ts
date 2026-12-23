@@ -34,6 +34,7 @@ const repo = (over: Record<string, unknown> = {}) => ({
   funnelRows: vi.fn().mockResolvedValue([]),
   deviceFunnelRows: vi.fn().mockResolvedValue([]),
   visitStats: vi.fn().mockResolvedValue({ sessions: 0, onePage: 0, avgSeconds: null, avgPages: null }),
+  utmCampaigns: vi.fn().mockResolvedValue({ taggedSessions: 0, campaigns: 0, items: [] }),
   orderLinkage: vi.fn().mockResolvedValue({ shopifyOrders: 0, ordersWithSession: 0 }),
   listSessions: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   getSession: vi.fn().mockResolvedValue(null),

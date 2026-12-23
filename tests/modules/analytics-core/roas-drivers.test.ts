@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MetaMetrics } from '../../../src/modules/analytics-core/index.js';
-import { roasDrivers } from '../../../src/modules/analytics-core/index.js';
+import { deliveredRoasDrivers, roasDrivers } from '../../../src/modules/analytics-core/index.js';
 
 const base: MetaMetrics = {
   sourceRows: 7,
@@ -71,5 +71,38 @@ describe('roasDrivers', () => {
 
   it('reports no change when ROAS is identical', () => {
     expect(roasDrivers(base, base)).toEqual({ status: 'NOTHING_TO_COMPARE', reason: 'NO_CHANGE' });
+  });
+});
+
+describe('deliveredRoasDrivers (AHM-306)', () => {
+  // Spend 1000, 100k impressions, 2k clicks, 40 orders of 2 items at 100 each: 8000 credited, 6000 delivered = 6.0.
+  const before = { spend: 1000, impressions: 100_000, clicks: 2_000, orders: 40, orderRevenue: 8_000, items: 80, deliveredRevenue: 6_000 };
+
+  it('names the delivery rate alone when only deliveries changed, and the shares add up', () => {
+    const result = deliveredRoasDrivers({ ...before, deliveredRevenue: 4_000 }, before);
+    if (result.status !== 'OK') throw new Error('expected OK');
+    expect(result.roas).toEqual({ current: 4, previous: 6 });
+    expect(result.biggest).toBe('deliveryRate');
+    expect(result.drivers.map((d) => d.key)).toEqual(['cpm', 'clickRate', 'clickToOrder', 'itemsPerOrder', 'itemValue', 'deliveryRate']);
+    expect(result.drivers.find((d) => d.key === 'deliveryRate')).toMatchObject({ current: 0.5, previous: 0.75 });
+    expect(result.drivers.find((d) => d.key === 'deliveryRate')!.sharePercent).toBeCloseTo(100, 6);
+    expect(result.drivers.reduce((s, d) => s + d.contribution, 0)).toBeCloseTo(result.roasChange, 9);
+  });
+
+  it('splits a mixed change exactly, and keeps order value whole when an item count is missing', () => {
+    const now = { spend: 1500, impressions: 120_000, clicks: 1_800, orders: 45, orderRevenue: 7_000, items: 60, deliveredRevenue: 4_500 };
+    for (const [a, b] of [[now, before], [{ ...now, items: null }, before]] as const) {
+      const result = deliveredRoasDrivers(a, b);
+      if (result.status !== 'OK') throw new Error('expected OK');
+      expect(result.drivers.reduce((s, d) => s + d.sharePercent, 0)).toBeCloseTo(100, 6);
+      expect(result.drivers.reduce((s, d) => s + d.contribution, 0)).toBeCloseTo(4_500 / 1_500 - 6, 9);
+      expect(result.drivers.some((d) => d.key === 'orderValue')).toBe(a.items === null);
+    }
+  });
+
+  it('says why there is no split instead of using 0', () => {
+    expect(deliveredRoasDrivers(before, { ...before, spend: 0 })).toEqual({ status: 'NOTHING_TO_COMPARE', reason: 'NO_PREVIOUS_SPEND' });
+    expect(deliveredRoasDrivers({ ...before, orders: 0, orderRevenue: 0 }, before)).toEqual({ status: 'NOT_AVAILABLE', reason: 'NO_CREDITED_ORDERS' });
+    expect(deliveredRoasDrivers({ ...before, deliveredRevenue: 0 }, before)).toEqual({ status: 'NOT_AVAILABLE', reason: 'NO_DELIVERED_ORDERS' });
   });
 });

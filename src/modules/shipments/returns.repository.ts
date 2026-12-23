@@ -54,7 +54,7 @@ export class PrismaReturnsStore implements ReturnsStore {
 }
 
 const legSelect = {
-  id: true, kind: true, status: true, statusOccurredAt: true, destinationCity: true, shippingFeeAmount: true, linkedOrderId: true,
+  id: true, kind: true, status: true, statusOccurredAt: true, destinationCity: true, destinationZone: true, shippingFeeAmount: true, linkedOrderId: true,
   events: { where: { status: { in: ['EXCEPTION', 'DELIVERY_FAILED'] } }, orderBy: { occurredAt: 'desc' }, select: { occurredAt: true, evidence: true } },
 } satisfies Prisma.CourierShipmentSelect;
 
@@ -64,6 +64,7 @@ export type Leg = {
   status: string;
   statusOccurredAt: Date | null;
   destinationCity: string | null;
+  destinationZone?: string | null;
   shippingFeeAmount: { toString(): string } | null;
   linkedOrderId: string | null;
   events: Array<{ occurredAt: Date; evidence: unknown }>;
@@ -79,6 +80,9 @@ function lastReason(legs: Leg[]): string | null {
   return null;
 }
 
+/** City and district of one leg, always from the same leg so a district is never paired with another leg's city. */
+const placeOf = (leg: Leg) => ({ city: leg.destinationCity?.trim() || null, district: leg.destinationZone?.trim() || null });
+
 export function closedParcels(input: { outgoing: Leg[]; cameBack: Leg[]; legsOf: ReadonlyMap<string, Leg[]> }, timeZone: string): ReturnShipment[] {
   const legs = (leg: Leg) => (leg.linkedOrderId ? (input.legsOf.get(leg.linkedOrderId) ?? []) : []);
   const rows = input.outgoing.map((leg): ReturnShipment => {
@@ -86,7 +90,7 @@ export function closedParcels(input: { outgoing: Leg[]; cameBack: Leg[]; legsOf:
     return {
       date: storeDate(leg.statusOccurredAt!, timeZone),
       status: leg.status as 'DELIVERED' | 'RETURNED',
-      city: leg.destinationCity?.trim() || null,
+      ...placeOf(leg),
       reasonText: lastReason([leg]),
       sendFee: num(leg.shippingFeeAmount),
       returnFee: back.length ? back.reduce((sum, l) => sum + num(l.shippingFeeAmount)!, 0) : null,
@@ -103,7 +107,7 @@ export function closedParcels(input: { outgoing: Leg[]; cameBack: Leg[]; legsOf:
     rows.push({
       date: storeDate(back.statusOccurredAt!, timeZone),
       status: 'RETURNED',
-      city: failed?.destinationCity?.trim() || back.destinationCity?.trim() || null,
+      ...(failed?.destinationCity?.trim() ? placeOf(failed) : placeOf(back)),
       reasonText: lastReason(failed ? [failed, back] : [back]),
       sendFee: failed ? num(failed.shippingFeeAmount) : null,
       returnFee: num(back.shippingFeeAmount),

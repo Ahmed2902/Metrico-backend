@@ -62,4 +62,11 @@ describe('returnsBreakdown', () => {
     expect(b.drivers.state).toBe('NOT_AVAILABLE');
     expect(JSON.stringify(b)).not.toMatch(/not answering|rejected|damaged/);
   });
+
+  it('ranks districts with their city, so two districts of the same name stay apart', () => {
+    const list = (city: string, returned: number) => Array.from({ length: 10 }, (_, i) => ship({ city, district: 'Downtown', status: i < returned ? 'RETURNED' : 'DELIVERED' }));
+    const b = returnsBreakdown([...list('Assiut', 6), ...list('Mansoura', 1), ship({ city: null, district: 'Dokki' })], []);
+    expect(b.districts.rows.map((r) => [r.area, r.returnRate])).toEqual([['Assiut, Downtown', 60], ['Mansoura, Downtown', 10]]);
+    expect(b.drivers.state).toBe('NOT_AVAILABLE');
+  });
 });
