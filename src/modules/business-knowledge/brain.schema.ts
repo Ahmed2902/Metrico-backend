@@ -71,6 +71,11 @@ export const sectionSchemas = {
       maxDailyAdSpend: nullableNumber(1_000_000_000),
       minContributionMarginPercent: nullableNumber(100),
       maxRefusalRatePercent: nullableNumber(100),
+      maxDailyAdSpendMeta: nullableNumber(1_000_000_000),
+      maxDailyAdSpendTiktok: nullableNumber(1_000_000_000),
+      maxDailyAdSpendGoogle: nullableNumber(1_000_000_000),
+      maxCampaignSpendSharePercent: nullableNumber(100),
+      minCashPosition: nullableNumber(1_000_000_000),
       /** Warn when an ad account has fewer days of spend left than this (AHM-298). Null: 2. */
       adFundsWarningDays: nullableNumber(30),
     })
@@ -133,7 +138,7 @@ export const sectionSchemas = {
 
 export const emptyValue: Record<BrainSection, unknown> = {
   BRAND_VOICE: { voice: '', tone: '' },
-  GOALS: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null, unfulfilledAfterHours: null, maxDailyAdSpend: null, minContributionMarginPercent: null, maxRefusalRatePercent: null, adFundsWarningDays: null },
+  GOALS: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null, unfulfilledAfterHours: null, maxDailyAdSpend: null, minContributionMarginPercent: null, maxRefusalRatePercent: null, maxDailyAdSpendMeta: null, maxDailyAdSpendTiktok: null, maxDailyAdSpendGoogle: null, maxCampaignSpendSharePercent: null, minCashPosition: null, adFundsWarningDays: null },
   RULES: { items: [] },
   NOTES: { items: [] },
   SEASONALITY: { items: [] },

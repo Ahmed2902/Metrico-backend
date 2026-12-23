@@ -64,4 +64,13 @@ describe('urgent alert rules', () => {
     expect(mail.html).not.toContain('<b>Winter');
     expect(mail.text).toContain('https://app.example/x');
   });
+
+  it('every limit has its own text and finding, and an unset or met one raises nothing (AHM-292)', () => {
+    const keys = { MAX_DAILY_AD_SPEND_META: 'guardrail_meta_spend_crossed', MAX_DAILY_AD_SPEND_TIKTOK: 'guardrail_tiktok_spend_crossed', MAX_DAILY_AD_SPEND_GOOGLE: 'guardrail_google_spend_crossed', MAX_CAMPAIGN_SPEND_SHARE: 'guardrail_campaign_share_crossed', MIN_CASH_POSITION: 'guardrail_cash_crossed' };
+    for (const [key, ruleId] of Object.entries(keys)) {
+      expect(urgentFindingDrafts({ ...quiet, guardrails: [guardrail(key, 'CROSSED', 20)] }, new Date('2026-12-23T10:00:00Z')).map((d) => d.ruleId)).toEqual([ruleId]);
+      expect(evaluateUrgentAlerts({ ...quiet, guardrails: [guardrail(key, 'CROSSED', 20)] })[0]!.dedupeKey).toBe(`GUARDRAIL|${key}|2026-W52`);
+      for (const state of ['OK', 'NOT_SET', 'UNKNOWN', 'NEEDS_COURIER']) expect(evaluateUrgentAlerts({ ...quiet, guardrails: [guardrail(key, state, 20)] })).toEqual([]);
+    }
+  });
 });

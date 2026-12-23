@@ -340,10 +340,10 @@ Answers "what if I raise the price by 50, or my delivery rate drops to 60%?". St
 
 ### `metrico_get_guardrails`
 
-The hard limits the merchant set in the Brain (maximum daily ad spend, minimum contribution margin %, maximum refusal rate %) checked against real numbers. Each limit is CROSSED (with the number, the limit and the money at stake), OK, NOT_SET (nothing runs), UNKNOWN (the number is not known, never treated as fine) or NEEDS_COURIER. Crossed limits come first and outrank ordinary findings. Advice only: guardrails never act on any platform. Read-only. Value states: An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform. Courier: The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.
+The hard limits the merchant set in the Brain (maximum daily ad spend in total and per channel, largest share of spend on one campaign, minimum contribution margin %, maximum refusal rate %, minimum cash position) checked against real numbers. Each limit is CROSSED (with the number, the limit and the money at stake), OK, NOT_SET (nothing runs), UNKNOWN (the number is not known, never treated as fine) or NEEDS_COURIER. Crossed limits come first and outrank ordinary findings. Advice only: guardrails never act on any platform. Read-only. Value states: An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform. Courier: The refusal rate and cash position limits need a courier; without one they say "Connect a courier to use this limit" and do not run.
 
 - **Value states:** An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.
-- **Courier mode:** The refusal rate limit needs a courier; without one it says "Connect a courier to use this limit" and does not run.
+- **Courier mode:** The refusal rate and cash position limits need a courier; without one they say "Connect a courier to use this limit" and do not run.
 - **Inputs:** `days`, `from`, `to`
 
 ### `metrico_get_brain_coverage`

@@ -19,6 +19,7 @@ describe('customer summary (AHM-261)', () => {
     expect(s.profitPerCustomer.value).toBe(30);
     expect(s.costPerNewCustomer.value).toBe(50);
     expect(s.costRatio.value).toBe(1.6);
+    expect(s.contributionCoverage.known).toBe(s.contributionCoverage.total);
     expect(s.repeatSplit.current.newCustomers).toBe(2);
   });
 
@@ -27,6 +28,7 @@ describe('customer summary (AHM-261)', () => {
     expect(s.costPerNewCustomer.value).toBeNull();
     expect(s.profitPerCustomer.value).toBeNull();
     expect(s.costRatio.value).toBeNull();
+    expect(s.contributionCoverage.known).toBeLessThanOrEqual(s.contributionCoverage.total);
   });
 
   it('is Unknown when Money cannot be read at all', () => {
