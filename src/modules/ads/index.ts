@@ -14,3 +14,5 @@ export { adsOutcomeMeasurer, createAdsOutcomeMeasurer } from './ads-outcome.meas
 export { adviceTrustService, AdviceTrustService, adviceTrustFrom, applyAdviceTrust, trackingUntrustedDraft } from './advice-trust.js';
 export type { AdviceTrust, AdviceTrustLevel, TrustReason } from './advice-trust.js';
 export { lowRetentionDraft, LOW_RETENTION_CONFIG } from './campaign-retention-rules.js';
+export { adFundsService, AdFundsService, adFundsFindingSource, createAdFundsFindingSource } from './ad-funds.service.js';
+export type { AdFundsAccount, AdFundsStatus } from './ad-funds.js';

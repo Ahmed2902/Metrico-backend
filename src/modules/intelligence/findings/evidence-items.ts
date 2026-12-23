@@ -20,6 +20,7 @@ export const PRECISION_SOURCE_LABELS: Record<RecommendationAttributionPrecision,
 
 const WORDS: Record<string, string> = { roas: 'ROAS', cpa: 'CPA', ctr: 'CTR', cpc: 'CPC', cpm: 'CPM', ad: 'Ad', ads: 'Ads', id: 'ID', url: 'URL' };
 const CURRENCY_LEAVES = new Set([
+  'remainingFunds', 'spendCap', 'averageDailySpend',
   'spend', 'revenue', 'netRevenue', 'purchaseValue', 'cpa', 'cpc', 'cpm', 'orderValue', 'refunds', 'discounts',
   'contributionBeforeAds', 'contributionAfterAds', 'netProfit', 'revenueBase', 'shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost', 'knownFeeCost', 'knownProductCost', 'cost', 'previousCost', 'previousNetRevenue', 'mappedMetaSpend', 'sharedAdSpend', 'mappedProviderValue', 'totalMetaSpend', 'revenuePerCustomer', 'baselineRevenuePerCustomer', 'breakEvenCpa', 'budgetAmount', 'contributionPerOrder', 'adCostPerOrder',
 ]);
@@ -80,6 +81,10 @@ const EXPLANATIONS: Record<string, string> = {
   cartAbandonmentRate: 'Share of carts that did not reach checkout.',
   checkoutAbandonmentRate: 'Share of started checkouts that did not finish.',
   viewToCartRate: 'Share of product viewers who added the product to the cart.',
+  remainingFunds: 'What the ad account can still spend before its balance or spending limit runs out, as of the last sync.',
+  spendCap: 'The most this ad account may spend in total, as set on the ad platform.',
+  averageDailySpend: 'Ad spend of the last 7 full days, divided by 7.',
+  spendDaysLeft: 'What is left, divided by the average daily spend.',
   daysOfCover: 'How many days the current stock lasts at the recent sales pace.',
   daysCover: 'How many days the current stock lasts at the recent sales pace.',
   leadTimeDays: 'Days between placing a reorder and receiving it.',

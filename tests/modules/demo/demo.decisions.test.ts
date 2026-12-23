@@ -13,7 +13,7 @@ import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.j
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
 import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
-import { adsService, breakEvenService } from '../../../src/modules/ads/index.js';
+import { adFundsService, adsService, breakEvenService } from '../../../src/modules/ads/index.js';
 import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
 import { storefrontService } from '../../../src/modules/storefront/index.js';
@@ -64,6 +64,14 @@ const decisionFor = (findings: Stored[], ruleId: string, targetName: string) =>
   findings.find((f) => f.ruleId === ruleId && f.decision?.target?.name === targetName);
 
 describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario) => {
+  it('warns that the ad account is about to run out of balance (AHM-298)', async () => {
+    const funds = await inDemo(scenario, () => adFundsService.read(storeId, now));
+    expect(funds.accounts).toEqual([expect.objectContaining({ provider: 'TIKTOK', status: 'LOW', limitedBy: 'BALANCE' })]);
+    expect(funds.accounts[0]!.daysLeft).toBeGreaterThan(1);
+    expect(funds.accounts[0]!.daysLeft).toBeLessThan(2);
+    expect((await active(scenario)).find((f) => f.ruleId === 'ads_account_funds_low')).toBeDefined();
+  });
+
   it('cuts the campaign that is below break-even, and only that way', async () => {
     const findings = await active(scenario);
     const cut = decisionFor(findings, 'ads_below_break_even', 'Demo · Retargeting · Creative fatigue');

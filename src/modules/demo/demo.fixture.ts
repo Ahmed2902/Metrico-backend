@@ -878,6 +878,12 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   }
   await batches(metrics, (data) => client.advertisingDailyMetric.createMany({ data }));
   await batches(native, (data) => client.tikTokInsightDaily.createMany({ data }));
+  // The balance covers about a day and a half at last week's pace, so the "days of spend left" warning has something to show (AHM-298).
+  const weekAgo = new Date(now.getTime() - 8 * 86_400_000);
+  const weekSpend = metrics.reduce((sum, m) => (m.level === 'ACCOUNT' && (m.date as Date) > weekAgo ? sum + Number(m.spend) : sum), 0);
+  const balance = round((weekSpend / 7) * 1.5);
+  await client.advertisingAccount.update({ where: { id: accountId }, data: { providerData: { balance } } });
+  await client.tikTokAdvertiser.update({ where: { id: accountId }, data: { balance } });
   assignDemoCustomers(orders);
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));

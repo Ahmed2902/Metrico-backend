@@ -1,4 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
+import { logger } from '../../lib/logger.js';
 import { integrationService, type IntegrationService } from '../integrations/index.js';
 import { TikTokAdsRepository } from './ads/tiktok-ads.repository.js';
 import { TikTokAdsService } from './ads/tiktok-ads.service.js';
@@ -187,6 +188,7 @@ export class TikTokService {
       apiVersion: context.apiVersion,
     });
     try {
+      await this.refreshAdvertiserProfiles(storeId, context);
       const result = await this.adsService.syncSelectedAdvertisers(storeId, context);
       await this.integrationService.recordExternalPayload({
         provider: 'TIKTOK',
@@ -205,6 +207,23 @@ export class TikTokService {
         await this.repository.markConnectionReauthRequired(context.connectionId);
       }
       throw error;
+    }
+  }
+
+  /**
+   * The balance and status of the selected advertisers change daily, so they are read again with every hierarchy sync (AHM-298).
+   * Optional context: a failure leaves the last profile, with its own date, and never stops the ads sync. A lost permission still does.
+   */
+  private async refreshAdvertiserProfiles(storeId: string, context: TikTokApiContext) {
+    try {
+      for (const record of await this.apiService.getAdvertiserInfo(context, context.selectedAdvertiserIds)) {
+        const asset = this.toAdvertiserAsset(record);
+        if (!context.selectedAdvertiserIds.includes(asset.advertiserId)) continue;
+        await this.repository.upsertAdvertiser({ storeId, connectionId: context.connectionId, ...asset, raw: record });
+      }
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'TIKTOK_REAUTH_REQUIRED') throw error;
+      logger.warn({ storeId, error: error instanceof Error ? error.message : String(error) }, 'TikTok advertiser profiles were not refreshed');
     }
   }
 
