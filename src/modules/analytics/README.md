@@ -50,7 +50,7 @@ Creative       GET /analytics/creatives/:creativeId
 
 All routes are mounted below `/v1/stores/:storeId`.
 
-`Overview` is a stable cross-domain summary: Shopify commerce, product economics, same-currency Meta spend, blended MER, contribution-after-ads and data availability are returned together.
+`Overview` is a stable cross-domain summary: Shopify commerce, product economics, same-currency Meta spend, blended MER, contribution-after-ads and data availability are returned together. The headline `metrics` (ad spend, blended ROAS, contribution after ads) cover every connected ad platform through the same daily spend Finance uses; an account in another currency makes them Unknown with a known part. `profitability`, `advertising` and `blended` stay Meta-only.
 
 `Product × Ads` is a separate cross-channel analytical resource. It keeps Shopify commerce truth, Meta provider attribution and Metrico's mapping-derived metrics distinct. Only exact single-product mappings are used for product-level paid metrics; ambiguous multi-product ads are excluded rather than split or guessed.
 

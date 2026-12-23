@@ -1,0 +1,34 @@
+import type { AnalyticsWindows } from '../../../lib/store-dates.js';
+
+/** The daily spend Finance and the Ads pages use: every connected ad platform, in the store currency. */
+export interface DailyAdSpend {
+  connectedProviders: string[];
+  days: Array<{ date: string; provider: string; amount: number; unavailable: number }>;
+  /** Set when the plan needs an ad channel chosen first: spend is then Unknown, not 0. */
+  blocked: string | null;
+}
+export type ReadDailyAdSpend = (storeId: string, from: string, to: string) => Promise<DailyAdSpend>;
+
+export interface OverviewAdEvidence {
+  /** The whole spend of the period is known. False with no rows, and when an account bills in another currency. */
+  evidenceAvailable: boolean;
+  spend: number;
+  /** The known part when the whole is not known. */
+  knownSpend: number | null;
+}
+
+/** Ad spend of both periods and by day, over every connected platform. The same rule as the money statement: another currency is never converted or left out silently. */
+export function overviewAdSpend(read: DailyAdSpend, windows: AnalyticsWindows) {
+  const period = (window: { fromDate: string; toDate: string }): OverviewAdEvidence => {
+    const rows = read.blocked ? [] : read.days.filter((d) => d.date >= window.fromDate && d.date <= window.toDate);
+    const spend = Math.round(rows.reduce((sum, d) => sum + d.amount, 0) * 100) / 100;
+    const complete = rows.length > 0 && rows.every((d) => d.unavailable === 0);
+    return { evidenceAvailable: complete, spend: complete ? spend : 0, knownSpend: !complete && spend > 0 ? spend : null };
+  };
+  const byDay = new Map<string, number | null>();
+  for (const d of read.blocked ? [] : read.days) {
+    const before = byDay.has(d.date) ? byDay.get(d.date)! : 0;
+    byDay.set(d.date, before === null || d.unavailable > 0 ? null : before + d.amount);
+  }
+  return { current: period(windows.current), comparison: period(windows.comparison), byDay, sources: read.connectedProviders };
+}

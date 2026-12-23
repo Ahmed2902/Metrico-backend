@@ -33,15 +33,19 @@ export async function readOverviewSeries(
   advertising: Pick<AdvertisingAnalyticsRepository, 'getMetaRows'>,
   store: StoreContext,
   windows: AnalyticsWindows,
+  /** Spend by day over every connected platform. Without it, Meta alone. */
+  spendByDay?: ReadonlyMap<string, number | null>,
 ): Promise<Record<string, MetricSeries>> {
   const [orders, metaRows] = await Promise.all([
     repository.getOrders(store.id, windows.comparison.instantFrom, windows.current.instantTo),
-    advertising.getMetaRows(
-      store.id,
-      store.metaConnection?.selectedAdAccountIds ?? [],
-      windows.comparison.metaFrom,
-      windows.current.metaTo,
-    ),
+    spendByDay
+      ? Promise.resolve([])
+      : advertising.getMetaRows(
+          store.id,
+          store.metaConnection?.selectedAdAccountIds ?? [],
+          windows.comparison.metaFrom,
+          windows.current.metaTo,
+        ),
   ]);
 
   const zone = store.ianaTimezone;
@@ -54,13 +58,17 @@ export async function readOverviewSeries(
   const period = (window: { fromDate: string; toDate: string }) => {
     const dates = dayKeys(window.fromDate, window.toDate);
     const byDay = new Map(
-      dates.map((date) => [
-        date,
-        {
-          commerce: aggregateOrders(ordersByDay.get(date) ?? [], store.currencyCode),
-          ads: aggregateMeta(adsByDay.get(date) ?? []),
-        },
-      ]),
+      dates.map((date) => {
+        const meta = aggregateMeta(adsByDay.get(date) ?? []);
+        return [
+          date,
+          {
+            commerce: aggregateOrders(ordersByDay.get(date) ?? [], store.currencyCode),
+            // A day with no ad rows has no known spend: a null point, not 0.
+            spend: spendByDay ? (spendByDay.get(date) ?? null) : meta.sourceRows > 0 ? meta.spend : null,
+          },
+        ];
+      }),
     );
     return { dates, byDay };
   };
@@ -75,10 +83,7 @@ export async function readOverviewSeries(
     aov: both((d) => d.commerce.aov),
     units: both((d) => d.commerce.units),
     refunds: both((d) => d.commerce.refunds),
-    // A day with no ad rows has no known spend: a null point, not 0.
-    adSpend: both((d) => (d.ads.sourceRows > 0 ? d.ads.spend : null)),
-    blendedRoas: both((d) =>
-      d.ads.sourceRows > 0 && d.ads.spend > 0 ? d.commerce.netOrderValue / d.ads.spend : null,
-    ),
+    adSpend: both((d) => d.spend),
+    blendedRoas: both((d) => (d.spend !== null && d.spend > 0 ? d.commerce.netOrderValue / d.spend : null)),
   };
 }

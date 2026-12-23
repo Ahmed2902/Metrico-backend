@@ -137,6 +137,44 @@ describe('AnalyticsWorkspace', () => {
     expect(result.availability.shopify.lastStoreSyncedAt).toEqual(now);
   });
 
+  it('counts every connected ad platform in the headline metrics, not Meta alone', async () => {
+    const order = (id: string, date: string, total: number) => ({
+      id, shopifyCreatedAt: new Date(date), processedAt: new Date(date), currencyCode: 'USD', currentSubtotalLineItemsQuantity: 1,
+      currentTotalAmount: total, currentTotalDiscountsAmount: 0, customerOrderIndex: 1, customerJourneyReady: true, refunds: [],
+    });
+    const repository = buildRepository({
+      getOrders: vi.fn().mockResolvedValue([order('a', '2026-09-01T10:00:00.000Z', 120), order('b', '2026-08-25T10:00:00.000Z', 80)]),
+    });
+    const spend = (unavailable: number, blocked: string | null = null) => vi.fn().mockResolvedValue({
+      connectedProviders: ['TIKTOK', 'GOOGLE_ADS'], blocked,
+      days: [
+        { date: '2026-09-01', provider: 'TIKTOK', amount: 25, unavailable: 0 },
+        { date: '2026-09-01', provider: 'GOOGLE_ADS', amount: 15, unavailable },
+        { date: '2026-08-25', provider: 'TIKTOK', amount: 20, unavailable: 0 },
+      ],
+    });
+    const read = (reader: ReturnType<typeof spend>) =>
+      new AnalyticsWorkspace(repository, buildAdvertisingRead(), undefined, undefined, undefined, undefined, reader).overview(storeId, { days: 7 }, now);
+
+    const whole = (await read(spend(0))).metrics;
+    expect(whole.adSpend).toMatchObject({ value: 40, previous: 20, state: 'MEASURED', sources: ['TIKTOK', 'GOOGLE_ADS'] });
+    expect(whole.blendedRoas).toMatchObject({ value: 3, previous: 4 });
+    expect(whole.adSpend!.series!.current.find((p) => p.date === '2026-09-01')!.value).toBe(40);
+    expect(whole.adSpend!.series!.current.find((p) => p.date === '2026-09-02')?.value ?? null).toBeNull();
+
+    // An account in another currency: the known part is said, and no total or ratio is made from it.
+    const partial = (await read(spend(1))).metrics;
+    expect(partial.adSpend).toMatchObject({ value: null, knownValue: 40 });
+    expect(partial.blendedRoas!.value).toBeNull();
+    expect(partial.contributionAfterAds!.value).toBeNull();
+
+    const blocked = (await read(spend(0, 'CHOOSE_CHANNEL'))).metrics;
+    expect(blocked.adSpend).toMatchObject({ value: null, knownValue: null, state: 'UNKNOWN' });
+
+    // Answers are stored, so a passing error must fail the read and not be kept as Unknown.
+    await expect(read(vi.fn().mockRejectedValue(new Error('database busy')))).rejects.toThrow('database busy');
+  });
+
   it('separates full-order-history authorization from synchronization readiness', async () => {
     const runningRepository = buildRepository({
       getStoreContext: vi.fn().mockResolvedValue(storeContext('DISABLED', 'RUNNING')),
