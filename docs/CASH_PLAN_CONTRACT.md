@@ -1,4 +1,4 @@
-# Contract v1.2: stock buying plan, cash forecast, price change results
+# Contract v1.3: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -131,7 +131,7 @@ Fixed values (v1.2)
     id: string; variantId: string; productId: string; productTitle: string; variantTitle: string|null;
     changedOn: string; oldPrice: number; newPrice: number; changePercent: number;
     source: 'SHOPIFY'|'ORDERS';                                // ORDERS: read from what past orders were charged
-    windowDays: number;                                        // same length before and after, 7..28 complete days
+    windowDays: number;                                        // same length before and after; see Fixed meanings
     before: Side; after: Side;
     change: { unitsPerDayPercent: number|null; profitPerDay: number|null; profitTotal: number|null };
     verdict: 'BETTER'|'WORSE'|'NO_CLEAR_CHANGE'|'TOO_EARLY'|'NOT_ENOUGH_SALES'|'COST_UNKNOWN';
@@ -147,6 +147,13 @@ Rules
 - Older changes are read from order lines' original unit price, only when the new price holds for several orders over more than one day. A single odd order, a draft order price or another currency is not a change.
 - Unit rate counts days the variant could be bought. Profit comes from the existing line economics after product cost, discounts and refunds; unknown cost gives COST_UNKNOWN, not a guess.
 - It shows what happened after the change, never "because of" it. `alsoChanged` lists other things that moved.
+
+Fixed meanings (v1.3)
+- `days` is any whole number from 7 to 365. The screen offers 30, 90 and 180.
+- Both sides always cover `windowDays` complete store days. It is the number of complete days since the change, up to 28, and shorter if another price change cuts either side.
+- Under 7 complete days the verdict is `TOO_EARLY`: both sides still have the same length, and every value in `change` is null. With no complete day yet, `windowDays` is 0 and the side values are null.
+- `unitsPerDay` and `profitPerDay` are per day the variant could be bought (`inStockDays`), so a stock-out does not look like lost demand.
+- `change.profitPerDay` = after minus before. `change.profitTotal` = that difference times `after.inStockDays`: the extra or lost profit over the days it was on sale since the change, inside the window. Null when either side's profit is unknown.
 
 ## Advisor and MCP
 - Findings: `cash_runs_low` (money), `purchase_payment_due` (money), `price_change_worse` (money). Registered in `src/finding-sources.ts`, with money at stake and a named, numeric suggestion.
