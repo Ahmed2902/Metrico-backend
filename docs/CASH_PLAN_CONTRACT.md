@@ -1,4 +1,4 @@
-# Contract v1.3: stock buying plan, cash forecast, price change results
+# Contract v1.4: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -15,7 +15,7 @@ Shared rules
 ```ts
 {
   currency: string; today: string; coverDays: number;
-  totals: { suggestedCost: number|null; knownCost: number; unitsWithoutCost: number; openPurchases: number; dueNext30Days: number|null };
+  totals: { suggestedCost: number|null; knownCost: number; unitsWithoutCost: number; openPurchases: number; dueNext30Days: number|null; dueNext30DaysReason: string|null };
   suppliers: Array<{
     supplierName: string|null;            // null = no supplier set
     terms: SupplierTerms|null;
@@ -49,7 +49,7 @@ type Purchase = {
   orderDate: string; expectedArrivalDate: string|null; receivedDate: string|null; notes: string|null; currency: string;
   lines: Array<{ variantId: string|null; title: string; units: number; unitCost: number|null; lineCost: number|null }>;
   total: number|null;
-  payments: Array<{ id: string; label: 'DEPOSIT'|'BALANCE'|'OTHER'; dueDate: string|null; amount: number; paidDate: string|null }>;
+  payments: Array<{ id: string; label: 'DEPOSIT'|'BALANCE'|'OTHER'; dueDate: string|null; amount: number; paidDate: string|null; fromTerms: boolean }>;
   createdAt: string; updatedAt: string;
 }
 ```
@@ -71,6 +71,14 @@ Requests and lists (v1.1)
 - A `dueDate` that depends on an arrival date nobody has entered is null. The forecast lists that payment in `missing` instead of guessing a week.
 - Received and cancelled purchases are closed: only their payments can still be marked paid or unpaid. Unpaid payments of a cancelled purchase are not in the forecast.
 - Every variantId must belong to the store.
+
+Fixed meanings (v1.4)
+- The deposit is due on `orderDate`. The balance follows `balanceDue`: the order date, the arrival date, or `balanceDays` after arrival (the received date once received, else the expected one).
+- `fromTerms` is true for a payment the server built from the supplier terms. While unpaid it follows the purchase: a changed order, arrival or received date moves its due date, and a changed total changes its amount (the balance is the total minus what is paid or already fixed by hand). A payment the merchant typed or edited has `fromTerms: false` and never moves. A paid payment never moves.
+- Later changes to a supplier's terms do not touch existing purchases.
+- `dueNext30Days` adds unpaid payments due up to 30 days from today, overdue ones included. If one has no date or cannot be converted it is null, and `dueNext30DaysReason` says why.
+- The dates for ordered, received and paid are today or earlier; a later one is refused.
+- The supplier comes from the existing planning rule (variant, then product, then store default). The screen sets it with the existing `PUT /inventory/planning/overrides`, which needs `editSettings`.
 
 ## B. Cash forecast
 
