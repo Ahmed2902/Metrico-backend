@@ -47,6 +47,7 @@ describe('application CORS', () => {
     expect(response.headers['access-control-expose-headers']).toContain(
       'X-Shopify-Retry-Invalid-Session-Request',
     );
+    expect(response.headers['access-control-expose-headers']).toContain('X-Metrico-Money-Restricted');
   });
 
   it('supports server proxy requests without an Origin header', async () => {
