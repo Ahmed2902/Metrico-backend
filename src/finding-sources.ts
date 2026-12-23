@@ -1,4 +1,4 @@
-import { adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
+import { adFundsFindingSource, adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
 import { adsTrendFindingSource } from './modules/analytics/index.js';
 import { discountFindingSource, moneyFindingSource } from './modules/business-performance/index.js';
 import { courierFeeFindingSource } from './modules/costs/index.js';
@@ -25,6 +25,8 @@ findingsService.registerSource(adsTrendFindingSource);
 // Delivery health imports from ads, so the ad advice gate gets its reader here rather than importing it (AHM-255).
 adviceTrustService.useDeliveryHealth(deliveryHealthService);
 findingsService.registerSource(adsDecisionFindingSource);
+// Ad accounts about to run out of balance or spending limit (AHM-298).
+findingsService.registerSource(adFundsFindingSource);
 findingsService.registerSource(customerFindingSource);
 findingsService.registerSource(deliveryHealthFindingSource);
 findingsService.registerSource(storefrontFindingSource);

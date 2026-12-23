@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema, type AdsService } from '../../ads/index.js';
+import { adFundsService, adsEntityQuerySchema, adsRangeSchema, adsService, adsTrendQuerySchema, type AdFundsService, type AdsService } from '../../ads/index.js';
 import { billingService, type BillingService } from '../../billing/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
@@ -15,13 +15,13 @@ const outputSchema = { type: 'object', properties: { data: {} }, required: ['dat
 export const ADS_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'metrico_get_ads',
-    title: 'Ads overview, campaigns, ad groups, ads, daily trend and regions',
+    title: 'Ads overview, campaigns, ad groups, ads, daily trend, regions and days of spend left',
     description:
-      'Read the Ads screen. view=overview: ad spend by channel (the same amounts as the Money screen’s ad-spend line), what each platform reports (clicks, platform-counted purchases and value, ROAS: not Shopify truth) next to the Shopify orders the Metrico Pixel credits to that channel, and per-platform data quality (sync freshness, metrics the platform cannot give, currency handling). view=campaigns, view=groups (ad groups, and Google asset groups, which have no per-ad level) or view=ads: the list, or one item with id. view=trend: daily spend, impressions, clicks, CTR, CPC, CPM, platform-reported conversions, value and ROAS for each connected channel in the same shape, with Google Ads split by campaign type (days with no synced data are null, not zero; delivery by device is Unknown). view=regions: orders and order value by region (Egypt governorates, "Unknown region" never guessed), delivery outcomes by region when a courier is connected ("Connect a courier to see this" otherwise); spend by region is Unknown. Google Ads is always labelled "Google Ads (Beta)". Read-only.',
+      'Read the Ads screen. view=overview: ad spend by channel (the same amounts as the Money screen’s ad-spend line), what each platform reports (clicks, platform-counted purchases and value, ROAS: not Shopify truth) next to the Shopify orders the Metrico Pixel credits to that channel, and per-platform data quality (sync freshness, metrics the platform cannot give, currency handling). view=campaigns, view=groups (ad groups, and Google asset groups, which have no per-ad level) or view=ads: the list, or one item with id. view=trend: daily spend, impressions, clicks, CTR, CPC, CPM, platform-reported conversions, value and ROAS for each connected channel in the same shape, with Google Ads split by campaign type (days with no synced data are null, not zero; delivery by device is Unknown). view=regions: orders and order value by region (Egypt governorates, "Unknown region" never guessed), delivery outcomes by region when a courier is connected ("Connect a courier to see this" otherwise); spend by region is Unknown. Google Ads is always labelled "Google Ads (Beta)". Read-only. view=funds: how many days of ad spend each account has left (Meta account spending limit, TikTok balance); Meta does not share a prepaid balance, so that is Unknown, never 0.',
     inputSchema: {
       type: 'object',
       properties: {
-        view: { enum: ['overview', 'campaigns', 'groups', 'ads', 'trend', 'regions'] },
+        view: { enum: ['overview', 'campaigns', 'groups', 'ads', 'trend', 'regions', 'funds'] },
         days: { type: 'integer', minimum: 1, maximum: 365, description: 'Window in days ending today. Defaults to 30.' },
         from: { type: 'string', description: 'YYYY-MM-DD, with to.' },
         to: { type: 'string', description: 'YYYY-MM-DD, with from.' },
@@ -42,7 +42,7 @@ export const ADS_MCP_TOOLS: readonly McpToolDefinition[] = [
 
 const input = z
   .object({
-    view: z.enum(['overview', 'campaigns', 'groups', 'ads', 'trend', 'regions']),
+    view: z.enum(['overview', 'campaigns', 'groups', 'ads', 'trend', 'regions', 'funds']),
     days: z.number().int().min(1).max(365).optional(),
     from: z.string().optional(),
     to: z.string().optional(),
@@ -60,6 +60,7 @@ export class AdsMcpToolExecutor {
   constructor(
     private readonly ads: Pick<AdsService, 'overview' | 'entityList' | 'regions' | 'trend'> = adsService,
     private readonly billing: Pick<BillingService, 'requireEntitlement'> = billingService,
+    private readonly funds: Pick<AdFundsService, 'read'> = adFundsService,
   ) {}
 
   has(name: string) {
@@ -72,6 +73,7 @@ export class AdsMcpToolExecutor {
     // The same schemas as the REST routes, so both return the same numbers.
     if (view === 'overview') return this.ads.overview(storeId, adsRangeSchema.parse(rest));
     if (view === 'regions') return this.ads.regions(storeId, adsRangeSchema.parse(rest));
+    if (view === 'funds') return this.funds.read(storeId);
     if (view === 'trend') return this.ads.trend(storeId, adsTrendQuerySchema.parse(rest));
     // Individual ads are Pro, the same boundary as GET /ads/ads.
     if (view === 'ads') await this.billing.requireEntitlement(storeId, 'PRODUCT_ADS');

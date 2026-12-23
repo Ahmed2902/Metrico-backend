@@ -75,6 +75,23 @@ export class AdsRepository {
     return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
   }
 
+  /** The selected ad accounts with what the last sync stored about their funds, and their spend in their own currency (AHM-298). */
+  async accountFunds(storeId: string, accountIds: string[], from: Date, to: Date) {
+    const [accounts, spend] = await Promise.all([
+      prisma.advertisingAccount.findMany({
+        where: { storeId, id: { in: accountIds } },
+        select: { id: true, providerEntityId: true, provider: true, name: true, currency: true, providerData: true, lastSyncedAt: true },
+      }),
+      prisma.advertisingDailyMetric.groupBy({
+        by: ['accountId', 'currency'],
+        // Google Ads stores the account total; the other platforms are summed from their ads, as everywhere else.
+        where: { accountId: { in: accountIds }, account: { storeId }, date: { gte: from, lte: to }, OR: [{ account: { provider: 'GOOGLE_ADS' }, level: 'ACCOUNT' }, { account: { provider: { not: 'GOOGLE_ADS' } }, level: 'AD' }] },
+        _sum: { spend: true },
+      }),
+    ]);
+    return accounts.map((a) => ({ ...a, spendInWindow: num(spend.find((r) => r.accountId === a.id && r.currency === a.currency)?._sum.spend ?? null) }));
+  }
+
   /**
    * Orders credited to an ad channel by the first-party attribution evidence (current version only, paid touches),
    * and how many of the period's orders have any evidence at all, so a thin result is visible as thin.

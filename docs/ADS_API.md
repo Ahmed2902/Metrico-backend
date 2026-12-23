@@ -9,6 +9,7 @@ Read-only. Every route is under `/v1/stores/:storeId/ads` and needs a session, s
 | `GET /groups`, `GET /groups/:id` | `groups` (+ `id`) | Ad groups (Meta ad sets, TikTok ad groups, Google ad groups) and Google asset groups, same shape. `entity.metadata.groupKind` is `AD_SET`, `AD_GROUP` or `ASSET_GROUP`; asset groups (Performance Max) have no per-ad level |
 | `GET /ads`, `GET /ads/:id` | `ads` (+ `id`) | Ad list or one ad, same shape |
 | `GET /trend` | `trend` | Daily spend, impressions, clicks, CTR, CPC, CPM, conversions, conversion value, cost per conversion and ROAS for each connected channel in one shape; Google also by campaign type |
+| `GET /funds` | `funds` | Days of ad spend each account has left (AHM-298) |
 | `GET /regions` | `regions` | Orders and order value by region, delivery outcomes where a courier is connected |
 
 Range: `days` (1 to 365, default 30, ending today in the store's timezone) or `from` and `to` together (`YYYY-MM-DD`). Lists also take `provider` (`ALL`, `META`, `TIKTOK`, `GOOGLE_ADS`), `page`, `limit`, `search`, `campaignId`. `contractVersion` is `"1"`.
@@ -21,6 +22,15 @@ Range: `days` (1 to 365, default 30, ending today in the store's timezone) or `f
 - **Google Ads is always "Google Ads (Beta)".** Every channel and every list item carries `displayLabel`, `label` and `beta`.
 - **Currency.** Spend in an ad account's currency other than the store's is not converted and is left out of spend. `dataQuality.fx.state` is `SAME_CURRENCY`, `NOT_CONVERTED`, `UNKNOWN_CURRENCY` or `NO_ACCOUNT`.
 - **Freshness.** `dataQuality.freshness` is `FRESH`, `STALE` (no sync for 48 hours) or `NO_DATA`. `capabilityGaps` lists the metrics a platform cannot give and why.
+
+## Days of spend left (AHM-298)
+
+`GET /funds` takes no range. `state` is `OK`, `BLOCKED` or `NO_AD_ACCOUNT`; `warningDays` comes from the Brain goal `adFundsWarningDays` (default 2). Each account has `status`, `limitedBy`, `remaining`, `averageDailySpend` (last 7 full days ÷ 7), `daysLeft`, `asOf` and `reason`, in the ad account's own currency.
+
+- Meta: account spending limit minus the amount used. Meta's `balance` is the bill due, and no documented field gives a prepaid balance, so an account with no limit is `UNKNOWN`.
+- TikTok: the documented total account balance, which can include vouchers. A balance of 0 is `UNKNOWN`, because an invoiced account also reports 0.
+- Google Ads (Beta): not read, `UNKNOWN`.
+- `UNKNOWN` also when the last sync is over 36 hours old. It is never 0 and raises no finding. `LOW` and `REACHED` raise the Advisor finding `ads_account_funds_low`.
 
 ## Trend and Google Ads parity (AHM-243)
 

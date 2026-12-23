@@ -50,6 +50,28 @@ afterEach(async () => {
 });
 
 describeDatabase('Ads reads with a real database (AHM-194)', () => {
+  it('reads account funds with spend in the account’s own currency, for this store only (AHM-298)', async () => {
+    const s = await setup();
+    const other = await setup();
+    const account = (storeId: string, provider: 'TIKTOK' | 'GOOGLE_ADS') =>
+      prisma.advertisingAccount.create({ data: { storeId, provider, providerEntityId: randomUUID(), name: provider, currency: 'USD', providerData: { balance: 40 }, lastSyncedAt: NOW } });
+    const mine = await account(s.storeId, 'TIKTOK');
+    const google = await account(s.storeId, 'GOOGLE_ADS');
+    const theirs = await account(other.storeId, 'TIKTOK');
+    const row = (accountId: string, level: string, date: string, spend: number, currency = 'USD') =>
+      prisma.advertisingDailyMetric.create({ data: { accountId, metricKey: randomUUID(), level, date: new Date(`${date}T00:00:00.000Z`), currency, spend, impressions: 1, clicks: 0 } as never });
+    await row(mine.id, 'AD', '2026-03-14', 10);
+    await row(mine.id, 'AD', '2026-03-19', 5);
+    await row(mine.id, 'AD', '2026-03-13', 99); // before the window
+    await row(mine.id, 'AD', '2026-03-15', 99, 'EGP');
+    await row(mine.id, 'CAMPAIGN', '2026-03-14', 10); // the same money one level up
+    await row(google.id, 'ACCOUNT', '2026-03-14', 7);
+    await row(google.id, 'AD', '2026-03-14', 7);
+    const rows = await new AdsRepository().accountFunds(s.storeId, [mine.id, google.id, theirs.id], new Date('2026-03-14T00:00:00Z'), new Date('2026-03-20T00:00:00Z'));
+    expect(Object.fromEntries(rows.map((r) => [r.provider, r.spendInWindow]))).toEqual({ TIKTOK: 15, GOOGLE_ADS: 7 });
+    expect(rows.find((r) => r.provider === 'TIKTOK')!.providerData).toEqual({ balance: 40 });
+  });
+
   it('counts paid first-party results by provider from the current evidence only, and reports coverage', async () => {
     const s = await setup();
     const a = await s.order('2026-03-05', 300);
