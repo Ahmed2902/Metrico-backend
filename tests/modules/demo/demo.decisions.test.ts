@@ -72,6 +72,16 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect((await active(scenario)).find((f) => f.ruleId === 'ads_account_funds_low')).toBeDefined();
   });
 
+  it('raises the price cut after which the second product makes less profit, and not the rise that went well', async () => {
+    const findings = await active(scenario);
+    const raised = findings.filter((f) => f.ruleId === 'price_change_worse');
+    expect(raised.map((f) => f.subject)).toEqual([expect.objectContaining({ type: 'VARIANT', id: demoId('decision-variant:1') })]);
+    expect(raised[0]!.suggestion).toMatch(/^Consider setting Product 2 · Default back from USD 59\.00 to USD 79\.65\. It makes USD \d+\.\d{2} less profit a day since the change\.$/);
+    // One decision per variant: Product 2 is also about to run out, so the reorder keeps the decision and names this one.
+    const restock = findings.find((f) => f.decision?.action === 'RESTOCK' && f.decision.target.id === demoId('decision-variant:1'));
+    expect(restock?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('price_change_worse');
+  });
+
   it('cuts the campaign that is below break-even, and only that way', async () => {
     const findings = await active(scenario);
     const cut = decisionFor(findings, 'ads_below_break_even', 'Demo · Retargeting · Creative fatigue');

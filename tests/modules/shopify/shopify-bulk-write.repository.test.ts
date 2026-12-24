@@ -130,6 +130,22 @@ describe('Shopify bulk write helpers', () => {
     expect(executeRaw).toHaveBeenCalledTimes(1);
   });
 
+  it('writes a page of variants in two statements, however many there are, and never lets older data win', async () => {
+    const executeRaw = vi.fn().mockResolvedValue(0);
+    const db = { $executeRaw: executeRaw } as unknown as Pick<Prisma.TransactionClient, '$executeRaw'>;
+    const productId = 'gid://shopify/Product/1';
+    const variants = Array.from({ length: 300 }, (_, index) => variant(`gid://shopify/ProductVariant/${index}`, productId));
+
+    await bulkUpsertVariants(db, randomUUID(), variants, new Map([[productId, randomUUID()]]));
+
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    const [upsert, restore] = executeRaw.mock.calls.map((call) => (call[0] as TemplateStringsArray).join('?'));
+    expect(upsert).toContain('EXCLUDED."shopifyUpdatedAt" >= "ProductVariant"."shopifyUpdatedAt"');
+    expect(restore).toContain('SET "deletedAt" = NULL');
+    // The restore must not name the price, or the price trigger would look at it.
+    expect(restore).not.toContain('"price"');
+  });
+
   it('upserts an inventory page without deleting existing rows', async () => {
     const executeRaw = vi.fn().mockResolvedValue(50);
     const db = { $executeRaw: executeRaw } as unknown as Pick<Prisma.TransactionClient, '$executeRaw'>;

@@ -8,6 +8,7 @@ export type { InventoryPlanningService } from './inventory-planning/inventory-pl
 export { unifiedProductAdsIntelligenceService } from './product-ads/product-ads-intelligence.service.js';
 export type { UnifiedProductAdsIntelligenceService } from './product-ads/product-ads-intelligence.service.js';
 export { UnifiedProductAdsRepository } from './product-ads/product-ads.repository.js';
+export type { ExactProductSpend } from './product-ads/product-ads.repository.js';
 export { unifiedProductAdsService } from './product-ads/product-ads.service.js';
 export type { UnifiedProductAdsService } from './product-ads/product-ads.service.js';
 export { IntelligenceCommerceReadRepository } from './read/intelligence-commerce.read.repository.js';

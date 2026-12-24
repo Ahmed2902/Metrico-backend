@@ -111,7 +111,8 @@ export function uuidList(ids: string[]) {
   return Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`));
 }
 
-export function mappingClassificationCtes(input: { storeId: string; accountIds: string[] }) {
+/** Ads the platform no longer returns are left out unless `includeDeletedAds`: a read of past spend needs them, a read of what runs now does not. */
+export function mappingClassificationCtes(input: { storeId: string; accountIds: string[]; includeDeletedAds?: boolean }) {
   const accountScope =
     input.accountIds.length > 0
       ? Prisma.sql`ad."accountId" IN (${uuidList(input.accountIds)})`
@@ -136,7 +137,7 @@ export function mappingClassificationCtes(input: { storeId: string; accountIds: 
       INNER JOIN "AdvertisingAccount" account ON account."id" = ad."accountId"
       INNER JOIN "Product" product ON product."id" = mapping."productId"
       WHERE mapping."validUntil" IS NULL
-        AND ad."deletedAt" IS NULL
+        ${input.includeDeletedAds ? Prisma.empty : Prisma.sql`AND ad."deletedAt" IS NULL`}
         AND ${accountScope}
         AND account."storeId" = ${input.storeId}::uuid
         AND product."storeId" = ${input.storeId}::uuid

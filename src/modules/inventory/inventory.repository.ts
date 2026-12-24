@@ -21,6 +21,12 @@ export interface InventoryPageRow {
 
 const num = (v: bigint | number | null) => (v === null ? 0 : Number(v));
 
+/** True for an order (alias `o`) whose parcel was refused, could not be delivered or is on its way back. */
+export const PARCEL_CAME_BACK = Prisma.sql`EXISTS (
+               SELECT 1 FROM "CourierShipment" s
+               WHERE s."linkedOrderId" = o."id" AND s."storeId" = o."storeId" AND s."kind" = 'FORWARD' AND s."successorShipmentId" IS NULL
+                 AND s."status" IN ('RETURN_IN_PROGRESS', 'RETURNED', 'DELIVERY_FAILED'))`;
+
 /** Read-only inventory queries, plus the one merchant setting (which locations count). */
 export class InventoryRepository {
   storeSettings(storeId: string) {
@@ -217,10 +223,7 @@ export class InventoryRepository {
       SELECT li."variantId" AS variant_id, to_char((o."shopifyCreatedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${input.timezone})::date, 'YYYY-MM-DD') AS date,
              SUM(li."quantity") AS units,
              COALESCE(SUM((SELECT COALESCE(SUM(rl."quantity"), 0) FROM "RefundLineItem" rl WHERE rl."orderLineItemId" = li."id")), 0) AS refunded,
-             COALESCE(SUM(li."quantity") FILTER (WHERE EXISTS (
-               SELECT 1 FROM "CourierShipment" s
-               WHERE s."linkedOrderId" = o."id" AND s."storeId" = o."storeId" AND s."kind" = 'FORWARD' AND s."successorShipmentId" IS NULL
-                 AND s."status" IN ('RETURN_IN_PROGRESS', 'RETURNED', 'DELIVERY_FAILED'))), 0) AS refused
+             COALESCE(SUM(li."quantity") FILTER (WHERE ${PARCEL_CAME_BACK}), 0) AS refused
       FROM "OrderLineItem" li
       JOIN "Order" o ON o."id" = li."orderId"
       WHERE o."storeId" = ${input.storeId}::uuid AND o."isTest" = FALSE AND o."cancelledAt" IS NULL

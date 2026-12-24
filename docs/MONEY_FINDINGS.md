@@ -22,12 +22,49 @@ A rule never turns an unknown into a number. When profit is not fully known the 
 
 **Wiring.** Money lives in the interface layer, above `intelligence`, so it cannot be imported by the generator. `FindingsService.registerSource(source)` lets it plug in; `src/workers.ts` registers `moneyFindingSource` at start-up. A source that fails throws, which fails the whole run, so the last good findings stay instead of being cleared for a source that merely could not be read.
 
+## Price changes after which profit is lower
+
+`price_change_worse` (area `MONEY`, module `business-performance`) reads the same results as `GET /business-performance/price-changes`.
+
+| Fires when | Silent when |
+| --- | --- |
+| The latest price change of a variant in the last 60 days has the verdict `WORSE`, and the variant still sells at the new price. At most five a run, the largest loss first, out of the newest 500 changes. | Any other verdict (too early, too few sales, unknown cost, no clear change), the price has changed again, or the variant was deleted. |
+
+The suggestion names the variant, both prices and the profit lost per day. It never says the price was the reason: the limitation `PRICE_IS_NOT_PROVEN_CAUSE` is always there. When other things moved in the same days (ad spend, stock-outs, discounts, another price change, store demand) they are listed, the amount is `PARTIAL` and its low end is half. The decision is `HOLD` on the variant, with the price change as a number; Metrico never changes a price. One decision is kept per variant, so a reorder of the same variant keeps the decision and lists this one under `alsoConsidered`; the finding itself stays.
+
+**How a price change is recorded.** A trigger on `ProductVariant` writes `VariantPriceChange` for every path that saves a variant. First sight, the same price, a price that was or becomes unknown, a variant coming back from deletion and an older Shopify update are not changes. The bulk upsert also refuses to overwrite a row with data Shopify updated earlier. `VariantPriceRecording` holds since when a store is recorded. Older changes are read from online store orders, when a price held for at least three orders on two days. Two kinds of change are not reported, because their date or the price itself is not certain: more than three days without an order between the old and the new price (it changed on an unknown day in between), and an order at the old price again within seven days (both prices were in use). After such an order the new price stays unreported when it settles within the next seven days: it began before that order, on a day that is not certain. No other comparison runs across those days, unless Shopify recorded the same change of price inside the days without an order, because then its day is known. The day recording started belongs to the changes read from orders, unless Shopify recorded the same one.
+
+**Verdict.** 7, 14, 21 or 28 complete store days on each side of the day of the change, so every weekday counts the same on both sides. Another price change cuts the window first, then it is cut to whole weeks, always from the far ends: both sides stay next to the day of the change. `TOO_EARLY` under 7 days. `NOT_ENOUGH_SALES` under 5 days on sale on a side or 20 units in all. `COST_UNKNOWN` when a cost or a refund value is missing, or the line economics are not ready. `NO_CLEAR_CHANGE` when profit per day moved less than 10% (the message says "about the same"), or less than two standard errors of the difference (the message says it is too small to be sure), or when a better result is not settled yet. The thresholds are in `PRICE_CHANGE_CONFIG` (`price-changes.ts`).
+
+**How often a verdict is wrong by chance.** The standard error takes the units of each side as a Poisson count. With two of them, a price change without any effect gets `BETTER` or `WORSE` in about 4% to 5% of the judged cases, with 10, 20, 50 or 150 units on each side (a seeded simulation in `price-changes.verdict.test.ts` keeps it at 7% or less). Several units in one order are not separate decisions, so a product mostly bought in larger quantities can be wrong more often.
+
+**A better result that is not settled yet.** Recent orders have had less time to be cancelled or refunded than the ones before the change, which makes the side after look better. While its last day is less than 21 days old (`settleDays`), `BETTER` must also hold after this:
+
+1. Share = units ordered before the change that were cancelled or refunded, divided by all units ordered there, cancelled orders included.
+2. Expected losses after = that share of all units ordered after the change.
+3. Take off the expected losses that have not been cancelled or refunded yet, never less than zero, at the profit per unit of that side, and compare again (10% and two standard errors).
+
+With a courier, units of a parcel that was refused, could not be delivered or is on its way back count as lost too, on both sides, each unit once. Parcels already back after the change but not yet cancelled or refunded in Shopify are still inside its profit, so they are always taken off. If nothing was ordered before the change the share is unknown, so the result waits until it is settled. Example: before, 10 units ordered a day, 2 cancelled, EGP 10 profit a unit: EGP 80 a day and a share of 20%. After, 10 a day with none cancelled yet: EGP 100 a day. With 20% still to lose it is EGP 80, so the verdict is `NO_CLEAR_CHANGE`. The figures shown stay the real ones and the message says that recent orders can still be cancelled or refunded. `WORSE` needs no such check, because later losses only lower the side after.
+
+**What counts as a day on sale.** A day it sold on always counts, even when it ended the day without stock. A variant that keeps selling at zero stock (`CONTINUE`) loses no day to stock; the policy is today's, Shopify keeps no history of it. Days after the variant was deleted do not count.
+
+**What is unknown.** A refund with money but no line makes every variant of that order unknown (REV-09), and an order with a refund newer than its stored costs is still being prepared.
+
+**What else moved.** Ad spend is left out, not read as zero, unless every ad account with an ad for the product has results from the first day of the window on, written after its last day ended, all in the store currency. An account whose first ad results fall inside the window is therefore left out too. Spend of ads deleted since is included while their product mapping exists; Google's automatic landing-page mappings end when an ad is deleted, so that spend is not. Store demand is compared only over days from the store's first synced order on, and needs seven of them before the change.
+
+**Not covered.** The guard against older data protects the variant row. Its options and its inventory item are still written by whichever sync saves last.
+
+**Courier modes.** The numbers are the same in both. Without a courier sales are assumed at order creation. With one, a refused parcel still counts as sold until Shopify shows it as cancelled or refunded, and `courier.note` says so.
+
+This read never rebuilds line economics (like the other snapshots below): an order without a current row makes profit unknown until the sweep has done it.
+
 ## MCP tools (read-only, `readOnlyHint: true`)
 
 | Tool | Returns |
 | --- | --- |
 | `metrico_get_money_summary` | The statement for a period: every line with amount, state, coverage, sources; the previous period and the change per line; courier mode; data-quality notes. `days` (1 to 90, default 30) or `from` and `to`; `compare` (default true). |
 | `metrico_get_cost_breakdown` | Every cost line with its share of net revenue (null unless both are known). |
+| `metrico_get_price_changes` | Sales and profit before and after each price change, what else moved, and a verdict. `days` (7 to 365, default 90), `productId`, `page`, `limit`. |
 | `metrico_get_cost_coverage` | Share of lines, fees and shipping costs that are known, plus units and orders with a known product cost. |
 
 They call the Money service directly, so the numbers are the screen's numbers. Listed on every supported protocol version; tests cover modern 2026-07-28 and legacy 2025-11-25, 2025-06-18 and 2025-03-26.
