@@ -6,6 +6,15 @@ import { auditService } from './audit.service.js';
 
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/** `req.path` is still percent-encoded, so an Arabic gateway key would be stored unreadable. */
+const decoded = (value: string) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
 /**
  * Mounted once, on `/v1/stores/:storeId`. After a write finishes with a 2xx status, a rule in the catalogue that matches it
  * writes the audit entry. A refused or failed request writes nothing, and a failed audit write never changes the response, which
@@ -32,7 +41,7 @@ export const recordAudit: RequestHandler = (req, res, next) => {
         actorUserId: req.context.userId ?? null,
         summary: rule.summary({ groups, body }),
         targetType: rule.target?.type ?? null,
-        targetId: rule.target ? (groups[rule.target.group] ?? null) : null,
+        targetId: rule.target ? decoded(groups[rule.target.group] ?? '') || null : null,
         metadata: Object.keys(picked).length > 0 ? picked : null,
         idempotencyKey: retryKey ? `${method}:${path}:${retryKey}` : null,
       })

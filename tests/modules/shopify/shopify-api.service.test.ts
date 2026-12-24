@@ -240,4 +240,14 @@ describe('ShopifyApiService GraphQL transport', () => {
     });
     expect((caught as Error).message).toContain('Field inventoryLevels is not available');
   });
+
+  it('names every distinct error in the message, bounded, so a caller can see each denied field', async () => {
+    const errors = ['Access denied for customer field.', 'Access denied for customer field.', "Field 'paymentGatewayNames' doesn't exist on type 'Order'", 'x'.repeat(2_000), 'fifth', 'sixth is not listed'].map((message) => ({ message }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors }), { status: 200, headers: { 'content-type': 'application/json' } })));
+    const caught: unknown = await service()
+      .requestAdminGraphql({ shop: 'example.myshopify.com', accessToken: 'secret-token', apiVersion: '2026-07', query: 'query { shop { id } }' })
+      .catch((error: unknown) => error);
+    expect((caught as Error).message).toBe(`Shopify GraphQL request failed: Access denied for customer field.; Field 'paymentGatewayNames' doesn't exist on type 'Order'; ${'x'.repeat(500)}; fifth`);
+    expect((caught as Error).message).not.toContain('secret-token');
+  });
 });

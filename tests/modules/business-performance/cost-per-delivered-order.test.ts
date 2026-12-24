@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildCostPerDeliveredOrder, costChange, type CostOrder } from '../../../src/modules/business-performance/cost-per-delivered-order.js';
 import { CostPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { orderMoney } from '../../../src/modules/business-performance/money-inputs.js';
+import { resolveOrderPaymentFees } from '../../../src/modules/costs/index.js';
 import { buildMoneyStatement, knownValue, measure, unknownValue, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
 
 const order = (id: string, over: Partial<CostOrder> = {}): CostOrder => ({
@@ -126,6 +127,20 @@ describe('courier COD fee in the Money inputs (regression)', () => {
     expect(m.paymentFeesActual).toEqual({ amount: 27.5, known: 1, total: 1 });
     expect(m.paymentFeesEstimated.total).toBe(0);
     expect(m.codFee.total).toBe(0);
+  });
+
+  it('counts the courier COD fee once when two gateway names mean cash on delivery', () => {
+    const fees = resolveOrderPaymentFees(
+      {
+        orderId: 'o1', createdAt: new Date('2026-03-01T10:00:00Z'), currencyCode: 'EGP', chargedTotal: 500, actualFees: [],
+        gateways: [{ gatewayKey: 'cod', gatewayName: 'COD', amount: null }, { gatewayKey: 'cash_on_delivery', gatewayName: 'Cash on Delivery', amount: null }],
+        courierCodFee: { status: 'KNOWN', amount: 12, reason: null, provider: 'BOSTA', shipments: 1, missing: 0 },
+      },
+      [],
+    );
+    const m = orderMoney({ ...base, fees });
+    expect(m.codFee).toEqual({ amount: 12, known: 1, total: 1 });
+    expect(m.paymentFeesActual).toEqual({ amount: 12, known: 1, total: 1 });
   });
 
   it('an order with no COD gateway has no COD fee to be unknown', () => {

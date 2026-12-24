@@ -9,7 +9,8 @@ Actual numbers where Shopify has them, clearly labelled estimates elsewhere, Unk
 2. **Any gateway with a merchant rule** → source `ESTIMATED`: `percent` of the charged amount plus the `fixedAmount`, using
    the rule version effective on the order date. The charged amount is the order's current total plus anything refunded
    (gateways charge on the original payment). With several gateways, the split is used only when Shopify gave per-gateway
-   amounts, otherwise the line is Unknown (`NO_AMOUNT`).
+   amounts, otherwise the line is Unknown (`NO_AMOUNT`). A rule of 0% and 0 needs no amount: it is a known 0. A rule with only a
+   fixed fee stays Unknown there, because one of the gateways may be a failed attempt.
 3. **Shopify Payments with no actual fee yet** (payouts scope not approved, or not synced) → falls back to a
    `shopify_payments` rule if there is one (flagged `fallbackFromActual`), otherwise Unknown.
 4. **No rule** → `UNKNOWN` (`NO_RULE`). A rule of 0% and 0 is a real zero the merchant chose (for example cash on delivery).
@@ -18,6 +19,9 @@ Actual numbers where Shopify has them, clearly labelled estimates elsewhere, Unk
 6. **Cash on delivery (AHM-211).** For an order paid by a COD gateway (`cash_on_delivery_cod`, `cod`, ...), the courier's own COD collection fee on the order's delivery shipments is used when it reported one: source `COURIER` (`basis.courier` names it, for example Bosta), preferred over a merchant estimate because it is the real charge. Without a courier fee (no linked shipment, a fee not reported, an unknown or different currency) the merchant rule applies as before. Totals add `courier`.
 
 7. **Paymob and Kashier.** For a gateway whose Shopify name contains `paymob` or `kashier`, the fee the gateway reported on its paid transactions matched to the order (`PaymentGatewayTransaction`, status `PAID`, match `MATCHED`) is used: source `GATEWAY` (`basis.gatewayTransactions` counts them), preferred over a merchant estimate because it is the real charge. Kashier sends the fee (`settlementInfo.totalSellingFees`). Paymob's callback carries no fee, so a Paymob order uses the merchant rule, or is Unknown without one; the same applies when any paid transaction lacks a fee or is in another currency. Totals add `gateway`. In Money this fee is part of the actual payment fees, so net profit goes down by it, as it does for shipping.
+
+A fee under 6 or 7 is reported for the whole order, so it counts once (once for COD, once per provider) even when several gateway
+names match it. That is one line, with the key of the first gateway and all the names (`Kashier Card + Kashier Wallet`).
 
 Totals: `total` is `null` while any order is Unknown; use `knownSubtotal` with the counts.
 
@@ -40,12 +44,25 @@ Implemented and tested (database and unit tests): the three tables (migration `2
 the rules with effective dates, the resolver, the summary and Data quality items, and idempotent ingestion
 (`recordOrderGateways`, `recordActualFees`) that a Shopify sync calls.
 
-**Not built, and why:** the Shopify sync that feeds those two ingestion methods. It needs (a) the order's payment gateway
-names on the order queries and (b) the Shopify Payments balance transactions query. Neither was written because this
-session could not read Shopify's schema docs (network and tool access), and a wrong field in the order query would break
-the whole order sync. Both are Documented-by-Shopify but Needs real-account verification once written. Until then no
-order has a gateway or an actual fee, so the summary reports orders as Unknown with `ORDER_GATEWAY_UNKNOWN`, which is the
-honest state.
+**Payment gateways come with the order sync.** Every order query (history export, incremental sync, webhook) asks Shopify for
+`paymentGatewayNames`, and `ShopifyOrderRepository` stores them in the order's own transaction (the providers layer may not
+import `costs`, so it does not go through `recordOrderGateways`). Shopify gives names, not amounts: with several gateways the
+split is Unknown and never guessed. A method named in another script, such as Arabic, keeps its letters in the key, and
+`الدفع عند الاستلام`, `الدفع عند استلام الطلب` and `الدفع عند التوصيل` count as cash on delivery. Diacritics and other Unicode forms
+of the same name give the same key. If Shopify rejects the field, the query is retried without it (as for every other
+optional field it names) and the order imports with its gateway Unknown.
+
+**A fee counts from the same moment as the sale.** An eligible order is Assumed revenue when it is created, whatever its payment
+status, so its estimated fee counts from then too: leaving it out until the money is captured would show too much profit. An
+order whose revenue does not count (cancelled, or a test order) adds no fee.
+
+**Orders stored before this** have no gateway until they are imported again: by the next full order history import, or when
+Shopify next reports a change to the order. Until then they are reported as `ORDER_GATEWAY_UNKNOWN`.
+An order for which Shopify itself lists no gateway (an explicit empty list, for example a free order) stays
+`ORDER_GATEWAY_UNKNOWN` after a new import: there is nothing to import.
+
+**Not built:** the Shopify Payments balance transactions query that would feed `recordActualFees`. Until it exists a Shopify
+Payments fee is estimated from the merchant's rule, or Unknown.
 
 Also needed from a human: adding `read_shopify_payments_payouts` to `SHOPIFY_SCOPES` (and the Partner Dashboard request)
 when ready; the readiness script does not require it. Metering through the usage budget applies to that sync once written.

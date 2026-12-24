@@ -13,6 +13,8 @@
  * - Paymob or Kashier: the fee the gateway itself reported on its paid transactions for the order (source GATEWAY). It
  *   is the real charge, so it beats a merchant estimate. Paymob's callback carries no fee, so a Paymob order uses the
  *   merchant's rule, or is Unknown without one; the same happens when any paid transaction has no fee.
+ * - A fee the courier or a gateway reported is for the whole order. When several gateway names match it, it is one line
+ *   that names them all, never one line each.
  * - No rule: Unknown, never zero. No currency conversion.
  */
 import { activeAt } from './cost-resolver.js';
@@ -20,13 +22,7 @@ import { courierLabel, isCodGateway, type CourierFeeResult } from './courier-fee
 
 export const SHOPIFY_PAYMENTS_KEY = 'shopify_payments';
 
-/** `Cash on Delivery (COD)` becomes `cash_on_delivery_cod`: the form rules are keyed by. */
-export const gatewayKeyOf = (name: string): string =>
-  name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+export { gatewayKeyOf } from '../../lib/payment-gateway-key.js';
 
 export type FeeSource = 'ACTUAL' | 'ESTIMATED' | 'COURIER' | 'GATEWAY' | 'UNKNOWN';
 export type FeeUnknownReason = 'NO_RULE' | 'NO_AMOUNT' | 'CURRENCY_MISMATCH' | 'NO_GATEWAY_DATA';
@@ -143,6 +139,18 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
     return { orderId: order.orderId, lines: [unknown({ gatewayKey: '', gatewayName: '' }, 'NO_GATEWAY_DATA')], total: null, knownSubtotal: 0, status: 'INCOMPLETE' };
   }
 
+  // Lines of fees reported for the whole order: the courier's COD fee, and one per connected gateway.
+  const reportedLines = new Map<'COD' | GatewayProvider, FeeLine>();
+  const pushReported = (key: 'COD' | GatewayProvider, line: FeeLine) => {
+    const first = reportedLines.get(key);
+    if (first) {
+      first.gatewayName = `${first.gatewayName} + ${line.gatewayName}`;
+      return;
+    }
+    reportedLines.set(key, line);
+    lines.push(line);
+  };
+
   for (const g of gateways) {
     if (g.gatewayKey === SHOPIFY_PAYMENTS_KEY && hasActual) {
       const currencies = new Set(order.actualFees.map((f) => f.currencyCode));
@@ -164,7 +172,7 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
     }
 
     if (order.courierCodFee?.status === 'KNOWN' && order.courierCodFee.amount !== null && isCodGateway(g.gatewayKey)) {
-      lines.push({
+      pushReported('COD', {
         gatewayKey: g.gatewayKey,
         gatewayName: g.gatewayName,
         source: 'COURIER',
@@ -177,9 +185,10 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
       continue;
     }
 
-    const reported = reportedGatewayFee(order.gatewayFees, gatewayProviderOf(g.gatewayKey), order.currencyCode);
-    if (reported) {
-      lines.push({
+    const provider = gatewayProviderOf(g.gatewayKey);
+    const reported = reportedGatewayFee(order.gatewayFees, provider, order.currencyCode);
+    if (provider && reported) {
+      pushReported(provider, {
         gatewayKey: g.gatewayKey,
         gatewayName: g.gatewayName,
         source: 'GATEWAY',
@@ -204,7 +213,9 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
     }
     // One gateway carries the whole charge; with several, the split is only used when Shopify gave amounts.
     const base = g.amount ?? (gateways.length === 1 ? order.chargedTotal : null);
-    if (base === null) {
+    // A rule of 0% and 0 is zero whatever the amount. A fixed fee is not: with several gateways, this one may have failed.
+    const free = rule.percent === 0 && rule.fixedAmount === 0;
+    if (base === null && !free) {
       lines.push(unknown(g, 'NO_AMOUNT', fallback));
       continue;
     }
@@ -212,10 +223,10 @@ export function resolveOrderPaymentFees(order: PaymentFeeOrderInput, rules: FeeR
       gatewayKey: g.gatewayKey,
       gatewayName: g.gatewayName,
       source: 'ESTIMATED',
-      amount: round((base * rule.percent) / 100 + rule.fixedAmount),
+      amount: base === null ? 0 : round((base * rule.percent) / 100 + rule.fixedAmount),
       currencyCode: order.currencyCode,
       reason: null,
-      basis: { ruleVersion: rule.version, percent: rule.percent, fixedAmount: rule.fixedAmount, base },
+      basis: { ruleVersion: rule.version, percent: rule.percent, fixedAmount: rule.fixedAmount, ...(base === null ? {} : { base }) },
       fallbackFromActual: fallback,
     });
   }
