@@ -1,4 +1,4 @@
-# Contract v1.6: stock buying plan, cash forecast, price change results
+# Contract v1.7: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -35,7 +35,7 @@ Shared rules
   truncated: { shown: number; total: number } | null;                    // v1.6: a very large store plans only its best sellers
 }
 ```
-Suggested units = demand over (lead time + safety buffer + coverDays) minus available stock minus stock already coming, never below 0. Stock already coming = the larger of Shopify `incoming` and `onOrder`, so one delivery is not counted twice. The existing "Order at least N units" advice in `inventory-findings.ts` / `product-stock.ts` must not contradict this list: share one function.
+Suggested units = demand over (lead time + safety buffer + coverDays) minus available stock minus stock already coming, never below 0. Stock already coming = the larger of Shopify `incoming` and `onOrder`, so one delivery is not counted twice. The formula is one shared function, so the existing "Order at least N units" advice can move to it (see v1.7).
 
 Supplier terms
 `GET /inventory/suppliers`, `PUT /inventory/suppliers/terms`
@@ -89,7 +89,7 @@ Fixed meanings (v1.6)
 - `onOrder` counts units on PLANNED and ORDERED purchases, so a planned purchase is not suggested (or paid for in the forecast) a second time. Only ORDERED units can take a variant out of `REORDER_NOW`: a plan is not an order. A variant whose units are only planned stays `REORDER_NOW` with `suggestedUnits` 0, and `reason` says to place the order.
 - Status changes allowed: PLANNED to ORDERED, RECEIVED or CANCELLED; ORDERED to RECEIVED or CANCELLED. Anything else is refused (409).
 - A purchase is in the store currency at the time it was created. A Shopify unit cost in another currency is unknown (`unitCost: null`), as everywhere else in Metrico.
-- The findings' "Order N units" uses this formula with `coverDays` 30, so those numbers are larger than before (they used to cover only the lead time and the buffer).
+- (v1.7) The existing findings keep their "Order at least N units" numbers for now: they cover only the lead time and the buffer, so they are lower than this list. Moving them to this formula is a separate change that waits for Ahmed.
 
 ## B. Cash forecast
 
