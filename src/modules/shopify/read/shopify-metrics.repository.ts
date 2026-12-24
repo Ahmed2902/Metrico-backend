@@ -1,5 +1,6 @@
 import { prisma } from '../../../lib/prisma.js';
-import { lineAdjustment } from '../order/order-adjustments.js';
+import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
+import { lineSales } from '../order/line-value.js';
 import type {
   ShopifyProductSalesQuery,
   ShopifySummaryQuery,
@@ -9,6 +10,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function decimal(value: { toString(): string } | null | undefined): string {
   return value?.toString() ?? '0';
+}
+
+/** Two-decimal sales. All three are null when a line behind them cannot be read (docs/ORDER_DISCOUNTS.md); the count says how many. */
+function salesAmounts(gross: number, refunded: number, unknownRevenueLines: number) {
+  const amount = (value: number) => (unknownRevenueLines > 0 ? null : value.toFixed(2));
+  return { grossSales: amount(gross), refundedSales: amount(refunded), netSales: amount(gross - refunded), unknownRevenueLines };
 }
 
 function dateKey(value: Date): string {
@@ -186,6 +193,7 @@ export class ShopifyMetricsRepository {
     });
     if (!product) return null;
 
+    const discountNet = await orderDiscountNetEnabled(storeId);
     const rows = await prisma.orderLineItem.findMany({
       where: {
         productId,
@@ -200,7 +208,10 @@ export class ShopifyMetricsRepository {
       select: {
         quantity: true,
         currentQuantity: true,
+        originalTotal: true,
         discountedTotal: true,
+        totalDiscount: true,
+        discountAllocations: true,
         variantId: true,
         variantTitle: true,
         sku: true,
@@ -231,23 +242,23 @@ export class ShopifyMetricsRepository {
         refundedUnits: number;
         grossSales: number;
         refundedSales: number;
+        unknownRevenueLines: number;
         orders: Set<string>;
       }
     >();
     const daily = new Map<
       string,
-      { date: string; orderedUnits: number; currentUnits: number; grossSales: number; refundedSales: number; orders: Set<string> }
+      { date: string; orderedUnits: number; currentUnits: number; grossSales: number; refundedSales: number; unknownRevenueLines: number; orders: Set<string> }
     >();
     const allOrders = new Set<string>();
 
     for (const row of rows) {
       const variantKey = row.variantId ?? `${row.sku ?? ''}:${row.variantTitle ?? ''}`;
-      const grossSales = Number(row.discountedTotal ?? 0);
-      const adjustment = lineAdjustment({ quantity: row.quantity, currentQuantity: row.currentQuantity,
-        productRevenue: grossSales, refundedUnits: row.refundLines.reduce((sum, refund) => sum + refund.quantity, 0),
-        refundedValue: row.refundLines.reduce((sum, refund) => sum + Number(refund.subtotal ?? 0), 0) });
-      const refundedUnits = adjustment.units;
-      const refundedSales = adjustment.value;
+      const sales = lineSales({ ...row, discountNet });
+      const refundedUnits = sales.units;
+      const unread = sales.productRevenue === null || sales.refunds === null ? 1 : 0;
+      const grossSales = unread ? 0 : sales.productRevenue!;
+      const refundedSales = unread ? 0 : sales.refunds!;
       const existingVariant = variants.get(variantKey) ?? {
         variantId: row.variantId,
         variantTitle: row.variantTitle,
@@ -257,6 +268,7 @@ export class ShopifyMetricsRepository {
         refundedUnits: 0,
         grossSales: 0,
         refundedSales: 0,
+        unknownRevenueLines: 0,
         orders: new Set<string>(),
       };
       existingVariant.orderedUnits += row.quantity;
@@ -264,6 +276,7 @@ export class ShopifyMetricsRepository {
       existingVariant.refundedUnits += refundedUnits;
       existingVariant.grossSales += grossSales;
       existingVariant.refundedSales += refundedSales;
+      existingVariant.unknownRevenueLines += unread;
       existingVariant.orders.add(row.order.id);
       variants.set(variantKey, existingVariant);
 
@@ -275,12 +288,14 @@ export class ShopifyMetricsRepository {
         currentUnits: 0,
         grossSales: 0,
         refundedSales: 0,
+        unknownRevenueLines: 0,
         orders: new Set<string>(),
       };
       existingDay.orderedUnits += row.quantity;
       existingDay.currentUnits += row.currentQuantity;
       existingDay.grossSales += grossSales;
       existingDay.refundedSales += refundedSales;
+      existingDay.unknownRevenueLines += unread;
       existingDay.orders.add(row.order.id);
       daily.set(key, existingDay);
       allOrders.add(row.order.id);
@@ -294,20 +309,17 @@ export class ShopifyMetricsRepository {
       orderedUnits: row.orderedUnits,
       currentUnits: row.currentUnits,
       refundedUnits: row.refundedUnits,
-      grossSales: row.grossSales.toFixed(2),
-      refundedSales: row.refundedSales.toFixed(2),
-      netSales: (row.grossSales - row.refundedSales).toFixed(2),
+      ...salesAmounts(row.grossSales, row.refundedSales, row.unknownRevenueLines),
     }));
     const dailyItems = Array.from(daily.values()).map((row) => ({
       date: row.date,
       orderCount: row.orders.size,
       orderedUnits: row.orderedUnits,
       currentUnits: row.currentUnits,
-      grossSales: row.grossSales.toFixed(2),
-      refundedSales: row.refundedSales.toFixed(2),
-      netSales: (row.grossSales - row.refundedSales).toFixed(2),
+      ...salesAmounts(row.grossSales, row.refundedSales, row.unknownRevenueLines),
     }));
 
+    const unknownRevenueLines = variantItems.reduce((sum, row) => sum + row.unknownRevenueLines, 0);
     const grossSales = variantItems.reduce((sum, row) => sum + Number(row.grossSales), 0);
     const refundedSales = variantItems.reduce((sum, row) => sum + Number(row.refundedSales), 0);
 
@@ -320,9 +332,7 @@ export class ShopifyMetricsRepository {
         orderedUnits: variantItems.reduce((sum, row) => sum + row.orderedUnits, 0),
         currentUnits: variantItems.reduce((sum, row) => sum + row.currentUnits, 0),
         refundedUnits: variantItems.reduce((sum, row) => sum + row.refundedUnits, 0),
-        grossSales: grossSales.toFixed(2),
-        refundedSales: refundedSales.toFixed(2),
-        netSales: (grossSales - refundedSales).toFixed(2),
+        ...salesAmounts(grossSales, refundedSales, unknownRevenueLines),
       },
       variants: variantItems,
       daily: dailyItems,

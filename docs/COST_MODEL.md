@@ -29,7 +29,7 @@ Row-level security is on for both new tables, like the courier tables. They are 
 - Items in category COGS add into COGS everywhere and stay visible line by line (`totals.cogsCustom` next to
   `totals.cogsBase`). Items in other categories are returned by category and are consumed by the later Money work.
 - Per-order items apply once per order, and a scoped per-order item only when the order has a line in scope.
-- Percent-of-revenue uses the line revenue after discounts; without it the item is Unknown (`NO_REVENUE`).
+- Percent-of-revenue uses the line revenue after discounts; without it the item is Unknown (`NO_REVENUE`). With the store's `order-discount-net` switch off, a line without a discounted total falls back to its full price; with it on it does not, and a line that cannot be read is Unknown ([ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md)).
 - Manual or imported rows in `VariantCost` are treated as variant overrides.
 
 ## API (`/v1/stores/:storeId/costs`, members read, owners and admins write)

@@ -18,23 +18,31 @@ type UnifiedAdvertisingPeriod = UnifiedItem['current']['advertising'];
 type UnifiedCommercePeriod = UnifiedItem['current']['commerce'];
 type UnifiedSummaryPeriod = UnifiedList['summary']['current'];
 type ActiveMapping = Awaited<ReturnType<UnifiedProductAdsRepository['activeMappings']>>[number];
-type CommerceTotals = { CURRENT: number; COMPARISON: number };
+type CommerceTotals = Awaited<ReturnType<LegacyProductAdsCompatibilityRepository['netProductRevenueTotals']>>;
 
 function legacyCommerce(period: UnifiedCommercePeriod): ProductMetrics & { evidenceAvailable: boolean } {
+  // Legacy zeroes stand for missing evidence only. An amount that evidence exists for but cannot be read stays unknown.
+  const amount = (value: number | null) => (value === null && !period.evidenceAvailable ? 0 : value);
   return {
     evidenceAvailable: period.evidenceAvailable,
     orderCount: period.orderCount ?? 0,
     soldUnits: period.soldUnits ?? 0,
     refundedUnits: period.refundedUnits ?? 0,
     netUnits: period.netUnits ?? 0,
-    productRevenue: period.productRevenue ?? 0,
-    refunds: period.refunds ?? 0,
-    netProductRevenue: period.netProductRevenue ?? 0,
+    productRevenue: amount(period.productRevenue),
+    refunds: amount(period.refunds),
+    netProductRevenue: amount(period.netProductRevenue),
     cogs: period.cogs,
     costCoverage: period.costCoverage ?? 0,
     contributionBeforeAds: period.contributionBeforeAds,
+    unknownRevenueLines: period.unknownRevenueLines,
+    recalculating: period.recalculating,
+    unknownReasons: period.unknownReasons,
   };
 }
+
+/** Unknown when either side is; 0 only when the store sold nothing. */
+const revenueShare = (revenue: number | null, total: number | null) => (revenue === null || total === null ? null : total > 0 ? revenue / total : 0);
 
 function legacyAdvertising(
   period: UnifiedAdvertisingPeriod,
@@ -95,11 +103,12 @@ function legacyMapping(item: UnifiedItem) {
 
 function legacySummaryPeriod(
   period: UnifiedSummaryPeriod,
-  netProductRevenue: number,
+  revenue: CommerceTotals['CURRENT'],
 ) {
   return {
     evidenceAvailable: period.evidenceAvailable,
-    netProductRevenue,
+    netProductRevenue: revenue.netProductRevenue,
+    unknownRevenueLines: revenue.unknownRevenueLines,
     // Legacy numeric fields are retained for compatibility, but evidenceAvailable is authoritative.
     metaSpend: period.compatiblePaidSpend ?? 0,
     exactMappedSpend: period.exactMappedSpend,
@@ -292,13 +301,9 @@ export class ProductAdsWorkspace {
     const currentPaidTotal = unified.summary.current.compatiblePaidSpend;
     const comparisonPaidTotal = unified.summary.comparison.compatiblePaidSpend;
     const currentRevenueShare =
-      commerceTotals.CURRENT > 0
-        ? currentCommerce.netProductRevenue / commerceTotals.CURRENT
-        : 0;
+      revenueShare(currentCommerce.netProductRevenue, commerceTotals.CURRENT.netProductRevenue);
     const comparisonRevenueShare =
-      commerceTotals.COMPARISON > 0
-        ? comparisonCommerce.netProductRevenue / commerceTotals.COMPARISON
-        : 0;
+      revenueShare(comparisonCommerce.netProductRevenue, commerceTotals.COMPARISON.netProductRevenue);
     const currentMappedSpendShare =
       currentPaidTotal !== null && currentPaidTotal > 0 && item.current.advertising.spend !== null
         ? item.current.advertising.spend / currentPaidTotal

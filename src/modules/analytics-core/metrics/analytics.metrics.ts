@@ -1,7 +1,7 @@
 import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
-import { costCoverageIsComplete, productEconomics } from './product-contribution.js';
+import { costCoverageIsComplete, productEconomics, unknownReasonsOf, type UnknownReasons } from './product-contribution.js';
 import type { LineEconomicsFact } from '../read/line-economics.read.repository.js';
-import { lineAdjustment } from '../../shopify/index.js';
+import { lineSales } from '../../shopify/index.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];
@@ -53,12 +53,19 @@ export interface ProductMetrics {
   soldUnits: number;
   refundedUnits: number;
   netUnits: number;
-  productRevenue: number;
-  refunds: number;
-  netProductRevenue: number;
+  /** The three revenue amounts are null together when `unknownRevenueLines` is above 0. */
+  productRevenue: number | null;
+  refunds: number | null;
+  netProductRevenue: number | null;
   cogs: number | null;
   costCoverage: number;
   contributionBeforeAds: number | null;
+  /** Lines whose value or refund cannot be read (docs/ORDER_DISCOUNTS.md). */
+  unknownRevenueLines: number;
+  /** A line behind the profit has no current stored row; the profit is unknown until it is rebuilt. */
+  recalculating: boolean;
+  /** Why each null amount is null. Only the null ones; `{}` when there are none. */
+  unknownReasons: UnknownReasons;
 }
 
 interface MetaAccumulator {
@@ -85,11 +92,19 @@ interface ProductAccumulator {
   costRelevantUnits: number;
   factRevenueNet: number;
   revenueUnknownLines: number;
+  unknownRevenueLines: number;
+  recalculatingLines: number;
 }
 
 export function numeric(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Largest first; an unknown amount comes after every known one, never as 0. */
+export function compareKnownFirst(left: number | null, right: number | null): number {
+  if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
+  return right - left;
 }
 
 export function percentChange(current: number | null, comparison: number | null): number | null {
@@ -98,12 +113,14 @@ export function percentChange(current: number | null, comparison: number | null)
   return (current - comparison) / Math.abs(comparison);
 }
 
-export function metricChanges<K extends string>(
-  current: Record<K, number | null>,
-  comparison: Record<K, number | null>,
-): Record<K, number | null> {
-  const changes = {} as Record<K, number | null>;
-  for (const key of Object.keys(current) as K[]) {
+/** What says how a figure was read, not a figure: these never get a period-over-period change. */
+const READ_STATE_KEYS = ['unknownRevenueLines', 'recalculating', 'unknownReasons'] as const;
+type MetricKey<T> = Exclude<keyof T & string, (typeof READ_STATE_KEYS)[number]>;
+
+export function metricChanges<T extends { [P in MetricKey<T>]: number | null }>(current: T, comparison: T): Record<MetricKey<T>, number | null> {
+  const changes = {} as Record<MetricKey<T>, number | null>;
+  for (const key of Object.keys(current) as MetricKey<T>[]) {
+    if ((READ_STATE_KEYS as readonly string[]).includes(key)) continue;
     changes[key] = percentChange(current[key], comparison[key]);
   }
   return changes;
@@ -312,22 +329,24 @@ export function aggregateProducts(
       costRelevantUnits: 0,
       factRevenueNet: 0,
       revenueUnknownLines: 0,
+      unknownRevenueLines: 0,
+      recalculatingLines: 0,
     };
-    const adjusted = lineAdjustment({ quantity: row.quantity, currentQuantity: row.currentQuantity,
-      productRevenue: numeric(row.discountedTotal),
-      refundedUnits: row.refundLines.reduce((sum, refund) => sum + refund.quantity, 0),
-      refundedValue: row.refundLines.reduce((sum, refund) => sum + numeric(refund.subtotal), 0) });
-    const refundedUnits = adjusted.units;
+    const sales = lineSales(row);
 
     value.orders.add(row.order.id);
     value.soldUnits += row.quantity;
-    value.refundedUnits += refundedUnits;
-    value.productRevenue += numeric(row.discountedTotal);
-    value.refunds += adjusted.value;
+    value.refundedUnits += sales.units;
+    if (sales.productRevenue === null || sales.refunds === null) value.unknownRevenueLines += 1;
+    else {
+      value.productRevenue += sales.productRevenue;
+      value.refunds += sales.refunds;
+    }
     // Cost and net revenue come from the line's canonical row (the Money statement's numbers). A line without a current
     // row counts as not covered and as unknown revenue, so a missing row can never make a product look profitable.
     const fact = facts.get(row.id);
     value.costRelevantUnits += row.quantity;
+    if (!fact) value.recalculatingLines += 1;
     if (fact && fact.cogsNet !== null) {
       value.cogs += fact.cogsNet;
       value.costCoveredUnits += row.quantity;
@@ -339,14 +358,18 @@ export function aggregateProducts(
 
   return new Map(
     [...groups.entries()].map(([productId, value]) => {
-      const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics({
-        productRevenue: value.productRevenue,
-        refunds: value.refunds,
+      const productRevenue = value.unknownRevenueLines > 0 ? null : value.productRevenue;
+      const refunds = value.unknownRevenueLines > 0 ? null : value.refunds;
+      const economics = productEconomics({
+        productRevenue,
+        refunds,
         rawCogs: value.cogs,
         costCoveredUnits: value.costCoveredUnits,
         costRelevantUnits: value.costRelevantUnits,
         factRevenueNet: value.factRevenueNet,
         revenueUnknownLines: value.revenueUnknownLines,
+        unknownRevenueLines: value.unknownRevenueLines,
+        recalculatingLines: value.recalculatingLines,
       });
       return [
         productId,
@@ -355,12 +378,9 @@ export function aggregateProducts(
           soldUnits: value.soldUnits,
           refundedUnits: value.refundedUnits,
           netUnits: Math.max(0, value.soldUnits - value.refundedUnits),
-          productRevenue: value.productRevenue,
-          refunds: value.refunds,
-          netProductRevenue,
-          cogs,
-          costCoverage,
-          contributionBeforeAds,
+          productRevenue,
+          refunds,
+          ...economics,
         },
       ];
     }),
@@ -379,6 +399,9 @@ export function emptyProductMetrics(): ProductMetrics {
     cogs: null,
     costCoverage: 0,
     contributionBeforeAds: null,
+    unknownRevenueLines: 0,
+    recalculating: false,
+    unknownReasons: {},
   };
 }
 
@@ -395,42 +418,66 @@ export function aggregateVariantUnits(rows: VariantSalesRow[]): Map<string, numb
   return units;
 }
 
-export function totalProductMetrics(products: Iterable<ProductMetrics>): ProductMetrics {
+/**
+ * All the products together. With the store's `order-discount-net` switch on (`discountNet`), the total is the sum of the
+ * products' own net revenue, one unknown product makes it unknown, and so does one unknown profit for the profit. With it
+ * off the earlier sums are kept as they were.
+ */
+export function totalProductMetrics(products: Iterable<ProductMetrics>, options: { discountNet?: boolean } = {}): ProductMetrics {
   let orderCount = 0;
   let soldUnits = 0;
   let refundedUnits = 0;
   let productRevenue = 0;
   let refunds = 0;
+  let net = 0;
   let cogs = 0;
-  let coveredRevenueWeight = 0;
-  let revenueWeight = 0;
+  let coveredWeight = 0;
+  let weight = 0;
+  let coveredUnits = 0;
   let hasCogs = true;
+  let unknownRevenueLines = 0;
+  let unreadable = false;
+  let profitUnknown = false;
+  let recalculating = false;
 
   for (const product of products) {
     orderCount += product.orderCount;
     soldUnits += product.soldUnits;
     refundedUnits += product.refundedUnits;
-    productRevenue += product.productRevenue;
-    refunds += product.refunds;
-    revenueWeight += product.netProductRevenue;
-    coveredRevenueWeight += product.netProductRevenue * product.costCoverage;
+    unknownRevenueLines += product.unknownRevenueLines;
+    recalculating ||= product.recalculating;
+    if (product.contributionBeforeAds === null) profitUnknown = true;
+    coveredUnits += product.soldUnits * product.costCoverage;
+    if (product.productRevenue === null || product.refunds === null || product.netProductRevenue === null) unreadable = true;
+    else {
+      productRevenue += product.productRevenue;
+      refunds += product.refunds;
+      net += product.netProductRevenue;
+      weight += product.netProductRevenue;
+      coveredWeight += product.netProductRevenue * product.costCoverage;
+    }
     if (product.cogs === null) hasCogs = false;
     else cogs += product.cogs;
   }
 
-  const netProductRevenue = Math.max(0, productRevenue - refunds);
-  const costCoverage = revenueWeight > 0 ? coveredRevenueWeight / revenueWeight : 0;
+  const netProductRevenue = unreadable ? null : options.discountNet ? net : Math.max(0, productRevenue - refunds);
+  // Coverage is weighted by revenue. Without a known revenue there is nothing to weight by, so units carry it.
+  const costCoverage = unreadable ? (soldUnits > 0 ? coveredUnits / soldUnits : 0) : weight > 0 ? coveredWeight / weight : 0;
   const usableCogs = hasCogs && costCoverageIsComplete(costCoverage) ? cogs : null;
+  const contributionBeforeAds =
+    usableCogs === null || netProductRevenue === null || (options.discountNet && profitUnknown) ? null : netProductRevenue - usableCogs;
+  const amounts = { productRevenue: unreadable ? null : productRevenue, refunds: unreadable ? null : refunds, netProductRevenue };
   return {
     orderCount,
     soldUnits,
     refundedUnits,
     netUnits: Math.max(0, soldUnits - refundedUnits),
-    productRevenue,
-    refunds,
-    netProductRevenue,
+    ...amounts,
     cogs: usableCogs,
     costCoverage,
-    contributionBeforeAds: usableCogs === null ? null : netProductRevenue - usableCogs,
+    contributionBeforeAds,
+    unknownRevenueLines,
+    recalculating,
+    unknownReasons: unknownReasonsOf({ ...amounts, cogs: usableCogs, contributionBeforeAds, sold: soldUnits > 0, recalculating, unreadable }),
   };
 }

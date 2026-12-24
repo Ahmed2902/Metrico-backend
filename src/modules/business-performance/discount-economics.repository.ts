@@ -1,5 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetSql } from '../feature-flags/index.js';
+import { lineNetTotalSql } from '../shopify/index.js';
 
 /** Orders a code must have on one product before it is judged. */
 export const MIN_DISCOUNT_ORDERS = 10;
@@ -20,6 +22,8 @@ export interface DiscountGroup {
   discount: number;
   knownLines: number;
   unknownLines: number;
+  /** Of `unknownLines`, those whose net revenue cannot be read (docs/ORDER_DISCOUNTS.md). With the store's switch off they are left out, so this is 0. */
+  unreadableLines: number;
 }
 
 const num = (v: Prisma.Decimal | string | number | bigint | null | undefined) => (v === null || v === undefined ? 0 : Number(v));
@@ -30,19 +34,24 @@ const num = (v: Prisma.Decimal | string | number | bigint | null | undefined) =>
  */
 export class DiscountEconomicsRepository {
   async groups(storeId: string, currency: string, from: Date, to: Date): Promise<DiscountGroup[]> {
+    const switchedOn = orderDiscountNetSql(Prisma.sql`${storeId}::uuid`);
+    // A line counts when its revenue and its cost are both known. The discount is what the line's own net value leaves off the price, so revenue plus discount is the list price again.
+    const known = Prisma.sql`f."cogsNet" IS NOT NULL AND f."revenueNet" IS NOT NULL`;
+    const discount = Prisma.sql`CASE WHEN ${switchedOn} THEN li."originalTotal" - ${lineNetTotalSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`)} ELSE COALESCE(li."totalDiscount", 0) END`;
     const rows = await prisma.$queryRaw<
-      Array<{ code: string; productId: string; productName: string | null; orders: bigint; units: bigint | null; revenue: Prisma.Decimal | null; cogs: Prisma.Decimal | null; discount: Prisma.Decimal | null; knownLines: bigint; unknownLines: bigint }>
+      Array<{ code: string; productId: string; productName: string | null; orders: bigint; units: bigint | null; revenue: Prisma.Decimal | null; cogs: Prisma.Decimal | null; discount: Prisma.Decimal | null; knownLines: bigint; unknownLines: bigint; unreadableLines: bigint }>
     >(Prisma.sql`
       SELECT o."discountCodes"[1] AS "code",
              f."productId",
              MAX(p."title") AS "productName",
              COUNT(DISTINCT o."id") AS "orders",
-             SUM(f."unitsSold" - f."unitsRefunded") FILTER (WHERE f."cogsNet" IS NOT NULL) AS "units",
-             SUM(f."revenueNet") FILTER (WHERE f."cogsNet" IS NOT NULL) AS "revenue",
-             SUM(f."cogsNet") AS "cogs",
-             SUM(COALESCE(li."totalDiscount", 0) * (f."unitsSold" - f."unitsRefunded")::numeric / NULLIF(f."unitsSold", 0)) FILTER (WHERE f."cogsNet" IS NOT NULL) AS "discount",
-             COUNT(*) FILTER (WHERE f."cogsNet" IS NOT NULL) AS "knownLines",
-             COUNT(*) FILTER (WHERE f."cogsNet" IS NULL) AS "unknownLines"
+             SUM(f."unitsSold" - f."unitsRefunded") FILTER (WHERE ${known}) AS "units",
+             SUM(f."revenueNet") FILTER (WHERE ${known}) AS "revenue",
+             SUM(f."cogsNet") FILTER (WHERE ${known}) AS "cogs",
+             SUM((${discount}) * (f."unitsSold" - f."unitsRefunded")::numeric / NULLIF(f."unitsSold", 0)) FILTER (WHERE ${known}) AS "discount",
+             COUNT(*) FILTER (WHERE ${known}) AS "knownLines",
+             COUNT(*) FILTER (WHERE NOT (${known})) AS "unknownLines",
+             COUNT(*) FILTER (WHERE f."revenueNet" IS NULL) AS "unreadableLines"
       FROM "OrderLineEconomics" f
       JOIN "Order" o ON o."id" = f."orderId"
       JOIN "OrderLineItem" li ON li."id" = f."orderLineItemId"
@@ -51,10 +60,11 @@ export class DiscountEconomicsRepository {
       WHERE f."storeId" = ${storeId}::uuid
         AND f."productId" IS NOT NULL
         AND f."currency" = ${currency}
-        AND f."revenueNet" IS NOT NULL
+        AND (f."revenueNet" IS NOT NULL OR ${switchedOn})
         AND f."orderedAt" BETWEEN ${from} AND ${to}
         AND cardinality(o."discountCodes") = 1 AND o."discountCodes"[1] <> ''
         AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
+        AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)}
         AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END
       GROUP BY o."discountCodes"[1], f."productId"
       HAVING COUNT(DISTINCT o."id") >= ${MIN_DISCOUNT_ORDERS}
@@ -71,6 +81,7 @@ export class DiscountEconomicsRepository {
       discount: num(r.discount),
       knownLines: Number(r.knownLines),
       unknownLines: Number(r.unknownLines),
+      unreadableLines: Number(r.unreadableLines),
     }));
   }
 }

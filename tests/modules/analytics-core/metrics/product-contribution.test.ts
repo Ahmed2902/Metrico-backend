@@ -6,7 +6,7 @@ const base = { productRevenue: 500, refunds: 100, rawCogs: 120, costCoveredUnits
 
 describe('productEconomics (AHM-241)', () => {
   it('uses the canonical net revenue and cost when every line is known', () => {
-    expect(productEconomics(base)).toEqual({ netProductRevenue: 380, cogs: 120, costCoverage: 1, contributionBeforeAds: 260 });
+    expect(productEconomics(base)).toEqual({ netProductRevenue: 380, cogs: 120, costCoverage: 1, contributionBeforeAds: 260, unknownRevenueLines: 0, recalculating: false, unknownReasons: {} });
   });
 
   it('is Unknown when any sold unit has no cost, and reports the coverage', () => {
@@ -23,6 +23,24 @@ describe('productEconomics (AHM-241)', () => {
 
   it('keeps a genuine zero cost: a fully reversed line costs nothing and is known', () => {
     expect(productEconomics({ ...base, rawCogs: 0 })).toMatchObject({ cogs: 0, contributionBeforeAds: 380 });
+  });
+});
+
+describe('why an amount is null (docs/ORDER_DISCOUNTS.md)', () => {
+  const unread = { ...base, productRevenue: null, refunds: null, revenueUnknownLines: 1, unknownRevenueLines: 1 };
+  it('gives only the null amounts a reason', () => {
+    expect(productEconomics({ ...base, costCoveredUnits: 3 }).unknownReasons).toEqual({ cogs: 'MISSING_COST', contributionBeforeAds: 'MISSING_COST' });
+  });
+  it('an unreadable line comes before a missing cost, and a rebuild before both', () => {
+    expect(productEconomics({ ...unread, costCoveredUnits: 3 })).toMatchObject({ netProductRevenue: null, contributionBeforeAds: null, unknownReasons: { netProductRevenue: 'UNREADABLE_LINES', contributionBeforeAds: 'UNREADABLE_LINES' } });
+    expect(productEconomics({ ...unread, recalculatingLines: 1 }).unknownReasons).toMatchObject({ netProductRevenue: 'UNREADABLE_LINES', contributionBeforeAds: 'RECALCULATING' });
+  });
+  it('a margin is unknown for the reason the profit is', () => {
+    expect(withMargin(productEconomics({ ...base, recalculatingLines: 1, revenueUnknownLines: 1 }))).toMatchObject({ marginPct: null, unknownReasons: { marginPct: 'RECALCULATING' } });
+    expect(withMargin(productEconomics({ ...base, factRevenueNet: 0, rawCogs: 0 }))).toMatchObject({ marginPct: null, unknownReasons: {} });
+  });
+  it('a product that sold nothing has nothing to explain', () => {
+    expect(productEconomics({ ...base, productRevenue: 0, refunds: 0, rawCogs: 0, costCoveredUnits: 0, costRelevantUnits: 0, factRevenueNet: 0 }).unknownReasons).toEqual({});
   });
 });
 

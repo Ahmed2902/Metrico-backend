@@ -1,5 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetSql } from '../feature-flags/index.js';
+import { lineValueSql } from '../shopify/index.js';
 import { PARCEL_CAME_BACK } from '../inventory/index.js';
 import type { OrderOutcomeDay, OrderPriceDay, PriceChange, VariantDay } from './price-changes.js';
 
@@ -133,9 +135,11 @@ export class PriceChangesRepository {
     if (input.variantIds.length === 0) return out;
     const rows = await prisma.$queryRaw<Array<{ variantId: string; date: string; lines: bigint; revenue: Prisma.Decimal | null; profit: Prisma.Decimal | null; pending: bigint; revenueUnknown: bigint; costUnknown: bigint; unplacedRefund: bigint; listTotal: Prisma.Decimal | null; discountTotal: Prisma.Decimal | null; noTotal: bigint }>>(Prisma.sql`
       WITH line AS (
-        SELECT li."variantId", ${localDay(Prisma.sql`o."shopifyCreatedAt"`, input.timezone)} AS day, li."originalTotal", li."discountedTotal",
+        SELECT li."variantId", ${localDay(Prisma.sql`o."shopifyCreatedAt"`, input.timezone)} AS day, li."originalTotal",
+               ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`li`, currencyCode: Prisma.sql`o."currencyCode"`, before: Prisma.sql`li."discountedTotal"` })} AS net_total,
                f."revenueNet", f."cogsNet", f."currency",
                (f."id" IS NOT NULL
+                 AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)}
                  AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END
                  AND f."computedAt" >= COALESCE(refund.updated, TIMESTAMP 'epoch')) AS ready,
                COALESCE(refund.unplaced, FALSE) AS refund_unplaced
@@ -160,8 +164,8 @@ export class PriceChangesRepository {
              COUNT(*) FILTER (WHERE ready AND NOT revenue_known) AS "revenueUnknown",
              COUNT(*) FILTER (WHERE ready AND NOT cost_known) AS "costUnknown",
              COUNT(*) FILTER (WHERE ready AND refund_unplaced) AS "unplacedRefund",
-             SUM("originalTotal") AS "listTotal", SUM("originalTotal" - "discountedTotal") AS "discountTotal",
-             COUNT(*) FILTER (WHERE "originalTotal" IS NULL OR "discountedTotal" IS NULL) AS "noTotal"
+             SUM("originalTotal") AS "listTotal", SUM("originalTotal" - net_total) AS "discountTotal",
+             COUNT(*) FILTER (WHERE "originalTotal" IS NULL OR net_total IS NULL) AS "noTotal"
       FROM judged GROUP BY 1, day`);
     for (const r of rows) {
       const pendingLines = num(r.pending);

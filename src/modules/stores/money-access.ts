@@ -22,7 +22,7 @@ const CASH_WORD = /^cash$/;
 const MONEY_NAME = /^(net|gross)$/;
 /** `orderValue` is money and `knownValue` is not, so the word before `value` decides. An unknown word hides it. */
 const PLAIN_VALUE_WORD = /^(known|previous|current|new|old|raw|header|cookie|empty|measured|default|option|attribute|property|label|source|state|type|min|max|unit|key|text|id)$/;
-const MONEY_TOTAL = /\b(original|order|orders|line|item|items|known|charged|pending|recognised|other|grand) total\b/;
+const MONEY_TOTAL = /\b(original|net|order|orders|line|item|items|known|charged|pending|recognised|other|grand) total\b/;
 
 function words(text: string): string[] {
   return text

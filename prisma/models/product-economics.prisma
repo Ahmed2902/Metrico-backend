@@ -22,6 +22,9 @@ model OrderLineEconomics {
   /// Unit COGS net of reversals, plus the line's custom COGS items. Null when any cost behind it is Unknown.
   cogsNet         Decimal? @db.Decimal(20, 6)
   computedAt      DateTime @default(now())
+  /// The rule `revenueNet` was worked out with: true after all discounts (docs/ORDER_DISCOUNTS.md), false the earlier one.
+  /// A row is current only when this equals the store's `order-discount-net` flag, so a switch hides every old row at once.
+  discountNet     Boolean  @default(false)
 
   store         Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
   orderLineItem OrderLineItem @relation(fields: [orderLineItemId], references: [id], onDelete: Cascade)

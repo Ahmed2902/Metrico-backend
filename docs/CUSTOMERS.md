@@ -40,7 +40,7 @@ If Shopify denies the field for a shop (`Access denied for customer field`), the
 
 - One read covers at most 20,000 orders (the Money statement's limit) across the period, the comparison period and the 12 cohort months. A longer window is flagged `ORDERS_TRUNCATED`.
 - Channel is the first stored visit's UTM source. Orders without one are `Not attributed`.
-- The first product is the order's largest line.
+- The first product is the order's largest line. With the store's `order-discount-net` switch on it is the largest after all discounts ([ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md)). When a line that cannot be read could be the largest, the customer is in one group with `key: null`, `label: "First product not known"` and `reason: "UNREADABLE_LINES"`. That is not `No product`, which is an order without products. Findings never recommend the group and leave it out of both sides of a comparison; the finding then says how many customers that is (`FIRST_PRODUCT_NOT_KNOWN`).
 - Lifetime value is observed so far, not predicted.
 
 Tests: `tests/modules/customers/` (fixture maths, database service, privacy, redaction, capture, `orderValues`).

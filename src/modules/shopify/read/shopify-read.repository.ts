@@ -1,4 +1,7 @@
+import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
+import { lineNetTotal, type LineValueInput } from '../order/line-value.js';
 import type {
   ShopifyInventoryQuery,
   ShopifyOrdersQuery,
@@ -7,6 +10,17 @@ import type {
 
 function decimal(value: { toString(): string } | null): string | null {
   return value?.toString() ?? null;
+}
+
+/**
+ * What the line is worth and what was taken off it, so price, discount and net add up on screen: after all discounts with the
+ * store's switch on, Shopify's line total with it off. Null when it cannot be read (docs/ORDER_DISCOUNTS.md).
+ */
+function lineTotals(item: LineValueInput, currencyCode: string, discountNet: boolean) {
+  const of = (value: LineValueInput['originalTotal']) => (value === null || value === undefined ? null : new Prisma.Decimal(value.toString()));
+  const net = discountNet ? lineNetTotal(item, currencyCode) : of(item.discountedTotal);
+  const original = of(item.originalTotal);
+  return { netTotal: decimal(net), netDiscount: net === null || original === null ? null : decimal(original.minus(net)) };
 }
 
 function pageMeta(page: number, limit: number, total: number) {
@@ -597,6 +611,7 @@ export class ShopifyReadRepository {
       },
     });
     if (!order) return null;
+    const discountNet = await orderDiscountNetEnabled(storeId);
 
     return {
       ...order,
@@ -610,6 +625,7 @@ export class ShopifyReadRepository {
         originalUnitPrice: decimal(item.originalUnitPrice),
         originalTotal: decimal(item.originalTotal),
         discountedTotal: decimal(item.discountedTotal),
+        ...lineTotals(item, order.currencyCode, discountNet),
         discountedUnitPriceAfterAllDiscounts: decimal(
           item.discountedUnitPriceAfterAllDiscounts,
         ),

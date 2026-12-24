@@ -46,7 +46,7 @@ describeDatabase('DiscountEconomicsRepository (AHM-255)', () => {
     await many(MIN_DISCOUNT_ORDERS, scarf.id, ['WELCOME25'], { revenueNet: 90, cogsNet: 50, discount: 10 });
     const rows = await read(store.id);
     expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.productName === 'Linen shirt')).toEqual({ code: 'WELCOME25', productId: shirt.id, productName: 'Linen shirt', orders: 10, units: 20, revenue: 3000, cogs: 2600, discount: 1000, knownLines: 10, unknownLines: 0 });
+    expect(rows.find((r) => r.productName === 'Linen shirt')).toEqual({ code: 'WELCOME25', productId: shirt.id, productName: 'Linen shirt', orders: 10, units: 20, revenue: 3000, cogs: 2600, discount: 1000, knownLines: 10, unknownLines: 0, unreadableLines: 0 });
     expect(rows.find((r) => r.productName === 'Wool scarf')).toMatchObject({ orders: 10, units: 10, revenue: 900, cogs: 500, discount: 100 });
   });
 

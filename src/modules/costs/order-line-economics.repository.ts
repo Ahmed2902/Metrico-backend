@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetSql } from '../feature-flags/index.js';
 
 export interface OrderLineEconomicsRow {
   storeId: string;
@@ -15,17 +16,20 @@ export interface OrderLineEconomicsRow {
   revenueNet: number | null;
   cogsNet: number | null;
   computedAt: Date;
+  /** The line rule the row was worked out with (docs/ORDER_DISCOUNTS.md). */
+  discountNet: boolean;
 }
 
 /**
  * An order's rows are usable only when every one of its lines has a row that is newer than the store's last cost change,
- * the order's last change and its newest refund. This predicate is the one definition of "fresh" for the sweep and for
+ * the order's last change and its newest refund, and was worked out with the rule the store's switch asks for. This predicate is the one definition of "fresh" for the sweep and for
  * the on-read top-up; reads of the facts themselves use the cheaper store-level cost check (see `freshFactsSql`).
  */
 const NEEDS_REBUILD = Prisma.sql`
   (SELECT COUNT(*) FROM "OrderLineItem" l WHERE l."orderId" = o."id") <>
   (SELECT COUNT(*) FROM "OrderLineEconomics" f
     WHERE f."orderId" = o."id"
+      AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`o."storeId"`)}
       AND f."computedAt" >= GREATEST(
         CASE WHEN o."shopifyCreatedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END,
         o."updatedAt",
@@ -50,11 +54,19 @@ export class OrderLineEconomicsRepository {
     `);
   }
 
-  /** Replaces the rows of the given orders in one transaction, so a reader never sees half an order. */
-  async replace(orderIds: string[], rows: OrderLineEconomicsRow[]) {
+  /**
+   * Replaces the rows of the given orders in one transaction, so a reader never sees half an order. When it replaces rows of
+   * the other line rule (a rebuild after a switch), cached answers that say "being recalculated" are dropped with them.
+   */
+  async replace(storeId: string, orderIds: string[], rows: OrderLineEconomicsRow[]) {
     await prisma.$transaction(async (tx) => {
-      await tx.orderLineEconomics.deleteMany({ where: { orderId: { in: orderIds } } });
+      const other = rows.length > 0 ? await tx.orderLineEconomics.count({ where: { storeId, orderId: { in: orderIds }, discountNet: !rows[0]!.discountNet } }) : 0;
+      await tx.orderLineEconomics.deleteMany({ where: { storeId, orderId: { in: orderIds } } });
       if (rows.length > 0) await tx.orderLineEconomics.createMany({ data: rows });
+      if (other > 0)
+        await tx.$executeRaw`
+          INSERT INTO "StoreDataRevision" ("storeId", revision) VALUES (${storeId}::uuid, 1)
+          ON CONFLICT ("storeId") DO UPDATE SET revision = "StoreDataRevision".revision + 1`;
     });
   }
 

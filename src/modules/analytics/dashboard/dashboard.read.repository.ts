@@ -1,12 +1,15 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 
 export type DashboardTopProduct = {
   product: { id: string; title: string };
   orderCount: number;
   netUnits: number;
-  netRevenue: number;
+  /** Null when a line of the product cannot be read; the product then comes after every product with a known figure. */
+  netRevenue: number | null;
+  unknownRevenueLines: number;
 };
 
 type RawRecentOrder = {
@@ -82,12 +85,14 @@ export class DashboardReadRepository {
         product_title: string;
         order_count: bigint;
         net_units: bigint | number;
-        net_revenue: Prisma.Decimal | string | number;
+        net_revenue: Prisma.Decimal | string | number | null;
+        unknown_revenue_lines: bigint;
       }>
     >(Prisma.sql`
       WITH lines AS (
         SELECT li."id", li."orderId", p."id" AS product_id, p."title" AS product_title,
-          li."quantity", li."currentQuantity", COALESCE(li."discountedTotal", 0) AS revenue
+          li."quantity", li."currentQuantity",
+          ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`li`, currencyCode: Prisma.sql`o."currencyCode"`, before: Prisma.sql`COALESCE(li."discountedTotal", 0)` })} AS revenue
         FROM "OrderLineItem" li
         INNER JOIN "Order" o ON o."id" = li."orderId"
         INNER JOIN "Product" p ON p."id" = li."productId" AND p."storeId" = o."storeId"
@@ -97,28 +102,36 @@ export class DashboardReadRepository {
           AND COALESCE(o."processedAt", o."shopifyCreatedAt")
             BETWEEN ${current.instantFrom} AND ${current.instantTo}
       ), refunds AS (
-        SELECT r."orderLineItemId", SUM(r."quantity") AS units, SUM(r."subtotal") AS value
+        SELECT r."orderLineItemId", SUM(r."quantity") AS units, SUM(r."subtotal") AS value,
+          ${refundReadabilitySql(Prisma.sql`r`)}
         FROM "RefundLineItem" r INNER JOIN lines ON lines."id" = r."orderLineItemId"
         GROUP BY r."orderLineItemId"
       ), adjusted AS (
         SELECT lines.*,
           GREATEST(0, lines."quantity" - LEAST(lines."quantity",
             GREATEST(COALESCE(refunds.units, 0), lines."quantity" - lines."currentQuantity", 0))) AS net_units,
-          lines.revenue - LEAST(lines.revenue, GREATEST(COALESCE(refunds.value, 0),
-            lines.revenue * GREATEST(lines."quantity" - lines."currentQuantity", 0) / NULLIF(lines."quantity", 0), 0)) AS net_revenue
+          lines.revenue - ${lineRefundSql({
+            storeId: input.storeId, value: Prisma.sql`lines.revenue`, quantity: Prisma.sql`lines."quantity"`, currentQuantity: Prisma.sql`lines."currentQuantity"`,
+            refundedUnits: Prisma.sql`refunds.units`, refundedValue: Prisma.sql`refunds.value`, refunds: Prisma.sql`refunds`,
+            before: Prisma.sql`LEAST(lines.revenue, GREATEST(COALESCE(refunds.value, 0),
+            lines.revenue * GREATEST(lines."quantity" - lines."currentQuantity", 0) / NULLIF(lines."quantity", 0), 0))`,
+          })} AS net_revenue
         FROM lines LEFT JOIN refunds ON refunds."orderLineItemId" = lines."id"
       )
       SELECT product_id, product_title, COUNT(DISTINCT "orderId") AS order_count,
-        SUM(net_units) AS net_units, SUM(net_revenue) AS net_revenue
+        SUM(net_units) AS net_units,
+        CASE WHEN COUNT(*) = COUNT(net_revenue) THEN SUM(net_revenue) END AS net_revenue,
+        COUNT(*) - COUNT(net_revenue) AS unknown_revenue_lines
       FROM adjusted GROUP BY product_id, product_title
-      ORDER BY net_revenue DESC, net_units DESC, product_id ASC
+      ORDER BY net_revenue DESC NULLS LAST, net_units DESC, product_id ASC
       LIMIT ${input.limit ?? 5}
     `);
     return rows.map((row) => ({
       product: { id: row.product_id, title: row.product_title },
       orderCount: Number(row.order_count),
       netUnits: Number(row.net_units),
-      netRevenue: Number(row.net_revenue),
+      netRevenue: row.net_revenue === null ? null : Number(row.net_revenue),
+      unknownRevenueLines: Number(row.unknown_revenue_lines),
     }));
   }
 

@@ -94,6 +94,9 @@ export class AnalyticsWorkspace {
       cogs: profitabilityBase.current.cogs,
       costCoverage: profitabilityBase.current.costCoverage,
       contributionBeforeAds: profitabilityBase.current.contributionBeforeAds,
+      unknownRevenueLines: profitabilityBase.current.unknownRevenueLines,
+      recalculating: profitabilityBase.current.recalculating,
+      unknownReasons: profitabilityBase.current.unknownReasons,
       adSpend: currentSpend,
       contributionAfterAds: legacyContributionAfterAds(
         profitabilityBase.current.contributionBeforeAds,
@@ -105,6 +108,9 @@ export class AnalyticsWorkspace {
       cogs: profitabilityBase.comparison.cogs,
       costCoverage: profitabilityBase.comparison.costCoverage,
       contributionBeforeAds: profitabilityBase.comparison.contributionBeforeAds,
+      unknownRevenueLines: profitabilityBase.comparison.unknownRevenueLines,
+      recalculating: profitabilityBase.comparison.recalculating,
+      unknownReasons: profitabilityBase.comparison.unknownReasons,
       adSpend: comparisonSpend,
       contributionAfterAds: legacyContributionAfterAds(
         profitabilityBase.comparison.contributionBeforeAds,

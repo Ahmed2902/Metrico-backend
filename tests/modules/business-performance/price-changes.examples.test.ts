@@ -48,7 +48,7 @@ describe('hand-worked examples', () => {
     expect(side((i) => (i < 7 ? 2 : 0), { lastSaleDay: '2026-03-17' })).toMatchObject({ units: 14, inStockDays: 7, unitsPerDay: 2 });
   });
   it('profit with a discount and a partial refund', () => {
-    const line = resolveLineEconomics({ orderId: 'o', currency: 'EGP', cancelledAt: null, fulfillmentStatus: 'FULFILLED', refundsWithoutLines: [], lines: [{ lineId: 'l', productId: 'p', variantId: 'v', title: 'T', sku: null, quantity: 2, currentQuantity: 1, originalTotal: 240, discountedTotal: 216, unitCost: 40, costSource: null, costVersionId: null, refunds: [{ refundId: 'r', quantity: 1, subtotal: 108, tax: null, restocked: true, restockType: 'RETURN' }] }] }).lines[0]!;
+    const line = resolveLineEconomics({ orderId: 'o', currency: 'EGP', cancelledAt: null, fulfillmentStatus: 'FULFILLED', refundsWithoutLines: [], lines: [{ lineId: 'l', productId: 'p', variantId: 'v', title: 'T', sku: null, quantity: 2, currentQuantity: 1, originalTotal: 240, netTotal: 216, unitCost: 40, costSource: null, costVersionId: null, refunds: [{ refundId: 'r', quantity: 1, subtotal: 108, tax: null, restocked: true, restockType: 'RETURN' }] }] }).lines[0]!;
     expect([line.revenue.net, line.cogs.net]).toEqual([108, 40]);
     const list = { listTotal: 240, discountTotal: 24 };
     const r = run(10, () => vd(3, 180), (i) => (i === 0 ? vd(2, 68, { ...list, netRevenue: 108, refundedUnits: 1 }) : vd(2, 136, { ...list, netRevenue: 216 })));

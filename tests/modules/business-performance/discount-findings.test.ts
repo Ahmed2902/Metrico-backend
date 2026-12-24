@@ -6,7 +6,7 @@ import { createDiscountFindingSource } from '../../../src/modules/business-perfo
 import { buildDefaultFindingRegistry } from '../../../src/modules/intelligence/findings/default-registry.js';
 import { isMoneyFinding } from '../../../src/modules/stores/index.js';
 
-const group = (over: Partial<DiscountGroup> = {}): DiscountGroup => ({ code: 'WELCOME25', productId: 'p1', productName: 'Linen shirt', orders: 20, units: 20, revenue: 3000, cogs: 2600, discount: 1000, knownLines: 20, unknownLines: 0, ...over });
+const group = (over: Partial<DiscountGroup> = {}): DiscountGroup => ({ code: 'WELCOME25', productId: 'p1', productName: 'Linen shirt', orders: 20, units: 20, revenue: 3000, cogs: 2600, discount: 1000, knownLines: 20, unknownLines: 0, unreadableLines: 0, ...over });
 const input = (groups: DiscountGroup[], over: Partial<DiscountFindingInput> = {}): DiscountFindingInput => ({
   currency: 'EGP', range: { from: '2026-11-11', to: '2026-12-08' }, days: 28, variableRatio: { ratio: 0.15, known: true }, adCostPerOrder: 80, groups, ...over,
 });
@@ -122,4 +122,9 @@ describe('createDiscountFindingSource', () => {
     });
     expect(await source('store-1', new Date())).toEqual([]);
   });
+});
+
+it('does not ask for a cost when the lines behind a code cannot be read', () => {
+  expect(discountFindingDrafts(input([group({ knownLines: 5, unknownLines: 15, unreadableLines: 15 })]))).toEqual([]);
+  expect(discountFindingDrafts(input([group({ knownLines: 5, unknownLines: 15, unreadableLines: 3 })])).map((d) => d.ruleId)).toEqual(['margin_discount_costs_unknown']);
 });

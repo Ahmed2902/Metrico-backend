@@ -1,6 +1,7 @@
 import { AppError } from '../../../errors/app-error.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import {
+  compareKnownFirst,
   emptyProductMetrics,
   productEconomics,
   productMarginPct,
@@ -39,7 +40,7 @@ const SORT_METRIC: Record<ProductLeaderboardSort, string> = {
 
 /** What the list needs from other modules. Structural, so those modules are not imported here. */
 export interface ProductEnrichment {
-  breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null }>> };
+  breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null; unknownReason?: 'RECALCULATING' | 'UNREADABLE_LINES' | null }>> };
   stock: { read(storeId: string, now: Date): Promise<{ products: Map<string, { state: 'KNOWN' | 'UNKNOWN'; reason: string | null; available: number | null; daysOfCover: number | null; atRisk: boolean }> }> };
 }
 
@@ -48,8 +49,6 @@ export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sor
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 
 function productMetrics(row: CommerceProductEconomicsAggregateRow): ProductMetrics {
-  const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics(row);
-
   return {
     orderCount: row.orderCount,
     soldUnits: row.soldUnits,
@@ -57,10 +56,7 @@ function productMetrics(row: CommerceProductEconomicsAggregateRow): ProductMetri
     netUnits: Math.max(0, row.soldUnits - row.refundedUnits),
     productRevenue: row.productRevenue,
     refunds: row.refunds,
-    netProductRevenue,
-    cogs,
-    costCoverage,
-    contributionBeforeAds,
+    ...productEconomics(row),
   };
 }
 
@@ -152,7 +148,7 @@ export class ProductLeaderboardService {
               : rightKey - leftKey;
         return (
           byKey ||
-          right.netProductRevenue - left.netProductRevenue ||
+          compareKnownFirst(left.netProductRevenue, right.netProductRevenue) ||
           right.netUnits - left.netUnits ||
           right.orderCount - left.orderCount ||
           (productById.get(leftId)?.title ?? leftId).localeCompare(
@@ -194,7 +190,7 @@ export class ProductLeaderboardService {
             tags,
             returnRate: { value: returnRatePct(metrics.soldUnits, metrics.refundedUnits), basis: 'SHOPIFY_REFUNDS' as const, unitsSold: metrics.soldUnits, unitsRefunded: metrics.refundedUnits },
             breakEvenRoas: contribution
-              ? { value: breakEvenRoas(contribution.contributionRatio), reason: contribution.contributionRatio === null ? 'COST_OR_REVENUE_UNKNOWN' : contribution.contributionRatio <= 0 ? 'NO_POSITIVE_CONTRIBUTION' : null }
+              ? { value: breakEvenRoas(contribution.contributionRatio), reason: contribution.contributionRatio === null ? (contribution.unknownReason ?? 'COST_OR_REVENUE_UNKNOWN') : contribution.contributionRatio <= 0 ? 'NO_POSITIVE_CONTRIBUTION' : null }
               : { value: null, reason: 'NOT_AVAILABLE' },
             stock: stockRow
               ? { state: stockRow.state, reason: stockRow.reason, available: stockRow.available, daysOfCover: stockRow.daysOfCover, atRisk: stockRow.atRisk }
@@ -220,12 +216,24 @@ export class ProductLeaderboardService {
       [...current.entries()]
         .filter(([productId]) => rankedIdSet.has(productId))
         .map(([, metrics]) => metrics),
+      { discountNet: rows[0]?.discountNet },
     );
     const comparisonTotals = totalProductMetrics(
       [...comparison.entries()]
         .filter(([productId]) => rankedIdSet.has(productId))
         .map(([, metrics]) => metrics),
+      { discountNet: rows[0]?.discountNet },
     );
+
+    // What the screen shows as the sum of its rows, over every product of the filter and not only the ones sent.
+    const shown = shownIds.map((id) => current.get(id) ?? emptyProductMetrics());
+    const shownRevenueUnknown = shown.some((metrics) => metrics.netProductRevenue === null);
+    const shownTotals = {
+      netProductRevenue: shownRevenueUnknown ? null : shown.reduce((sum, metrics) => sum + (metrics.netProductRevenue ?? 0), 0),
+      reason: shownRevenueUnknown ? ('UNREADABLE_LINES' as const) : null,
+      unknownRevenueLines: shown.reduce((sum, metrics) => sum + metrics.unknownRevenueLines, 0),
+      recalculating: shown.some((metrics) => metrics.recalculating),
+    };
 
     return {
       window: windowResponse(windows),
@@ -243,7 +251,9 @@ export class ProductLeaderboardService {
         unknownMarginProducts,
         catalogProducts,
       },
+      recalculating: rankedIds.some((id) => current.get(id)?.recalculating || comparison.get(id)?.recalculating),
       totals: {
+        ...shownTotals,
         current: withMargin(currentTotals),
         comparison: withMargin(comparisonTotals),
         change: metricChanges(currentTotals, comparisonTotals),

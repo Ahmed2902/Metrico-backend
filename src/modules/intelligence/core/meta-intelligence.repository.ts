@@ -1,5 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
 import { connectionFor } from '../../ad-connections/index.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
@@ -435,8 +436,9 @@ export class IntelligenceRepository {
     });
   }
 
-  getCommerceRows(storeId: string, from: Date, to: Date) {
-    return prisma.orderLineItem.findMany({
+  async getCommerceRows(storeId: string, from: Date, to: Date) {
+    const discountNet = await orderDiscountNetEnabled(storeId);
+    const rows = await prisma.orderLineItem.findMany({
       where: {
         order: {
           storeId,
@@ -451,7 +453,11 @@ export class IntelligenceRepository {
         productId: true,
         variantId: true,
         quantity: true,
+        currentQuantity: true,
+        originalTotal: true,
         discountedTotal: true,
+        totalDiscount: true,
+        discountAllocations: true,
         order: {
           select: { shopifyCreatedAt: true, processedAt: true, currencyCode: true },
         },
@@ -467,6 +473,7 @@ export class IntelligenceRepository {
         { order: { shopifyCreatedAt: 'asc' } },
       ],
     });
+    return rows.map((row) => ({ ...row, discountNet }));
   }
 
   getActiveProductMappings(storeId: string, selectedAccountIds: string[]) {

@@ -14,7 +14,7 @@ import {
   type UnifiedPaidEntityService,
 } from '../advertising/index.js';
 import { AD_PROVIDERS, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
-import { deliveredRoasDrivers, roasDrivers } from '../analytics-core/index.js';
+import { compareKnownFirst, deliveredRoasDrivers, roasDrivers } from '../analytics-core/index.js';
 import { EGYPT_GOVERNORATES, UNKNOWN_REGION } from '../regions/index.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, providerLabel, type AdsProvider } from './ads-labels.js';
 import { AdsRepository, type CreditedBasketRow, type FirstPartyResultRow, type ProductSalesMatch } from './ads.repository.js';
@@ -356,7 +356,12 @@ export class AdsService {
     ]);
     // With no attribution evidence at all nothing is known; with evidence, a bucket no sale falls in is a real 0.
     const known = coverage.ordersWithEvidence > 0;
-    const sales = (match: ProductSalesMatch, productId?: string) => (known ? round(rows.filter((r) => r.match === match && (productId === undefined || r.productId === productId)).reduce((s, r) => s + r.sales, 0), 2) : null);
+    // One amount that is not known makes the sum unknown (docs/ORDER_DISCOUNTS.md).
+    const sum = (picked: typeof rows) => {
+      const total = picked.reduce<number | null>((s, r) => (s === null || r.sales === null ? null : s + r.sales), 0);
+      return total === null ? null : round(total, 2);
+    };
+    const sales = (match: ProductSalesMatch, productId?: string) => (known ? sum(rows.filter((r) => r.match === match && (productId === undefined || r.productId === productId))) : null);
     const split = (productId?: string) => ({ matched: sales('MATCHED', productId), mismatched: sales('MISMATCHED', productId), noTag: sales('NO_TAG', productId), notKnown: sales('NOT_KNOWN', productId) });
     const products = new Map(rows.map((r) => [r.productId, r.title]));
     return {
@@ -367,8 +372,10 @@ export class AdsService {
       totals: split(),
       /** Lines with no net sales figure yet. They are left out of the amounts above, so the amounts are a minimum while this is above 0. */
       linesWithoutSales: rows.reduce((s, r) => s + r.unknownLines, 0),
+      /** True while stored rows are rebuilt after a switch of the line rule; the amounts they belong to are null, not a minimum. */
+      recalculating: rows.some((r) => (r.recalculatingLines ?? 0) > 0),
       orders: { withEvidence: coverage.ordersWithEvidence, total: coverage.totalOrders },
-      items: [...products].map(([id, title]) => ({ product: { id, title }, sales: round(rows.filter((r) => r.productId === id).reduce((s, r) => s + r.sales, 0), 2), ...split(id) })).sort((a, b) => b.sales - a.sales || a.product.id.localeCompare(b.product.id)).slice(0, TOP_AD_PRODUCTS),
+      items: [...products].map(([id, title]) => ({ product: { id, title }, sales: sum(rows.filter((r) => r.productId === id)), ...split(id) })).sort((a, b) => compareKnownFirst(a.sales, b.sales) || a.product.id.localeCompare(b.product.id)).slice(0, TOP_AD_PRODUCTS),
       notes: ['Net sales of Shopify orders whose last non-direct visit was a paid ad. The ad platforms’ own numbers are not used here.', 'A campaign advertises a product when one of its ads is linked to it, by you or with high confidence.'],
     };
   }

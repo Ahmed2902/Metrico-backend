@@ -3,7 +3,11 @@ export const ROLLOUT_KEYS = [
   'inventory-read',
   'frontend-read-path',
   'business-alerts',
+  'order-discount-net',
 ] as const;
+
+/** Line value after all discounts (docs/ORDER_DISCOUNTS.md). Every reader of that value follows this one key. */
+export const ORDER_DISCOUNT_NET = 'order-discount-net' satisfies (typeof ROLLOUT_KEYS)[number];
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 

@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetSql } from '../feature-flags/index.js';
 
 /** The costs behind a unit margin are read over this window: long enough to be steady, short enough to follow price and cost changes. */
 export const UNIT_MARGIN_DAYS = 90;
@@ -31,6 +32,7 @@ export class InventoryMarginRepository {
         AND f."revenueNet" IS NOT NULL AND f."cogsNet" IS NOT NULL
         AND f."orderedAt" BETWEEN ${from} AND ${to}
         AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
+        AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)}
         AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END
       GROUP BY f."variantId"
       HAVING SUM(f."unitsSold" - f."unitsRefunded") >= ${MIN_UNITS_FOR_MARGIN}`);
