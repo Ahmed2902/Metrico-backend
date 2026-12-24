@@ -51,7 +51,7 @@ export function cashMissing(input: CashTextsInput): MissingItem[] {
   if (gaps.tooManyOrders) add('too_many_orders', 'There are more orders than one forecast can read, so the money from sales is not shown rather than shown in part.');
   if (gaps.salesHistory) add('sales_history', 'At least 3 full days since your first order are needed to know your daily pace.');
   if (gaps.ordersWithoutMethod > 0)
-    add('payment_method', `Shopify does not say how ${count(gaps.ordersWithoutMethod, 'recent order was', 'recent orders were')} paid, or ${gaps.ordersWithoutMethod === 1 ? 'it was' : 'they were'} paid partly in cash on delivery. Until that is known, cash on delivery and card money cannot be told apart.`);
+    add('payment_method', `Shopify does not say how ${count(gaps.ordersWithoutMethod, 'recent order was', 'recent orders were')} paid, or ${gaps.ordersWithoutMethod === 1 ? 'it was' : 'they were'} paid partly in cash on delivery. Until that is known, cash on delivery and card money cannot be told apart. Orders imported a while ago were saved without it: re-import your full order history in Settings, Integrations, Advanced sync actions.`, INTEGRATIONS_PAGE);
   if (gaps.deliveryRate)
     add('delivery_rate', courier.rate === null ? `Your delivery rate needs at least ${MIN_FINISHED_COD_ORDERS} finished cash on delivery orders. There ${courier.finished === 1 ? 'is' : 'are'} ${courier.finished} so far.` : 'The courier gave no delivery dates, so the days from order to delivery are not known.');
   if (gaps.ordersWithoutTotal > 0) add('order_total', `The amount received is not known for ${count(gaps.ordersWithoutTotal, 'order', 'orders')}: Shopify gave no total, or only part was paid.`);
@@ -104,8 +104,11 @@ export function cashAssumptions(input: CashTextsInput): Array<{ key: string; tex
   return out;
 }
 
-/** Payments the balance does not include. A reassuring sentence must not hide them. */
-function notIncluded(input: CashTextsInput): string {
+/** Something to pay inside the weeks may be missing: a purchase, a payment or a suggested order with no known amount or date. */
+const mayBeMissing = ({ stock }: CashTextsInput) => stock.withoutPayments > 0 || stock.undated > 0 || stock.suggestedWithoutTerms > 0 || stock.suggestedWithoutCost > 0;
+
+/** Payments the balance does not include, in words. Null when there are none. A reassuring sentence must not hide them. */
+function notIncluded(input: CashTextsInput): string | null {
   const { undated, withoutPayments, suggestedWithoutTerms, suggestedWithoutCost } = input.stock;
   const { beyond } = input.forecast;
   const parts = [
@@ -114,13 +117,17 @@ function notIncluded(input: CashTextsInput): string {
     ...(beyond.count > 0 ? [`${count(beyond.count, 'supplier payment', 'supplier payments')} due after ${cashDayText(input.forecast.end)}`] : []),
     ...(suggestedWithoutTerms > 0 || suggestedWithoutCost > 0 ? ['suggested orders without payment terms or a cost'] : []),
   ];
-  if (parts.length === 0) return '';
-  return ` This does not include ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`}.`;
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 /** The first week whose closing balance is not known. Every week after it is not known either. */
 export const unknownFrom = (weeks: Forecast['weeks']): string | null => weeks.find((w) => w.closing === null)?.from ?? null;
 
+/**
+ * The verdict on the weeks, in words. "OK" is only said when nothing to pay inside the weeks may be missing: otherwise the state is
+ * UNKNOWN, and the message still says what the known amounts give. A shortage that is known stays a shortage.
+ */
 export function cashWarning(input: CashTextsInput): { state: Forecast['verdict']['state']; week: string | null; shortBy: number | null; message: string } {
   const { currency, forecast, settings } = input;
   const { verdict, lowest, weeks } = forecast;
@@ -131,12 +138,19 @@ export function cashWarning(input: CashTextsInput): { state: Forecast['verdict']
     if (weeks[0]!.opening === null) return answer(input.balance === null ? 'Enter how much cash you have to see whether it runs low.' : 'Your balance could not be read in your store currency, so it is not known whether cash runs low.');
     return answer('Some amounts are not known, so the balance cannot be worked out for every week. See what is missing.');
   }
-  if (verdict.state === 'OK') return answer(`Cash stays ${level === null ? 'at or above zero' : `at or above your level of ${cashAmountText(level, currency)}`} for ${weeks.length} weeks. The lowest is ${cashAmountText(lowest.closing, currency)}, in ${week(lowest.week)}.${notIncluded(input)}`);
+  const leftOut = notIncluded(input);
+  const without = leftOut === null ? '' : ` This does not include ${leftOut}.`;
+  if (verdict.state === 'OK') {
+    const stays = `cash stays ${level === null ? 'at or above zero' : `at or above your level of ${cashAmountText(level, currency)}`} for ${weeks.length} weeks`;
+    const low = `is ${cashAmountText(lowest.closing, currency)}, in ${week(lowest.week)}.`;
+    if (mayBeMissing(input)) return { state: 'UNKNOWN', week: null, shortBy: null, message: `On what is known, ${stays}, but this does not include ${leftOut}. The lowest known balance ${low}` };
+    return answer(`${stays[0]!.toUpperCase()}${stays.slice(1)}. The lowest ${low}${without}`);
+  }
   const below = verdict.state === 'BELOW_ZERO' ? 'below zero' : `below your level of ${cashAmountText(level!, currency)}`;
   const short = cashAmountText(verdict.shortBy!, currency);
   const unknown = unknownFrom(weeks);
   const when =
     verdict.week === lowest.week ? `You are ${short} short that week${unknown === null ? ', the lowest one' : ''}.` : `At the lowest${unknown === null ? '' : ' known'}, in ${week(lowest.week)}, you are ${short} short.`;
   const rest = unknown === null ? '' : ` Weeks from ${cashDayText(unknown)} on are not known, so more can be missing. See what is missing.`;
-  return answer(`Cash goes ${below} in ${week(verdict.week!)}. ${when}${rest}${notIncluded(input)}`);
+  return answer(`Cash goes ${below} in ${week(verdict.week!)}. ${when}${rest}${without}`);
 }

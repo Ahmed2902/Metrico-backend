@@ -93,11 +93,46 @@ describe('cash forecast service', () => {
     expect(text(answer, 'balance_date')).toBe('The forecast starts from the EGP 5,000.00 you entered for 5 Mar, less EGP 1,200.00 paid to suppliers since. Other money that moved since then is not known, so it is not counted.');
   });
 
-  it('an OK warning says which payments it leaves out', async () => {
+  it('is never OK while something to pay in these weeks may be missing, and says what', async () => {
+    const plan = (item: object, terms: object | null) => ({ suppliers: [{ supplierName: 'Nile', terms, items: [{ suggestedUnits: 5, unitCost: 140, orderBy: '2026-03-12', arrivesBy: '2026-03-26', ...item }] }] });
+    const terms = { supplierName: 'Nile', depositPercent: 0, balanceDue: 'ON_ARRIVAL', balanceDays: null };
+    const known = 'On what is known, cash stays at or above your level of EGP 500.00 for 4 weeks, but this does not include';
+    // 1,000 + 360 = 1,360 is the lowest in each of them, worked out without the missing payment.
+    const lowest = { week: '2026-03-10', closing: 1360 };
+    for (const [over, query, what] of [
+      [{ purchases: [purchase({ payments: [] })] }, {}, '1 purchase without known payments'],
+      [{ purchases: [purchase({ payments: [payment({ dueDate: null })] })] }, {}, '1 supplier payment without a date'],
+      [{ purchases: [], plan: plan({}, null) }, { includeSuggested: true }, 'suggested orders without payment terms or a cost'],
+      [{ purchases: [], plan: plan({ unitCost: null }, terms) }, { includeSuggested: true }, 'suggested orders without payment terms or a cost'],
+      [{ purchases: [], plan: plan({ arrivesBy: null }, terms) }, { includeSuggested: true }, '1 supplier payment without a date'],
+    ] as Array<[Parameters<typeof setup>[0], object, string]>) {
+      const answer = await setup(over).read(query);
+      expect(answer.lowest).toEqual(lowest);
+      expect(answer.warning).toEqual({ state: 'UNKNOWN', week: null, shortBy: null, message: `${known} ${what}. The lowest known balance is EGP 1,360.00, in the week of 10 Mar.` });
+    }
+    // Suggested orders nobody asked for, a payment after the last week, and "nothing to pay" change nothing.
+    expect((await setup({ purchases: [], plan: plan({}, null) }).read()).warning.state).toBe('OK');
+    expect((await setup({ purchases: [purchase({ payments: [], paymentsDeclined: true })] }).read()).warning.state).toBe('OK');
+    const after = await setup({ purchases: [purchase({ payments: [payment({ dueDate: '2026-05-01', amount: 900 })] })] }).read();
+    expect(after.warning).toMatchObject({ state: 'OK', message: 'Cash stays at or above your level of EGP 500.00 for 4 weeks. The lowest is EGP 1,360.00, in the week of 10 Mar. This does not include 1 supplier payment due after 4 Apr.' });
+    // A shortage that is known stays one: 1,000 + 360 - 1,600 = -240.
+    const short = await setup({ purchases: [purchase({ payments: [payment({ dueDate: '2026-03-12', amount: 1600 })] }), purchase({ payments: [] })] }).read();
+    expect(short.warning).toMatchObject({ state: 'BELOW_ZERO', week: '2026-03-10', shortBy: 240 });
+    expect(short.warning.message).toMatch(/This does not include 1 purchase without known payments\.$/);
+  });
+
+  it('says how to fill in payment methods that were not saved', async () => {
+    const answer = await setup({ rows: daily({ gatewayKeys: [] }) }).read();
+    const item = answer.missing.find((m) => m.key === 'payment_method');
+    expect(item?.fixPath).toBe('/app/settings?tab=integrations');
+    expect(item?.text).toMatch(/re-import your full order history in Settings, Integrations, Advanced sync actions\.$/);
+  });
+
+  it('the warning names every payment it leaves out', async () => {
     const purchases = [purchase({ payments: [payment({ dueDate: null }), payment({ dueDate: '2026-05-01', amount: 900 })] }), purchase({ payments: [] })];
     const answer = await setup({ purchases }).read();
-    expect(answer.warning.state).toBe('OK');
-    expect(answer.warning.message).toMatch(/This does not include 1 supplier payment without a date, 1 purchase without known payments and 1 supplier payment due after 4 Apr\.$/);
+    expect(answer.warning.state).toBe('UNKNOWN');
+    expect(answer.warning.message).toMatch(/but this does not include 1 supplier payment without a date, 1 purchase without known payments and 1 supplier payment due after 4 Apr\. /);
     expect(keys(answer.missing)).toEqual(['fixed_costs', 'payment_date', 'purchase_total', 'payments_after_horizon']);
     expect(text(answer, 'payments_after_horizon')).toBe('1 supplier payment, EGP 900.00, is due after 4 Apr, the last day shown.');
   });
@@ -134,7 +169,7 @@ describe('cash forecast service', () => {
   it('asks how a received purchase is paid when that is not known', async () => {
     const answer = await setup({ purchases: [purchase({ status: 'RECEIVED', payments: [] })] }).read();
     expect(text(answer, 'purchase_total')).toBe('1 purchase has no known payments, because a cost or the supplier’s terms were not known. Enter what you will pay and when, or that there is nothing to pay.');
-    expect(answer.warning.message).toMatch(/This does not include 1 purchase without known payments\.$/);
+    expect(answer.warning.message).toMatch(/this does not include 1 purchase without known payments\./);
     expect(answer.weeks.map((w) => w.out.stock)).toEqual([0, 0, 0, 0]);
   });
 
@@ -158,7 +193,7 @@ describe('cash forecast service', () => {
     const answer = await setup({ plan, purchases: [] }).read({ includeSuggested: true });
     expect(answer.weeks.flatMap((w) => w.stockPayments)).toEqual([{ purchaseId: null, supplierName: 'Nile', label: 'DEPOSIT', dueDate: '2026-03-12', amount: 700, suggested: true }]);
     expect(keys(answer.missing)).toEqual(['fixed_costs', 'supplier_terms', 'suggested_cost']);
-    expect(answer.warning.message).toMatch(/does not include suggested orders without payment terms or a cost\.$/);
+    expect(answer.warning.message).toMatch(/does not include suggested orders without payment terms or a cost\. /);
     expect(keys(answer.assumptions)).toContain('suggested_orders');
   });
 

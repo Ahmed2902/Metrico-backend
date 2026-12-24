@@ -78,7 +78,10 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         const forecast = await cashForecastService.read(storeId, { weeks: 13, includeSuggested: true, adSpendChangePercent: 0 });
         expect(forecast.weeks).toHaveLength(13);
         expect(forecast.balance).toMatchObject({ ageDays: 0 });
-        expect(forecast.warning.state, JSON.stringify(forecast.missing)).not.toBe('UNKNOWN');
+        // Some suggested orders have no terms or cost, so with them "OK" would be too much to say. Without them it is known.
+        expect(forecast.missing.map((m) => m.key)).toEqual(expect.arrayContaining(['supplier_terms', 'suggested_cost']));
+        expect(forecast.warning).toMatchObject({ state: 'UNKNOWN', message: expect.stringMatching(/^On what is known, cash stays/) });
+        expect((await cashForecastService.read(storeId, { weeks: 13, includeSuggested: false, adSpendChangePercent: 0 })).warning.state).toBe('OK');
         expect(forecast.lowest).not.toBeNull();
         // The table adds up, to the cent of its rounding.
         let balance = forecast.balance!.amount;
