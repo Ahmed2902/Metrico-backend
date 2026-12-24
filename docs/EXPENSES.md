@@ -1,6 +1,6 @@
 # Expenses
 
-Contract v1.2 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
+Contract v1.3 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
 
 A merchant records every payment the business makes, payroll included, once or repeating, for example "5,000 salary for department X every month on day 28". All paths are under `/v1/stores/:storeId/costs`. Reads need `viewMoney`, writes `editCosts`, as for costs today.
 
@@ -29,7 +29,7 @@ The unit is one **payment**. It covers one **period**.
 - **`coversMonth`** (only `MONTHLY`): `SAME` (default) or `BEFORE`. `BEFORE` is for a salary paid at the start of a month for the month that just ended: the payment of 1 January covers 1 to 31 December. The forecast still counts it on the day it is paid. With `BEFORE`:
   - The first payment is the first payment day on or after `startDate`, and it covers the whole month before it.
   - `fromDate` of a change means the covered month: it applies from the payment that covers the month of `fromDate`, and that month cannot be before the current one. So on 10 January a raise can start with January, which is paid on 1 February, and not with the payment of 1 January.
-  - An end must leave in the payment for every covered month that has already started, the current one included. An earlier end is refused with 400 `EXPENSE_END_TOO_EARLY` and `earliestEndDate`. On 10 March, with day 1, that is 1 April.
+  - An end cannot drop a payment that covers a month before the current one; the current month may be dropped. An earlier end is refused with 400 `EXPENSE_END_TOO_EARLY` and `earliestEndDate`. On 10 March, with day 1, that is 1 March: the last salary is February's.
 - One payment can have another amount or be skipped. That touches no other payment.
 
 **Payments**
@@ -100,6 +100,7 @@ Planned amount, real amount, paid date and covered days are kept apart. When mon
 | 19 | `BEFORE`, day 1, from 1 Jan 2026, entered on 10 Jan 2026 | The 1 Jan payment covers December 2025, a month already over: the preview shows it in `pastMonths` |
 | 20 | `BEFORE`, day 1, on 10 Jan 2026 a raise to 6,000 from January | December (paid 1 Jan) stays 5,000. January (paid 1 Feb): 26×193.55 + 5×193.54 = 6,000.00 |
 | 21 | `BEFORE`, day 1, last month worked is March | End on 1 April or later in April: the 1 Apr payment covers March. An end on 31 March would leave March without a cost |
+| 22 | `BEFORE`, day 1, on 10 Mar 2026 the merchant ends it; the last month worked was February | Earliest end: 1 March, the payment for February. March costs nothing. `lastPayment`: 1 Mar 2026, February. With day 28 the earliest end is 28 March, because February is paid then |
 
 ## Answers
 
