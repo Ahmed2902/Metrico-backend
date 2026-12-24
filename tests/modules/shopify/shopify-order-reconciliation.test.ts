@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { env } from '../../../src/config/env.js';
 import { AppError } from '../../../src/errors/app-error.js';
 import type { ShopifyBulkService } from '../../../src/modules/shopify/bulk/shopify-bulk.service.js';
 import type { ShopifyOrderRepository } from '../../../src/modules/shopify/order/shopify-order.repository.js';
@@ -188,6 +189,80 @@ describe('ShopifyOrderService current-order reconciliation', () => {
       context.storeId,
       expect.objectContaining({ test: true }),
     );
+  });
+
+  it('passes the payment gateway names on, and still imports the order when Shopify rejects the field', async () => {
+    const page = orderPage();
+    const withGateways = { order: { ...page.order, paymentGatewayNames: ['Cash on Delivery (COD)'] } };
+    const { service, repository, requestAdminGraphql } = buildService([withGateways]);
+    await service.reconcileOrder(context, page.order.id);
+    expect(requestAdminGraphql.mock.calls[0]![0].query).toContain('paymentGatewayNames');
+    expect(repository.upsertOrderWithLineItems).toHaveBeenLastCalledWith(context.storeId, expect.objectContaining({ paymentGatewayNames: ['Cash on Delivery (COD)'] }));
+
+    requestAdminGraphql
+      .mockRejectedValueOnce(new AppError("Shopify GraphQL request failed: Field 'paymentGatewayNames' doesn't exist on type 'Order'", 502, 'SHOPIFY_GRAPHQL_FAILED'))
+      .mockResolvedValueOnce(page);
+    await expect(service.reconcileOrder(context, page.order.id)).resolves.toMatchObject({ found: true });
+    const retried = requestAdminGraphql.mock.calls[2]![0].query;
+    expect(retried).not.toContain('paymentGatewayNames');
+    expect(retried).toContain('purchasingEntity');
+    // Left out, not empty: an empty list would erase gateways stored earlier.
+    expect(vi.mocked(repository.upsertOrderWithLineItems).mock.lastCall![1]).not.toHaveProperty('paymentGatewayNames');
+  });
+
+  describe('when Shopify denies several optional fields', () => {
+    const original = { customer: env.SHOPIFY_ORDER_CUSTOMER_SYNC, region: env.SHOPIFY_ORDER_REGION_SYNC };
+    afterEach(() => {
+      env.SHOPIFY_ORDER_CUSTOMER_SYNC = original.customer;
+      env.SHOPIFY_ORDER_REGION_SYNC = original.region;
+    });
+    const failed = (message: string) => new AppError(`Shopify GraphQL request failed: ${message}`, 502, 'SHOPIFY_GRAPHQL_FAILED');
+    const build = () => {
+      env.SHOPIFY_ORDER_CUSTOMER_SYNC = true;
+      env.SHOPIFY_ORDER_REGION_SYNC = true;
+      return buildService([]);
+    };
+    const sent = (mock: ReturnType<typeof vi.fn>, call: number) => (mock.mock.calls[call]![0] as { query: string }).query;
+
+    it('removes every field one message names, and keeps the visits', async () => {
+      const { service, requestAdminGraphql } = build();
+      requestAdminGraphql
+        .mockRejectedValueOnce(failed("Field 'paymentGatewayNames' doesn't exist on type 'Order'; Access denied for customer field.; Access denied for purchasingEntity field."))
+        .mockResolvedValueOnce(orderPage());
+      await expect(service.reconcileOrder(context, 'gid://shopify/Order/1')).resolves.toMatchObject({ found: true });
+      for (const field of ['paymentGatewayNames', 'customer { id }', 'purchasingEntity']) expect(sent(requestAdminGraphql, 1)).not.toContain(field);
+      expect(sent(requestAdminGraphql, 1)).toContain('shippingAddress');
+      expect(sent(requestAdminGraphql, 1)).toContain('firstVisit');
+    });
+
+    it('imports the order after all five optional parts are denied one after another, on every page', async () => {
+      const { service, requestAdminGraphql, repository } = build();
+      for (const field of ['paymentGatewayNames', 'customer', 'shippingAddress', 'purchasingEntity', 'firstVisit']) requestAdminGraphql.mockRejectedValueOnce(failed(`Access denied for ${field} field.`));
+      requestAdminGraphql
+        .mockResolvedValueOnce(orderPage({ hasNextPage: true, cursor: 'c1' }))
+        .mockResolvedValueOnce(orderPage({ nodes: [lineItem('gid://shopify/LineItem/2')] }));
+      await expect(service.reconcileOrder(context, 'gid://shopify/Order/1')).resolves.toMatchObject({ found: true });
+      // Five denials, then one request per page: the second page does not ask for the denied fields again.
+      expect(requestAdminGraphql).toHaveBeenCalledTimes(7);
+      for (const field of ['paymentGatewayNames', 'customer { id }', 'shippingAddress', 'purchasingEntity', 'firstVisit', 'lastVisit']) expect(sent(requestAdminGraphql, 6)).not.toContain(field);
+      expect(repository.upsertOrderWithLineItems).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the visits once for an error that names no field, then gives up', async () => {
+      const { service, requestAdminGraphql } = build();
+      requestAdminGraphql.mockRejectedValue(failed('Something else'));
+      await expect(service.reconcileOrder(context, 'gid://shopify/Order/1')).rejects.toMatchObject({ code: 'SHOPIFY_GRAPHQL_FAILED' });
+      expect(requestAdminGraphql).toHaveBeenCalledTimes(2);
+      expect(sent(requestAdminGraphql, 1)).not.toContain('firstVisit');
+      expect(sent(requestAdminGraphql, 1)).toContain('paymentGatewayNames');
+    });
+
+    it('does not retry an error of another kind', async () => {
+      const { service, requestAdminGraphql } = build();
+      requestAdminGraphql.mockRejectedValue(new AppError('Shopify rate limit was exceeded', 503, 'SHOPIFY_THROTTLED'));
+      await expect(service.reconcileOrder(context, 'gid://shopify/Order/1')).rejects.toMatchObject({ code: 'SHOPIFY_THROTTLED' });
+      expect(requestAdminGraphql).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('paginates only the line items of the single changed order and persists one complete order', async () => {

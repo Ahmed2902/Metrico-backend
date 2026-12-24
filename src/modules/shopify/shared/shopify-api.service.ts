@@ -182,12 +182,12 @@ export class ShopifyApiService {
         }
 
         const errors = providerErrors(rawErrors);
-        const first = errors[0];
+        const messages = [...new Set(errors.map((error) => error.message).filter(Boolean))].join('; ');
         throw new AppError(
           throttled
             ? 'Shopify rate limit was exceeded'
-            : first?.message
-              ? `Shopify GraphQL request failed: ${first.message}`
+            : messages
+              ? `Shopify GraphQL request failed: ${messages}`
               : 'Shopify GraphQL request failed',
           throttled ? 503 : 502,
           throttled ? 'SHOPIFY_THROTTLED' : 'SHOPIFY_GRAPHQL_FAILED',

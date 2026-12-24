@@ -150,6 +150,8 @@ export const shopifyOrderHeaderSchema = z.object({
   presentmentCurrencyCode: z.string().min(1).nullable().optional(),
   displayFinancialStatus: z.string().nullable().optional(),
   displayFulfillmentStatus: z.string().nullable().optional(),
+  /** Every gateway used for the order, as Shopify names it. Names only: Shopify gives no split here. */
+  paymentGatewayNames: z.array(z.string()).nullable().optional(),
   currentSubtotalLineItemsQuantity: z.number().int().nullable().optional(),
   currentSubtotalPriceSet: shopifyMoneyBagSchema,
   currentShippingPriceSet: shopifyMoneyBagSchema,

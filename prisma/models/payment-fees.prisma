@@ -2,11 +2,11 @@
 /// merchant rule (percent of the charged amount plus a fixed fee), labelled Estimated. A gateway with no rule is Unknown,
 /// never zero. Rules are effective-dated: a change closes the previous version and adds the next.
 
-/// Merchant fee rule for one gateway, keyed by the normalised gateway name seen on Shopify transactions.
+/// Merchant fee rule for one gateway, keyed by the normalised gateway name Shopify gives on orders.
 model PaymentFeeRule {
   id              String    @id @default(uuid()) @db.Uuid
   storeId         String    @db.Uuid
-  /// Lowercase, `a-z0-9_` form of the gateway name (for example `paymob`, `cash_on_delivery`).
+  /// Lowercase form of the gateway name, letters and digits joined by `_` (for example `paymob`, `cash_on_delivery`).
   gatewayKey      String
   displayName     String
   version         Int

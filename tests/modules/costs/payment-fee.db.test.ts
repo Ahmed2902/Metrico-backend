@@ -59,6 +59,18 @@ describeDatabase('payment fees with a real database (AHM-181)', () => {
     expect(fees.total).toBe(27.45);
   });
 
+  it('counts a fee exactly where the sale counts: not on a cancelled or test order, and on a pending one', async () => {
+    const storeId = await setup();
+    await service().setRule(storeId, null, { gatewayName: 'Paymob', percent: 2, fixedAmount: 1, effectiveFrom: d('2026-01-01') });
+    const [pending, cancelled, test] = [await order(storeId, '2026-03-10'), await order(storeId, '2026-03-10'), await order(storeId, '2026-03-10')];
+    await prisma.order.update({ where: { id: pending.id }, data: { displayFinancialStatus: 'PENDING' } });
+    await prisma.order.update({ where: { id: cancelled.id }, data: { cancelledAt: d('2026-03-11'), displayFinancialStatus: 'VOIDED' } });
+    await prisma.order.update({ where: { id: test.id }, data: { isTest: true } });
+    for (const o of [pending, cancelled, test]) await service().recordOrderGateways(storeId, o.id, [{ gatewayName: 'Paymob' }]);
+    // Only the pending order is a sale: 1,000 x 2% + 1 = 21.
+    expect(await service().summary(storeId, { days: 28 })).toMatchObject({ orders: 1, estimated: 21, total: 21 });
+  });
+
   it('an order on a gateway with no rule is Unknown and shows in Data quality, not as 0', async () => {
     const storeId = await setup();
     const o = await order(storeId, '2026-03-10');

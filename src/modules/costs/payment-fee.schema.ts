@@ -12,7 +12,7 @@ export const feeRuleInputSchema = z.object({
 });
 export type FeeRuleInput = z.infer<typeof feeRuleInputSchema>;
 
-export const gatewayKeyParamsSchema = z.object({ gatewayKey: z.string().regex(/^[a-z0-9_]{1,80}$/) });
+export const gatewayKeyParamsSchema = z.object({ gatewayKey: z.string().regex(/^[\p{L}\p{N}_]{1,80}$/u) });
 export const feeRuleEndSchema = z.object({ effectiveUntil: isoDate.optional() });
 
 /** What a Shopify sync hands the module: gateways for an order, and actual fee records. No HTTP route takes these. */
