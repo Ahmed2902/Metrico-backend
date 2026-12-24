@@ -62,8 +62,10 @@ describeDatabase('Cash forecast with a real database', () => {
     await settings.addBalance(storeId, null, { amount: 100, asOfDate: '2026-03-09', note: null });
     await settings.addBalance(storeId, null, { amount: 250.123456, asOfDate: '2026-03-09', note: 'corrected' });
     await settings.addBalance(storeId, null, { amount: 999, asOfDate: '2026-03-01', note: null });
-    expect((await settings.balances(storeId)).items.map((b) => b.amount)).toEqual([250.123456, 100, 999]);
-    expect((await settings.current(storeId))!.amount).toBe(250.123456);
+    expect((await settings.balances(storeId)).items.map((b) => b.amount)).toEqual([250.12, 100, 999]);
+    expect((await settings.current(storeId))!.amount).toBe(250.12);
+    // Answers are in cents; the database keeps what was entered, to six decimals.
+    expect((await prisma.cashBalance.findMany({ where: { storeId }, orderBy: { amount: 'asc' } })).map((b) => Number(b.amount))).toEqual([100, 250.123456, 999]);
     expect((await settings.balances(other)).items).toEqual([]);
     const [row] = await prisma.cashBalance.findMany({ where: { storeId } });
     await expect(prisma.cashBalance.update({ where: { id: row!.id }, data: { amount: 1 } })).rejects.toThrow(/append-only/);
