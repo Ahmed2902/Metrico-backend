@@ -1,4 +1,4 @@
-# Contract v1.7: stock buying plan, cash forecast, price change results
+# Contract v1.8: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -35,7 +35,7 @@ Shared rules
   truncated: { shown: number; total: number } | null;                    // v1.6: a very large store plans only its best sellers
 }
 ```
-Suggested units = demand over (lead time + safety buffer + coverDays) minus available stock minus stock already coming, never below 0. Stock already coming = the larger of Shopify `incoming` and `onOrder`, so one delivery is not counted twice. The formula is one shared function, so the existing "Order at least N units" advice can move to it (see v1.7).
+Suggested units = demand over (days until `orderBy` + lead time + safety buffer + coverDays) minus available stock minus stock already coming, never below 0. The units belong to the order date shown beside them: an order placed that day lasts the buffer and the cover days after it arrives (v1.8). An `OK` item is listed only when its order date falls within the cover days. Stock already coming = the larger of Shopify `incoming` and `onOrder`, so one delivery is not counted twice. The formula is one shared function, so the existing "Order at least N units" advice can move to it (see v1.7).
 
 Supplier terms
 `GET /inventory/suppliers`, `PUT /inventory/suppliers/terms`
@@ -70,7 +70,7 @@ Requests and lists (v1.1)
 - `payments` left out on create: the server builds them from the supplier terms. The frontend never works them out. Without terms or a known total, no payment is made up: the list is empty and the forecast says so in `missing`.
 - `payments` left out on an edit leaves them as they are. An edit that would drop or change a **paid** payment is refused (409) until it is marked unpaid.
 - A `dueDate` that depends on an arrival date nobody has entered is null. The forecast lists that payment in `missing` instead of guessing a week.
-- Received and cancelled purchases are closed: only their payments can still be marked paid or unpaid. Unpaid payments of a cancelled purchase are not in the forecast.
+- Received and cancelled purchases are closed for edits. The payments of a received one can still change (v1.8); those of a cancelled one can only be marked paid or unpaid. Unpaid payments of a cancelled purchase are not in the forecast.
 - Every variantId must belong to the store.
 
 Fixed meanings (v1.4)
@@ -90,6 +90,12 @@ Fixed meanings (v1.6)
 - Status changes allowed: PLANNED to ORDERED, RECEIVED or CANCELLED; ORDERED to RECEIVED or CANCELLED. Anything else is refused (409).
 - A purchase is in the store currency at the time it was created. A Shopify unit cost in another currency is unknown (`unitCost: null`), as everywhere else in Metrico.
 - (v1.7) The existing findings keep their "Order at least N units" numbers for now: they cover only the lead time and the buffer, so they are lower than this list. Moving them to this formula is a separate change that waits for Ahmed.
+
+Payments and the total (v1.8)
+- `PUT /inventory/purchases/:id/payments`, body `{ payments: [{ id?, label, dueDate, amount }] }` and nothing else, answer: the `Purchase`. It is the full list, as in the PUT of the purchase. Allowed on PLANNED, ORDERED and RECEIVED; CANCELLED is 409 `PURCHASE_CLOSED`. Changing or dropping a paid payment is 409 `PURCHASE_PAYMENT_PAID`; an unknown or repeated id is 400 `PURCHASE_PAYMENT_UNKNOWN`. An empty list means there is nothing to pay.
+- What the merchant leaves out of the total by removing or lowering a payment never comes back by itself. When the total rises later, only the rise is added, from the supplier terms. The same total always gives the same payments, whatever it was in between.
+- A purchase whose payments are not known makes `dueNext30Days` null, also after it is received, until payments are entered or an empty list is sent.
+- Half a cent is rounded up.
 
 ## B. Cash forecast
 
@@ -134,7 +140,7 @@ Requests (v1.1)
 
 Fixed values (v1.2)
 - `lowest.week` and `warning.week` are the week's `from` date.
-- `warning.state` is `BELOW_ZERO` if any week closes below zero, else `BELOW_LEVEL` if any week closes below `lowCashLevel`. `warning.week` is the first week that does. `UNKNOWN` without a balance or when a week cannot be worked out.
+- `warning.state` is `BELOW_ZERO` if any week closes below zero, else `BELOW_LEVEL` if any week closes below `lowCashLevel`. `warning.week` is the first week that does. `UNKNOWN` without a balance, or when no known week is short and some week cannot be worked out: a shortage in a known week is a fact, also when a later week is unknown (v1.8).
 - `warning.shortBy` is how much is missing at the lowest week: measured to 0 for `BELOW_ZERO`, to `lowCashLevel` for `BELOW_LEVEL`. Null otherwise.
 - `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`; others may be added, so show the text of an unknown key.
 - `assumptions[].key` includes `ad_spend_change` when `adSpendChangePercent` is not 0.
@@ -170,7 +176,7 @@ Rules
 
 Fixed meanings (v1.3)
 - `days` is any whole number from 7 to 365. The screen offers 30, 90 and 180.
-- Both sides always cover `windowDays` complete store days. It is the number of complete days since the change, up to 28, and shorter if another price change cuts either side.
+- Both sides always cover `windowDays` complete store days. It is the number of complete days since the change, up to 28, and shorter if another price change cuts either side. From 7 days on it is cut to whole weeks (7, 14, 21 or 28), so both sides have the same weekdays; the days come off the ends far from the change (v1.8).
 - Under 7 complete days the verdict is `TOO_EARLY`: both sides still have the same length, and every value in `change` is null. With no complete day yet, `windowDays` is 0 and the side values are null.
 - `unitsPerDay` and `profitPerDay` are per day the variant could be bought (`inStockDays`), so a stock-out does not look like lost demand.
 - `change.profitPerDay` = after minus before. `change.profitTotal` = that difference times `after.inStockDays`: the extra or lost profit over the days it was on sale since the change, inside the window. Null when either side's profit is unknown.
@@ -178,7 +184,11 @@ Fixed meanings (v1.3)
 Fixed meanings (v1.6)
 - The day of the change is on neither side: `before` ends the day before it, `after` starts the day after it.
 - With `windowDays` 0, each side has `from` and `to` equal to `changedOn`, `units` and `inStockDays` 0, and every other value null.
-- `source: 'ORDERS'` items come from online store orders only (no draft, POS, test, cancelled or B2B order) and only from before `recordingSince`.
+- `source: 'ORDERS'` items come from online store orders only (no draft, POS, test, cancelled or B2B order) and only from on or before `recordingSince`.
+- Profit means sales after discounts and refunds minus product cost, before ads, shipping and fees. `profitPerUnit` is per unit kept (sold minus refunded); `units` and `unitsPerDay` count units sold.
+- `BETTER` and `WORSE` need a move of at least 10% and of two standard errors. Otherwise `NO_CLEAR_CHANGE`; `message` says whether it is about the same, too small to be sure, or not settled yet (v1.8).
+- While the last after day is less than 21 days old, `BETTER` must also hold after the after side loses the share of ordered units that was cancelled or refunded before. The figures shown stay the real ones (v1.8).
+- A new price that settles within 7 days after an order at the old price is not reported.
 - `COST_UNKNOWN` also covers a refund without a value and costs still being prepared; `message` gives the real reason.
 
 ## Advisor and MCP

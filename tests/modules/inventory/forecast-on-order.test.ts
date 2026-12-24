@@ -80,14 +80,14 @@ describe('units on purchases', () => {
     const { onOrder, ...rest } = planned;
     expect(rest).toStrictEqual(run(20, 0));
     expect(onOrder).toEqual({ ordered: 0, planned: 100, expectedArrivalDate: null });
-    const advice = orderAdvice(planned, 30)!;
+    const advice = orderAdvice(planned, 30, today)!;
     expect(advice).toMatchObject({ units: 0, need: 'PLACE_PLANNED', coming: 100, onTheWay: 0 });
     expect(orderReason(advice, planned, 30, today)).toBe('100 units are planned but not ordered. Place the order.');
   });
 });
 
 describe('what the buying plan says to order', () => {
-  const say = (f: ReturnType<typeof run>, cover = 30) => ({ advice: orderAdvice(f, cover)!, text: orderReason(orderAdvice(f, cover)!, f, cover, today) });
+  const say = (f: ReturnType<typeof run>, cover = 30) => ({ advice: orderAdvice(f, cover, today)!, text: orderReason(orderAdvice(f, cover, today)!, f, cover, today) });
 
   it('names the units and what they cover', () => {
     const { advice, text } = say(run(20, 0));
@@ -128,7 +128,7 @@ describe('what the buying plan says to order', () => {
   });
 
   it('has nothing to say without a pace', () => {
-    expect(orderAdvice(run(5, 0, undefined, 0), 30)).toBeNull();
+    expect(orderAdvice(run(5, 0, undefined, 0), 30, today)).toBeNull();
   });
 });
 

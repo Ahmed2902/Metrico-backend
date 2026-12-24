@@ -51,9 +51,14 @@ export const purchaseCreateSchema = z
   .refine(totalWithinLimit, totalMessage);
 export type PurchaseCreateInput = z.infer<typeof purchaseCreateSchema>;
 
+const paymentList = z.array(payment.extend({ id: z.uuid().optional() })).max(50);
+/** The payments alone: the full list, known ones with their id. Empty means there is nothing to pay. */
+export const purchasePaymentsSchema = z.object({ payments: paymentList }).strict();
+export type PurchasePaymentsInput = z.infer<typeof purchasePaymentsSchema>;
+
 /** The whole purchase again, without its status. `payments` left out keeps them; sent, it is the full list, known ones with their id. */
 export const purchaseUpdateSchema = z
-  .object({ ...fields, payments: z.array(payment.extend({ id: z.uuid().optional() })).max(50).optional() })
+  .object({ ...fields, payments: paymentList.optional() })
   .strict()
   .refine(arrivalAfterOrder, arrivalMessage)
   .refine(totalWithinLimit, totalMessage);

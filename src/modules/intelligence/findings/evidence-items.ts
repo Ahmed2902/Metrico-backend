@@ -23,11 +23,12 @@ const CURRENCY_LEAVES = new Set([
   'amountDue', 'amountLate', 'amountUpcoming', 'shortBy', 'lowestBalance', 'balanceEntered', 'lowCashLevel', 'paymentAmount', 'adSpendPlanned', 'limitAmount', 'actualAmount', 'remainingFunds', 'spendCap', 'spendLimit', 'averageDailySpend',
   'spend', 'revenue', 'netRevenue', 'purchaseValue', 'cpa', 'cpc', 'cpm', 'orderValue', 'refunds', 'discounts',
   'contributionBeforeAds', 'contributionAfterAds', 'netProfit', 'revenueBase', 'shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost', 'knownFeeCost', 'knownProductCost', 'cost', 'previousCost', 'previousNetRevenue', 'mappedMetaSpend', 'sharedAdSpend', 'mappedProviderValue', 'totalMetaSpend', 'revenuePerCustomer', 'baselineRevenuePerCustomer', 'breakEvenCpa', 'budgetAmount', 'contributionPerOrder', 'adCostPerOrder',
+  'previousPrice', 'currentPrice', 'previousProfitPerDay', 'profitPerDay',
 ]);
 const COUNT_LEAVES = new Set([
   'impressions', 'reach', 'clicks', 'purchases', 'units', 'orders', 'newOrders', 'returningOrders', 'unknownCustomerOrders',
   'sessions', 'lines', 'linesWithCost', 'feeLines', 'feeLinesKnown', 'productViewSessions', 'addToCartSessions', 'cartViewSessions', 'checkoutStartSessions', 'checkoutCompletedSessions',
-  'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth', 'creditedOrders', 'heldDecisions', 'refusedOrders', 'returnedParcels', 'wrongAddressParcels', 'finishedParcels',
+  'linkedPurchaseSessions', 'checkoutStartSessions', 'baselineCheckoutStartSessions', 'storePurchaseSessions', 'accepted', 'failed', 'shopifyOrders', 'previousAccepted', 'previousShopifyOrders', 'failedOrders', 'notQueuedOrders', 'excludedOrders', 'late', 'finished', 'stockAvailable', 'plays', 'sourceRowCount', 'customers', 'previousCustomers', 'cohortMonth', 'creditedOrders', 'heldDecisions', 'refusedOrders', 'returnedParcels', 'wrongAddressParcels', 'finishedParcels', 'previousUnits',
 ]);
 
 /** What a number means, keyed by the last part of the evidence path. Plain words, one sentence, no jargon. */
@@ -60,6 +61,8 @@ const EXPLANATIONS: Record<string, string> = {
   discountRate: 'Discount value as a share of order value plus discounts.',
   contributionPerOrder: 'What one order leaves after the discount, product cost, shipping, fees and returns, before ad spend. It is also the most ads could cost per order before the sale loses money.',
   adCostPerOrder: 'Ad spend divided by orders across the whole store in the same period.',
+  profitPerDay: 'Profit after product cost, discounts and refunds since the price changed, per day the product could be bought.',
+  previousProfitPerDay: 'The same profit per day in the days before the price changed.',
   returningOrderShare: 'Share of orders from customers who had ordered before, among orders where the customer is known.',
   knownCustomerCoverage: 'Share of orders where Metrico could tell whether the customer was new or returning.',
   repeatRate: 'Share of customers who ordered again.',

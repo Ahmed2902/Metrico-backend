@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { NewPurchase, PurchaseChange, PurchaseRow } from '../../../src/modules/inventory/purchase.repository.js';
-import { purchaseCreateSchema, purchaseUpdateSchema, supplierTermsSchema } from '../../../src/modules/inventory/purchase.schema.js';
+import { purchaseCreateSchema, purchasePaymentsSchema, purchaseUpdateSchema, supplierTermsSchema } from '../../../src/modules/inventory/purchase.schema.js';
 import { countVariantsBySupplier, StockPurchaseService, type PurchaseView } from '../../../src/modules/inventory/purchase.service.js';
 
 const STORE = randomUUID();
@@ -39,7 +39,7 @@ class FakeRepository {
   }
   async create(storeId: string, input: NewPurchase) {
     if (this.full) return null;
-    const row = { ...input, id: randomUUID(), storeId, receivedDate: null, createdAt: new Date(), updatedAt: new Date(), payments: input.payments.map((p) => ({ ...p, id: randomUUID() })) };
+    const row = { ...input, id: randomUUID(), storeId, receivedDate: null, createdAt: new Date(), updatedAt: new Date(), plan: { leftOut: 0, balanceRule: input.balanceRule }, payments: input.payments.map((p) => ({ ...p, id: randomUUID() })) };
     this.rows.set(row.id, row);
     return { row, created: true };
   }
@@ -47,7 +47,9 @@ class FakeRepository {
     const row = await this.find(storeId, id);
     if (!row) return null;
     const next = decide(row);
-    Object.assign(row, next.header ?? {});
+    const { paymentsLeftOut, ...header } = next.header ?? {};
+    Object.assign(row, header);
+    if (paymentsLeftOut !== undefined) row.plan = { ...row.plan, leftOut: paymentsLeftOut };
     if (next.lines) row.lines = next.lines;
     if (next.payments) row.payments = next.payments.map((p) => ({ ...p, id: p.id ?? randomUUID() }));
     return row;
@@ -273,5 +275,43 @@ describe('limits', () => {
   it('refuses dates outside 2000 to 2100', () => {
     const ok = (orderDate: string) => purchaseCreateSchema.safeParse({ ...body, status: 'PLANNED', expectedArrivalDate: null, orderDate }).success;
     expect(['1999-12-31', '2000-01-01', '2100-12-31', '2101-01-01'].map(ok)).toEqual([false, true, true, false]);
+  });
+});
+
+describe('editing the payments alone', () => {
+  const pay = (id: string, payments: unknown[]) => service.updatePayments(STORE, id, purchasePaymentsSchema.parse({ payments }));
+
+  it('works on a received purchase, and what is left out stays out through later changes', async () => {
+    const p = await create();
+    // 1,000 on 30% / 70%: the merchant removes the balance.
+    expect(short(await pay(p.id, sendBack(p).slice(0, 1)))).toEqual([['DEPOSIT', '2026-03-08', 300, true]]);
+    expect(short(await update(p.id, { lines: [{ ...line, units: 20 }] }))).toEqual([['DEPOSIT', '2026-03-08', 600, true], ['BALANCE', '2026-03-20', 700, true]]);
+    expect(short(await update(p.id))).toEqual([['DEPOSIT', '2026-03-08', 300, true]]);
+    const received = await service.setStatus(STORE, p.id, { status: 'RECEIVED', date: TODAY });
+    expect(short(received)).toEqual([['DEPOSIT', '2026-03-08', 300, true]]);
+    const typed = await pay(p.id, [...sendBack(received), { label: 'OTHER', dueDate: '2026-04-01', amount: 50 }]);
+    expect(short(typed)).toEqual([['DEPOSIT', '2026-03-08', 300, true], ['OTHER', '2026-04-01', 50, false]]);
+    await expect(update(p.id)).rejects.toMatchObject({ code: 'PURCHASE_CLOSED', statusCode: 409 });
+  });
+
+  it('answers what was not known on a received purchase', async () => {
+    const p = await create({ supplierName: null });
+    await service.setStatus(STORE, p.id, { status: 'RECEIVED', date: TODAY });
+    expect(repository.rows.get(p.id)).toMatchObject({ payments: [], paymentsDeclined: false });
+    await pay(p.id, []);
+    expect(repository.rows.get(p.id)).toMatchObject({ paymentsDeclined: true });
+    await pay(p.id, [{ label: 'OTHER', dueDate: null, amount: 1000 }]);
+    expect(repository.rows.get(p.id)).toMatchObject({ paymentsDeclined: false, plan: { leftOut: 0 } });
+  });
+
+  it('refuses a cancelled purchase, a paid payment, an unknown id and any other field', async () => {
+    const p = await create();
+    await service.setPaid(STORE, p.id, p.payments[0]!.id, '2026-03-09');
+    await expect(pay(p.id, sendBack(p).slice(1))).rejects.toMatchObject({ code: 'PURCHASE_PAYMENT_PAID', statusCode: 409 });
+    await expect(pay(p.id, [...sendBack(p), { id: randomUUID(), label: 'OTHER', dueDate: null, amount: 1 }])).rejects.toMatchObject({ code: 'PURCHASE_PAYMENT_UNKNOWN', statusCode: 400 });
+    expect(purchasePaymentsSchema.safeParse({ payments: [], notes: 'x' }).success).toBe(false);
+    await service.setStatus(STORE, p.id, { status: 'CANCELLED' });
+    await expect(pay(p.id, sendBack(p))).rejects.toMatchObject({ code: 'PURCHASE_CLOSED', statusCode: 409 });
+    await expect(service.updatePayments(randomUUID(), p.id, { payments: [] })).rejects.toMatchObject({ statusCode: 404 });
   });
 });

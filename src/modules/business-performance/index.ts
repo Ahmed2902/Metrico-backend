@@ -33,3 +33,6 @@ export { cashForecastService, CashForecastService } from './cash-forecast.servic
 export type { CashForecast } from './cash-forecast.service.js';
 export { cashForecastQuerySchema } from './cash-settings.schema.js';
 export { cashSettingsService, CashSettingsService } from './cash-settings.service.js';
+export { priceChangesService, PriceChangesService, priceChangesQuerySchema } from './price-changes.service.js';
+export type { PriceChangesQuery } from './price-changes.service.js';
+export { createPriceChangeFindingSource, priceChangeFindingSource } from './price-change-findings.source.js';

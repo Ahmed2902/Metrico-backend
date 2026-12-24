@@ -286,6 +286,13 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         effectiveFrom: start,
       },
     });
+  // Two price changes on the same day (day 31, so 28 days of orders fit on each side): the best seller went up, the second best seller
+  // was cut. Order counts do not depend on the price, so the first leaves more profit a day since and the second leaves less.
+  // Both steps are large because about 50 orders a side can only show a large difference, and with a courier parcels still come back.
+  const PRICE_CHANGE_DAY = 31;
+  const oldPriceShare = new Map([[catalog.products[0]?.id, 0.7], [catalog.products[1]?.id, 1.35]]);
+  const oldPriceOf = (item: { productId: string; price: number }) => round(item.price * (oldPriceShare.get(item.productId) ?? 1));
+  const priceOn = (item: { productId: string; price: number }, day: number) => (day > PRICE_CHANGE_DAY ? oldPriceOf(item) : item.price);
   const productAt = (index: number) => catalog.products[Math.min(index, catalog.products.length - 1)]!;
   const variantsOf = (...indexes: number[]) => {
     const ids = new Set(indexes.map((index) => productAt(index).id));
@@ -525,6 +532,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     for (const [i, ad] of adRows.entries()) {
       const recent = day < 30;
       const story = scenarios[ad.scenario]!;
+      const price = priceOn(ad.product, day);
       const roas = story.roas(recent);
       const wave = 1 + Math.sin((oldestDay - day) * 0.71 + i) * 0.12;
       // Orders arrive at a steady rate per ad (the remainder carries to the next day), and spend is what that rate costs at the story's ROAS.
@@ -533,8 +541,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       const owed = (carry.get(ad.id) ?? i * 0.37 % 1) + ordersPerDay;
       const conversions = roas > 0 ? Math.floor(owed) : 0;
       carry.set(ad.id, owed - Math.floor(owed));
-      const conversionValue = round(ad.product.price * conversions);
-      const spend = round((ordersPerDay * ad.product.price) / (roas > 0 ? roas : 2));
+      const conversionValue = round(price * conversions);
+      const spend = round((ordersPerDay * price) / (roas > 0 ? roas : 2));
       const fatigued = story.fatigue === true && recent;
       // A worn-out creative does not fall off a cliff: over its last 30 days its frequency climbs and its click rate sinks a little each day.
       const wear = fatigued && ad.adIndex === 0 ? Math.min(1, (30 - day) / 30) : 0;
@@ -635,8 +643,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           shopifyCreatedAt: processedAt,
           processedAt,
           currencyCode: s.currencyCode,
-          currentTotalAmount: ad.product.price,
-          currentSubtotalAmount: ad.product.price,
+          currentTotalAmount: price,
+          currentSubtotalAmount: price,
           currentTotalDiscountsAmount: 0,
           // The demo store ships free, so what customers paid for shipping is known to be nothing.
           currentShippingAmount: 0,
@@ -654,14 +662,14 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           orderId,
           gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY,
           gatewayName: cod ? 'Cash on delivery' : 'Card payments',
-          amount: ad.product.price,
+          amount: price,
         });
         if (scenario === 'courier')
           courierOrders.push({
             orderId,
             name: `Demo #${dateText}-${i}-${n}`,
             processedAt,
-            price: ad.product.price,
+            price,
             productIndex: productIndexOf.get(ad.product.productId) ?? 0,
             cod,
             sequence,
@@ -703,10 +711,10 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           title: ad.product.title,
           quantity: 1,
           currentQuantity: 1,
-          originalUnitPrice: ad.product.price,
-          originalTotal: ad.product.price,
-          discountedTotal: ad.product.price,
-          discountedUnitPriceAfterAllDiscounts: ad.product.price,
+          originalUnitPrice: price,
+          originalTotal: price,
+          discountedTotal: price,
+          discountedUnitPriceAfterAllDiscounts: price,
           totalDiscount: 0,
         });
         // Only some purchases get their 35 visits materialized; the funnel below counts exactly those, so the two always agree.
@@ -897,6 +905,15 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
   await batches(gateways, (data) => client.orderPaymentGateway.createMany({ data }));
+  // The demo database has no triggers, so what they would have recorded is written here. On a real database the trigger has
+  // already made the recording row while the variants were created, with today as its start.
+  await client.variantPriceRecording.upsert({ where: { storeId: s.id }, create: { storeId: s.id, startedAt: start }, update: { startedAt: start } });
+  const changedAt = new Date(startOfStoreDate(addDateDays(today, -PRICE_CHANGE_DAY), s.ianaTimezone).getTime() + 8 * 3600000);
+  await client.variantPriceChange.createMany({
+    data: variants
+      .filter((item) => oldPriceOf(item) !== item.price)
+      .map((item) => ({ id: id(`price-change:${item.variantId}`), storeId: s.id, variantId: item.variantId, oldPrice: oldPriceOf(item), newPrice: item.price, currency: s.currencyCode, changedAt, recordedAt: changedAt })),
+  });
   if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, start, id, flatShipping);
   await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);

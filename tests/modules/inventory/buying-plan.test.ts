@@ -33,12 +33,12 @@ describe('the buying plan', () => {
     const terms = { supplierName: 'Nile Textiles', depositPercent: 30, balanceDue: 'ON_ARRIVAL' as const, balanceDays: null };
     const result = plan([variant('a'), variant('b', { available: 60, supplier: 'NILE textiles' }), variant('c', { supplier: null })], { unitCosts: new Map([['a', 10], ['b', 5], ['c', 1]]), terms: new Map([['nile textiles', terms]]) });
     expect(result.suppliers.map((s) => [s.supplierName, s.orderBy, s.suggestedCost, s.items.map((i) => i.variantId)])).toEqual([
-      ['Nile Textiles', today, 82 * 10 + 42 * 5, ['a', 'b']],
+      ['Nile Textiles', today, 82 * 10 + 60 * 5, ['a', 'b']],
       [null, today, 82, ['c']],
     ]);
     expect(result.suppliers[0]!.terms).toEqual(terms);
     expect(result.suppliers[0]!.items[0]).toMatchObject({ productId: 'p-a', variantTitle: null, available: 20, incoming: 0, onOrder: 0, status: 'REORDER_NOW', orderBy: today, arrivesBy: '2026-03-24', suggestedUnits: 82, unitCost: 10, lineCost: 820 });
-    expect(result.totals).toMatchObject({ suggestedCost: 1112, knownCost: 1112, unitsWithoutCost: 0 });
+    expect(result.totals).toMatchObject({ suggestedCost: 1202, knownCost: 1202, unitsWithoutCost: 0 });
   });
 
   it('has no total while a cost is missing, only the known part and the units without one', () => {
@@ -98,21 +98,21 @@ describe('what is due in 30 days', () => {
   it('is unknown when a purchase has no payment plan, and says how many and what to enter', async () => {
     const result = await due(buy([]), buy([], { status: 'PLANNED', lines: [{ units: 1, unitCost: null }] }), buy([['2026-03-12', 5]]));
     expect(result.amount).toBeNull();
-    expect(result.reason).toBe('2 open purchases have no payment plan, because a cost or the supplier’s terms were not known. Enter the payments on each purchase.');
-    expect((await due(buy([]))).reason).toBe('One open purchase has no payment plan, because a cost or the supplier’s terms were not known. Enter the payments on the purchase.');
+    expect(result.reason).toBe('2 purchases have no payment plan, because a cost or the supplier’s terms were not known. Enter the payments on each purchase.');
+    expect((await due(buy([]))).reason).toBe('One purchase has no payment plan, because a cost or the supplier’s terms were not known. Enter the payments on the purchase.');
   });
 
   it('stays 0 for a purchase the merchant said has no payments', async () => {
     expect(await due(buy([], { paymentsDeclined: true }))).toEqual({ amount: 0, reason: null });
   });
 
-  it('asks for a date on an open purchase, and only to mark it paid on a received one', async () => {
+  it('asks for a date on an open purchase, and offers to mark it paid on a received one', async () => {
     expect((await due(buy([[null, 5]]))).reason).toBe('One payment has no due date yet. Enter the expected arrival date, or a due date, on the purchase.');
-    expect((await due(buy([[null, 5], [null, 6]], { status: 'RECEIVED' }))).reason).toBe('2 payments on received purchases have no due date. Mark each one paid when it is paid.');
+    expect((await due(buy([[null, 5], [null, 6]], { status: 'RECEIVED' }))).reason).toBe('2 payments on received purchases have no due date. Enter the dates, or mark them paid.');
     const closed = await due(buy([[null, 5]], { status: 'RECEIVED' }));
-    expect(closed).toEqual({ amount: null, reason: 'One payment on a received purchase has no due date. Mark it paid when it is paid.' });
+    expect(closed).toEqual({ amount: null, reason: 'One payment on a received purchase has no due date. Enter one, or mark it paid.' });
     const both = await due(buy([[null, 5]]), buy([[null, 5]], { status: 'RECEIVED' }));
-    expect(both.reason).toMatch(/Enter the expected.*Mark it paid/);
+    expect(both.reason).toMatch(/Enter the expected.*or mark it paid/);
   });
 
   it('converts once per currency and day, today for later ones, and only what counts', async () => {

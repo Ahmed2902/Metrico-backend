@@ -98,6 +98,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.supplier_terms_changed', method: 'PUT', pattern: /^\/inventory\/suppliers\/terms$/, summary: () => 'Changed a supplier’s payment terms' },
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases$/, pick: ['status'], summary: () => 'Added a stock purchase' },
   { action: 'cost.stock_purchase_changed', method: 'PUT', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)$/, target: { type: 'stock_purchase', group: 'id' }, summary: () => 'Edited a stock purchase' },
+  { action: 'cost.stock_purchase_changed', method: 'PUT', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/payments$/, target: { type: 'stock_purchase', group: 'id' }, summary: () => 'Edited the payments of a stock purchase' },
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/status$/, target: { type: 'stock_purchase', group: 'id' }, pick: ['status'], summary: (c) => `Marked a stock purchase ${(text(c.body.status) ?? 'with a new status').toLowerCase()}` },
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/payments\/(?<paymentId>[^/]+)\/paid$/, target: { type: 'stock_purchase', group: 'id' }, summary: (c) => (c.body.paidDate === null ? 'Marked a supplier payment unpaid' : 'Marked a supplier payment paid') },
 

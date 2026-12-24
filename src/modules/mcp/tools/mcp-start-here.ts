@@ -27,6 +27,7 @@ export function nextSteps(courierMode: StartHereCourierMode): NextStep[] {
     step('metrico_get_data_quality', 'Before trusting a number that is Partial, Estimated or Unknown, or when the merchant asks why something looks off.'),
     step('metrico_get_recommendations', 'For “what should I do?” and “why did Metrico flag this?”.'),
     step('metrico_get_commerce', 'For revenue, products, collections, customers and inventory (Shopify is the source of truth).'),
+    step('metrico_get_price_changes', 'For “did my price change work?”. Report what happened after the change, never that the price caused it.'),
     step('metrico_get_paid_media', 'For Meta, TikTok or Google Ads results. Only providers the plan and the store have connected answer.'),
     step('metrico_get_storefront', 'For visitor behaviour and the funnel from the first-party pixel.'),
     step('metrico_get_attribution', 'For where tracked visits and orders came from; keep it separate from provider-reported conversions.'),

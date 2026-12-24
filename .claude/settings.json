@@ -67,12 +67,6 @@
       "Read(./deploy/backups/**)"
     ],
     "ask": [
-      "Bash(git commit:*)",
-      "PowerShell(git commit *)",
-      "Bash(git push:*)",
-      "PowerShell(git push *)",
-      "Bash(git merge:*)",
-      "PowerShell(git merge *)",
       "Bash(git rebase:*)",
       "PowerShell(git rebase *)",
       "Bash(git reset:*)",

@@ -16,6 +16,7 @@ import { explainQuerySchema, metricExplainService } from './metric-explain.servi
 import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
+import { priceChangesQuerySchema, priceChangesService } from './price-changes.service.js';
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
@@ -59,6 +60,11 @@ businessPerformanceRouter.get('/what-if', async (req, res) => {
 // Guardrails (AHM-292): the merchant's hard limits from the Brain, checked against real numbers. Advice only.
 businessPerformanceRouter.get('/guardrails', async (req, res) => {
   res.json(await guardrailsService.read(req.context.storeId!, guardrailsQuerySchema.parse(req.query)));
+});
+
+// Price change results: sales and profit before and after each price change, with what else moved.
+businessPerformanceRouter.get('/price-changes', async (req, res) => {
+  res.json(await priceChangesService.read(req.context.storeId!, priceChangesQuerySchema.parse(req.query)));
 });
 
 // Several what-if scenarios against one baseline, for the ROAS scenarios table. Nothing is saved.

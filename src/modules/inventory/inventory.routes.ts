@@ -10,7 +10,7 @@ import { forecastService } from './forecast.service.js';
 import { valuationService } from './valuation.service.js';
 import { planningHistoryQuerySchema } from './planning.model.js';
 import { planningService } from './planning.service.js';
-import { buyingPlanQuerySchema, paymentPaidSchema, purchaseCreateSchema, purchaseListQuerySchema, purchaseParamsSchema, purchasePaymentParamsSchema, purchaseStatusSchema, purchaseUpdateSchema, supplierTermsSchema } from './purchase.schema.js';
+import { buyingPlanQuerySchema, paymentPaidSchema, purchaseCreateSchema, purchaseListQuerySchema, purchaseParamsSchema, purchasePaymentParamsSchema, purchasePaymentsSchema, purchaseStatusSchema, purchaseUpdateSchema, supplierTermsSchema } from './purchase.schema.js';
 import { stockPurchaseService } from './purchase.service.js';
 import { inventoryParamsSchema, inventoryService, locationSettingSchema } from './inventory.service.js';
 
@@ -81,6 +81,9 @@ inventoryRouter.post('/purchases', requireCapability('editCosts'), async (req, r
 });
 inventoryRouter.put('/purchases/:id', requireCapability('editCosts'), async (req, res) => {
   res.json(await stockPurchaseService.update(req.context.storeId!, purchaseParamsSchema.parse(req.params).id, purchaseUpdateSchema.parse(req.body)));
+});
+inventoryRouter.put('/purchases/:id/payments', requireCapability('editCosts'), async (req, res) => {
+  res.json(await stockPurchaseService.updatePayments(req.context.storeId!, purchaseParamsSchema.parse(req.params).id, purchasePaymentsSchema.parse(req.body)));
 });
 inventoryRouter.post('/purchases/:id/status', requireCapability('editCosts'), async (req, res) => {
   res.json(await stockPurchaseService.setStatus(req.context.storeId!, purchaseParamsSchema.parse(req.params).id, purchaseStatusSchema.parse(req.body)));

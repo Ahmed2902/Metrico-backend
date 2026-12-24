@@ -20,6 +20,7 @@ import {
 } from '../intelligence/index.js';
 import { rankFindings, type Rank, type RankGoals } from './advisor-feed.ranking.js';
 import { rankTop, scrubDecisionMoney, TOP_DEFAULT, TOP_MAX } from './top-recommendations.js';
+import { HIDDEN_BRAIN_TEXT } from './brain-visibility.js';
 import { brainService, type BrainService } from './brain.service.js';
 
 const UPCOMING_SEASON_DAYS = 14;
@@ -61,7 +62,7 @@ export class AdvisorFeedService {
     private readonly outcomes: Pick<typeof findingOutcomeService, 'forKeys'> = findingOutcomeService,
   ) {}
 
-  private async context(storeId: string) {
+  private async context(storeId: string, includeMoney: boolean) {
     const brain = await this.brain.read(storeId);
     const goals = sectionValue<Goals>(brain, 'GOALS');
     const hasGoals = Object.values(goals).some((v) => v !== null);
@@ -72,7 +73,7 @@ export class AdvisorFeedService {
     return {
       currencyCode: brain.currencyCode,
       goals: hasGoals ? goals : null,
-      rules: rules.map((r) => ({ id: r.id, text: r.text })),
+      rules: rules.map((r) => ({ id: r.id, text: includeMoney ? r.text : HIDDEN_BRAIN_TEXT })),
       // Running now, or starting within two weeks.
       seasons: seasons.filter((s) => s.endDate >= today && s.startDate <= horizon),
       allSeasons: seasons,
@@ -106,7 +107,7 @@ export class AdvisorFeedService {
 
   async feed(storeId: string, query: FeedQuery, includeMoney = true) {
     const now = this.now();
-    const [ctx, { courierMode, findings }, promptDismissed, generation] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney), this.statuses.courierPromptDismissed(storeId), findingsService.ensureGenerated(storeId)]);
+    const [ctx, { courierMode, findings }, promptDismissed, generation] = await Promise.all([this.context(storeId, includeMoney), this.visibleFindings(storeId, includeMoney), this.statuses.courierPromptDismissed(storeId), findingsService.ensureGenerated(storeId)]);
     const inArea = findings.filter((f) => !query.area || f.area === query.area);
     const withStatus = inArea.map((finding) => ({ finding, status: effectiveStatus(finding, now) }));
     const counts = Object.fromEntries(EFFECTIVE_STATUSES.map((s) => [s, withStatus.filter((x) => x.status === s).length])) as Record<EffectiveStatus, number>;
@@ -144,7 +145,7 @@ export class AdvisorFeedService {
    */
   async top(storeId: string, query: TopQuery, includeMoney = true) {
     const now = this.now();
-    const [ctx, { findings }, generation] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney), findingsService.ensureGenerated(storeId)]);
+    const [ctx, { findings }, generation] = await Promise.all([this.context(storeId, includeMoney), this.visibleFindings(storeId, includeMoney), findingsService.ensureGenerated(storeId)]);
     const open = findings.filter((f) => ['NEW', 'SEEN'].includes(effectiveStatus(f, now)));
     const entries = rankTop(open, ctx.currencyCode, query.limit, includeMoney);
     const outcomeOf = await this.outcomeFor(storeId, entries.map((e) => e.finding), includeMoney);
@@ -182,7 +183,7 @@ export class AdvisorFeedService {
   /** One finding with all its evidence, the people-and-times history of its status, and the context it was ranked in. */
   async detail(storeId: string, findingId: string, includeMoney = true) {
     const now = this.now();
-    const [ctx, { findings }] = await Promise.all([this.context(storeId), this.visibleFindings(storeId, includeMoney)]);
+    const [ctx, { findings }] = await Promise.all([this.context(storeId, includeMoney), this.visibleFindings(storeId, includeMoney)]);
     const finding = findings.find((f) => f.id === findingId);
     if (!finding) throw new AppError('Finding not found', 404, 'FINDING_NOT_FOUND');
     const status = effectiveStatus(finding, now);

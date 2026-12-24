@@ -50,6 +50,8 @@ Product margins (AHM-267) differ on purpose so the Products screen has something
 
 Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with `X-Metrico-Data-Mode: demo`. Changing a finding's status is rejected like every other write. In the no-courier scenario the store has no courier, so courier-only rules do not run.
 
+Two prices changed 31 days ago in both scenarios. Product 1 went up (from 85% of today's price) and leaves more profit a day since; Product 2 was cut (from 120%) and leaves less, which raises `price_change_worse`. Orders, payments, parcels and ad results before that day use the old price; the number of orders does not depend on it.
+
 ## Boundaries
 
 - Real authentication, store membership and subscription checks run before selecting a demo database. Demo mode does not alter billing or grant plan access.

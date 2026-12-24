@@ -198,25 +198,25 @@ What to order, from whom, by when and for how much, and what is owed to supplier
 | --- | --- |
 | `GET /v1/stores/:storeId/inventory/buying-plan` | `metrico_get_buying_plan` |
 | `GET /inventory/suppliers`, `PUT /inventory/suppliers/terms` | none |
-| `GET`, `POST /inventory/purchases`; `GET`, `PUT /inventory/purchases/:id`; `POST .../status`; `POST .../payments/:paymentId/paid` | none |
+| `GET`, `POST /inventory/purchases`; `GET`, `PUT /inventory/purchases/:id`; `PUT .../payments`; `POST .../status`; `POST .../payments/:paymentId/paid` | none |
 
 | Number | Formula |
 | --- | --- |
 | stock already coming | `max(incoming, ordered + planned)` |
-| `suggestedUnits` | max(0, ceil(`v * (L + B + coverDays)`) - `available` - stock already coming) (`src/lib/suggested-units.ts`) |
+| `suggestedUnits` | max(0, ceil(`v * (daysUntilOrder + L + B + coverDays)`) - `available` - stock already coming) (`src/lib/suggested-units.ts`). `daysUntilOrder` is the whole days from today to `orderBy`, 0 for an order today: the units belong to that date. An `OK` variant is listed only when its order date falls within the cover days |
 | `orderBy`, `arrivesBy` | the forecast's `reorderDate`, and that date + `L` |
 | `unitCost` | the purchase price from the cost model (`baseCost`: Metrico override, else Shopify). The merchant's own per-unit extras such as packaging are left out, because the supplier is not paid for them. Another currency is Unknown |
 
 - The plan lists a variant when there is something to order, its status is not `OK`, or an ORDERED purchase of it is past its expected arrival. A variant with no forecast is in `notPlanned` with the reason. It covers the 1000 best sellers and says when it was cut.
-- An order far ahead is worked out from today's stock, so it is lower than what will be needed on that date. The plan is recalculated on every read.
+- For a later order the units count the stock that will still sell until `orderBy`, so an order placed that day lasts the buffer and the cover days after it arrives. The plan is recalculated on every read.
 - An ORDERED purchase that has arrived but is not marked received is counted twice (on the shelf and as coming). The `reason` says so once its expected arrival date has passed. `reason` names no date: the screen shows the dates beside it.
 - The inventory findings still give the smaller minimum (lead time plus buffer), so their number is lower than the plan's. `inventory_stockout_before_restock` names units already ordered as a limitation (`UNITS_ALREADY_ORDERED`) without taking them off.
 
 **Payments from terms.** The deposit is due on the order date and the balance on the order date, on arrival, or some days after it (received date, else expected date). The payment stores its own rule, so while it is unpaid it follows the purchase's dates and total, whatever happens to the supplier's terms. Balance = total less everything paid, everything fixed by hand and the unpaid deposit, never below 0. A typed, edited or paid payment never moves. While the total is unknown the amounts stay as last known. Terms are read only when a purchase is created.
 
-When the total rises and nothing unpaid can take the rise (the balance was already paid), one more unpaid BALANCE is added on the due rule of the first balance, or on the order date when there was only a deposit. Later edits reuse it; it shrinks with the total and goes away at 0. What the merchant removed or lowered by hand stays out: only the real rise is added then, as a fixed payment. Nothing is added when every payment was typed or edited by hand.
+When the total rises and nothing unpaid can take the rise (the balance was already paid), one more unpaid BALANCE is added on the due rule of the terms, or on the order date when there was only a deposit. It shrinks with the total and goes away at 0. What the merchant removed or lowered by hand stays out: it is stored on the purchase (`paymentsLeftOut`, with the due rule in `balanceDueRule` and `balanceDueDays`) when they edit the payments, and every later total is worked out from it. The same total therefore always gives the same payments, whatever it was in between. Nothing is added when every payment was typed or edited by hand. Half a cent is rounded up.
 
-**No payments.** An explicit `payments: []` means there is nothing to pay (`StockPurchase.paymentsDeclined`, not in the API answer). An open purchase with no payments and without that mark is one whose cost or terms were not known: what is owed is Unknown, so `dueNext30Days` is null with the number of such purchases in `dueNext30DaysReason` (`lacksPaymentPlan`).
+**No payments.** An explicit `payments: []` means there is nothing to pay (`StockPurchase.paymentsDeclined`, not in the API answer). A purchase with no payments and without that mark, open or received, is one whose cost or terms were not known: what is owed is Unknown, so `dueNext30Days` is null with the number of such purchases in `dueNext30DaysReason` (`lacksPaymentPlan`). `PUT .../purchases/:id/payments` enters them, also on a received purchase.
 
 **Limits.** At most 500 planned and ordered purchases per store (409 `PURCHASE_LIMIT_REACHED`; a repeated `clientRequestId` still answers 200), a purchase total of at most 1e12, dates from 2000-01-01 to 2100-12-31.
 
@@ -224,7 +224,7 @@ When the total rises and nothing unpaid can take the rise (the balance was alrea
 
 **Finding `purchase_payment_due`** (area Money): an unpaid payment on an ORDERED or RECEIVED purchase that is late or due within 7 days; High when late or within 2 days, else Medium. One per purchase, at most 5; the last one says how many more there are. Late and upcoming money are named apart. The amount is cash to pay, not a loss.
 
-**Rollout and recovery.** Migration `20270101000000_stock_purchases` only adds four tables and three enums, with row-level security and no browser grants. It must be deployed before the code, because every forecast read looks up open purchases. If the code has to be rolled back, the tables can stay: older code does not read them, with one exception: a `shop/redact` handled by the old code fails for a store that already has purchases or supplier terms, because their foreign keys restrict deleting the store and its variants. After a rollback, hold such requests and handle them once the new code is back, or delete those rows for that store first. There is no down migration; dropping the tables would lose the merchant's purchases.
+**Rollout and recovery.** Migration `20270101300000_stock_purchases` only adds four tables and three enums, with row-level security and no browser grants. It must be deployed before the code, because every forecast read looks up open purchases. If the code has to be rolled back, the tables can stay: older code does not read them, with one exception: a `shop/redact` handled by the old code fails for a store that already has purchases or supplier terms, because their foreign keys restrict deleting the store and its variants. After a rollback, hold such requests and handle them once the new code is back, or delete those rows for that store first. There is no down migration; dropping the tables would lose the merchant's purchases.
 
 ## Product picture
 

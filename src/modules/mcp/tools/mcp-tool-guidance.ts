@@ -221,6 +221,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.',
     courier: 'The refusal rate and cash position limits need a courier; without one they say "Connect a courier to use this limit" and do not run.',
   },
+  metrico_get_price_changes: {
+    answers: 'What sales and profit did before and after each price change, and what else moved in the same days.',
+    states: 'Too few days, too few sales or an unknown cost gives its own verdict with the reason in message, and the values that cannot be compared are null, never zero. It never says the price caused the result.',
+    courier: 'Without a courier sales are assumed at order creation. With one, a refused parcel still counts as sold until Shopify shows it as cancelled or refunded.',
+  },
   metrico_get_brain_coverage: {
     answers: 'How complete the merchant’s Business Brain is, and which questions only the owner can answer to improve the advice most.',
     states: 'Fixed rules, no generated text. Product-cost coverage counts gradually; when no stock can be judged that topic is left out, not counted as zero.',
