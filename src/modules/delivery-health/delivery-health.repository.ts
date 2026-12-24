@@ -17,7 +17,7 @@ export class DeliveryHealthRepository {
     const rows = await prisma.$queryRaw<
       Array<{ day: string; provider: DeliveryProvider; eventName: string; status: DeliveryRow['status']; reasonCode: string | null; n: bigint; late: bigint; overdue: bigint; measured: bigint } & Record<IdentifierKind, bigint>>
     >(Prisma.sql`
-      SELECT to_char(("eventAt" AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD') AS day,
+      SELECT to_char(("eventAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD') AS day,
         "provider"::text AS provider, "eventName", "status"::text AS status, "reasonCode",
         COUNT(*) AS n,
         COUNT(*) FILTER (WHERE "status" = 'DELIVERED' AND "deliveredAt" IS NOT NULL AND "deliveredAt" - "eventAt" > ${lateAfter}::interval) AS late,
@@ -86,7 +86,7 @@ export class DeliveryHealthRepository {
   async orderGapDaily(storeId: string, from: Date, to: Date, timeZone: string): Promise<OrderGapDailyRow[]> {
     const rows = await prisma.$queryRaw<Array<{ day: string; provider: DeliveryProvider; orders: bigint; accepted: bigint; waiting: bigint; failed: bigint }>>(Prisma.sql`
       WITH orders AS (
-        SELECT o.id, to_char((COALESCE(o."processedAt", o."shopifyCreatedAt") AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD') AS day
+        SELECT o.id, to_char((COALESCE(o."processedAt", o."shopifyCreatedAt") AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD') AS day
         FROM "Order" o JOIN "ShopifyConnection" c ON c."storeId" = o."storeId" AND c.status = 'ACTIVE'
         WHERE o."storeId" = ${storeId}::uuid AND NOT o."isTest" AND o."cancelledAt" IS NULL
           AND COALESCE(o."processedAt", o."shopifyCreatedAt") BETWEEN GREATEST(${from}, c."installedAt") AND ${to}

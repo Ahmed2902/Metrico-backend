@@ -186,6 +186,10 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.reportPublicLink.deleteMany({ where: { storeId } });
         await tx.reportSnapshot.deleteMany({ where: { storeId } });
 
+        // Lead times and stock forecasts (AHM-198, AHM-199) point at products, variants and the store with restrictive FKs.
+        await tx.inventoryForecastSnapshot.deleteMany({ where: { storeId } });
+        await tx.inventoryPlanningOverride.deleteMany({ where: { storeId } });
+        await tx.inventoryPlanningHistory.deleteMany({ where: { storeId } });
         await tx.restock.deleteMany({ where: { storeId } });
         // Stock purchases and supplier terms point at the store, and purchase lines at variants, with restrictive FKs.
         // Payments and lines go first, then the purchases they belong to.
@@ -200,6 +204,10 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.costItem.deleteMany({ where: { storeId } });
         await tx.shippingCostSetting.deleteMany({ where: { storeId } });
         await tx.paymentFeeRule.deleteMany({ where: { storeId } });
+        // Payment gateways (AHM-269) and the courier rate card (AHM-275) also restrict the store delete.
+        await tx.paymentGatewayTransaction.deleteMany({ where: { storeId } });
+        await tx.paymentGatewayConnection.deleteMany({ where: { storeId } });
+        await tx.courierRateCard.deleteMany({ where: { storeId } });
         await tx.fixedCost.deleteMany({ where: { storeId } });
         await tx.oneOffExpense.deleteMany({ where: { storeId } });
         await tx.variantCost.deleteMany({ where: { variant: { storeId } } });

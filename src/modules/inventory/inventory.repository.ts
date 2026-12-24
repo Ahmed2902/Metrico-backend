@@ -214,7 +214,7 @@ export class InventoryRepository {
   async dailyDemand(input: { storeId: string; timezone: string; variantIds: string[]; from: Date; to: Date }) {
     if (input.variantIds.length === 0) return [];
     const rows = await prisma.$queryRaw<Array<{ variant_id: string; date: string; units: bigint; refunded: bigint; refused: bigint }>>(Prisma.sql`
-      SELECT li."variantId" AS variant_id, to_char((o."shopifyCreatedAt" AT TIME ZONE ${input.timezone})::date, 'YYYY-MM-DD') AS date,
+      SELECT li."variantId" AS variant_id, to_char((o."shopifyCreatedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${input.timezone})::date, 'YYYY-MM-DD') AS date,
              SUM(li."quantity") AS units,
              COALESCE(SUM((SELECT COALESCE(SUM(rl."quantity"), 0) FROM "RefundLineItem" rl WHERE rl."orderLineItemId" = li."id")), 0) AS refunded,
              COALESCE(SUM(li."quantity") FILTER (WHERE EXISTS (
