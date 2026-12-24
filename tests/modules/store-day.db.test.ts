@@ -37,7 +37,7 @@ async function setup(instants: Date[]) {
     const order = await prisma.order.create({ data: { storeId: store.id, shopifyOrderId: `gid://shopify/Order/${randomUUID()}`, name: '#1', shopifyCreatedAt: instant, currencyCode: 'EGP', currentTotalAmount: 100 } });
     await prisma.orderLineItem.create({ data: { orderId: order.id, productId: product.id, variantId: variant.id, shopifyLineItemId: `li-${randomUUID()}`, title: 'Tee', quantity: 1, currentQuantity: 1 } });
     await prisma.conversionDelivery.create({ data: { storeId: store.id, destinationId: destination.id, provider: 'META', eventKey: randomUUID(), eventName: 'PURCHASE', eventAt: instant, status: 'DELIVERED', sourceOrderId: order.id } as never });
-    await prisma.storefrontSession.create({ data: { storeId: store.id, browserSessionId: randomUUID(), startedAt: instant, endedAt: instant, lastSourceReceivedAt: instant, retentionExpiresAt: new Date('2027-12-01T00:00:00.000Z') } as never });
+    await prisma.storefrontSession.create({ data: { storeId: store.id, browserSessionId: randomUUID(), startedAt: instant, endedAt: instant, lastSourceReceivedAt: instant, eventCount: 1, retentionExpiresAt: new Date('2027-12-01T00:00:00.000Z') } as never });
   }
   return { storeId: store.id, variantId: variant.id };
 }
