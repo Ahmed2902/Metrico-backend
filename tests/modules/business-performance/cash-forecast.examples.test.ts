@@ -4,6 +4,9 @@ import { addDateDays } from '../../../src/lib/store-dates.js';
 import { cashForecast, type CashForecastInput, type CashOrder } from '../../../src/modules/business-performance/cash-forecast.js';
 import { balanceToday, purchaseCash, suggestedCash } from '../../../src/modules/business-performance/cash-stock.js';
 import { spreadCharges } from '../../../src/modules/costs/operating-costs.js';
+import { buildBuyingPlan, type PlanItem, type PlanSupplier } from '../../../src/modules/inventory/buying-plan.model.js';
+import { forecastFor } from '../../../src/modules/inventory/forecast.model.js';
+import { balanceRuleOf, followPurchase, paymentsFromTerms, type SupplierTermsValue } from '../../../src/modules/inventory/purchase.model.js';
 
 /**
  * Worked by hand from the contract, not copied from the code. The calendar: 1 March 2026 is a Sunday, so 10 March is a Tuesday
@@ -36,6 +39,9 @@ type Result = ReturnType<typeof run>;
 const incoming = (r: Result, line: 'cod' | 'card' | 'total') => r.weeks.map((w) => w.in[line]);
 const outgoing = (r: Result, line: keyof Result['weeks'][number]['out']) => r.weeks.map((w) => w.out[line]);
 const closings = (r: Result) => r.weeks.map((w) => w.closing);
+/** One product of a buying plan, and one supplier's group of them. */
+const item = (orderBy: string, arrivesBy: string, suggestedUnits: number, unitCost: number | null) => ({ orderBy, arrivesBy, suggestedUnits, unitCost }) as PlanItem;
+const supplier = (supplierName: string, terms: Omit<SupplierTermsValue, 'supplierName'> | null, items: PlanItem[]) => ({ supplierName, terms: terms && { supplierName, ...terms }, items }) as PlanSupplier;
 const pay = (dueDate: string, amount: number | null, over = {}) => ({ purchaseId: 'p1', supplierName: 'Nile', label: 'BALANCE', dueDate, amount, suggested: false, ...over });
 
 describe('cash forecast, worked by hand', () => {
@@ -179,25 +185,27 @@ describe('cash forecast, worked by hand', () => {
     expect(unknown.notConverted).toHaveLength(1);
   });
 
-  it('12. suggested orders are paid on the supplier’s terms', () => {
-    // 5,000 of stock to order by 12 March, 14 days to arrive. 30% deposit on the order day: 1,500 on 12 March (week 1).
-    // The rest 7 days after arrival: 26 March + 7 = 2 April: 3,500 (week 4).
-    // The second supplier should have been ordered on 1 March: ordered today, all of its 800 due now.
-    const item = (orderBy: string, arrivesBy: string, suggestedUnits = 10) => ({ orderBy, arrivesBy, suggestedUnits }) as never;
+  it('12. suggested orders are paid on the supplier’s terms, each on its own order date', () => {
+    // Nile, 30% deposit, the rest 7 days after arrival, 14 days to arrive:
+    //   Order of 12 March, 300 x 10 = 3,000: 900 on 12 March (week 1), 2,100 on 26 March + 7 = 2 April (week 4).
+    //   Order of 20 March, 200 x 10 = 2,000: 600 on 20 March (week 2), 1,400 on 3 April + 7 = 10 April, after the last day (4 April).
+    // Delta should have been ordered on 1 March: ordered today, all of its 80 x 10 = 800 due now.
+    // 6,000 - 1,700 = 4,300; - 600 = 3,700; 3,700; - 2,100 = 1,600.
     const plan = {
       suppliers: [
-        { supplierName: 'Nile', terms: { supplierName: 'Nile', depositPercent: 30, balanceDue: 'DAYS_AFTER_ARRIVAL' as const, balanceDays: 7 }, orderBy: '2026-03-12', suggestedCost: 5000, knownCost: 5000, unitsWithoutCost: 0, items: [item('2026-03-12', '2026-03-26'), item('2026-03-20', '2026-04-03'), item('2026-03-02', '2026-03-16', 0)] },
-        { supplierName: 'Delta', terms: { supplierName: 'Delta', depositPercent: 100, balanceDue: 'ON_ORDER' as const, balanceDays: null }, orderBy: '2026-03-01', suggestedCost: 800, knownCost: 800, unitsWithoutCost: 0, items: [item('2026-03-01', '2026-03-08')] },
+        supplier('Nile', { depositPercent: 30, balanceDue: 'DAYS_AFTER_ARRIVAL', balanceDays: 7 }, [item('2026-03-12', '2026-03-26', 300, 10), item('2026-03-20', '2026-04-03', 200, 10), item('2026-03-02', '2026-03-16', 0, 10)]),
+        supplier('Delta', { depositPercent: 100, balanceDue: 'ON_ORDER', balanceDays: null }, [item('2026-03-01', '2026-03-08', 80, 10)]),
         // Not a full cost, or no terms: counted, never paid at the known part.
-        { supplierName: 'Sinai', terms: null, orderBy: '2026-03-12', suggestedCost: null, knownCost: 60, unitsWithoutCost: 3, items: [item('2026-03-12', '2026-03-26')] },
+        supplier('Sinai', null, [item('2026-03-12', '2026-03-26', 3, null), item('2026-03-12', '2026-03-26', 6, 10)]),
       ],
     };
     const stock = suggestedCash(plan, TUESDAY);
     expect(stock).toMatchObject({ suggestedWithoutTerms: 1, suggestedWithoutCost: 1, undated: 0 });
     const r = run({ opening: 6000, stock: stock.payments });
-    expect(outgoing(r, 'stock')).toEqual([2300, 0, 0, 3500]);
-    expect(r.weeks[0]!.stockPayments.map((p) => [p.supplierName, p.label, p.dueDate, p.amount, p.suggested, p.purchaseId])).toEqual([['Delta', 'DEPOSIT', '2026-03-10', 800, true, null], ['Nile', 'DEPOSIT', '2026-03-12', 1500, true, null]]);
-    expect(closings(r)).toEqual([3700, 3700, 3700, 200]);
+    expect(outgoing(r, 'stock')).toEqual([1700, 600, 0, 2100]);
+    expect(r.weeks[0]!.stockPayments.map((p) => [p.supplierName, p.label, p.dueDate, p.amount, p.suggested, p.purchaseId])).toEqual([['Delta', 'DEPOSIT', '2026-03-10', 800, true, null], ['Nile', 'DEPOSIT', '2026-03-12', 900, true, null]]);
+    expect(r.beyond).toEqual({ count: 1, amount: 1400 });
+    expect(closings(r)).toEqual([4300, 3700, 3700, 1600]);
   });
 
   it('13. half the ads: spend is halved and nothing else moves', () => {
@@ -220,7 +228,7 @@ describe('cash forecast, worked by hand', () => {
     expect(r.weeks.map((w) => w.net)).toEqual([-100, null, 0, 0]);
     expect(r.weeks.map((w) => w.opening)).toEqual([1000, 900, null, null]);
     expect(closings(r)).toEqual([900, null, null, null]);
-    expect(r).toMatchObject({ lowest: null, verdict: { state: 'UNKNOWN', week: null, shortBy: null }, gaps: { ordersWithoutCosts: 1 } });
+    expect(r).toMatchObject({ lowest: null, verdict: { state: 'UNKNOWN', week: null, shortBy: null }, gaps: { ordersWithoutCosts: { OTHER: 1 } } });
   });
 
   it('15. below zero: the first week it happens, and what is missing at the lowest week', () => {
@@ -266,5 +274,100 @@ describe('cash forecast, worked by hand', () => {
     expect(outgoing(r, 'total')).toEqual([279.7, 1036.95, 449.05, 449.05]);
     expect(closings(r)).toEqual([2263.2, 1869.8, 2124.6, 2379.4]);
     expect(r.lowest).toEqual({ week: '2026-03-15', closing: 1869.8 });
+  });
+
+  it('19. a suggested order with its order date in week 4: the units of that date, deposit and balance in their own weeks', () => {
+    // From the real buying plan. 10 a day, 14 days to arrive, 7 days of buffer, 30 days of cover, 430 available.
+    // Reorder point 10 x 21 = 210. (430 - 210) / 10 = 22 days: order on 10 March + 22 = 1 April, a Wednesday in week 4 (29 March - 4 April).
+    // Units on that day: 10 x (22 + 14 + 7 + 30) = 730, less 430 = 300. (Today it would be 510 - 430 = 80, which is 1,600: wrong here.)
+    // 300 x 20 = 6,000. Deposit 30% = 1,800 on 1 April. Arrives 15 April, balance 10 days later: 4,200 on 25 April,
+    // the Saturday that ends week 7 (19 - 25 April).
+    const terms = { supplierName: 'Nile', depositPercent: 30, balanceDue: 'DAYS_AFTER_ARRIVAL' as const, balanceDays: 10 };
+    const forecast = forecastFor({
+      today: TUESDAY, tracked: true,
+      stock: { state: 'KNOWN', reason: null, counted: { onHand: 430, available: 430, committed: 0, incoming: 0 } } as never,
+      velocity: { days: 28, unitsPerDay: 10, unitsCounted: 280, daysCounted: 28, daysOutOfStock: 0, daysUnknown: 0, state: 'KNOWN', reason: null } as never,
+      weeklyRates: [10, 10, 10, 10],
+      planning: { leadTimeDays: 14, safetyBufferDays: 7, merchantConfirmed: true },
+      onOrder: { ordered: 0, planned: 0, expectedArrivalDate: null },
+      addDays: addDateDays,
+    });
+    const plan = buildBuyingPlan({
+      currency: 'EGP', today: TUESDAY, coverDays: 30, unitCosts: new Map([['v1', 20]]), terms: new Map([['nile', terms]]), purchases: [], due: { amount: 0, reason: null }, truncated: null,
+      variants: [{ variantId: 'v1', product: { id: 'p1', title: 'Shirt' }, variant: { title: null, sku: null }, supplier: 'Nile', forecast }],
+    });
+    expect(plan.suppliers[0]!.items[0]).toMatchObject({ orderBy: '2026-04-01', arrivesBy: '2026-04-15', suggestedUnits: 300 });
+    const r = run({ weeks: 8, opening: 10000, stock: suggestedCash(plan, TUESDAY).payments });
+    expect(outgoing(r, 'stock')).toEqual([0, 0, 0, 1800, 0, 0, 4200, 0]);
+    expect(r.weeks[3]!.stockPayments).toEqual([{ purchaseId: null, supplierName: 'Nile', label: 'DEPOSIT', dueDate: '2026-04-01', amount: 1800, suggested: true }]);
+    expect(r.weeks[6]!.stockPayments).toEqual([{ purchaseId: null, supplierName: 'Nile', label: 'BALANCE', dueDate: '2026-04-25', amount: 4200, suggested: true }]);
+    expect(closings(r)).toEqual([10000, 10000, 10000, 8200, 8200, 8200, 4000, 4000]);
+  });
+
+  it('20. products of one supplier with one order date are one order; one without a cost only leaves out its own order', () => {
+    // 12 March: 100 x 5 + 50 x 4 = 700. Half now: 350 on 12 March (week 1). The rest when the slower product is in, 2 April: 350 (week 4).
+    // 18 March: a product without a cost. That order is left out and counted, and the one of 12 March stays.
+    const stock = suggestedCash({ suppliers: [supplier('Nile', { depositPercent: 50, balanceDue: 'ON_ARRIVAL', balanceDays: null }, [item('2026-03-12', '2026-03-26', 100, 5), item('2026-03-12', '2026-04-02', 50, 4), item('2026-03-18', '2026-04-01', 9, null)])] }, TUESDAY);
+    expect(stock).toMatchObject({ suggestedWithoutCost: 1, suggestedWithoutTerms: 0 });
+    expect(outgoing(run({ stock: stock.payments }), 'stock')).toEqual([350, 0, 0, 350]);
+  });
+
+  it('21. a deposit paid on a purchase that was cancelled later left the bank; the rest of it is never paid', async () => {
+    // 10,000 on Monday 9 March. 3,000 paid on Tuesday 10 March. Cancelled on Wednesday 11 March, which is today.
+    // 10,000 - 3,000 = 7,000 today. The 7,000 that was due on 20 March is not owed any more, so the balance stays 7,000.
+    const today = '2026-03-11';
+    const part = { fromTerms: true, dueRule: null, dueOffsetDays: null, depositPercent: null };
+    const cancelled = { id: 'p1', supplierName: 'Nile', status: 'CANCELLED' as const, currencyCode: 'EGP', paymentsDeclined: false, lines: [], payments: [{ ...part, id: 'a', label: 'DEPOSIT' as const, dueDate: '2026-03-10', amount: 3000, paidDate: '2026-03-10' }, { ...part, id: 'b', label: 'BALANCE' as const, dueDate: '2026-03-20', amount: 7000, paidDate: null }] };
+    const moved = await balanceToday({ amount: 10000, asOfDate: '2026-03-09' }, [{ amount: 3000, currencyCode: 'EGP', paidDate: '2026-03-10' }], today, 'EGP', async () => null);
+    expect(moved).toEqual({ amount: 7000, paidSince: 3000, payments: 1 });
+    const stock = await purchaseCash([cancelled], today, 'EGP', async () => null);
+    expect(stock).toMatchObject({ payments: [], undated: 0, withoutPayments: 0 });
+    expect(closings(run({ today, opening: moved.amount, stock: stock.payments }))).toEqual([7000, 7000, 7000, 7000]);
+  });
+
+  it('22. a known short week is said although a later week is unknown: below zero', () => {
+    // 1,000 - 1,600 on 12 March = -600. 100 more on 18 March = -700. The payment of 24 March has no exchange rate.
+    // First short week: 10 March. Lowest known: -700 in the week of 15 March, so 700 is missing.
+    const r = run({ stock: [pay('2026-03-12', 1600), pay('2026-03-18', 100), pay('2026-03-24', null)], lowCashLevel: 400 });
+    expect(closings(r)).toEqual([-600, -700, null, null]);
+    expect(r.lowest).toEqual({ week: '2026-03-15', closing: -700 });
+    expect(r.verdict).toEqual({ state: 'BELOW_ZERO', week: '2026-03-10', shortBy: 700 });
+  });
+
+  it('23. a known short week is said although a later week is unknown: below the level', () => {
+    // 1,000 - 300 = 700, then - 50 = 650, against a level of 800: 150 missing at the lowest known week.
+    const r = run({ stock: [pay('2026-03-12', 300), pay('2026-03-18', 50), pay('2026-03-24', null)], lowCashLevel: 800 });
+    expect(closings(r)).toEqual([700, 650, null, null]);
+    expect(r.lowest).toEqual({ week: '2026-03-15', closing: 650 });
+    expect(r.verdict).toEqual({ state: 'BELOW_LEVEL', week: '2026-03-10', shortBy: 150 });
+  });
+
+  it('24. an unknown week before the one that would be short: unknown, because no balance after it is known', () => {
+    // 1,000 in week 1, unknown on 17 March, then 5,000 on 24 March. How short that is depends on what week 2 costs.
+    const input = { stock: [pay('2026-03-17', null), pay('2026-03-24', 5000)] };
+    const r = run({ ...input, lowCashLevel: 800 });
+    expect(closings(r)).toEqual([1000, null, null, null]);
+    expect(r).toMatchObject({ lowest: null, verdict: { state: 'UNKNOWN', week: null, shortBy: null } });
+    // With a level of 1,200 the first week is already 200 short, and that is known.
+    expect(run({ ...input, lowCashLevel: 1200 })).toMatchObject({ lowest: { week: '2026-03-10', closing: 1000 }, verdict: { state: 'BELOW_LEVEL', week: '2026-03-10', shortBy: 200 } });
+  });
+
+  it('25. a received purchase without known payments is counted as unknown, not as paid', async () => {
+    // 10 x 50 = 500 received and nothing said about paying it. With an empty list sent, or at no cost, there is nothing to ask.
+    const received = { id: 'p1', supplierName: 'Nile', status: 'RECEIVED' as const, currencyCode: 'EGP', paymentsDeclined: false, lines: [{ variantId: null, title: 'Shirt', units: 10, unitCost: 50 as number | null }], payments: [] };
+    const cash = async (over: Partial<typeof received>) => (await purchaseCash([{ ...received, ...over }], TUESDAY, 'EGP', async () => null)).withoutPayments;
+    expect(await cash({})).toBe(1);
+    expect(await cash({ lines: [{ ...received.lines[0]!, unitCost: null }] })).toBe(1);
+    expect(await cash({ paymentsDeclined: true })).toBe(0);
+    expect(await cash({ lines: [{ ...received.lines[0]!, unitCost: 0 }] })).toBe(0);
+  });
+
+  it('26. what the merchant left out of a purchase’s total is not paid', async () => {
+    // Total 1,000, 30% deposit on 12 March, the rest on arrival, 25 March. The merchant left out 200: 300 + (1,000 - 300 - 200) = 800.
+    const dates = { orderDate: '2026-03-12', expectedArrivalDate: '2026-03-25', receivedDate: null };
+    const terms = { depositPercent: 30, balanceDue: 'ON_ARRIVAL' as const, balanceDays: null };
+    const payments = followPurchase(paymentsFromTerms(terms, 1000, dates), 1000, dates, { leftOut: 200, balanceRule: balanceRuleOf(terms) }).map((p, i) => ({ ...p, id: `${i}` }));
+    const stock = await purchaseCash([{ id: 'p1', supplierName: 'Nile', status: 'PLANNED', currencyCode: 'EGP', paymentsDeclined: false, lines: [{ variantId: null, title: 'Shirt', units: 10, unitCost: 100 }], payments }], TUESDAY, 'EGP', async () => null);
+    expect(outgoing(run({ stock: stock.payments }), 'stock')).toEqual([300, 0, 500, 0]);
   });
 });

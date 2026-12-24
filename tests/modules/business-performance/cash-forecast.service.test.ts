@@ -11,7 +11,7 @@ const daily = (over: Partial<CashOrderRow> = {}) => Array.from({ length: 28 }, (
 const payment = (over = {}) => ({ id: 'x', label: 'BALANCE', dueDate: '2026-03-18', amount: 300, paidDate: null, fromTerms: false, dueRule: null, dueOffsetDays: null, depositPercent: null, ...over });
 const purchase = (over = {}) => ({ id: 'p1', supplierName: 'Nile', status: 'ORDERED', currencyCode: 'EGP', paymentsDeclined: false, lines: [{ units: 1, unitCost: 300 }], payments: [payment()], ...over });
 
-function setup(over: { rows?: CashOrderRow[]; settings?: object; balance?: object | null; connectedAt?: Date | null; purchases?: unknown[]; paid?: unknown[]; plan?: object; costs?: number | null; ads?: Map<string, number | null>; blocked?: boolean; charges?: Parameters<typeof spreadCharges>[0]; refunds?: unknown[]; truncated?: boolean } = {}) {
+function setup(over: { rows?: CashOrderRow[]; settings?: object; balance?: object | null; connectedAt?: Date | null; purchases?: unknown[]; paid?: unknown[]; plan?: object; costs?: number | null; unknownCosts?: string[]; ads?: Map<string, number | null>; blocked?: boolean; charges?: Parameters<typeof spreadCharges>[0]; refunds?: unknown[]; truncated?: boolean } = {}) {
   const rows = over.rows ?? daily();
   const repository = {
     firstOrderAt: vi.fn().mockResolvedValue(new Date('2025-01-01T10:00:00Z')),
@@ -25,7 +25,7 @@ function setup(over: { rows?: CashOrderRow[]; settings?: object; balance?: objec
     current: vi.fn().mockResolvedValue(over.balance === undefined ? { amount: 1000, asOfDate: TODAY, currency: 'EGP' } : over.balance),
   };
   const money = {
-    cashInputs: vi.fn().mockResolvedValue({ truncated: false, otherCurrency: 0, orders: new Map(rows.map((r) => [r.orderId, { date: r.createdAt.toISOString().slice(0, 10), costs: over.costs === undefined ? 10 : over.costs, returnShipping: undefined }])), adSpend: over.ads ?? new Map(), adSpendBlocked: over.blocked ?? false }),
+    cashInputs: vi.fn().mockResolvedValue({ truncated: false, otherCurrency: 0, orders: new Map(rows.map((r) => [r.orderId, { date: r.createdAt.toISOString().slice(0, 10), costs: over.costs === undefined ? 10 : over.costs, unknownCosts: over.unknownCosts, returnShipping: undefined }])), adSpend: over.ads ?? new Map(), adSpendBlocked: over.blocked ?? false }),
   };
   const operating = { operating: vi.fn().mockImplementation(async (_s: string, r: { from: string; to: string }) => spreadCharges(over.charges ?? [], r.from, r.to, 'EGP')) };
   const purchases = { outstanding: vi.fn().mockResolvedValue(over.purchases ?? []), hasAny: vi.fn().mockResolvedValue(over.purchases !== undefined), paidSince: vi.fn().mockResolvedValue(over.paid ?? []) };
@@ -97,7 +97,7 @@ describe('cash forecast service', () => {
     const purchases = [purchase({ payments: [payment({ dueDate: null }), payment({ dueDate: '2026-05-01', amount: 900 })] }), purchase({ payments: [] })];
     const answer = await setup({ purchases }).read();
     expect(answer.warning.state).toBe('OK');
-    expect(answer.warning.message).toMatch(/This does not include 1 supplier payment without a date, 1 open purchase without payments and 1 supplier payment due after 4 Apr\.$/);
+    expect(answer.warning.message).toMatch(/This does not include 1 supplier payment without a date, 1 purchase without known payments and 1 supplier payment due after 4 Apr\.$/);
     expect(keys(answer.missing)).toEqual(['fixed_costs', 'payment_date', 'purchase_total', 'payments_after_horizon']);
     expect(text(answer, 'payments_after_horizon')).toBe('1 supplier payment, EGP 900.00, is due after 4 Apr, the last day shown.');
   });
@@ -110,18 +110,51 @@ describe('cash forecast service', () => {
     expect(answer.warning).toEqual({ state: 'BELOW_ZERO', week: '2026-03-10', shortBy: 610, message: 'Cash goes below zero in the week of 10 Mar. At the lowest, in the week of 15 Mar, you are EGP 610.00 short.' });
   });
 
-  it('an unknown week makes the warning unknown but still tells what is already certain', async () => {
-    const answer = await setup({ purchases: [purchase({ payments: [payment({ dueDate: '2026-03-12', amount: 1600 })] }), purchase({ currencyCode: 'USD' })] }).read();
+  it('a known short week is said, with a later week unknown, and the message says the later weeks are not known', async () => {
+    // Week 1: 1,000 + 360 - 1,600 = -240. The dollar payment of 18 March has no rate, so every week from 15 March on is unknown.
+    const purchases = [purchase({ payments: [payment({ dueDate: '2026-03-12', amount: 1600 })] }), purchase({ currencyCode: 'USD' })];
+    const answer = await setup({ purchases }).read();
     expect(answer.weeks.map((w) => w.closing)).toEqual([-240, null, null, null]);
-    expect(answer.warning).toMatchObject({ state: 'UNKNOWN', week: null, shortBy: null });
-    expect(answer.warning.message).toMatch(/Cash is already below zero in the week of 10 Mar\.$/);
+    expect(answer.lowest).toEqual({ week: '2026-03-10', closing: -240 });
+    expect(answer.warning).toEqual({ state: 'BELOW_ZERO', week: '2026-03-10', shortBy: 240, message: 'Cash goes below zero in the week of 10 Mar. You are EGP 240.00 short that week. Weeks from 15 Mar on are not known, so more can be missing. See what is missing.' });
     expect(keys(answer.missing)).toContain('payment_currency');
+    // The first two weeks are known: -240, then -240 + 630 - 1,000 = -610. The dollar payment moves to 24 March.
+    const two = await setup({ purchases: [purchase({ payments: [payment({ dueDate: '2026-03-12', amount: 1600 }), payment({ dueDate: '2026-03-17', amount: 1000 })] }), purchase({ currencyCode: 'USD', payments: [payment({ dueDate: '2026-03-24' })] })] }).read();
+    expect(two.warning).toMatchObject({ state: 'BELOW_ZERO', week: '2026-03-10', shortBy: 610 });
+    expect(two.warning.message).toBe('Cash goes below zero in the week of 10 Mar. At the lowest known, in the week of 15 Mar, you are EGP 610.00 short. Weeks from 22 Mar on are not known, so more can be missing. See what is missing.');
+  });
+
+  it('an unknown week with no known short week before it leaves the warning unknown', async () => {
+    // 1,360 in week 1, above the level of 500. Week 2 is unknown, so nobody can say what the 9,000 of week 3 does.
+    const answer = await setup({ purchases: [purchase({ currencyCode: 'USD' }), purchase({ payments: [payment({ dueDate: '2026-03-24', amount: 9000 })] })] }).read();
+    expect(answer.weeks.map((w) => w.closing)).toEqual([1360, null, null, null]);
+    expect(answer).toMatchObject({ lowest: null, warning: { state: 'UNKNOWN', week: null, shortBy: null, message: 'Some amounts are not known, so the balance cannot be worked out for every week. See what is missing.' } });
+  });
+
+  it('asks how a received purchase is paid when that is not known', async () => {
+    const answer = await setup({ purchases: [purchase({ status: 'RECEIVED', payments: [] })] }).read();
+    expect(text(answer, 'purchase_total')).toBe('1 purchase has no known payments, because a cost or the supplier’s terms were not known. Enter what you will pay and when, or that there is nothing to pay.');
+    expect(answer.warning.message).toMatch(/This does not include 1 purchase without known payments\.$/);
+    expect(answer.weeks.map((w) => w.out.stock)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('says what to do when the courier gives no fee, and guesses none', async () => {
+    const courier = await setup({ costs: null, unknownCosts: ['COURIER_SHIPPING'] }).read();
+    expect(courier.weeks.every((w) => w.out.shippingAndFees === null)).toBe(true);
+    expect(courier.missing.find((m) => m.key === 'courier_shipping_fee')).toEqual({ key: 'courier_shipping_fee', text: 'The courier gave no usable shipping fee in EGP for 28 orders. You can use your own shipping cost instead of the courier’s, with a start date before these orders. It then counts in your profit numbers too.', fixPath: '/app/settings?tab=costs' });
+    expect(keys(courier.missing)).not.toContain('shipping_and_fees');
+    // Another cost is unknown as well: both are asked for, not one after the other.
+    expect(keys((await setup({ costs: null, unknownCosts: ['COURIER_SHIPPING', 'OTHER'] }).read()).missing)).toEqual(expect.arrayContaining(['courier_shipping_fee', 'shipping_and_fees']));
+    const returned = await setup({ rows: [...daily(), row('2026-03-08', { orderId: 'back', shipments: [{ shipmentId: 's', provider: 'BOSTA', kind: 'RETURN_TO_SENDER', status: 'RETURNED', statusOccurredAt: null, successorShipmentId: null, superseded: false, everDelivered: false, deliveredAt: null, codAmount: null, currencyCode: null, shippingFee: null, codFee: null }] })] }).read();
+    expect(text(returned, 'courier_return_fee')).toBe('There is no usable return shipping fee in EGP for 1 order that has a return parcel. Enter the return shipping cost on that order.');
+    expect(keys(returned.missing)).not.toContain('shipping_and_fees');
   });
 
   it('adds the suggested orders only when asked, and never a part of their cost', async () => {
-    const item = { suggestedUnits: 5, orderBy: '2026-03-12', arrivesBy: '2026-03-26' };
+    // 5 x 140 = 700.
+    const item = { suggestedUnits: 5, unitCost: 140 as number | null, orderBy: '2026-03-12', arrivesBy: '2026-03-26' };
     const terms = { supplierName: 'Nile', depositPercent: 100, balanceDue: 'ON_ORDER', balanceDays: null };
-    const plan = { suppliers: [{ supplierName: 'Nile', terms, suggestedCost: 700, items: [item] }, { supplierName: 'Delta', terms, suggestedCost: null, knownCost: 40, items: [item] }, { supplierName: null, terms: null, suggestedCost: 90, items: [item] }] };
+    const plan = { suppliers: [{ supplierName: 'Nile', terms, items: [item] }, { supplierName: 'Delta', terms, items: [item, { ...item, unitCost: null }] }, { supplierName: null, terms: null, items: [item] }] };
     const answer = await setup({ plan, purchases: [] }).read({ includeSuggested: true });
     expect(answer.weeks.flatMap((w) => w.stockPayments)).toEqual([{ purchaseId: null, supplierName: 'Nile', label: 'DEPOSIT', dueDate: '2026-03-12', amount: 700, suggested: true }]);
     expect(keys(answer.missing)).toEqual(['fixed_costs', 'supplier_terms', 'suggested_cost']);

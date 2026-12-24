@@ -8,7 +8,7 @@ import { operatingCostService, paymentFeeService, returnsService, shippingCostSe
 import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
-import { orderCashCosts, orderMoney, recordedReturnShipping } from './money-inputs.js';
+import { orderCashCosts, orderMoney, recordedReturnShipping, unknownCashCosts } from './money-inputs.js';
 import { buildMoneyFlow, courierCash } from './money-flow.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
 import { buildCourierMetrics, buildMoneyMetrics, totalCostsOf } from './money-metrics.js';
@@ -113,7 +113,7 @@ export class MoneyService {
     return {
       truncated: level.truncated,
       otherCurrency: level.counts.otherCurrency,
-      orders: new Map(level.rows.map((r) => [r.orderId, { date: r.date, costs: orderCashCosts(r.money), returnShipping: r.returnShipping }])),
+      orders: new Map(level.rows.map((r) => [r.orderId, { date: r.date, costs: orderCashCosts(r.money), unknownCosts: unknownCashCosts(r.money), returnShipping: r.returnShipping }])),
       adSpend,
       adSpendBlocked: ads.blocked !== null,
     };

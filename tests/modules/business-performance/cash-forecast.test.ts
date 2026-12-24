@@ -86,8 +86,8 @@ describe('cash forecast: what is not known', () => {
 
   it('counts an unknown cost only while it matters', () => {
     const old = order('2026-02-01', { costs: null });
-    expect(run({ orders: [old] }).gaps.ordersWithoutCosts).toBe(0);
-    expect(run({ orders: [order('2026-03-01', { costs: null })] }).gaps.ordersWithoutCosts).toBe(1);
+    expect(run({ orders: [old] }).gaps.ordersWithoutCosts.OTHER).toBe(0);
+    expect(run({ orders: [order('2026-03-01', { costs: null })] }).gaps.ordersWithoutCosts.OTHER).toBe(1);
   });
 });
 
@@ -137,5 +137,14 @@ describe('cash forecast: shape', () => {
     expect(judge([week('a', 0)], null).verdict.state).toBe('OK');
     expect(judge([week('a', 50), week('b', -1)], 100).verdict).toEqual({ state: 'BELOW_ZERO', week: 'b', shortBy: 1 });
     expect(judge([week('a', 50), week('b', 20)], 100).verdict).toEqual({ state: 'BELOW_LEVEL', week: 'a', shortBy: 80 });
+  });
+
+  it('judges the known weeks, and is unknown only when none of them is short', () => {
+    const week = (from: string, closing: number | null) => ({ from, closing });
+    expect(judge([week('a', 50), week('b', null)], 100)).toEqual({ lowest: { week: 'a', closing: 50 }, verdict: { state: 'BELOW_LEVEL', week: 'a', shortBy: 50 } });
+    expect(judge([week('a', -1), week('b', null)], null)).toEqual({ lowest: { week: 'a', closing: -1 }, verdict: { state: 'BELOW_ZERO', week: 'a', shortBy: 1 } });
+    // Exactly at the level is not short, so what is left is an unknown week.
+    expect(judge([week('a', 100), week('b', null)], 100)).toEqual({ lowest: null, verdict: { state: 'UNKNOWN', week: null, shortBy: null } });
+    expect(judge([week('a', null)], 100).verdict.state).toBe('UNKNOWN');
   });
 });

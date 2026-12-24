@@ -20,6 +20,9 @@ export const CASH_PACE_DAYS = PACE_CONFIG.weekdayHistoryDays;
  */
 export type CashDelivery = { state: 'DELIVERED' | 'NOT_COLLECTED'; date: string | null } | { state: 'ON_THE_WAY' | 'NO_PARCEL_YET' } | null;
 
+/** A cost of an order that is not known: the courier's delivery fee, the courier's return fee, or anything else. */
+export type UnknownCost = 'COURIER_SHIPPING' | 'COURIER_RETURN' | 'OTHER';
+
 /** One counted order, dated in the store timezone. Amounts are in the store currency. */
 export interface CashOrder {
   date: string;
@@ -31,6 +34,8 @@ export interface CashOrder {
   refunded: number;
   /** Shipping, return shipping, payment fees and other per-order costs. No product cost. */
   costs: number | null;
+  /** Why `costs` is null. Left out: not one of the courier's fees. */
+  unknownCosts?: readonly UnknownCost[];
   delivery: CashDelivery;
 }
 
@@ -136,7 +141,8 @@ export function cashForecast(input: CashForecastInput) {
     cardDelay: used.card && delays.card === null,
     deliveryRate: used.cod && (rate === null || transitDays === null),
     ordersWithoutTotal: 0,
-    ordersWithoutCosts: 0,
+    /** Orders with a cost that is not known, by which cost. One order can be in more than one. */
+    ordersWithoutCosts: { COURIER_SHIPPING: 0, COURIER_RETURN: 0, OTHER: 0 } satisfies Record<UnknownCost, number>,
     adSpend: false,
     refunds: false,
   };
@@ -214,7 +220,7 @@ export function cashForecast(input: CashForecastInput) {
       else pay('cod', addDateDays(order.date, delays.cod!), order.receipt);
     }
     if (matters && order.method !== null && order.receipt === null) gaps.ordersWithoutTotal += 1;
-    if (matters && order.method !== null && order.costs === null) gaps.ordersWithoutCosts += 1;
+    if (matters && order.method !== null && order.costs === null) for (const cost of order.unknownCosts ?? (['OTHER'] as const)) gaps.ordersWithoutCosts[cost] += 1;
   }
 
   // --- booked costs and supplier payments, from today on ---
@@ -265,15 +271,17 @@ export type CashWeek = ReturnType<typeof cashForecast>['weeks'][number];
 export type CashGaps = ReturnType<typeof cashForecast>['gaps'];
 export type CashWarningState = 'OK' | 'BELOW_LEVEL' | 'BELOW_ZERO' | 'UNKNOWN';
 
-/** The lowest closing balance, and whether it goes below zero or below the merchant's own level. Unknown as soon as one week is. */
+/**
+ * Whether cash goes below zero or below the merchant's own level, judged over the weeks that are known: a shortage in one of
+ * them is a fact, also when a later week is not known. With no such week and one that is unknown, nothing can be said.
+ */
 export function judge(weeks: ReadonlyArray<{ from: string; closing: number | null }>, lowCashLevel: number | null): { lowest: { week: string; closing: number } | null; verdict: { state: CashWarningState; week: string | null; shortBy: number | null } } {
-  let lowest: { week: string; closing: number } | null = null;
-  for (const week of weeks) {
-    if (week.closing === null) return { lowest: null, verdict: { state: 'UNKNOWN', week: null, shortBy: null } };
-    if (lowest === null || week.closing < lowest.closing) lowest = { week: week.from, closing: week.closing };
-  }
-  if (lowest === null) return { lowest, verdict: { state: 'UNKNOWN', week: null, shortBy: null } };
-  const limit = lowest.closing < 0 ? 0 : lowCashLevel;
-  if (limit === null || lowest.closing >= limit) return { lowest, verdict: { state: 'OK', week: null, shortBy: null } };
-  return { lowest, verdict: { state: lowest.closing < 0 ? 'BELOW_ZERO' : 'BELOW_LEVEL', week: weeks.find((w) => w.closing! < limit)!.from, shortBy: round(limit - lowest.closing) } };
+  const known = weeks.flatMap(({ from, closing }) => (closing === null ? [] : [{ week: from, closing }]));
+  let lowest = known[0] ?? null;
+  for (const week of known) if (week.closing < lowest!.closing) lowest = week;
+  const limit = lowest !== null && lowest.closing < 0 ? 0 : lowCashLevel;
+  if (lowest !== null && limit !== null && lowest.closing < limit)
+    return { lowest, verdict: { state: lowest.closing < 0 ? 'BELOW_ZERO' : 'BELOW_LEVEL', week: known.find((w) => w.closing < limit)!.week, shortBy: round(limit - lowest.closing) } };
+  if (lowest === null || known.length < weeks.length) return { lowest: null, verdict: { state: 'UNKNOWN', week: null, shortBy: null } };
+  return { lowest, verdict: { state: 'OK', week: null, shortBy: null } };
 }

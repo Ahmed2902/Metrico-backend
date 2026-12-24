@@ -33,14 +33,15 @@ MCP: `metrico_get_cash_forecast`. Finding: `cash_runs_low`. Nothing is written t
 - **An order without a linked parcel** is expected on the usual days only. Once those have passed it is not expected again.
 - **Shipping and fees** are shipping, return shipping, payment fees and other per-order costs, from the same resolvers as Money in & out. They leave once, on the order's payout day. Product cost and damage are not in them.
 - **Refunds** are the refund payments that went through, at their daily pace. A refund already made on a card order that is not paid out yet lowers that payout.
-- **Stock** is the unpaid payments of purchases that are not cancelled. A late one counts now. One without a date, one after the last week, and a purchase without payments are listed in `missing` and named in the warning.
-- **Suggested orders** are one order per supplier, on the first day it is needed, on that supplier's terms. Without terms or with an unknown cost they are left out and listed.
+- **Stock** is the unpaid payments of purchases that are not cancelled. A late one counts now. One without a date, one after the last week, and a purchase without known payments (`purchase_total`, also after it is received) are listed in `missing` and named in the warning. What the merchant left out of a purchase's total is not paid.
+- **Suggested orders** are the buying plan's units on the order date the plan gives them: one order per supplier and order date, on that supplier's terms, arriving with its slowest product. An order without terms, or with a product of unknown cost, is left out and listed; the supplier's other orders stay. The plan orders each product once, so a repeat order inside the 13 weeks is not included, and `assumptions` says so.
 - **Fixed costs** are spread over the days of their month. **One-offs** count on their date.
-- **Balance**: moved to today only by supplier payments marked paid after its date.
+- **Balance**: moved to today only by supplier payments marked paid after its date. A payment on a purchase that was cancelled later counts too: the money left the bank. If the supplier gave it back, the merchant enters a new balance.
+- **Warning**: judged over the weeks whose balance is known. A shortage in one of them is `BELOW_ZERO` or `BELOW_LEVEL` also when a later week is unknown; `lowest` and `shortBy` are then the lowest known week, and `message` says from which week on nothing is known. An unknown week makes every later balance unknown, so a shortage after it cannot be seen. `UNKNOWN` is for no balance, or no known short week and at least one unknown one; `lowest` is then null.
 
 ## Unknown
 
-A part that is not known makes its line null for that week, and with it the totals, the net and every later balance. `missing` says what to fill in. Amounts are rounded to cents only in the answer, so a total can differ from its shown parts by a cent.
+A part that is not known makes its line null for that week, and with it the totals, the net and every later balance. `missing` says what to fill in. A courier fee is never guessed: `courier_shipping_fee` points to the merchant's own shipping cost in the cost settings, which must start before the orders it is for, and `courier_return_fee` asks for the return shipping cost on the order. Amounts are rounded to cents only in the answer, so a total can differ from its shown parts by a cent.
 
 ## Limits
 

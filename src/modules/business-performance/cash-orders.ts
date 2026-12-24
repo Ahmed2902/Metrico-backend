@@ -6,7 +6,7 @@
 import { isCodGateway, resolveCourierReturnFee, type CourierFeeShipment } from '../costs/index.js';
 import { deriveCourierRevenueEvidence, summariseCourierOutcomes, type OutcomeShipment } from '../shipments/index.js';
 import { storeDate } from '../../lib/store-dates.js';
-import type { CashDelivery, CashOrder } from './cash-forecast.js';
+import type { CashDelivery, CashOrder, UnknownCost } from './cash-forecast.js';
 
 export type CashShipment = OutcomeShipment & CourierFeeShipment;
 
@@ -69,7 +69,7 @@ const NEVER_PAID = new Set(['VOIDED', 'EXPIRED']);
 /** One order as cash, or null when no money moves for it: a card order that was not paid, a voided order, a cancelled delivery. */
 export function cashOrderOf(
   row: CashOrderRow,
-  costs: { date: string; costs: number | null; returnShipping: number | null | undefined },
+  costs: { date: string; costs: number | null; unknownCosts?: readonly UnknownCost[]; returnShipping: number | null | undefined },
   context: { currency: string; timeZone: string; connectedSince: Date | null; paidThroughGateway: ReadonlySet<string> },
 ): CashOrder | null {
   const method = paymentMethodOf(row, context.paidThroughGateway);
@@ -97,7 +97,9 @@ export function cashOrderOf(
     const fee = resolveCourierReturnFee(context.currency, row.shipments);
     returnShipping = fee.status === 'NONE' ? 0 : fee.amount;
   }
-  return { date: costs.date, method, receipt, refunded: refunded ?? 0, costs: costs.costs === null || returnShipping === null ? null : costs.costs + returnShipping, delivery };
+  const known = { date: costs.date, method, receipt, refunded: refunded ?? 0, delivery };
+  if (costs.costs !== null && returnShipping !== null) return { ...known, costs: costs.costs + returnShipping };
+  return { ...known, costs: null, unknownCosts: [...(costs.costs === null ? (costs.unknownCosts ?? (['OTHER'] as const)) : []), ...(returnShipping === null ? (['COURIER_RETURN'] as const) : [])] };
 }
 
 /** The share of cash on delivery orders whose cash is collected, and the whole days from order to delivery. Null rate: too few finished orders. */

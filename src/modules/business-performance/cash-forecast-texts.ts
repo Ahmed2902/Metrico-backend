@@ -55,14 +55,17 @@ export function cashMissing(input: CashTextsInput): MissingItem[] {
   if (gaps.deliveryRate)
     add('delivery_rate', courier.rate === null ? `Your delivery rate needs at least ${MIN_FINISHED_COD_ORDERS} finished cash on delivery orders. There ${courier.finished === 1 ? 'is' : 'are'} ${courier.finished} so far.` : 'The courier gave no delivery dates, so the days from order to delivery are not known.');
   if (gaps.ordersWithoutTotal > 0) add('order_total', `The amount received is not known for ${count(gaps.ordersWithoutTotal, 'order', 'orders')}: Shopify gave no total, or only part was paid.`);
-  if (gaps.ordersWithoutCosts > 0) add('shipping_and_fees', `The shipping cost, return cost or payment fee of ${count(gaps.ordersWithoutCosts, 'order', 'orders')} is not known. Add your shipping cost and a fee rule for each payment method.`, COSTS_PAGE);
+  const { COURIER_SHIPPING: noCourierFee, COURIER_RETURN: noReturnFee, OTHER: noOtherCost } = gaps.ordersWithoutCosts;
+  if (noCourierFee > 0) add('courier_shipping_fee', `The courier gave no usable shipping fee in ${currency} for ${count(noCourierFee, 'order', 'orders')}. You can use your own shipping cost instead of the courier’s, with a start date before ${noCourierFee === 1 ? 'this order' : 'these orders'}. It then counts in your profit numbers too.`, COSTS_PAGE);
+  if (noReturnFee > 0) add('courier_return_fee', `There is no usable return shipping fee in ${currency} for ${count(noReturnFee, 'order that has a return parcel', 'orders that have a return parcel')}. Enter the return shipping cost on ${noReturnFee === 1 ? 'that order' : 'those orders'}.`);
+  if (noOtherCost > 0) add('shipping_and_fees', `The shipping cost, payment fee or another cost of ${count(noOtherCost, 'order', 'orders')} is not known. Add your shipping cost and a fee rule for each payment method.`, COSTS_PAGE);
   if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, or an ad account is in another currency.', INTEGRATIONS_PAGE);
   if (gaps.refunds) add('refunds', 'The refunds of the last 28 days are not known in full, so refunds are not projected.');
   if (input.bookedCosts.notConverted > 0) add('cost_currency', `${count(input.bookedCosts.notConverted, 'fixed or one-off cost is', 'fixed or one-off costs are')} in a currency without an exchange rate to ${currency}.`, COSTS_PAGE);
   else if (!input.bookedCosts.anyFixed) add('fixed_costs', 'No fixed costs are entered for these weeks, such as rent and salaries. Add them if you pay any.', COSTS_PAGE);
   if (!stock.hasPurchases) add('purchases', 'No stock purchases are recorded, so no payment to a supplier is in the forecast. Add what you have ordered or plan to buy.');
   if (stock.undated > 0) add('payment_date', `${count(stock.undated, 'supplier payment has', 'supplier payments have')} no due date yet, so ${stock.undated === 1 ? 'it is' : 'they are'} not in any week. Enter the expected arrival date or a due date, or mark ${stock.undated === 1 ? 'it' : 'them'} paid.`);
-  if (stock.withoutPayments > 0) add('purchase_total', `${count(stock.withoutPayments, 'open purchase has', 'open purchases have')} no payments, because a cost or the supplier’s terms were not known. Enter what you will pay and when.`);
+  if (stock.withoutPayments > 0) add('purchase_total', `${count(stock.withoutPayments, 'purchase has', 'purchases have')} no known payments, because a cost or the supplier’s terms were not known. Enter what you will pay and when, or that there is nothing to pay.`);
   if (beyond.count > 0) add('payments_after_horizon', `${count(beyond.count, 'supplier payment', 'supplier payments')}${beyond.amount === null ? '' : `, ${cashAmountText(beyond.amount, currency)},`} ${beyond.count === 1 ? 'is' : 'are'} due after ${cashDayText(forecast.end)}, the last day shown.`);
   if (notConverted.length > 0) add('payment_currency', `${count(notConverted.length, 'supplier payment is', 'supplier payments are')} in a currency without an exchange rate to ${currency}, so ${notConverted.length === 1 ? 'its week is' : 'their weeks are'} unknown.`);
   if (input.moved && input.moved.paidSince === null) add('payment_currency_paid', `A supplier payment made since your balance has no exchange rate to ${currency}. Enter today’s balance to leave it out.`);
@@ -95,7 +98,7 @@ export function cashAssumptions(input: CashTextsInput): Array<{ key: string; tex
   add('shipping_and_fees', 'Shipping and fees are shipping, return shipping, payment fees and your other costs per order. They leave on the day the order’s money is paid out. Product cost is not in them: stock is counted when you pay for it.');
   if (input.bookedCosts.anyFixed) add('fixed_costs', 'Monthly fixed costs are spread over the days of their month, because no payment day is stored. One-off costs count on their date.');
   add('tax', 'Tax that customers pay is in the money coming in. Paying it on to the tax authority is not in the forecast.');
-  if (input.suggested && input.suggested.orders > 0) add('suggested_orders', 'Suggested stock orders are included as one order per supplier, placed on the day it is needed and paid on that supplier’s terms.');
+  if (input.suggested && input.suggested.orders > 0) add('suggested_orders', 'Suggested stock orders are included on the day each one has to be placed, together per supplier, and paid on that supplier’s terms. Each product is ordered once: a later order for the same product is not included.');
   if (input.ordersInOtherCurrency > 0) add('other_currency', `${count(input.ordersInOtherCurrency, 'recent order', 'recent orders')} in another currency ${input.ordersInOtherCurrency === 1 ? 'is' : 'are'} left out.`);
   if (input.adSpendChangePercent !== 0) add('ad_spend_change', `Ad spend is ${input.adSpendChangePercent > 0 ? 'raised' : 'cut'} by ${Math.abs(input.adSpendChangePercent)}%. Sales are kept as they are, although a change in ads usually changes them.`);
   return out;
@@ -107,13 +110,16 @@ function notIncluded(input: CashTextsInput): string {
   const { beyond } = input.forecast;
   const parts = [
     ...(undated > 0 ? [count(undated, 'supplier payment without a date', 'supplier payments without a date')] : []),
-    ...(withoutPayments > 0 ? [count(withoutPayments, 'open purchase without payments', 'open purchases without payments')] : []),
+    ...(withoutPayments > 0 ? [count(withoutPayments, 'purchase without known payments', 'purchases without known payments')] : []),
     ...(beyond.count > 0 ? [`${count(beyond.count, 'supplier payment', 'supplier payments')} due after ${cashDayText(input.forecast.end)}`] : []),
     ...(suggestedWithoutTerms > 0 || suggestedWithoutCost > 0 ? ['suggested orders without payment terms or a cost'] : []),
   ];
   if (parts.length === 0) return '';
   return ` This does not include ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`}.`;
 }
+
+/** The first week whose closing balance is not known. Every week after it is not known either. */
+export const unknownFrom = (weeks: Forecast['weeks']): string | null => weeks.find((w) => w.closing === null)?.from ?? null;
 
 export function cashWarning(input: CashTextsInput): { state: Forecast['verdict']['state']; week: string | null; shortBy: number | null; message: string } {
   const { currency, forecast, settings } = input;
@@ -123,13 +129,14 @@ export function cashWarning(input: CashTextsInput): { state: Forecast['verdict']
   const answer = (message: string) => ({ ...verdict, message });
   if (verdict.state === 'UNKNOWN' || lowest === null) {
     if (weeks[0]!.opening === null) return answer(input.balance === null ? 'Enter how much cash you have to see whether it runs low.' : 'Your balance could not be read in your store currency, so it is not known whether cash runs low.');
-    // What is already certain is still said, although later weeks are not known.
-    const low = weeks.find((w) => w.closing !== null && (w.closing < 0 || (level !== null && w.closing < level)));
-    const known = low ? ` Cash is already ${low.closing! < 0 ? 'below zero' : `below your level of ${cashAmountText(level!, currency)}`} in ${week(low.from)}.` : '';
-    return answer(`Some amounts are not known, so the balance cannot be worked out for every week. See what is missing.${known}`);
+    return answer('Some amounts are not known, so the balance cannot be worked out for every week. See what is missing.');
   }
   if (verdict.state === 'OK') return answer(`Cash stays ${level === null ? 'at or above zero' : `at or above your level of ${cashAmountText(level, currency)}`} for ${weeks.length} weeks. The lowest is ${cashAmountText(lowest.closing, currency)}, in ${week(lowest.week)}.${notIncluded(input)}`);
   const below = verdict.state === 'BELOW_ZERO' ? 'below zero' : `below your level of ${cashAmountText(level!, currency)}`;
-  const when = verdict.week === lowest.week ? `You are ${cashAmountText(verdict.shortBy!, currency)} short that week, the lowest one.` : `At the lowest, in ${week(lowest.week)}, you are ${cashAmountText(verdict.shortBy!, currency)} short.`;
-  return answer(`Cash goes ${below} in ${week(verdict.week!)}. ${when}${notIncluded(input)}`);
+  const short = cashAmountText(verdict.shortBy!, currency);
+  const unknown = unknownFrom(weeks);
+  const when =
+    verdict.week === lowest.week ? `You are ${short} short that week${unknown === null ? ', the lowest one' : ''}.` : `At the lowest${unknown === null ? '' : ' known'}, in ${week(lowest.week)}, you are ${short} short.`;
+  const rest = unknown === null ? '' : ` Weeks from ${cashDayText(unknown)} on are not known, so more can be missing. See what is missing.`;
+  return answer(`Cash goes ${below} in ${week(verdict.week!)}. ${when}${rest}${notIncluded(input)}`);
 }

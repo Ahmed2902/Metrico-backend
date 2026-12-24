@@ -255,10 +255,10 @@ export class StockPurchaseRepository {
     return rows.map((r) => ({ ...r, status: r.status as PurchaseStatus, payments: r.payments.map((p) => ({ ...p, amount: num(p.amount) })) }));
   }
 
-  /** Payments marked paid after one day and up to another, on purchases that are not cancelled. */
+  /** Payments marked paid after one day and up to another, whatever became of the purchase: a deposit on one that was cancelled later was paid too. */
   async paidBetween(storeId: string, after: string, until: string) {
     const rows = await prisma.stockPurchasePayment.findMany({
-      where: { storeId, paidDate: { gt: after, lte: until }, purchase: { status: { not: 'CANCELLED' } } },
+      where: { storeId, paidDate: { gt: after, lte: until } },
       select: { amount: true, paidDate: true, purchase: { select: { currencyCode: true } } },
     });
     return rows.map((r) => ({ amount: num(r.amount), paidDate: r.paidDate!, currencyCode: r.purchase.currencyCode }));

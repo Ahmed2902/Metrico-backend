@@ -10,9 +10,9 @@ const FROM = ['2026-03-10', '2026-03-15', '2026-03-22', '2026-03-29'];
 const TO = ['2026-03-14', '2026-03-21', '2026-03-28', '2026-04-04'];
 type Payment = CashForecast['weeks'][number]['stockPayments'][number];
 /** Closings 400, -300, -700, -100: short from the week of 15 March, lowest the week after, 700 missing. */
-function forecast(over: { closings?: number[]; state?: 'BELOW_ZERO' | 'BELOW_LEVEL' | 'OK' | 'UNKNOWN'; week?: string; shortBy?: number; age?: number; payments?: Array<[number, Partial<Payment>]>; ads?: number; level?: number | null; courier?: boolean } = {}): CashForecast {
+function forecast(over: { closings?: Array<number | null>; state?: 'BELOW_ZERO' | 'BELOW_LEVEL' | 'OK' | 'UNKNOWN'; week?: string; shortBy?: number; age?: number; payments?: Array<[number, Partial<Payment>]>; ads?: number; level?: number | null; courier?: boolean } = {}): CashForecast {
   const closings = over.closings ?? [400, -300, -700, -100];
-  const low = Math.min(...closings);
+  const low = Math.min(...closings.filter((c) => c !== null));
   const weeks = closings.map((closing, i) => ({
     from: FROM[i]!, to: TO[i]!, closing, opening: 0, net: 0,
     in: { cod: 0, card: 0, total: 0 }, out: { adSpend: over.ads ?? 400, stock: 0, shippingAndFees: 0, refunds: 0, fixedCosts: 0, oneOffs: 0, total: 0 },
@@ -54,6 +54,19 @@ describe('cash_runs_low', () => {
     const [draft] = cashFindingDrafts(forecast({ state: 'BELOW_LEVEL', closings: [900, 700, 750, 900], level: 800, shortBy: 100, payments: [[1, {}]], courier: false }));
     expect(draft).toMatchObject({ severity: 'MEDIUM', evidence: { lowCashLevel: 800, shortBy: 100 }, limitations: [{ code: 'SALES_ASSUMED' }] });
     expect(draft!.suggestedAction).toBe('Ask Nile to take the EGP 500.00 due 17 Mar after 28 Mar. That covers the shortage.');
+  });
+
+  it('speaks when a later week is unknown, from the known weeks only', () => {
+    // Below a level of 800: 700, then unknown. An unknown balance is not a short week, so the payment moves past 14 March, the end of the only one.
+    const [draft] = cashFindingDrafts(forecast({ state: 'BELOW_LEVEL', closings: [700, null, null, null], week: '2026-03-10', level: 800, shortBy: 100, payments: [[0, { dueDate: '2026-03-12' }]] }));
+    expect(draft!.suggestedAction).toBe('Ask Nile to take the EGP 500.00 due 12 Mar after 14 Mar. That covers the shortage in the weeks that are known.');
+    expect(draft!.limitations).toEqual([{ code: 'LATER_WEEKS_UNKNOWN', message: 'Weeks from 15 Mar on are not known, so cash can be short for longer, or by more.' }]);
+    expect(draft!.decision!.moneyAtStake).toMatchObject({ expected: 100, horizonDays: 4 });
+    expect(draft!.decision!.moneyAtStake!.basis).toMatch(/^The lowest balance that is known, EGP 700\.00 in the week of 10 Mar/);
+    // Below zero: -300 then -700, then unknown. Ads until 21 March: 2 x 400 = 800 planned, 700 of it is 87.5%, so 88%.
+    const [zero] = cashFindingDrafts(forecast({ closings: [-300, -700, null, null], week: '2026-03-10' }));
+    expect(zero).toMatchObject({ severity: 'HIGH', evidence: { shortBy: 700, lowestWeek: '2026-03-15' } });
+    expect(zero!.suggestedAction).toMatch(/^Cut ad spend by 88% until 21 Mar: EGP 700\.00 of the EGP 800\.00 planned\./);
   });
 
   it('stays silent when cash is fine, not known, too far ahead, or read from an old balance', () => {

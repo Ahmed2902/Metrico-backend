@@ -78,7 +78,8 @@ describe('an order as cash', () => {
     const back = (shippingFee: number | null) => [shipment({ status: 'DELIVERY_FAILED' }), shipment({ kind: 'RETURN_TO_SENDER', status: 'RETURNED', shippingFee })];
     expect(cash({ shipments: back(12) }, {}, { returnShipping: 15 })!.costs).toBe(55);
     expect(cash({ shipments: back(12) })!.costs).toBe(52);
-    expect(cash({ shipments: back(null) })!.costs).toBeNull();
+    expect(cash({ shipments: back(null) })).toMatchObject({ costs: null, unknownCosts: ['COURIER_RETURN'] });
+    expect(cash({ shipments: back(null) }, {}, { costs: null, unknownCosts: ['COURIER_SHIPPING'] })!.unknownCosts).toEqual(['COURIER_SHIPPING', 'COURIER_RETURN']);
     expect(cash({ shipments: back(12) }, {}, { returnShipping: null })!.costs).toBeNull();
     expect(cash({}, {}, { costs: null })!.costs).toBeNull();
   });

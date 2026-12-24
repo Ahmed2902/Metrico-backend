@@ -2,13 +2,13 @@
  * cash_runs_low: the cash forecast goes below zero, or below the merchant's own level, soon enough to act on. Pure: the
  * forecast the merchant sees goes in, one draft comes out. The amount is cash that is missing on a day, not a loss.
  *
- * It stays silent when the balance is older than two weeks, or when a week cannot be worked out: a warning about money needs a
- * known number behind it.
+ * It stays silent when the balance is older than two weeks. A later week that is not known does not silence it: only the weeks
+ * with a known balance are judged, and the finding says that the later ones are not known.
  */
 import { addDateDays } from '../../lib/store-dates.js';
 import { changeOf, moneyRange, type DecisionDraft, type RecommendationDraft } from '../intelligence/index.js';
 import type { CashForecast } from './cash-forecast.service.js';
-import { cashAmountText, cashDayText } from './cash-forecast-texts.js';
+import { cashAmountText, cashDayText, unknownFrom } from './cash-forecast-texts.js';
 
 export const CASH_RULE_VERSION = '1';
 /** Weeks ahead the first short week may start. */
@@ -25,7 +25,7 @@ function suggest(forecast: CashForecast, shortBy: number): Suggestion {
   const limit = warning.state === 'BELOW_ZERO' ? 0 : forecast.settings.lowCashLevel!;
   const first = weeks.findIndex((w) => w.from === warning.week);
   const lowestAt = weeks.findIndex((w) => w.from === lowest!.week);
-  const shortWeeks = weeks.filter((w) => w.closing! < limit);
+  const shortWeeks = weeks.filter((w) => w.closing !== null && w.closing < limit);
   const lastShort = shortWeeks[shortWeeks.length - 1]!;
   const money = (value: number) => cashAmountText(value, currency);
 
@@ -40,7 +40,7 @@ function suggest(forecast: CashForecast, shortBy: number): Suggestion {
     const rest = round(shortBy - payment.amount);
     return {
       action: 'HOLD',
-      text: `Ask ${supplier} to take the ${money(payment.amount)} due ${cashDayText(payment.dueDate)} after ${cashDayText(lastShort.to)}. ${rest <= 0 ? 'That covers the shortage.' : `That leaves ${money(rest)} to find by ${cashDayText(weeks[lowestAt]!.to)}.`}`,
+      text: `Ask ${supplier} to take the ${money(payment.amount)} due ${cashDayText(payment.dueDate)} after ${cashDayText(lastShort.to)}. ${rest <= 0 ? `That covers the shortage${unknownFrom(weeks) === null ? '' : ' in the weeks that are known'}.` : `That leaves ${money(rest)} to find by ${cashDayText(weeks[lowestAt]!.to)}.`}`,
       change: null,
       because: [{ domain: 'STOCK', summary: `${money(payment.amount)} is due to ${supplier} on ${cashDayText(payment.dueDate)}.`, evidenceKeys: ['paymentAmount', 'paymentDueDate'] }],
       evidence: { paymentAmount: payment.amount, paymentDueDate: payment.dueDate },
@@ -70,8 +70,11 @@ export function cashFindingDrafts(forecast: CashForecast): RecommendationDraft[]
   const { shortBy } = warning;
   const zero = warning.state === 'BELOW_ZERO';
   const suggestion = suggest(forecast, shortBy);
-  const horizonDays = Math.max(1, daysBetween(today, addDateDays(lowest.week, 6)));
+  // The first week can be shorter than seven days, so its own last day counts.
+  const horizonDays = Math.max(1, daysBetween(today, forecast.weeks.find((w) => w.from === lowest.week)!.to));
+  const unknown = unknownFrom(forecast.weeks);
   const limitations = [
+    ...(unknown === null ? [] : [{ code: 'LATER_WEEKS_UNKNOWN', message: `Weeks from ${cashDayText(unknown)} on are not known, so cash can be short for longer, or by more.` }]),
     ...(forecast.courier.connected ? [] : [{ code: 'SALES_ASSUMED', message: 'No courier is connected, so every sale is assumed to be delivered and paid.' }]),
     ...(balance.ageDays > 0 ? [{ code: 'BALANCE_NOT_TODAY', message: `The balance was entered for ${cashDayText(balance.asOfDate)}. Enter today’s for a better forecast.` }] : []),
   ];
@@ -98,7 +101,7 @@ export function cashFindingDrafts(forecast: CashForecast): RecommendationDraft[]
           high: shortBy,
           currency,
           horizonDays,
-          basis: `The lowest expected balance, ${cashAmountText(lowest.closing, currency)} in the week of ${cashDayText(lowest.week)}, against ${zero ? 'zero' : `your level of ${cashAmountText(settings.lowCashLevel!, currency)}`}. It is cash that is missing on that day, not a loss.`,
+          basis: `The lowest ${unknown === null ? 'expected balance' : 'balance that is known'}, ${cashAmountText(lowest.closing, currency)} in the week of ${cashDayText(lowest.week)}, against ${zero ? 'zero' : `your level of ${cashAmountText(settings.lowCashLevel!, currency)}`}. It is cash that is missing on that day, not a loss.`,
         }),
         because: [{ domain: 'MARGIN', summary: `The balance is expected to close at ${cashAmountText(lowest.closing, currency)} in the week of ${cashDayText(lowest.week)}.`, evidenceKeys: ['lowestBalance', 'lowestWeek', 'shortBy'] }, ...(suggestion.because ?? [])],
         blockedBy: [],

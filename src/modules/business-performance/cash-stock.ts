@@ -3,7 +3,7 @@
  * suggested orders on each supplier's own terms. What has no date or no known amount is counted apart, never guessed.
  */
 import { addDateDays } from '../../lib/store-dates.js';
-import { lacksPaymentPlan, paymentsFromTerms, type BuyingPlan, type PurchaseConverter, type PurchaseRow } from '../inventory/index.js';
+import { lacksPaymentPlan, paymentsFromTerms, purchaseTotal, type PlanItem, type PlanSupplier, type PurchaseConverter, type PurchaseRow } from '../inventory/index.js';
 import type { CashStockPayment } from './cash-forecast.js';
 
 type OpenPurchase = Pick<PurchaseRow, 'id' | 'supplierName' | 'status' | 'currencyCode' | 'paymentsDeclined' | 'lines' | 'payments'>;
@@ -12,9 +12,9 @@ export interface CashStock {
   payments: CashStockPayment[];
   /** Payments that wait for a due date or an arrival date. */
   undated: number;
-  /** Open purchases whose payments are not known. */
+  /** Purchases, received ones included, whose payments are not known. */
   withoutPayments: number;
-  /** Suppliers with suggested stock that has no payment terms, or no full cost. */
+  /** Suggested orders without payment terms, or without a full cost. */
   suggestedWithoutTerms: number;
   suggestedWithoutCost: number;
 }
@@ -42,24 +42,34 @@ export async function purchaseCash(purchases: readonly OpenPurchase[], today: st
   return out;
 }
 
-/** The buying plan as one order per supplier, placed on the first day it is needed (today when that has passed) and paid on the supplier's terms. */
-export function suggestedCash(plan: Pick<BuyingPlan, 'suppliers'>, today: string): CashStock {
+/**
+ * The buying plan as orders to pay for. The plan's units belong to the order date beside them, so each supplier gets one order
+ * per order date (today when that has passed), paid on the supplier's terms. An order with a product of unknown cost, or
+ * without terms, is counted and left out; the supplier's other orders stay.
+ */
+export function suggestedCash(plan: { suppliers: ReadonlyArray<Pick<PlanSupplier, 'supplierName' | 'terms' | 'items'>> }, today: string): CashStock {
   const out: CashStock = { payments: [], undated: 0, withoutPayments: 0, suggestedWithoutTerms: 0, suggestedWithoutCost: 0 };
-  for (const supplier of plan.suppliers) {
-    const items = supplier.items.filter((item) => item.suggestedUnits > 0);
-    if (items.length === 0 || supplier.suggestedCost === 0) continue;
-    if (supplier.suggestedCost === null) out.suggestedWithoutCost += 1;
-    if (supplier.terms === null) out.suggestedWithoutTerms += 1;
-    if (supplier.suggestedCost === null || supplier.terms === null) continue;
-    const first = items.flatMap((item) => item.orderBy ?? []).sort()[0];
-    const orderDate = first !== undefined && first > today ? first : today;
-    // The order is complete when its slowest item is in.
-    const leadDays = items.flatMap((item) => (item.orderBy !== null && item.arrivesBy !== null ? [daysBetween(item.orderBy, item.arrivesBy)] : []));
-    const expectedArrivalDate = leadDays.length === 0 ? null : addDateDays(orderDate, Math.max(...leadDays));
-    for (const payment of paymentsFromTerms(supplier.terms, supplier.suggestedCost, { orderDate, expectedArrivalDate, receivedDate: null })) {
-      if (payment.amount <= 0) continue;
-      if (payment.dueDate === null) out.undated += 1;
-      else out.payments.push({ purchaseId: null, supplierName: supplier.supplierName, label: payment.label, dueDate: payment.dueDate, amount: payment.amount, suggested: true });
+  for (const { supplierName, terms, items } of plan.suppliers) {
+    const orders = new Map<string, PlanItem[]>();
+    for (const item of items) {
+      if (item.suggestedUnits <= 0) continue;
+      const orderDate = item.orderBy !== null && item.orderBy > today ? item.orderBy : today;
+      orders.set(orderDate, [...(orders.get(orderDate) ?? []), item]);
+    }
+    for (const [orderDate, ordered] of [...orders].sort(([a], [b]) => a.localeCompare(b))) {
+      const total = purchaseTotal(ordered.map((item) => ({ units: item.suggestedUnits, unitCost: item.unitCost })));
+      if (total === 0) continue;
+      if (total === null) out.suggestedWithoutCost += 1;
+      if (terms === null) out.suggestedWithoutTerms += 1;
+      if (total === null || terms === null) continue;
+      // The order is complete when its slowest item is in.
+      const leadDays = ordered.flatMap((item) => (item.orderBy !== null && item.arrivesBy !== null ? [daysBetween(item.orderBy, item.arrivesBy)] : []));
+      const expectedArrivalDate = leadDays.length === 0 ? null : addDateDays(orderDate, Math.max(...leadDays));
+      for (const payment of paymentsFromTerms(terms, total, { orderDate, expectedArrivalDate, receivedDate: null })) {
+        if (payment.amount <= 0) continue;
+        if (payment.dueDate === null) out.undated += 1;
+        else out.payments.push({ purchaseId: null, supplierName, label: payment.label, dueDate: payment.dueDate, amount: payment.amount, suggested: true });
+      }
     }
   }
   return out;

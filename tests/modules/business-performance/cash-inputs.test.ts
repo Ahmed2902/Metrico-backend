@@ -8,7 +8,7 @@ vi.mock('../../../src/lib/prisma.js', () => ({ prisma: db }));
 
 import { CashForecastRepository } from '../../../src/modules/business-performance/cash-forecast.repository.js';
 import { CashSettingsRepository } from '../../../src/modules/business-performance/cash-settings.repository.js';
-import { orderCashCosts, recordedReturnShipping } from '../../../src/modules/business-performance/money-inputs.js';
+import { orderCashCosts, recordedReturnShipping, unknownCashCosts } from '../../../src/modules/business-performance/money-inputs.js';
 import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
 import { knownValue, measure, unknownValue, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
 import { StockPurchaseRepository } from '../../../src/modules/inventory/purchase.repository.js';
@@ -26,6 +26,13 @@ describe('an order’s cash costs', () => {
     expect(orderCashCosts(money({ shippingCost: unknownValue() }))).toBeNull();
     expect(orderCashCosts(money({ paymentFeesEstimated: unknownValue() }))).toBeNull();
     expect(orderCashCosts(money({ otherCostsUnknown: 1 }))).toBeNull();
+  });
+  it('say which part is unknown, so the merchant is told what to do about it', () => {
+    expect(unknownCashCosts(money())).toEqual([]);
+    expect(unknownCashCosts(money({ shippingCost: unknownValue(), shippingSource: 'COURIER' }))).toEqual(['COURIER_SHIPPING']);
+    expect(unknownCashCosts(money({ shippingCost: unknownValue(), shippingSource: 'MERCHANT_RULE' }))).toEqual(['OTHER']);
+    expect(unknownCashCosts(money({ shippingCost: unknownValue(), shippingSource: 'COURIER', paymentFeesEstimated: unknownValue() }))).toEqual(['COURIER_SHIPPING', 'OTHER']);
+    expect(unknownCashCosts(money({ otherCostsUnknown: 1 }))).toEqual(['OTHER']);
   });
   it('take only confirmed return shipping, and no other return loss', () => {
     const cost = (over = {}) => ({ component: 'RETURN_SHIPPING', amount: 12, currency: 'EGP', evidenced: true, confirmed: true, ...over });
@@ -48,7 +55,7 @@ describe('MoneyService.cashInputs', () => {
     const inputs = await service.cashInputs('s1', { ordersFrom: '2026-02-01', adsFrom: '2026-02-20', to: '2026-03-02' }, 'EGP');
     expect([...inputs.adSpend]).toEqual([['2026-03-01', 15], ['2026-03-02', null]]);
     expect(inputs).toMatchObject({ truncated: false, otherCurrency: 2, adSpendBlocked: false });
-    expect(inputs.orders.get('o1')).toEqual({ date: '2026-03-01', costs: 40, returnShipping: undefined });
+    expect(inputs.orders.get('o1')).toEqual({ date: '2026-03-01', costs: 40, unknownCosts: [], returnShipping: undefined });
     expect(level).toHaveBeenCalledExactlyOnceWith('s1', '2026-02-01', '2026-03-02', 'EGP');
   });
 });
@@ -66,8 +73,9 @@ describe('the cash repositories stay inside the store', () => {
     expect(db.order.findMany.mock.calls[0]![0].where).toEqual({ storeId: 's1', currencyCode: 'EGP', isTest: false, cancelledAt: null, shopifyCreatedAt: { gte: from, lte: to } });
     expect(db.paymentGatewayTransaction.findMany.mock.calls[0]![0].where).toMatchObject({ storeId: 's1', status: 'PAID', matchStatus: 'MATCHED' });
     expect(db.refundTransaction.findMany.mock.calls[0]![0].where).toMatchObject({ status: 'SUCCESS', refund: { order: { storeId: 's1', isTest: false, cancelledAt: null, currencyCode: 'EGP' } } });
+    // A payment on a purchase that was cancelled later left the bank too, so no status is filtered.
     await new StockPurchaseRepository().paidBetween('s1', '2026-03-01', '2026-03-10');
-    expect(db.stockPurchasePayment.findMany.mock.calls[0]![0].where).toEqual({ storeId: 's1', paidDate: { gt: '2026-03-01', lte: '2026-03-10' }, purchase: { status: { not: 'CANCELLED' } } });
+    expect(db.stockPurchasePayment.findMany.mock.calls[0]![0].where).toEqual({ storeId: 's1', paidDate: { gt: '2026-03-01', lte: '2026-03-10' } });
   });
 
   it('writes only what was sent, under the store, and keeps the currency of an untouched level', async () => {

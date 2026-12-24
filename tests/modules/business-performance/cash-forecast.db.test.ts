@@ -149,4 +149,15 @@ describeDatabase('Cash forecast with a real database', () => {
     await settings.addBalance(storeId, null, { amount: 4000, asOfDate: '2026-03-08', note: null });
     expect((await read(storeId)).weeks[0]!.opening).toBe(4000);
   });
+
+  it('takes a deposit off the balance also when its purchase was cancelled later, and never expects the rest', async () => {
+    const storeId = await createStore();
+    // 10,000 on Monday 9 March, 3,000 paid on Tuesday 10 March (today here), then cancelled: 7,000, and the 7,000 of 18 March is not owed.
+    const parts = [{ position: 0, label: 'DEPOSIT' as const, dueDate: TODAY, amount: 3000, paidDate: TODAY }, { position: 1, label: 'BALANCE' as const, dueDate: '2026-03-18', amount: 7000 }];
+    await prisma.stockPurchase.create({ data: { storeId, status: 'CANCELLED', orderDate: TODAY, currencyCode: 'EGP', payments: { create: parts.map((p) => ({ ...p, store: { connect: { id: storeId } } })) } } });
+    await settings.addBalance(storeId, null, { amount: 10000, asOfDate: '2026-03-09', note: null });
+    const answer = await read(storeId);
+    expect(answer.weeks[0]!.opening).toBe(7000);
+    expect(answer.weeks.map((w) => w.out.stock)).toEqual([0, 0, 0, 0]);
+  });
 });
