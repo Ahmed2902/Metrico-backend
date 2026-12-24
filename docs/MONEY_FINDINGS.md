@@ -22,12 +22,31 @@ A rule never turns an unknown into a number. When profit is not fully known the 
 
 **Wiring.** Money lives in the interface layer, above `intelligence`, so it cannot be imported by the generator. `FindingsService.registerSource(source)` lets it plug in; `src/workers.ts` registers `moneyFindingSource` at start-up. A source that fails throws, which fails the whole run, so the last good findings stay instead of being cleared for a source that merely could not be read.
 
+## Price changes after which profit is lower
+
+`price_change_worse` (area `MONEY`, module `business-performance`) reads the same results as `GET /business-performance/price-changes`.
+
+| Fires when | Silent when |
+| --- | --- |
+| The latest price change of a variant in the last 60 days has the verdict `WORSE`, and the variant still sells at the new price. At most five a run, the largest loss first, out of the newest 500 changes. | Any other verdict (too early, too few sales, unknown cost, no clear change), the price has changed again, or the variant was deleted. |
+
+The suggestion names the variant, both prices and the profit lost per day. It never says the price was the reason: the limitation `PRICE_IS_NOT_PROVEN_CAUSE` is always there. When other things moved in the same days (ad spend, stock-outs, discounts, another price change, store demand) they are listed, the amount is `PARTIAL` and its low end is half. The decision is `HOLD` on the variant, with the price change as a number; Metrico never changes a price. One decision is kept per variant, so a reorder of the same variant keeps the decision and lists this one under `alsoConsidered`; the finding itself stays.
+
+**How a price change is recorded.** A trigger on `ProductVariant` writes `VariantPriceChange` for every path that saves a variant. First sight, the same price, a price that was or becomes unknown, a variant coming back from deletion and an older Shopify update are not changes. The bulk upsert also refuses to overwrite a row with data Shopify updated earlier. `VariantPriceRecording` holds since when a store is recorded. Older changes are read from online store orders, when a price held for at least three orders on two days.
+
+**Verdict.** Up to 28 complete store days on each side of the day of the change. `TOO_EARLY` under 7 days. `NOT_ENOUGH_SALES` under 5 days on sale on a side or 20 units in all. `COST_UNKNOWN` when a cost or a refund value is missing, or the line economics are not ready. `NO_CLEAR_CHANGE` when profit per day moved less than 10%, or less than one standard error of the difference. The thresholds are in `PRICE_CHANGE_CONFIG` (`price-changes.ts`).
+
+**Courier modes.** The numbers are the same in both. Without a courier sales are assumed at order creation. With one, a refused parcel still counts as sold until Shopify shows it as cancelled or refunded, and `courier.note` says so.
+
+This read never rebuilds line economics (like the other snapshots below): an order without a current row makes profit unknown until the sweep has done it.
+
 ## MCP tools (read-only, `readOnlyHint: true`)
 
 | Tool | Returns |
 | --- | --- |
 | `metrico_get_money_summary` | The statement for a period: every line with amount, state, coverage, sources; the previous period and the change per line; courier mode; data-quality notes. `days` (1 to 90, default 30) or `from` and `to`; `compare` (default true). |
 | `metrico_get_cost_breakdown` | Every cost line with its share of net revenue (null unless both are known). |
+| `metrico_get_price_changes` | Sales and profit before and after each price change, what else moved, and a verdict. `days` (7 to 365, default 90), `productId`, `page`, `limit`. |
 | `metrico_get_cost_coverage` | Share of lines, fees and shipping costs that are known, plus units and orders with a known product cost. |
 
 They call the Money service directly, so the numbers are the screen's numbers. Listed on every supported protocol version; tests cover modern 2026-07-28 and legacy 2025-11-25, 2025-06-18 and 2025-03-26.

@@ -6,6 +6,25 @@ import { decimal, integer, mappingClassificationCtes, uuidList } from './product
 export type { UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow } from './product-ads.queries.js';
 
 export class UnifiedProductAdsRepository {
+  /** Ad spend per product and day, only from ads that promote exactly one of these products. Shared ads are never split. */
+  async exactDailySpend(input: { storeId: string; accountIds: string[]; currency: string; productIds: string[]; from: Date; to: Date }): Promise<Array<{ productId: string; date: string; spend: number }>> {
+    if (input.accountIds.length === 0 || input.productIds.length === 0) return [];
+    const rows = await prisma.$queryRaw<Array<{ productId: string; date: string; spend: Prisma.Decimal }>>(Prisma.sql`
+      WITH
+      ${mappingClassificationCtes(input)}
+      SELECT classification.exact_product_id AS "productId", to_char(metric."date", 'YYYY-MM-DD') AS date, SUM(metric."spend") AS spend
+      FROM mapping_classification classification
+      INNER JOIN "AdvertisingDailyMetric" metric ON metric."adId" = classification.ad_id
+      WHERE classification.classification = 'EXACT'
+        AND classification.exact_product_id = ANY(${input.productIds}::uuid[])
+        AND metric."accountId" IN (${uuidList(input.accountIds)})
+        AND metric."level" = 'AD'::"AdvertisingMetricLevel"
+        AND metric."currency" = ${input.currency}
+        AND metric."date" BETWEEN ${input.from}::date AND ${input.to}::date
+      GROUP BY 1, metric."date"`);
+    return rows.map((row) => ({ productId: row.productId, date: row.date, spend: decimal(row.spend) ?? 0 }));
+  }
+
   async rankedProductCandidates(input: {
     storeId: string;
     accountIds: string[];

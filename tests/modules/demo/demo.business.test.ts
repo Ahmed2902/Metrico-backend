@@ -2,12 +2,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 
+import '../../../src/demo-dataset-steps.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { businessOverviewService } from '../../../src/modules/business-performance/overview.service.js';
 import { healthScoreService } from '../../../src/modules/business-performance/health-score.service.js';
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
+import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
+import { PriceChangesService, priceChangesQuerySchema, priceChangesService } from '../../../src/modules/business-performance/price-changes.service.js';
 import { whatIfService } from '../../../src/modules/business-performance/what-if.service.js';
 import { guardrailsService } from '../../../src/modules/business-performance/guardrails.service.js';
 import { monthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
@@ -32,16 +35,18 @@ const catalog = {
 for (const scenario of ['no-courier', 'courier'] as const) {
   describe(`demo dataset feeds the Business pages (${scenario})`, () => {
     let dataset: Awaited<ReturnType<typeof createDemoDataset>>;
+    const mockBilling = () => {
+      const billing = { effectivePlan: 'PRO', accessActive: true, entitlements: STRIDE_PLAN_CATALOG.PRO, essentialsAdProvider: 'TIKTOK' };
+      vi.spyOn(billingService, 'requireActive').mockResolvedValue(billing as never);
+      vi.spyOn(billingService, 'requireAdProviderReadOnly').mockResolvedValue(billing as never);
+    };
+    beforeEach(mockBilling);
     beforeAll(async () => {
+      mockBilling();
       dataset = await createDemoDataset(catalog, new Date(), scenario);
     }, 180_000);
     afterAll(async () => {
       await dataset?.close();
-    });
-    beforeEach(() => {
-      const billing = { effectivePlan: 'PRO', accessActive: true, entitlements: STRIDE_PLAN_CATALOG.PRO, essentialsAdProvider: 'TIKTOK' };
-      vi.spyOn(billingService, 'requireActive').mockResolvedValue(billing as never);
-      vi.spyOn(billingService, 'requireAdProviderReadOnly').mockResolvedValue(billing as never);
     });
     const demo = <T>(work: () => T) => demoContext.run({ client: dataset.client }, work);
 
@@ -63,6 +68,29 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         await monthPaceService.read(storeId);
         await costPerDeliveredOrderService.read(storeId, { days: 30 } as never);
         await operatingCostService.operating(storeId, { days: 30 } as never);
+      }), 120_000);
+
+    it('two price changes, one that went better and one that went worse, with ad spend named beside them', async () =>
+      demo(async () => {
+        const res = await priceChangesService.read(storeId, priceChangesQuerySchema.parse({}));
+        expect(res.courier.connected).toBe(scenario === 'courier');
+        expect(res.recordingSince).not.toBeNull();
+        expect(res.pagination.total).toBe(2);
+        const by = Object.fromEntries(res.items.map((i) => [i.productTitle, i]));
+        expect(by['Product 1']).toMatchObject({ source: 'SHOPIFY', newPrice: 49, windowDays: 28, verdict: 'BETTER' });
+        expect(by['Product 2']).toMatchObject({ source: 'SHOPIFY', oldPrice: 70.8, newPrice: 59, windowDays: 28, verdict: 'WORSE' });
+        expect(by['Product 2']!.change.profitPerDay).toBeLessThan(0);
+        expect(by['Product 2']!.alsoChanged.map((a) => a.key)).toContain('AD_SPEND');
+        expect((await priceChangesService.read(storeId, priceChangesQuerySchema.parse({ productId: catalog.products[0]!.id }))).items).toHaveLength(1);
+      }), 120_000);
+
+    it('reads older price changes from the orders when nothing was recorded', async () =>
+      demo(async () => {
+        const repository = new PriceChangesRepository();
+        const unrecorded = Object.assign(Object.create(repository) as PriceChangesRepository, { recordingSince: async () => null, recordedPage: async () => ({ total: 0, items: [] }), recordedForProducts: async () => [] });
+        const res = await new PriceChangesService(unrecorded).read(storeId, priceChangesQuerySchema.parse({}));
+        expect(res.recordingSince).toBeNull();
+        expect(res.items.map((i) => [i.productTitle, i.source, i.oldPrice, i.newPrice]).sort()).toEqual([['Product 1', 'ORDERS', 41.65, 49], ['Product 2', 'ORDERS', 70.8, 59]]);
       }), 120_000);
 
     it('payment methods carry an amount beside the order count', async () =>

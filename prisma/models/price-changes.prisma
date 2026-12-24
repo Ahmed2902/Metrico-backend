@@ -1,0 +1,30 @@
+/// One price change of a Shopify variant. Written only by a database trigger on "ProductVariant" (see the migration
+/// 20270101200000_variant_price_changes), so every path that writes a variant records it. The first sight of a variant,
+/// the same price, a variant coming back from deletion and an older Shopify update are not changes.
+model VariantPriceChange {
+  id         String   @id @default(uuid()) @db.Uuid
+  storeId    String   @db.Uuid
+  variantId  String   @db.Uuid
+  oldPrice   Decimal  @db.Decimal(20, 6)
+  newPrice   Decimal  @db.Decimal(20, 6)
+  /// The store currency when the change was recorded.
+  currency   String
+  /// Shopify's own update time for the variant, never later than the moment it was recorded.
+  changedAt  DateTime
+  recordedAt DateTime @default(now())
+
+  store   Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([variantId, changedAt, oldPrice, newPrice])
+  @@index([storeId, changedAt])
+}
+
+/// Since when price changes are recorded for a store: the migration for stores that already had variants, otherwise the
+/// store's first variant. No row means nothing is recorded yet.
+model VariantPriceRecording {
+  storeId   String   @id @db.Uuid
+  startedAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}

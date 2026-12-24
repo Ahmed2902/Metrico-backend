@@ -253,6 +253,11 @@ describeDatabase('ShopifyPrivacyRepository', () => {
         title: 'Default',
       },
     });
+    // Two updates, so the trigger has recorded one price change and when recording started.
+    await prisma.productVariant.update({ where: { id: variant.id }, data: { price: 100 } });
+    await prisma.productVariant.update({ where: { id: variant.id }, data: { price: 120 } });
+    expect(await prisma.variantPriceChange.count({ where: { storeId: store.id } })).toBe(1);
+    expect(await prisma.variantPriceRecording.count({ where: { storeId: store.id } })).toBe(1);
     const collection = await prisma.collection.create({
       data: {
         storeId: store.id,
@@ -443,6 +448,8 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.orderRegion.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.cogsOverride.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.costItem.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.variantPriceChange.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.variantPriceRecording.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.advertisingProductMapping.findUnique({ where: { id: canonicalProductMapping.id } })).toBeNull();
     expect(await prisma.advertisingCollectionMapping.findUnique({ where: { id: canonicalCollectionMapping.id } })).toBeNull();
     expect(await prisma.advertisingAd.findUnique({ where: { id: canonicalAd.id } })).toBeNull();
