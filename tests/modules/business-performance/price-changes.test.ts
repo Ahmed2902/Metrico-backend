@@ -5,6 +5,7 @@ import {
   evaluatePriceChange,
   moneyText,
   priceChangeWindow,
+  withoutExplained,
   withoutRecorded,
   type OrderPriceDay,
   type PriceChange,
@@ -26,7 +27,7 @@ function input(before: VariantDay, after: VariantDay, over: Partial<PriceChangeI
   return {
     change, window, currency: 'EGP',
     days: new Map([...steady(window.before.from, window.days, before), ...steady(window.after.from, window.days, after)]),
-    outOfStock: new Set(), firstSaleDay: null, lastSaleDay: null, firstOrderDay: '2025-01-01', adSpend: new Map(), otherUnits: new Map(), siblingChangeDays: [], ...over,
+    outOfStock: new Set(), firstSaleDay: null, lastSaleDay: null, firstOrderDay: '2025-01-01', adSpend: new Map(), otherUnits: new Map(), siblingChangeDays: [], outcomes: new Map(), ...over,
   };
 }
 
@@ -77,6 +78,34 @@ describe('detectOrderPriceChanges', () => {
     expect(detectOrderPriceChanges([...rows, day('2026-01-13', 100)]).changes.map((c) => c.changedOn)).toEqual(['2026-01-05']);
   });
 
+  it('keeps the new price unclear when it settles within seven days after an order at the old price', () => {
+    const rows = [day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 120, 2), day('2026-01-06', 120, 2), day('2026-01-12', 100)];
+    const settled = detectOrderPriceChanges([...rows, day('2026-01-13', 120, 2), day('2026-01-14', 120, 2), day('2026-02-01', 120), day('2026-02-02', 90, 2), day('2026-02-03', 90, 2)]);
+    expect(settled.unclear.map((u) => u.changedOn)).toEqual(['2026-01-05', '2026-01-13']);
+    // The new price is the current one from then on, so the next real change starts from it.
+    expect(settled.changes.map((c) => [c.changedOn, c.oldPrice, c.newPrice])).toEqual([['2026-02-02', 120, 90]]);
+  });
+
+  it('reports a change again once more than seven days passed since the old price came back', () => {
+    // The old price came back on 12 January and stayed. Seven days later is 19 January, eight is 20 January.
+    const rows = [day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 120, 2), day('2026-01-06', 120, 2), day('2026-01-12', 100, 2), day('2026-01-15', 100, 2), day('2026-01-18', 100, 2)];
+    const from = (first: string, second: string) => detectOrderPriceChanges([...rows, day(first, 120, 2), day(second, 120, 2)]).changes.map((c) => c.changedOn);
+    expect(from('2026-01-19', '2026-01-21')).toEqual([]);
+    expect(from('2026-01-20', '2026-01-21')).toEqual(['2026-01-20']);
+  });
+
+  it('drops the unclear days between two prices when Shopify recorded that change among them', () => {
+    // Last order at 100 on 14 January, first at 80 on 20 January.
+    const { unclear } = detectOrderPriceChanges([day('2026-01-13', 100, 2), day('2026-01-14', 100, 2), day('2026-01-20', 80, 2), day('2026-01-21', 80, 2)]);
+    expect(unclear.map((u) => u.changedOn)).toEqual(['2026-01-15', '2026-01-20']);
+    const shopify = { ...change, changedOn: '2026-01-20', oldPrice: 100, newPrice: 80 };
+    expect(withoutExplained(unclear, [shopify])).toEqual([]);
+    for (const other of [{ changedOn: '2026-01-21' }, { changedOn: '2026-01-13' }, { oldPrice: 90 }, { newPrice: 90 }, { variantId: 'v2' }]) expect(withoutExplained(unclear, [{ ...shopify, ...other }]), JSON.stringify(other)).toHaveLength(2);
+    // Both prices in use is not explained by one recorded change.
+    const both = detectOrderPriceChanges([day('2026-01-13', 100, 2), day('2026-01-14', 100, 2), day('2026-01-15', 80, 2), day('2026-01-16', 80, 2), day('2026-01-18', 100)]).unclear;
+    expect(withoutExplained(both, [{ ...shopify, changedOn: '2026-01-15' }])).toHaveLength(1);
+  });
+
   it('drops a change Shopify already recorded within three days', () => {
     const older = { ...change, id: 'ord_1', source: 'ORDERS' as const };
     expect(withoutRecorded([{ ...older, changedOn: '2026-03-07' }], [change])).toEqual([]);
@@ -86,20 +115,30 @@ describe('detectOrderPriceChanges', () => {
 });
 
 describe('priceChangeWindow', () => {
-  it('leaves the day of the change out and gives both sides the same length, up to 28 days', () => {
-    expect(priceChangeWindow('2026-03-10', '2026-03-20', [])).toEqual({ days: 10, before: { from: '2026-02-28', to: '2026-03-09' }, after: { from: '2026-03-11', to: '2026-03-20' }, cutByAnotherChange: false });
-    expect(priceChangeWindow('2026-03-10', '2026-06-01', []).days).toBe(28);
+  it('leaves the day of the change out and gives both sides the same whole weeks next to it, up to four', () => {
+    // 11 to 20 March is 10 days: one week, taken from the days next to the change.
+    expect(priceChangeWindow('2026-03-10', '2026-03-20', [])).toEqual({ days: 7, before: { from: '2026-03-03', to: '2026-03-09' }, after: { from: '2026-03-11', to: '2026-03-17' }, cutByAnotherChange: false, settled: false });
+    const days = (last: string) => priceChangeWindow('2026-03-10', last, []).days;
+    expect(['2026-03-16', '2026-03-17', '2026-03-23', '2026-03-24', '2026-03-30', '2026-03-31', '2026-04-06', '2026-04-07', '2026-06-01'].map(days)).toEqual([6, 7, 7, 14, 14, 21, 21, 28, 28]);
   });
 
   it('is cut by the change before or after it, whose own day is on neither side', () => {
-    expect(priceChangeWindow('2026-03-10', '2026-06-01', ['2026-03-10', '2026-03-21'])).toMatchObject({ days: 10, after: { to: '2026-03-20' }, cutByAnotherChange: true });
+    // 10 free days up to 20 March, 4 free days from 6 March. Another change cuts first, whole weeks come after.
+    expect(priceChangeWindow('2026-03-10', '2026-06-01', ['2026-03-10', '2026-03-21'])).toMatchObject({ days: 7, after: { to: '2026-03-17' }, cutByAnotherChange: true });
     expect(priceChangeWindow('2026-03-10', '2026-06-01', ['2026-03-05'])).toMatchObject({ days: 4, before: { from: '2026-03-06' }, cutByAnotherChange: true });
     // A change far enough away cuts nothing.
     expect(priceChangeWindow('2026-03-10', '2026-06-01', ['2026-05-01']).cutByAnotherChange).toBe(false);
+    // 13 days have passed and the other change leaves 9: one week either way, so it cut nothing.
+    expect(priceChangeWindow('2026-03-10', '2026-03-23', ['2026-02-28'])).toMatchObject({ days: 7, cutByAnotherChange: false });
+  });
+
+  it('is settled once its last day is 21 days old', () => {
+    // The last day after the change is 7 April. The day after the last complete day is today: 27 April is 20 days later, 28 April 21.
+    expect(['2026-04-26', '2026-04-27'].map((last) => priceChangeWindow('2026-03-10', last, []).settled)).toEqual([false, true]);
   });
 
   it('has no days while no complete day has passed', () => {
-    const none = { days: 0, before: { from: '2026-03-10', to: '2026-03-10' }, after: { from: '2026-03-10', to: '2026-03-10' }, cutByAnotherChange: false };
+    const none = { days: 0, before: { from: '2026-03-10', to: '2026-03-10' }, after: { from: '2026-03-10', to: '2026-03-10' }, cutByAnotherChange: false, settled: false };
     expect(priceChangeWindow('2026-03-10', '2026-03-10', [])).toEqual(none);
     expect(priceChangeWindow('2026-03-10', '2026-03-09', [])).toEqual(none);
   });
@@ -164,21 +203,22 @@ describe('evaluatePriceChange', () => {
   });
 
   it('leaves days it was out of stock, or not on sale yet, out of every rate', () => {
-    const window = priceChangeWindow('2026-03-10', '2026-03-20', []);
+    const window = priceChangeWindow('2026-03-10', '2026-03-24', []);
+    // 14 days a side: 24 February to 9 March, on sale from 3 March on (7 days), and 11 to 24 March without two days (12 days).
     const empty = [['2026-03-12', sold(0, 0)], ['2026-03-13', sold(0, 0)]] as const;
     const base = input(sold(5, 20), sold(5, 20), { window });
     const r = evaluatePriceChange({ ...base, days: new Map([...base.days, ...empty]), outOfStock: new Set(['2026-03-12', '2026-03-13']), firstSaleDay: '2026-03-03' });
     expect(r.before).toMatchObject({ inStockDays: 7, units: 35, unitsPerDay: 5 });
-    expect(r.after).toMatchObject({ inStockDays: 8, units: 40, unitsPerDay: 5, profitPerDay: 100 });
+    expect(r.after).toMatchObject({ inStockDays: 12, units: 60, unitsPerDay: 5, profitPerDay: 100 });
     expect(r.alsoChanged.map((a) => a.key)).toEqual(['OUT_OF_STOCK']);
-    const soldOut = evaluatePriceChange(input(sold(5, 20), sold(0, 0), { window, outOfStock: new Set(steady('2026-03-11', 10, sold(0, 0)).map(([d]) => d)) }));
+    const soldOut = evaluatePriceChange(input(sold(5, 20), sold(0, 0), { window, outOfStock: new Set(steady('2026-03-11', 14, sold(0, 0)).map(([d]) => d)) }));
     expect(soldOut).toMatchObject({ verdict: 'NOT_ENOUGH_SALES', after: { inStockDays: 0, unitsPerDay: null, profitPerDay: null } });
   });
 
   it('counts a day it sold on as on sale, even when it ended the day without stock', () => {
-    const window = priceChangeWindow('2026-03-10', '2026-03-20', []);
+    const window = priceChangeWindow('2026-03-10', '2026-03-24', []);
     const r = evaluatePriceChange(input(sold(5, 20), sold(5, 20), { window, outOfStock: new Set(['2026-03-12', '2026-03-13']) }));
-    expect(r.after).toMatchObject({ inStockDays: 10, units: 50 });
+    expect(r.after).toMatchObject({ inStockDays: 14, units: 70 });
     expect(r.alsoChanged).toEqual([]);
   });
 

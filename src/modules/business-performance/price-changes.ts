@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 
 export const PRICE_CHANGE_CONFIG = {
-  /** Longest side, in store days. */
+  /** Longest side, in store days. A side of a week or more is always whole weeks, so weekends weigh the same on both sides. */
   maxWindowDays: 28,
   /** Fewer complete days than this is too early to read. */
   minWindowDays: 7,
@@ -15,6 +15,10 @@ export const PRICE_CHANGE_CONFIG = {
   minUnits: 20,
   /** A smaller move of profit per day than this share of the earlier figure is not a clear change. */
   minProfitMove: 0.1,
+  /** A difference under this many standard errors can be chance. Two let about 1 in 20 changes without any effect through. */
+  minStandardErrors: 2,
+  /** While the last day after the change is younger than this, its orders can still be cancelled, refunded or refused. */
+  settleDays: 21,
   /** An older price is read from orders only when it held for this many orders on this many days. */
   minOrders: 3,
   minOrderDays: 2,
@@ -22,7 +26,10 @@ export const PRICE_CHANGE_CONFIG = {
   detectionLookbackDays: 60,
   /** More days than this without an order between the old and the new price, and the day of the change is not known. */
   maxQuietDays: 3,
-  /** An order at the old price this many days or less after the change means both prices were in use, not a change. */
+  /**
+   * An order at the old price this many days or less after the change means both prices were in use, not a change. The new price
+   * settling this many days or less after such an order is not one either.
+   */
   oldPriceReturnDays: 7,
   /** A change read from orders is the same as a recorded one with the same new price this many days apart or less. */
   sameChangeDays: 3,
@@ -83,19 +90,29 @@ function datesOf(from: string, days: number): string[] {
   return Array.from({ length: days }, (_, i) => shift(from, i));
 }
 
-/** Changes read from orders, and days on which a price moved in a way that cannot be reported but still limits other windows. */
+/** A day on which a price moved in a way that cannot be reported. */
+export interface UnclearPriceDay {
+  variantId: string;
+  productId: string;
+  changedOn: string;
+  /** The price changed once, on an unknown day from the last order at the old price to the first at the new one. */
+  gap?: { oldPrice: number; newPrice: number; from: string; to: string };
+}
+
+/** Changes read from orders, and the unclear days that still limit other windows. */
 export interface DetectedPriceChanges {
   changes: PriceChange[];
-  unclear: Array<{ variantId: string; productId: string; changedOn: string }>;
+  unclear: UnclearPriceDay[];
 }
 
 /**
  * Price changes read from what past orders were charged. A price counts only once it held for several orders over more than
  * one day, and a later order at the current price clears a price that was only seen in passing, so one odd order is never a change.
  *
- * Two more cases are not reported, only kept as `unclear` days so no other window is compared across them:
+ * Three more cases are not reported, only kept as `unclear` days so no other window is compared across them:
  *  - too many days without an order between the old and the new price: the price changed on an unknown day in between;
- *  - an order at the old price again within a week: both prices were in use.
+ *  - an order at the old price again within a week: both prices were in use, and the old one stays the current price;
+ *  - the same new price holding within a week after such an order: it is the current price from then on, but it began earlier.
  */
 export function detectOrderPriceChanges(rows: readonly OrderPriceDay[]): DetectedPriceChanges {
   const byVariant = new Map<string, OrderPriceDay[]>();
@@ -117,6 +134,8 @@ export function detectOrderPriceChanges(rows: readonly OrderPriceDay[]): Detecte
     }
     let current: number | null = null;
     let lastCurrentDay = '';
+    /** The last order at the old price that made a move to `newPrice` unclear. */
+    let oldPriceReturn: { oldPrice: number; newPrice: number; day: string } | null = null;
     let seen = new Map<number, { firstDay: string; firstLineId: string; days: number; orders: number; lastOldDay: string }>();
     for (const [date, dayRows] of days) {
       if (current !== null && dayRows.some((r) => r.price === current)) {
@@ -134,14 +153,20 @@ export function detectOrderPriceChanges(rows: readonly OrderPriceDay[]): Detecte
       const oldPrice: number | null = current;
       seen = new Map();
       if (oldPrice !== null) {
-        const returned = sorted.some((r) => r.price === oldPrice && r.date > tally.firstDay && daysBetween(tally.firstDay, r.date) <= oldPriceReturnDays);
-        if (returned) {
+        const returnDay: string | undefined = sorted.filter((r) => r.price === oldPrice && r.date > tally.firstDay && daysBetween(tally.firstDay, r.date) <= oldPriceReturnDays).at(-1)?.date;
+        if (returnDay) {
           // The old price is still the current one.
+          oldPriceReturn = { oldPrice, newPrice: price, day: returnDay };
           out.unclear.push({ variantId, productId, changedOn: tally.firstDay });
           continue;
         }
+        const afterReturn = oldPriceReturn !== null && oldPriceReturn.oldPrice === oldPrice && oldPriceReturn.newPrice === price && daysBetween(oldPriceReturn.day, tally.firstDay) <= oldPriceReturnDays;
         if (daysBetween(tally.lastOldDay, tally.firstDay) - 1 > maxQuietDays) {
-          out.unclear.push({ variantId, productId, changedOn: shift(tally.lastOldDay, 1) }, { variantId, productId, changedOn: tally.firstDay });
+          // After a return the price moved more than once, so one recorded change does not explain the gap.
+          const gap = afterReturn ? {} : { gap: { oldPrice, newPrice: price, from: tally.lastOldDay, to: tally.firstDay } };
+          out.unclear.push({ variantId, productId, changedOn: shift(tally.lastOldDay, 1), ...gap }, { variantId, productId, changedOn: tally.firstDay, ...gap });
+        } else if (afterReturn) {
+          out.unclear.push({ variantId, productId, changedOn: tally.firstDay });
         } else {
           const id = `ord_${createHash('sha256').update(`${variantId}|${price}|${tally.firstLineId}`).digest('hex').slice(0, 32)}`;
           out.changes.push({ id, variantId, productId, changedOn: tally.firstDay, oldPrice, newPrice: price, source: 'ORDERS' });
@@ -162,24 +187,41 @@ export function withoutRecorded(fromOrders: readonly PriceChange[], recorded: re
   return fromOrders.filter((o) => !recorded.some((r) => r.variantId === o.variantId && r.newPrice === o.newPrice && Math.abs(daysBetween(r.changedOn, o.changedOn)) <= PRICE_CHANGE_CONFIG.sameChangeDays));
 }
 
+/** Drops the unclear days between two prices when Shopify recorded that very change among them, so its day is known after all. */
+export function withoutExplained(unclear: readonly UnclearPriceDay[], recorded: readonly PriceChange[]): UnclearPriceDay[] {
+  return unclear.filter(({ variantId, gap }) => !gap || !recorded.some((r) => r.variantId === variantId && r.oldPrice === gap.oldPrice && r.newPrice === gap.newPrice && r.changedOn >= gap.from && r.changedOn <= gap.to));
+}
+
 export interface PriceChangeWindow {
   days: number;
   before: { from: string; to: string };
   after: { from: string; to: string };
   /** Another change of the same variant made the window shorter than it would have been. */
   cutByAnotherChange: boolean;
+  /** The last day after the change is old enough for its orders to have been cancelled, refunded or refused. */
+  settled: boolean;
 }
 
-/** The same number of complete days on each side of the day of the change, which is on neither side. */
+/** A week or more is cut down to whole weeks. Less than a week is left as it is: it is too early to compare anyway. */
+const wholeWeeks = (days: number) => (days < 7 ? days : days - (days % 7));
+
+/**
+ * The same number of complete days on each side of the day of the change, which is on neither side. Another change cuts first,
+ * then whole weeks. Days are always taken off the far ends, so both sides stay next to the day of the change.
+ */
 export function priceChangeWindow(changedOn: string, lastCompleteDay: string, otherChangeDays: readonly string[]): PriceChangeWindow {
-  const available = Math.max(0, Math.min(PRICE_CHANGE_CONFIG.maxWindowDays, daysBetween(changedOn, lastCompleteDay)));
-  const days = otherChangeDays.filter((d) => d !== changedOn).reduce((w, d) => Math.min(w, Math.abs(daysBetween(changedOn, d)) - 1), available);
-  if (days === 0) return { days, before: { from: changedOn, to: changedOn }, after: { from: changedOn, to: changedOn }, cutByAnotherChange: available > 0 };
+  const free = Math.max(0, Math.min(PRICE_CHANGE_CONFIG.maxWindowDays, daysBetween(changedOn, lastCompleteDay)));
+  const available = wholeWeeks(free);
+  const days = wholeWeeks(otherChangeDays.filter((d) => d !== changedOn).reduce((w, d) => Math.min(w, Math.abs(daysBetween(changedOn, d)) - 1), free));
+  if (days === 0) return { days, before: { from: changedOn, to: changedOn }, after: { from: changedOn, to: changedOn }, cutByAnotherChange: available > 0, settled: false };
+  const lastDay = shift(changedOn, days);
   return {
     days,
     before: { from: shift(changedOn, -days), to: shift(changedOn, -1) },
-    after: { from: shift(changedOn, 1), to: shift(changedOn, days) },
+    after: { from: shift(changedOn, 1), to: lastDay },
     cutByAnotherChange: days < available,
+    // Today is the day after the last complete day.
+    settled: daysBetween(lastDay, lastCompleteDay) + 1 >= PRICE_CHANGE_CONFIG.settleDays,
   };
 }
 
@@ -201,11 +243,22 @@ export interface VariantDay {
   discountTotal: number | null;
 }
 
+/** What became of the units ordered on one store day, cancelled orders included. */
+export interface OrderOutcomeDay {
+  orderedUnits: number;
+  /** Cancelled or refunded: no longer part of the profit of the day. */
+  removedUnits: number;
+  /** The removed units and, with a courier, those in a parcel that came back. Each unit counts once. */
+  lostUnits: number;
+}
+
 export interface PriceChangeInput {
   change: PriceChange;
   window: PriceChangeWindow;
   currency: string;
   days: ReadonlyMap<string, VariantDay>;
+  /** Includes days with cancelled orders only, which have no sales. */
+  outcomes: ReadonlyMap<string, OrderOutcomeDay>;
   outOfStock: ReadonlySet<string>;
   /** Before this day the variant or the store did not exist here yet. Null when neither is known. */
   firstSaleDay: string | null;
@@ -347,16 +400,63 @@ function alsoChanged(input: PriceChangeInput, before: SideFacts, after: SideFact
   return out;
 }
 
-function verdictOf(window: PriceChangeWindow, before: SideFacts, after: SideFacts): PriceChangeVerdict {
+type ProfitFigures = Pick<SideFacts, 'soldUnits' | 'profitPerUnitRaw'> & { inStockDays: number; profitPerDay: number };
+
+/** SAME moved less than the smallest share that counts. UNSURE moved more, but could be chance. */
+function compareProfit(before: ProfitFigures, after: ProfitFigures): 'BETTER' | 'WORSE' | 'SAME' | 'UNSURE' {
   const c = PRICE_CHANGE_CONFIG;
-  if (window.days < c.minWindowDays) return 'TOO_EARLY';
-  if (before.side.inStockDays < c.minInStockDays || after.side.inStockDays < c.minInStockDays || before.soldUnits + after.soldUnits < c.minUnits) return 'NOT_ENOUGH_SALES';
-  if (before.profitPerDayRaw === null || after.profitPerDayRaw === null) return 'COST_UNKNOWN';
-  const difference = after.profitPerDayRaw - before.profitPerDayRaw;
-  // One standard error of the difference, with units per side as a Poisson count: a gap smaller than this is ordinary noise.
-  const noise = Math.sqrt([before, after].reduce((sum, s) => sum + (s.profitPerUnitRaw ** 2 * s.soldUnits) / s.side.inStockDays ** 2, 0));
-  if (Math.abs(difference) < Math.abs(before.profitPerDayRaw) * c.minProfitMove || Math.abs(difference) < noise || difference === 0) return 'NO_CLEAR_CHANGE';
+  const difference = after.profitPerDay - before.profitPerDay;
+  if (difference === 0 || Math.abs(difference) < Math.abs(before.profitPerDay) * c.minProfitMove) return 'SAME';
+  // The standard error of the difference, with the units of each side as a Poisson count.
+  const standardError = Math.sqrt([before, after].reduce((sum, s) => sum + (s.profitPerUnitRaw ** 2 * s.soldUnits) / s.inStockDays ** 2, 0));
+  if (Math.abs(difference) < c.minStandardErrors * standardError) return 'UNSURE';
   return difference > 0 ? 'BETTER' : 'WORSE';
+}
+
+function outcomesOf(range: { from: string }, input: PriceChangeInput) {
+  const sum = { ordered: 0, removed: 0, lost: 0 };
+  for (const date of datesOf(range.from, input.window.days)) {
+    const day = input.outcomes.get(date);
+    if (!day) continue;
+    sum.ordered += day.orderedUnits;
+    sum.removed += day.removedUnits;
+    sum.lost += day.lostUnits;
+  }
+  return sum;
+}
+
+/**
+ * The side after the change once it lost the same share of its ordered units as the side before did, or what it already lost
+ * when that is more. Only units that still count in its profit are taken off. Null when nothing was ordered before, because the
+ * share is then unknown.
+ */
+function afterExpectedLosses(input: PriceChangeInput, after: ProfitFigures): ProfitFigures | null {
+  const was = outcomesOf(input.window.before, input);
+  const is = outcomesOf(input.window.after, input);
+  if (was.ordered === 0) return null;
+  const expected = Math.max((was.lost / was.ordered) * is.ordered, is.lost);
+  const stillToLose = Math.max(0, expected - is.removed);
+  return { ...after, soldUnits: Math.max(0, after.soldUnits - stillToLose), profitPerDay: after.profitPerDay - (stillToLose * after.profitPerUnitRaw) / after.inStockDays };
+}
+
+/** Why there is no clear change: about the same, too few sales to be sure, or orders that can still be lost. */
+type UnclearReason = 'SAME' | 'UNSURE' | 'NOT_SETTLED';
+
+function verdictOf(input: PriceChangeInput, before: SideFacts, after: SideFacts): { verdict: Exclude<PriceChangeVerdict, 'NO_CLEAR_CHANGE'> } | { verdict: 'NO_CLEAR_CHANGE'; reason: UnclearReason } {
+  const c = PRICE_CHANGE_CONFIG;
+  if (input.window.days < c.minWindowDays) return { verdict: 'TOO_EARLY' };
+  if (before.side.inStockDays < c.minInStockDays || after.side.inStockDays < c.minInStockDays || before.soldUnits + after.soldUnits < c.minUnits) return { verdict: 'NOT_ENOUGH_SALES' };
+  if (before.profitPerDayRaw === null || after.profitPerDayRaw === null) return { verdict: 'COST_UNKNOWN' };
+  const was: ProfitFigures = { soldUnits: before.soldUnits, profitPerUnitRaw: before.profitPerUnitRaw, inStockDays: before.side.inStockDays, profitPerDay: before.profitPerDayRaw };
+  const is: ProfitFigures = { soldUnits: after.soldUnits, profitPerUnitRaw: after.profitPerUnitRaw, inStockDays: after.side.inStockDays, profitPerDay: after.profitPerDayRaw };
+  const result = compareProfit(was, is);
+  if (result === 'SAME' || result === 'UNSURE') return { verdict: 'NO_CLEAR_CHANGE', reason: result };
+  // Later cancellations and refunds only lower the side after, so a worse result needs no such check.
+  if (result === 'BETTER' && !input.window.settled) {
+    const expected = afterExpectedLosses(input, is);
+    if (expected === null || compareProfit(was, expected) !== 'BETTER') return { verdict: 'NO_CLEAR_CHANGE', reason: 'NOT_SETTLED' };
+  }
+  return { verdict: result };
 }
 
 /** Why profit is unknown, in the order a merchant can act on or wait for it. */
@@ -370,7 +470,8 @@ function unknownReason(before: SideFacts, after: SideFacts): string {
   return 'Profit cannot be compared because the product cost is missing for some of the units sold.';
 }
 
-function messageFor(verdict: PriceChangeVerdict, input: PriceChangeInput, before: SideFacts, after: SideFacts): string {
+function messageFor(result: ReturnType<typeof verdictOf>, input: PriceChangeInput, before: SideFacts, after: SideFacts): string {
+  const { verdict } = result;
   const { window, currency, change } = input;
   if (verdict === 'TOO_EARLY') {
     if (window.cutByAnotherChange) return `Its price changed again within ${count(PRICE_CHANGE_CONFIG.minWindowDays, 'day')}, so there are too few days at one price to compare.`;
@@ -384,7 +485,11 @@ function messageFor(verdict: PriceChangeVerdict, input: PriceChangeInput, before
   if (verdict === 'COST_UNKNOWN') return unknownReason(before, after);
   const profits = `${moneyText(before.side.profitPerDay!, currency)} a day before and ${moneyText(after.side.profitPerDay!, currency)} a day after`;
   const prices = `the price went from ${moneyText(change.oldPrice, currency)} to ${moneyText(change.newPrice, currency)}`;
-  if (verdict === 'NO_CLEAR_CHANGE') return `Profit is about the same since ${prices}: ${profits}.`;
+  if (result.verdict === 'NO_CLEAR_CHANGE') {
+    if (result.reason === 'UNSURE') return `The difference is too small to be sure with this many sales: ${profits}.`;
+    if (result.reason === 'NOT_SETTLED') return `Profit looks higher since ${prices}: ${profits}. Recent orders can still be cancelled or refunded, so this is not certain yet.`;
+    return `Profit is about the same since ${prices}: ${profits}.`;
+  }
   return `Profit is ${verdict === 'BETTER' ? 'higher' : 'lower'} since ${prices}: ${profits}.`;
 }
 
@@ -393,7 +498,8 @@ export function evaluatePriceChange(input: PriceChangeInput) {
   const { change, window } = input;
   const before = sideFacts(window.before, input);
   const after = sideFacts(window.after, input);
-  const verdict = verdictOf(window, before, after);
+  const result = verdictOf(input, before, after);
+  const { verdict } = result;
   const early = verdict === 'TOO_EARLY';
   const unitsBefore = before.side.inStockDays > 0 ? before.soldUnits / before.side.inStockDays : null;
   const unitsAfter = after.side.inStockDays > 0 ? after.soldUnits / after.side.inStockDays : null;
@@ -414,7 +520,7 @@ export function evaluatePriceChange(input: PriceChangeInput) {
     },
     verdict,
     alsoChanged: alsoChanged(input, before, after),
-    message: messageFor(verdict, input, before, after),
+    message: messageFor(result, input, before, after),
   };
 }
 

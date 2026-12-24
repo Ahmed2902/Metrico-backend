@@ -13,8 +13,10 @@ import {
   evaluatePriceChange,
   newestFirst,
   priceChangeWindow,
+  withoutExplained,
   withoutRecorded,
   type DetectedPriceChanges,
+  type OrderOutcomeDay,
   type PriceChange,
   type PriceChangeWindow,
   type VariantDay,
@@ -33,7 +35,7 @@ export type PriceChangesQuery = z.infer<typeof priceChangesQuerySchema>;
 const EVALUATE_BATCH = 100;
 
 type InventoryReads = Pick<InventoryRepository, 'storeSettings' | 'locations' | 'dailyDemand' | 'snapshotsBulk' | 'courierConnected'>;
-type PriceReads = Pick<PriceChangesRepository, 'recordingSince' | 'firstOrderAt' | 'recordedPage' | 'recordedForProducts' | 'orderPrices' | 'variants' | 'variantDays' | 'dailyUnits'>;
+type PriceReads = Pick<PriceChangesRepository, 'recordingSince' | 'firstOrderAt' | 'recordedPage' | 'recordedForProducts' | 'orderPrices' | 'variants' | 'variantDays' | 'orderOutcomes' | 'dailyUnits'>;
 
 interface Context {
   storeId: string;
@@ -43,6 +45,7 @@ interface Context {
   from: string;
   /** The store day recording started. Null when nothing is recorded yet. */
   recordingDay: string | null;
+  courierConnected: boolean;
 }
 
 const NOTHING_DETECTED: DetectedPriceChanges = { changes: [], unclear: [] };
@@ -66,14 +69,14 @@ export class PriceChangesService {
   ) {}
 
   async read(storeId: string, query: PriceChangesQuery) {
-    const [context, courierConnected] = await Promise.all([this.context(storeId, query.days), this.inventory.courierConnected(storeId)]);
+    const context = await this.context(storeId, query.days);
     const fromOrders = await this.changesFromOrders(context, query.productId);
     const { items, total } = await this.changes(context, fromOrders, { productId: query.productId, offset: (query.page - 1) * query.limit, limit: query.limit });
     const evaluated = await this.evaluate(context, items, fromOrders);
     return {
       currency: context.currency,
       recordingSince: context.recordingDay,
-      courier: courierConnected
+      courier: context.courierConnected
         ? { connected: true, note: 'Sales count from the moment they are ordered. A parcel the customer refused still counts as sold until Shopify shows it as cancelled or refunded.' }
         : { connected: false, note: 'Sales are assumed at order creation.' },
       items: evaluated.map(({ currentPrice: _currentPrice, ...item }) => item),
@@ -92,10 +95,10 @@ export class PriceChangesService {
   }
 
   private async context(storeId: string, days: number): Promise<Context> {
-    const [store, recordingSince] = await Promise.all([this.inventory.storeSettings(storeId), this.repository.recordingSince(storeId)]);
+    const [store, recordingSince, courierConnected] = await Promise.all([this.inventory.storeSettings(storeId), this.repository.recordingSince(storeId), this.inventory.courierConnected(storeId)]);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const today = storeDate(this.now(), store.ianaTimezone);
-    return { storeId, currency: store.currencyCode, timezone: store.ianaTimezone, today, from: addDateDays(today, -days), recordingDay: recordingSince ? storeDate(recordingSince, store.ianaTimezone) : null };
+    return { storeId, currency: store.currencyCode, timezone: store.ianaTimezone, today, from: addDateDays(today, -days), recordingDay: recordingSince ? storeDate(recordingSince, store.ianaTimezone) : null, courierConnected };
   }
 
   /**
@@ -118,10 +121,12 @@ export class PriceChangesService {
     const beforeRecording = (change: { changedOn: string }) => recordingDay === null || change.changedOn <= recordingDay;
     const found = detected.changes.filter(beforeRecording);
     const unclear = detected.unclear.filter(beforeRecording);
-    if (found.length === 0) return { changes: [], unclear };
-    const earliest = found.reduce((min, f) => (f.changedOn < min ? f.changedOn : min), found[0]!.changedOn);
-    const recorded = await this.repository.recordedForProducts({ ...c, from: startOfStoreDate(addDateDays(earliest, -sameChangeDays), c.timezone), productIds: [...new Set(found.map((f) => f.productId))] });
-    return { changes: withoutRecorded(found, recorded).sort(newestFirst), unclear };
+    // Shopify may have recorded the same change, or the one that happened in a gap between two orders.
+    const checked = [...found, ...unclear.filter((u) => u.gap)];
+    if (checked.length === 0) return { changes: [], unclear };
+    const earliest = checked.reduce((min, f) => (f.changedOn < min ? f.changedOn : min), checked[0]!.changedOn);
+    const recorded = await this.repository.recordedForProducts({ ...c, from: startOfStoreDate(addDateDays(earliest, -sameChangeDays), c.timezone), productIds: [...new Set(checked.map((f) => f.productId))] });
+    return { changes: withoutRecorded(found, recorded).sort(newestFirst), unclear: withoutExplained(unclear, recorded) };
   }
 
   /** One page: recorded changes first, then the older ones read from orders, which come before it or on its first day. */
@@ -167,6 +172,7 @@ export class PriceChangesService {
       const result = evaluatePriceChange({
         change, window, currency: c.currency,
         days: facts.days.get(change.variantId) ?? new Map<string, VariantDay>(),
+        outcomes: facts.outcomes.get(change.variantId) ?? new Map<string, OrderOutcomeDay>(),
         outOfStock: facts.outOfStock(change.variantId, window),
         firstSaleDay: [createdDay, firstOrderDay].filter((d): d is string => d !== null).sort().at(-1) ?? null,
         lastSaleDay: variant.deletedAt ? storeDate(variant.deletedAt, c.timezone) : null,
@@ -188,7 +194,7 @@ export class PriceChangesService {
   private async facts(c: Context, windows: readonly PriceChangeWindow[], variants: Awaited<ReturnType<PriceReads['variants']>>, productIds: string[]) {
     const open = windows.filter((w) => w.days > 0);
     if (open.length === 0) {
-      return { days: new Map<string, Map<string, VariantDay>>(), adSpend: () => null, outOfStock: () => new Set<string>(), otherUnits: () => new Map<string, number>() };
+      return { days: new Map<string, Map<string, VariantDay>>(), outcomes: new Map<string, Map<string, OrderOutcomeDay>>(), adSpend: () => null, outOfStock: () => new Set<string>(), otherUnits: () => new Map<string, number>() };
     }
     const from = open.map((w) => w.before.from).sort()[0]!;
     const to = open.map((w) => w.after.to).sort().at(-1)!;
@@ -197,9 +203,10 @@ export class PriceChangesService {
     const variantIds = variants.map((v) => v.id);
     // Shopify keeps selling a variant whose policy is CONTINUE at zero stock, so its stock never takes a day away.
     const stockItems = new Map(variants.flatMap((v) => (v.inventoryPolicy !== 'CONTINUE' && v.inventoryItem && v.inventoryItem.tracked && !v.inventoryItem.deletedAt ? [[v.id, v.inventoryItem.id] as const] : [])));
-    const [demand, economics, units, locations, snapshots, adSpend] = await Promise.all([
+    const [demand, economics, outcomes, units, locations, snapshots, adSpend] = await Promise.all([
       this.inventory.dailyDemand({ ...range, variantIds }),
       this.repository.variantDays({ ...range, currency: c.currency, variantIds }),
+      this.repository.orderOutcomes({ ...range, variantIds, courierConnected: c.courierConnected }),
       this.repository.dailyUnits({ ...range, productIds }),
       this.inventory.locations(c.storeId),
       this.inventory.snapshotsBulk([...stockItems.values()], span.instantFrom, span.instantTo),
@@ -216,6 +223,7 @@ export class PriceChangesService {
     const storeUnits = units.get(null) ?? new Map<string, number>();
     return {
       days,
+      outcomes,
       adSpend,
       outOfStock: (variantId: string, window: PriceChangeWindow) => {
         const itemId = stockItems.get(variantId);

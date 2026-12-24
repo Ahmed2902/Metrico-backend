@@ -286,8 +286,9 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     });
   // Two price changes on the same day (day 31, so 28 days of orders fit on each side): the best seller went up, the second best seller
   // was cut. Order counts do not depend on the price, so the first leaves more profit a day since and the second leaves less.
+  // Both steps are large because about 50 orders a side can only show a large difference, and with a courier parcels still come back.
   const PRICE_CHANGE_DAY = 31;
-  const oldPriceShare = new Map([[catalog.products[0]?.id, 0.85], [catalog.products[1]?.id, 1.2]]);
+  const oldPriceShare = new Map([[catalog.products[0]?.id, 0.7], [catalog.products[1]?.id, 1.35]]);
   const oldPriceOf = (item: { productId: string; price: number }) => round(item.price * (oldPriceShare.get(item.productId) ?? 1));
   const priceOn = (item: { productId: string; price: number }, day: number) => (day > PRICE_CHANGE_DAY ? oldPriceOf(item) : item.price);
   const productAt = (index: number) => catalog.products[Math.min(index, catalog.products.length - 1)]!;

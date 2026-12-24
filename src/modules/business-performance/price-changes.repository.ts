@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import type { OrderPriceDay, PriceChange, VariantDay } from './price-changes.js';
+import { PARCEL_CAME_BACK } from '../inventory/index.js';
+import type { OrderOutcomeDay, OrderPriceDay, PriceChange, VariantDay } from './price-changes.js';
 
 /** Variants whose past order prices are read for older changes, the most ordered first. */
 export const ORDER_PRICE_VARIANT_LIMIT = 500;
@@ -175,6 +176,35 @@ export class PriceChangesRepository {
         listTotal: num(r.noTotal) > 0 ? null : num(r.listTotal),
         discountTotal: num(r.noTotal) > 0 ? null : num(r.discountTotal),
       });
+      out.set(r.variantId, byDate);
+    }
+    return out;
+  }
+
+  /**
+   * What became of the units ordered per variant and store-local day. Cancelled orders are counted here, and only here. A line
+   * loses at most the units it had, however many reasons it has: cancelled, refunded or, with a courier, a parcel that came back.
+   */
+  async orderOutcomes(input: { storeId: string; timezone: string; variantIds: string[]; from: Date; to: Date; courierConnected: boolean }): Promise<Map<string, Map<string, OrderOutcomeDay>>> {
+    const out = new Map<string, Map<string, OrderOutcomeDay>>();
+    if (input.variantIds.length === 0) return out;
+    const rows = await prisma.$queryRaw<Array<{ variantId: string; date: string; ordered: bigint; removed: bigint; lost: bigint }>>(Prisma.sql`
+      WITH line AS (
+        SELECT li."variantId", li."quantity", ${localDay(Prisma.sql`o."shopifyCreatedAt"`, input.timezone)} AS day,
+               CASE WHEN o."cancelledAt" IS NOT NULL THEN li."quantity"
+                 ELSE LEAST(li."quantity", (SELECT COALESCE(SUM(rl."quantity"), 0) FROM "RefundLineItem" rl WHERE rl."orderLineItemId" = li."id")) END AS removed,
+               ${input.courierConnected ? PARCEL_CAME_BACK : Prisma.sql`FALSE`} AS came_back
+        FROM "OrderLineItem" li
+        JOIN "Order" o ON o."id" = li."orderId"
+        WHERE o."storeId" = ${input.storeId}::uuid AND o."isTest" = FALSE
+          AND li."variantId" = ANY(${input.variantIds}::uuid[]) AND o."shopifyCreatedAt" >= ${input.from} AND o."shopifyCreatedAt" <= ${input.to}
+      )
+      SELECT "variantId", to_char(day, 'YYYY-MM-DD') AS date, SUM("quantity") AS ordered, SUM(removed) AS removed,
+             SUM(CASE WHEN came_back THEN "quantity" ELSE removed END) AS lost
+      FROM line GROUP BY "variantId", day`);
+    for (const r of rows) {
+      const byDate = out.get(r.variantId) ?? new Map<string, OrderOutcomeDay>();
+      byDate.set(r.date, { orderedUnits: num(r.ordered), removedUnits: num(r.removed), lostUnits: num(r.lost) });
       out.set(r.variantId, byDate);
     }
     return out;
