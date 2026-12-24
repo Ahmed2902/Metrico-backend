@@ -2,12 +2,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 
+import '../../../src/demo-dataset-steps.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { businessOverviewService } from '../../../src/modules/business-performance/overview.service.js';
 import { healthScoreService } from '../../../src/modules/business-performance/health-score.service.js';
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
+import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
+import { PriceChangesService, priceChangesQuerySchema, priceChangesService } from '../../../src/modules/business-performance/price-changes.service.js';
+import { UnifiedProductAdsRepository } from '../../../src/modules/intelligence/index.js';
 import { whatIfService } from '../../../src/modules/business-performance/what-if.service.js';
 import { guardrailsService } from '../../../src/modules/business-performance/guardrails.service.js';
 import { monthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
@@ -32,16 +36,18 @@ const catalog = {
 for (const scenario of ['no-courier', 'courier'] as const) {
   describe(`demo dataset feeds the Business pages (${scenario})`, () => {
     let dataset: Awaited<ReturnType<typeof createDemoDataset>>;
+    const mockBilling = () => {
+      const billing = { effectivePlan: 'PRO', accessActive: true, entitlements: STRIDE_PLAN_CATALOG.PRO, essentialsAdProvider: 'TIKTOK' };
+      vi.spyOn(billingService, 'requireActive').mockResolvedValue(billing as never);
+      vi.spyOn(billingService, 'requireAdProviderReadOnly').mockResolvedValue(billing as never);
+    };
+    beforeEach(mockBilling);
     beforeAll(async () => {
+      mockBilling();
       dataset = await createDemoDataset(catalog, new Date(), scenario);
     }, 180_000);
     afterAll(async () => {
       await dataset?.close();
-    });
-    beforeEach(() => {
-      const billing = { effectivePlan: 'PRO', accessActive: true, entitlements: STRIDE_PLAN_CATALOG.PRO, essentialsAdProvider: 'TIKTOK' };
-      vi.spyOn(billingService, 'requireActive').mockResolvedValue(billing as never);
-      vi.spyOn(billingService, 'requireAdProviderReadOnly').mockResolvedValue(billing as never);
     });
     const demo = <T>(work: () => T) => demoContext.run({ client: dataset.client }, work);
 
@@ -63,6 +69,104 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         await monthPaceService.read(storeId);
         await costPerDeliveredOrderService.read(storeId, { days: 30 } as never);
         await operatingCostService.operating(storeId, { days: 30 } as never);
+      }), 120_000);
+
+    it('two price changes, one that went better and one that went worse, with ad spend named beside them', async () =>
+      demo(async () => {
+        const res = await priceChangesService.read(storeId, priceChangesQuerySchema.parse({}));
+        expect(res.courier.connected).toBe(scenario === 'courier');
+        expect(res.recordingSince).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(res.pagination.total).toBe(2);
+        const by = Object.fromEntries(res.items.map((i) => [i.productTitle, i]));
+        expect(by['Product 1']).toMatchObject({ source: 'SHOPIFY', newPrice: 49, windowDays: 28, verdict: 'BETTER' });
+        expect(by['Product 2']).toMatchObject({ source: 'SHOPIFY', oldPrice: 79.65, newPrice: 59, windowDays: 28, verdict: 'WORSE' });
+        expect(by['Product 2']!.change.profitPerDay).toBeLessThan(0);
+        expect(by['Product 2']!.alsoChanged.map((a) => a.key)).toContain('AD_SPEND');
+        expect((await priceChangesService.read(storeId, priceChangesQuerySchema.parse({ productId: catalog.products[0]!.id }))).items).toHaveLength(1);
+      }), 120_000);
+
+    it('leaves profit unknown for a refund no product can be charged with, and for one newer than the stored costs', async () =>
+      demo(async () => {
+        const productId = catalog.products[0]!.id;
+        const read = async () => (await priceChangesService.read(storeId, priceChangesQuerySchema.parse({ productId }))).items[0]!;
+        const before = await read();
+        const { date, order } = await dataset.client.orderLineItem
+          .findFirstOrThrow({ where: { productId, order: { shopifyCreatedAt: { gte: new Date(`${before.after.from}T12:00:00Z`), lte: new Date(`${before.after.to}T00:00:00Z`) } } }, select: { order: { select: { id: true, shopifyCreatedAt: true } } } })
+          .then((line) => ({ date: line.order.shopifyCreatedAt, order: line.order.id }));
+        const line = await dataset.client.orderLineItem.findFirstOrThrow({ where: { orderId: order }, select: { id: true } });
+        const old = new Date(date.getTime() - 86_400_000);
+        const refund = await dataset.client.refund.create({ data: { orderId: order, shopifyRefundId: 'demo-test-refund', totalRefunded: 5, updatedAt: old } });
+        try {
+          const unplaced = await read();
+          expect(unplaced).toMatchObject({ verdict: 'COST_UNKNOWN', after: { netRevenue: null, profitPerDay: null, units: before.after.units }, before: { profitPerDay: before.before.profitPerDay } });
+          expect(unplaced.message).toContain('did not link to a product');
+          // Money back is what makes it unknown: a refund of nothing changes nothing.
+          await dataset.client.refund.update({ where: { id: refund.id }, data: { totalRefunded: 0, updatedAt: old } });
+          expect(await read()).toEqual(before);
+          // The same refund placed on the line, but written after the line's costs were worked out.
+          await dataset.client.refundLineItem.create({ data: { refundId: refund.id, orderLineItemId: line.id, quantity: 1, subtotal: 5 } });
+          await dataset.client.refund.update({ where: { id: refund.id }, data: { totalRefunded: 5, updatedAt: new Date(Date.now() + 60_000) } });
+          const stale = await read();
+          expect(stale.verdict).toBe('COST_UNKNOWN');
+          expect(stale.message).toContain('still being prepared');
+        } finally {
+          await dataset.client.refundLineItem.deleteMany({ where: { refundId: refund.id } });
+          await dataset.client.refund.delete({ where: { id: refund.id } });
+        }
+      }), 120_000);
+
+    it('reads cancelled units although they are no sales, and parcels that came back with a courier only', async () =>
+      demo(async () => {
+        const productId = catalog.products[0]!.id;
+        const variantId = catalog.products[0]!.variants[0]!.id;
+        const read = async () => (await priceChangesService.read(storeId, priceChangesQuerySchema.parse({ productId }))).items[0]!;
+        const before = await read();
+        const range = { gte: new Date(`${before.before.from}T12:00:00Z`), lte: new Date(`${before.before.to}T23:00:00Z`) };
+        const outcomes = async (courierConnected: boolean) => {
+          const days = (await new PriceChangesRepository().orderOutcomes({ storeId, timezone: catalog.store.ianaTimezone, variantIds: [variantId], from: range.gte, to: range.lte, courierConnected })).get(variantId)!;
+          return [...days.values()].reduce((sum, d) => ({ ordered: sum.ordered + d.orderedUnits, removed: sum.removed + d.removedUnits, lost: sum.lost + d.lostUnits }), { ordered: 0, removed: 0, lost: 0 });
+        };
+        // The demo store has no cancelled or refunded orders. With a courier some parcels came back.
+        expect(await outcomes(false)).toEqual({ ordered: before.before.units, removed: 0, lost: 0 });
+        const withParcels = await outcomes(true);
+        if (scenario === 'courier') expect(withParcels.lost).toBeGreaterThan(0);
+        else expect(withParcels.lost).toBe(0);
+        // Every fourth order of the days before, one unit each, is cancelled.
+        const orders = await dataset.client.order.findMany({ where: { storeId, shopifyCreatedAt: range, lineItems: { some: { productId } } }, orderBy: [{ shopifyCreatedAt: 'asc' }, { id: 'asc' }], select: { id: true } });
+        const cancelled = orders.filter((_, i) => i % 4 === 0).map((o) => o.id);
+        await dataset.client.order.updateMany({ where: { id: { in: cancelled } }, data: { cancelledAt: new Date() } });
+        try {
+          expect(await outcomes(false)).toEqual({ ordered: orders.length, removed: cancelled.length, lost: cancelled.length });
+          expect((await read()).before.units).toBe(orders.length - cancelled.length);
+        } finally {
+          await dataset.client.order.updateMany({ where: { id: { in: cancelled } }, data: { cancelledAt: null } });
+        }
+        expect(await read()).toEqual(before);
+      }), 120_000);
+
+    it('keeps the spend of an ad that was deleted since', async () =>
+      demo(async () => {
+        const productId = catalog.products[0]!.id;
+        const spend = () => new UnifiedProductAdsRepository().exactDailySpend({ storeId, productIds: [productId], from: new Date(Date.now() - 40 * 86_400_000), to: new Date() });
+        const before = await spend();
+        expect(before.rows.length).toBeGreaterThan(0);
+        expect(before.accounts).toEqual([expect.objectContaining({ productId, firstDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), lastSyncedAt: expect.any(Date) })]);
+        const where = { productMappings: { some: { productId } } };
+        await dataset.client.advertisingAd.updateMany({ where, data: { deletedAt: new Date() } });
+        try {
+          expect(await spend()).toEqual(before);
+        } finally {
+          await dataset.client.advertisingAd.updateMany({ where, data: { deletedAt: null } });
+        }
+      }), 120_000);
+
+    it('reads older price changes from the orders when nothing was recorded', async () =>
+      demo(async () => {
+        const repository = new PriceChangesRepository();
+        const unrecorded = Object.assign(Object.create(repository) as PriceChangesRepository, { recordingSince: async () => null, recordedPage: async () => ({ total: 0, items: [] }), recordedForProducts: async () => [] });
+        const res = await new PriceChangesService(unrecorded).read(storeId, priceChangesQuerySchema.parse({}));
+        expect(res.recordingSince).toBeNull();
+        expect(res.items.map((i) => [i.productTitle, i.source, i.oldPrice, i.newPrice]).sort()).toEqual([['Product 1', 'ORDERS', 34.3, 49], ['Product 2', 'ORDERS', 79.65, 59]]);
       }), 120_000);
 
     it('payment methods carry an amount beside the order count', async () =>

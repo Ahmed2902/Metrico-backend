@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (59)
+## Tools (60)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -46,6 +46,7 @@ Start with `metrico_start_here`.
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
 | `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
 | `metrico_get_guardrails` | Whether the merchant’s own limits (daily ad spend, minimum margin, maximum refusal rate) are crossed, by how much and what it costs. | `days`, `from`, `to` |
+| `metrico_get_price_changes` | What sales and profit did before and after each price change, and what else moved in the same days. | `days`, `productId`, `page`, `limit` |
 | `metrico_get_brain_coverage` | How complete the merchant’s Business Brain is, and which questions only the owner can answer to improve the advice most. | none |
 | `metrico_start_here` | Which tools to call next for this store. | none |
 | `metrico_get_context` | Who the store is: identity, currency, timezone, domains, integrations and freshness. | none |
@@ -345,6 +346,14 @@ The hard limits the merchant set in the Brain (maximum daily ad spend in total a
 - **Value states:** An unset limit does nothing. A number that cannot be known is UNKNOWN, never reported as fine. Advice only; nothing acts on any platform.
 - **Courier mode:** The refusal rate and cash position limits need a courier; without one they say "Connect a courier to use this limit" and do not run.
 - **Inputs:** `days`, `from`, `to`
+
+### `metrico_get_price_changes`
+
+What sales and profit did after each product price change: old and new price, units and profit per day before and after over the same number of complete store days (up to 28), and a verdict (BETTER, WORSE, NO_CLEAR_CHANGE, TOO_EARLY, NOT_ENOUGH_SALES or COST_UNKNOWN). alsoChanged lists what else moved in those days (ad spend, stock-outs, discounts, another price change, store demand). It shows what happened after the change, never that the price caused it: say it that way. source SHOPIFY was recorded when Shopify changed; ORDERS was read from what older online orders were charged. Metrico never changes a price. Read-only. Value states: Too few days, too few sales or an unknown cost gives its own verdict with the reason in message, and the values that cannot be compared are null, never zero. It never says the price caused the result. Courier: Without a courier sales are assumed at order creation. With one, a refused parcel still counts as sold until Shopify shows it as cancelled or refunded.
+
+- **Value states:** Too few days, too few sales or an unknown cost gives its own verdict with the reason in message, and the values that cannot be compared are null, never zero. It never says the price caused the result.
+- **Courier mode:** Without a courier sales are assumed at order creation. With one, a refused parcel still counts as sold until Shopify shows it as cancelled or refunded.
+- **Inputs:** `days`, `productId`, `page`, `limit`
 
 ### `metrico_get_brain_coverage`
 

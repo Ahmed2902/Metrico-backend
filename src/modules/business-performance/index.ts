@@ -28,3 +28,6 @@ export type { WhatIfQuery } from './what-if.service.js';
 export { guardrailsService, GuardrailsService, guardrailsQuerySchema } from './guardrails.service.js';
 export { evaluateGuardrails, CHANNEL_LIMITS, NO_LIMITS } from './guardrails.js';
 export type { Guardrail, GuardrailKey, Guardrails, GuardrailLimits } from './guardrails.js';
+export { priceChangesService, PriceChangesService, priceChangesQuerySchema } from './price-changes.service.js';
+export type { PriceChangesQuery } from './price-changes.service.js';
+export { createPriceChangeFindingSource, priceChangeFindingSource } from './price-change-findings.source.js';
