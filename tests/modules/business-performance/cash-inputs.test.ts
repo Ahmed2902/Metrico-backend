@@ -46,7 +46,7 @@ describe('an order’s cash costs', () => {
 describe('MoneyService.cashInputs', () => {
   it('adds the ad channels of a day, and a day with one unknown is unknown', async () => {
     const service = new MoneyService(undefined, undefined, undefined, undefined, undefined, {
-      dailySpend: vi.fn().mockResolvedValue({ blocked: null, days: [
+      dailySpend: vi.fn().mockResolvedValue({ blocked: null, accountCount: 2, syncedAt: new Date('2026-03-02T01:00:00Z'), days: [
         { date: '2026-03-01', provider: 'META', amount: 10, unavailable: 0 }, { date: '2026-03-01', provider: 'TIKTOK', amount: 5, unavailable: 0 },
         { date: '2026-03-02', provider: 'META', amount: 10, unavailable: 1 }, { date: '2026-03-02', provider: 'TIKTOK', amount: 5, unavailable: 0 },
       ] }),
@@ -54,7 +54,7 @@ describe('MoneyService.cashInputs', () => {
     const level = vi.spyOn(service, 'orderLevel').mockResolvedValue({ rows: [{ orderId: 'o1', date: '2026-03-01', money: money(), returnShipping: undefined }], counts: { otherCurrency: 2 }, truncated: false } as never);
     const inputs = await service.cashInputs('s1', { ordersFrom: '2026-02-01', adsFrom: '2026-02-20', to: '2026-03-02' }, 'EGP');
     expect([...inputs.adSpend]).toEqual([['2026-03-01', 15], ['2026-03-02', null]]);
-    expect(inputs).toMatchObject({ truncated: false, otherCurrency: 2, adSpendBlocked: false });
+    expect(inputs).toMatchObject({ truncated: false, otherCurrency: 2, adSpendBlocked: false, adsSyncedAt: new Date('2026-03-02T01:00:00Z') });
     expect(inputs.orders.get('o1')).toEqual({ date: '2026-03-01', costs: 40, unknownCosts: [], returnShipping: undefined });
     expect(level).toHaveBeenCalledExactlyOnceWith('s1', '2026-02-01', '2026-03-02', 'EGP');
   });

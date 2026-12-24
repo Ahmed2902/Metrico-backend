@@ -116,6 +116,8 @@ export class MoneyService {
       orders: new Map(level.rows.map((r) => [r.orderId, { date: r.date, costs: orderCashCosts(r.money), unknownCosts: unknownCashCosts(r.money), returnShipping: r.returnShipping }])),
       adSpend,
       adSpendBlocked: ads.blocked !== null,
+      /** When every ad channel was last read. Undefined without one: nothing is spent on ads. */
+      adsSyncedAt: ads.accountCount > 0 ? ads.syncedAt : undefined,
     };
   }
 

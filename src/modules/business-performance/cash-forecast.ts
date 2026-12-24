@@ -12,6 +12,8 @@ import { addDateDays, startOfReportingWeek } from '../../lib/store-dates.js';
 import { dailyPace, PACE_CONFIG } from './month-pace.js';
 
 /** The pace is the average of this many completed days. */
+/** Ads are read every day. When they were not for longer than this, the spend of the days since is not guessed from the days before. */
+export const MAX_AD_SYNC_GAP_DAYS = 3;
 export const CASH_PACE_DAYS = PACE_CONFIG.weekdayHistoryDays;
 
 /**
@@ -68,6 +70,8 @@ export interface CashForecastInput {
   /** Actual refunds and ad spend per completed day, 0 on a day without any. */
   refundsOn: ByDate;
   adSpendOn: ByDate;
+  /** The last full day the ad accounts were read for. Null: never. Left out: every day is known, or there are no ad accounts. */
+  adSpendThrough?: string | null | undefined;
   adSpendChangePercent: number;
   /** Booked costs per day, today and later. */
   fixedCostsOn: ByDate;
@@ -170,7 +174,11 @@ export function cashForecast(input: CashForecastInput) {
 
   // --- orders still to come ---
   const adFactor = 1 + input.adSpendChangePercent / 100;
-  const adPace = paceOf((d) => d.adSpend);
+  // A day the ad accounts were not read for yet is not a day without spend: it is left out of the pace.
+  const through = input.adSpendThrough === undefined ? today : input.adSpendThrough;
+  const adDays = history.filter((d) => through !== null && d.date <= through);
+  const adsRead = through !== null && addDateDays(through, MAX_AD_SYNC_GAP_DAYS + 1) >= today && adDays.length >= PACE_CONFIG.minDays;
+  const adPace = historyKnown && adsRead ? dailyPace(adDays, adDays, (d) => d.adSpend) : null;
   const refundPace = paceOf((d) => d.refunds);
   // Stopping every ad costs nothing, whatever was spent before.
   gaps.adSpend = historyKnown && adFactor !== 0 && adPace === null;
@@ -264,7 +272,7 @@ export function cashForecast(input: CashForecastInput) {
       stockPayments: payments[i]!.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || b.amount - a.amount),
     };
   });
-  return { weeks, end, ...judge(weeks, input.lowCashLevel), gaps, beyond, notConverted, paceDays: dates.length, used };
+  return { weeks, end, ...judge(weeks, input.lowCashLevel), gaps, beyond, notConverted, paceDays: dates.length, paceKnown: historyKnown, used };
 }
 
 export type CashWeek = ReturnType<typeof cashForecast>['weeks'][number];

@@ -370,4 +370,50 @@ describe('cash forecast, worked by hand', () => {
     const stock = await purchaseCash([{ id: 'p1', supplierName: 'Nile', status: 'PLANNED', currencyCode: 'EGP', paymentsDeclined: false, lines: [{ variantId: null, title: 'Shirt', units: 10, unitCost: 100 }], payments }], TUESDAY, 'EGP', async () => null);
     expect(outgoing(run({ stock: stock.payments }), 'stock')).toEqual([300, 0, 500, 0]);
   });
+
+  it('27. a first order after the 30 cover days is still in the forecast', () => {
+    // 18 March, 900 in stock, 10 a day, 14 days of lead time and 7 of buffer: (900 - 210) / 10 = 69 days, so 26 May.
+    // For that day: 10 x (69 + 14 + 7 + 30) - 900 = 300 units x 20 = 6,000, half now and half on arrival on 9 June.
+    const today = '2026-03-18';
+    const planFor = (listDays?: number) => buildBuyingPlan({
+      currency: 'EGP', today, coverDays: 30, listDays, unitCosts: new Map([['v1', 20]]), purchases: [], due: { amount: 0, reason: null }, truncated: null,
+      terms: new Map([['nile', { supplierName: 'Nile', depositPercent: 50, balanceDue: 'ON_ARRIVAL' as const, balanceDays: null }]]),
+      variants: [{ variantId: 'v1', product: { id: 'p1', title: 'Shirt' }, variant: { title: null, sku: null }, supplier: 'Nile', forecast: forecastFor({
+        today, tracked: true,
+        stock: { state: 'KNOWN', reason: null, counted: { onHand: 900, available: 900, committed: 0, incoming: 0 } } as never,
+        velocity: { days: 28, unitsPerDay: 10, unitsCounted: 280, daysCounted: 28, daysOutOfStock: 0, daysUnknown: 0, state: 'KNOWN', reason: null } as never,
+        weeklyRates: [10, 10, 10, 10], planning: { leadTimeDays: 14, safetyBufferDays: 7, merchantConfirmed: true }, onOrder: { ordered: 0, planned: 0, expectedArrivalDate: null }, addDays: addDateDays,
+      }) }],
+    });
+    // 13 weeks end on 13 June, 87 days ahead. The buying plan screen itself stops at its 30 days, and so does a forecast that ends before 26 May.
+    expect(planFor(87).suppliers[0]!.items[0]).toMatchObject({ orderBy: '2026-05-26', arrivesBy: '2026-06-09', suggestedUnits: 300, lineCost: 6000 });
+    expect(planFor().suppliers).toEqual([]);
+    expect(planFor(68).suppliers).toEqual([]);
+    expect(planFor(69).suppliers).toHaveLength(1);
+    const stock = outgoing(run({ today, weeks: 13, opening: 10000, stock: suggestedCash(planFor(87), today).payments }), 'stock');
+    expect(stock).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3000, 0, 3000]);
+  });
+
+  it('28. cash on delivery that was collected, then sent back by the customer', () => {
+    // 300 delivered on 16 March, paid out on 23 March. The 300 refund of 18 March is already out of the bank.
+    const today = '2026-03-18';
+    const r = run({ today, collection: { rate: 0.8, transitDays: 2 }, orders: [order('2026-03-14', { receipt: 300, refunded: 300, costs: 0, delivery: { state: 'DELIVERED', date: '2026-03-16' } })] });
+    // The pace is one order of 300 in 28 days: it is paid from 24 March on, at 80%. 300 / 28 x 0.8 = 8.571 a day, shaped by weekday.
+    const without = run({ today, collection: { rate: 0.8, transitDays: 2 }, orders: [order('2026-03-14', { receipt: 300, refunded: 300, costs: 0, delivery: { state: 'NOT_COLLECTED', date: '2026-03-16' } })] });
+    expect(incoming(r, 'cod').map((v, i) => Math.round(v! - incoming(without, 'cod')[i]!))).toEqual([0, 300, 0, 0]);
+  });
+
+  it('29. days the ad accounts were not read for are not days without spend', () => {
+    // 20 a day. Read up to 7 March: 8 and 9 March are missing, and the pace stays 20 a day (140 a week), not 26 x 20 / 28.
+    const spend = (through: string) => ({ adSpendOn: (date: string) => (date <= through ? 20 : 0), adSpendThrough: through });
+    expect(outgoing(run(spend('2026-03-07')), 'adSpend')).toEqual([80, 140, 140, 140]);
+    // 3 full days missing is the most: with 4 (read up to 5 March) nobody knows whether the ads still run.
+    expect(outgoing(run(spend('2026-03-06')), 'adSpend')).toEqual([80, 140, 140, 140]);
+    const old = run(spend('2026-03-05'));
+    expect(outgoing(old, 'adSpend')).toEqual([null, null, null, null]);
+    expect(old.gaps.adSpend).toBe(true);
+    expect(outgoing(run({ adSpendOn: () => 0, adSpendThrough: null }), 'adSpend')).toEqual([null, null, null, null]);
+    // With every ad stopped nothing is spent, whatever is not known about before.
+    expect(outgoing(run({ ...spend('2026-03-01'), adSpendChangePercent: -100 }), 'adSpend')).toEqual([0, 0, 0, 0]);
+  });
 });

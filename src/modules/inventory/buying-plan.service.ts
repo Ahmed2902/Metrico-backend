@@ -25,7 +25,8 @@ export class BuyingPlanService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async read(storeId: string, query: { coverDays?: number } = {}): Promise<BuyingPlan> {
+  /** `listDays`: also orders due up to that many days ahead, for the cash forecast. */
+  async read(storeId: string, query: { coverDays?: number; listDays?: number } = {}): Promise<BuyingPlan> {
     const coverDays = query.coverDays ?? DEFAULT_COVER_DAYS;
     const [{ facts, items, truncated }, outstanding, terms] = await Promise.all([
       this.forecast.compute(storeId, { includeNoDemand: true }),
@@ -35,12 +36,12 @@ export class BuyingPlanService {
     const { today, store } = facts.context;
     const currency = store.currencyCode;
     // Only what the plan lists needs a cost.
-    const listed = items.filter((i) => planItem(i, null, coverDays, today) !== null);
+    const listed = items.filter((i) => planItem(i, null, coverDays, today, query.listDays) !== null);
     const costs = listed.length === 0 ? new Map<string, never>() : await this.costs.unitCostsAt(storeId, listed.map((i) => ({ variantId: i.variantId, productId: i.product.id })), this.now());
     // The supplier is paid the purchase price, so the merchant's own extra costs per unit (packaging, labels) are left out.
     const unitCosts = new Map([...costs].map(([variantId, cost]) => [variantId, cost.baseCost]));
     const due = await dueSoon(outstanding, today, currency, this.convert);
-    return buildBuyingPlan({ currency, today, coverDays, variants: items, unitCosts, terms, purchases: outstanding, due, truncated: truncated ? { shown: items.length, total: facts.total } : null });
+    return buildBuyingPlan({ currency, today, coverDays, listDays: query.listDays, variants: items, unitCosts, terms, purchases: outstanding, due, truncated: truncated ? { shown: items.length, total: facts.total } : null });
   }
 }
 

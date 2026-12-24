@@ -11,7 +11,7 @@ const daily = (over: Partial<CashOrderRow> = {}) => Array.from({ length: 28 }, (
 const payment = (over = {}) => ({ id: 'x', label: 'BALANCE', dueDate: '2026-03-18', amount: 300, paidDate: null, fromTerms: false, dueRule: null, dueOffsetDays: null, depositPercent: null, ...over });
 const purchase = (over = {}) => ({ id: 'p1', supplierName: 'Nile', status: 'ORDERED', currencyCode: 'EGP', paymentsDeclined: false, lines: [{ units: 1, unitCost: 300 }], payments: [payment()], ...over });
 
-function setup(over: { rows?: CashOrderRow[]; settings?: object; balance?: object | null; connectedAt?: Date | null; purchases?: unknown[]; paid?: unknown[]; plan?: object; costs?: number | null; unknownCosts?: string[]; ads?: Map<string, number | null>; blocked?: boolean; charges?: Parameters<typeof spreadCharges>[0]; refunds?: unknown[]; truncated?: boolean } = {}) {
+function setup(over: { rows?: CashOrderRow[]; settings?: object; balance?: object | null; connectedAt?: Date | null; purchases?: unknown[]; paid?: unknown[]; plan?: object; costs?: number | null; unknownCosts?: string[]; ads?: Map<string, number | null>; adsSyncedAt?: Date | null; blocked?: boolean; charges?: Parameters<typeof spreadCharges>[0]; refunds?: unknown[]; truncated?: boolean } = {}) {
   const rows = over.rows ?? daily();
   const repository = {
     firstOrderAt: vi.fn().mockResolvedValue(new Date('2025-01-01T10:00:00Z')),
@@ -25,7 +25,7 @@ function setup(over: { rows?: CashOrderRow[]; settings?: object; balance?: objec
     current: vi.fn().mockResolvedValue(over.balance === undefined ? { amount: 1000, asOfDate: TODAY, currency: 'EGP' } : over.balance),
   };
   const money = {
-    cashInputs: vi.fn().mockResolvedValue({ truncated: false, otherCurrency: 0, orders: new Map(rows.map((r) => [r.orderId, { date: r.createdAt.toISOString().slice(0, 10), costs: over.costs === undefined ? 10 : over.costs, unknownCosts: over.unknownCosts, returnShipping: undefined }])), adSpend: over.ads ?? new Map(), adSpendBlocked: over.blocked ?? false }),
+    cashInputs: vi.fn().mockResolvedValue({ truncated: false, otherCurrency: 0, orders: new Map(rows.map((r) => [r.orderId, { date: r.createdAt.toISOString().slice(0, 10), costs: over.costs === undefined ? 10 : over.costs, unknownCosts: over.unknownCosts, returnShipping: undefined }])), adSpend: over.ads ?? new Map(), adSpendBlocked: over.blocked ?? false, adsSyncedAt: over.adsSyncedAt }),
   };
   const operating = { operating: vi.fn().mockImplementation(async (_s: string, r: { from: string; to: string }) => spreadCharges(over.charges ?? [], r.from, r.to, 'EGP')) };
   const purchases = { outstanding: vi.fn().mockResolvedValue(over.purchases ?? []), hasAny: vi.fn().mockResolvedValue(over.purchases !== undefined), paidSince: vi.fn().mockResolvedValue(over.paid ?? []) };
@@ -87,7 +87,8 @@ describe('cash forecast service', () => {
   it('moves an older balance by the supplier payments made since, and says from what', async () => {
     const t = setup({ balance: { amount: 5000, asOfDate: '2026-03-05', currency: 'EGP' }, purchases: [], paid: [{ amount: 1200, currencyCode: 'EGP', paidDate: '2026-03-08' }] });
     const answer = await t.read();
-    expect(t.purchases.paidSince).toHaveBeenCalledWith('s1', '2026-03-05', TODAY);
+    // Read from the day itself, so that a payment on that day can be mentioned. It is not taken off.
+    expect(t.purchases.paidSince).toHaveBeenCalledWith('s1', '2026-03-04', TODAY);
     expect(answer.balance).toEqual({ amount: 5000, asOfDate: '2026-03-05', ageDays: 5 });
     expect(answer.weeks[0]!.opening).toBe(3800);
     expect(text(answer, 'balance_date')).toBe('The forecast starts from the EGP 5,000.00 you entered for 5 Mar, less EGP 1,200.00 paid to suppliers since. Other money that moved since then is not known, so it is not counted.');
@@ -119,6 +120,35 @@ describe('cash forecast service', () => {
     const short = await setup({ purchases: [purchase({ payments: [payment({ dueDate: '2026-03-12', amount: 1600 })] }), purchase({ payments: [] })] }).read();
     expect(short.warning).toMatchObject({ state: 'BELOW_ZERO', week: '2026-03-10', shortBy: 240 });
     expect(short.warning.message).toMatch(/This does not include 1 purchase without known payments\.$/);
+  });
+
+  it('a payment on the day of the balance is taken to be in it, and that is said', async () => {
+    const answer = await setup({ balance: { amount: 5000, asOfDate: '2026-03-08', currency: 'EGP' }, purchases: [], paid: [{ amount: 800, currencyCode: 'EGP', paidDate: '2026-03-08' }, { amount: 200, currencyCode: 'EGP', paidDate: '2026-03-09' }] }).read();
+    expect(answer.weeks[0]!.opening).toBe(4800);
+    expect(text(answer, 'paid_on_balance_day')).toBe('1 supplier payment was marked paid on 8 Mar, the day of your balance. It is taken to be in that balance already. If not, enter your balance again.');
+    expect(keys((await setup().read()).assumptions)).not.toContain('paid_on_balance_day');
+  });
+
+  it('asks the buying plan for every order due inside the weeks, and is not OK when the plan is cut short', async () => {
+    const t = setup({ purchases: [], plan: { truncated: { shown: 500, total: 2000 } } });
+    const answer = await t.read({ includeSuggested: true });
+    // 10 March to 4 April is 25 days.
+    expect(t.plan.read).toHaveBeenCalledWith('s1', { listDays: 25 });
+    expect(answer.warning.state).toBe('UNKNOWN');
+    expect(answer.warning.message).toMatch(/but this does not include suggested orders for 1,500 other variants\./);
+  });
+
+  it('ad spend is unknown when the ad accounts were not synced for days, and names no pace it does not use', async () => {
+    const at = (date: string) => new Date(`${date}T03:00:00Z`);
+    const ads = new Map(daily().map((r) => [r.createdAt.toISOString().slice(0, 10), 20 as number | null]));
+    expect((await setup({ ads, adsSyncedAt: at(TODAY) }).read()).weeks[1]!.out.adSpend).toBe(140);
+    const old = await setup({ ads, adsSyncedAt: at('2026-03-06') }).read();
+    expect(old.weeks[1]!.out.adSpend).toBeNull();
+    expect(text(old, 'ad_spend')).toMatch(/not synced in the last days/);
+    expect((await setup({ ads, adsSyncedAt: null }).read()).warning.state).toBe('UNKNOWN');
+    const young = setup({ rows: [] });
+    young.repository.firstOrderAt.mockResolvedValue(null);
+    expect(keys((await young.read()).assumptions)).not.toContain('pace');
   });
 
   it('says how to fill in payment methods that were not saved', async () => {
@@ -176,7 +206,7 @@ describe('cash forecast service', () => {
   it('says what to do when the courier gives no fee, and guesses none', async () => {
     const courier = await setup({ costs: null, unknownCosts: ['COURIER_SHIPPING'] }).read();
     expect(courier.weeks.every((w) => w.out.shippingAndFees === null)).toBe(true);
-    expect(courier.missing.find((m) => m.key === 'courier_shipping_fee')).toEqual({ key: 'courier_shipping_fee', text: 'The courier gave no usable shipping fee in EGP for 28 orders. You can use your own shipping cost instead of the courier’s, with a start date before these orders. It then counts in your profit numbers too.', fixPath: '/app/settings?tab=costs' });
+    expect(courier.missing.find((m) => m.key === 'courier_shipping_fee')).toEqual({ key: 'courier_shipping_fee', text: 'There is no usable shipping fee from the courier in EGP for 28 orders: the courier gave none, or no parcel is linked yet. You can use your own shipping cost instead of the courier’s, with a start date before these orders. It then counts in your profit numbers too.', fixPath: '/app/settings?tab=costs' });
     expect(keys(courier.missing)).not.toContain('shipping_and_fees');
     // Another cost is unknown as well: both are asked for, not one after the other.
     expect(keys((await setup({ costs: null, unknownCosts: ['COURIER_SHIPPING', 'OTHER'] }).read()).missing)).toEqual(expect.arrayContaining(['courier_shipping_fee', 'shipping_and_fees']));

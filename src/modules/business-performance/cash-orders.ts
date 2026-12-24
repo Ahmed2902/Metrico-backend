@@ -55,11 +55,13 @@ export function refundedOf(row: CashOrderRow, currency: string): number | null {
 }
 
 function deliveryOf(row: CashOrderRow, connectedSince: Date | null, timeZone: string): CashDelivery | 'CANCELLED' {
-  const { verifiedOutcome, reason, eventAt } = deriveCourierRevenueEvidence(row.shipments);
+  const { verifiedOutcome, reason, eventAt, recognisedAt } = deriveCourierRevenueEvidence(row.shipments);
   if (reason === 'NO_SHIPMENT') return connectedSince !== null && row.createdAt >= connectedSince ? { state: 'NO_PARCEL_YET' } : null;
-  const date = eventAt === null ? null : storeDate(eventAt, timeZone);
-  if (verifiedOutcome === 'DELIVERED') return { state: 'DELIVERED', date };
-  if (verifiedOutcome === 'RETURNED' || verifiedOutcome === 'FAILED') return { state: 'NOT_COLLECTED', date };
+  const day = (at: Date | null) => (at === null ? null : storeDate(at, timeZone));
+  if (verifiedOutcome === 'DELIVERED') return { state: 'DELIVERED', date: day(eventAt) };
+  // The customer sent it back after it was delivered: the courier did collect the cash. Paying it back is on the refunds line.
+  if (verifiedOutcome === 'RETURNED') return { state: 'DELIVERED', date: day(recognisedAt) };
+  if (verifiedOutcome === 'FAILED') return { state: 'NOT_COLLECTED', date: day(eventAt) };
   return verifiedOutcome === 'CANCELLED' ? 'CANCELLED' : { state: 'ON_THE_WAY' };
 }
 

@@ -19,6 +19,8 @@ export interface CashTextsInput {
   balance: { amount: number | null; asOfDate: string; currency: string } | null;
   /** Supplier payments made since the balance. `paidSince` null: one could not be converted. */
   moved: { paidSince: number | null; payments: number } | null;
+  /** Supplier payments marked paid on the day of the balance itself. */
+  paidOnBalanceDay: number;
   courier: { connected: boolean; rate: number | null; transitDays: number | null; finished: number };
   adSpendChangePercent: number;
   stock: { undated: number; withoutPayments: number; suggestedWithoutTerms: number; suggestedWithoutCost: number; hasPurchases: boolean };
@@ -56,10 +58,10 @@ export function cashMissing(input: CashTextsInput): MissingItem[] {
     add('delivery_rate', courier.rate === null ? `Your delivery rate needs at least ${MIN_FINISHED_COD_ORDERS} finished cash on delivery orders. There ${courier.finished === 1 ? 'is' : 'are'} ${courier.finished} so far.` : 'The courier gave no delivery dates, so the days from order to delivery are not known.');
   if (gaps.ordersWithoutTotal > 0) add('order_total', `The amount received is not known for ${count(gaps.ordersWithoutTotal, 'order', 'orders')}: Shopify gave no total, or only part was paid.`);
   const { COURIER_SHIPPING: noCourierFee, COURIER_RETURN: noReturnFee, OTHER: noOtherCost } = gaps.ordersWithoutCosts;
-  if (noCourierFee > 0) add('courier_shipping_fee', `The courier gave no usable shipping fee in ${currency} for ${count(noCourierFee, 'order', 'orders')}. You can use your own shipping cost instead of the courier’s, with a start date before ${noCourierFee === 1 ? 'this order' : 'these orders'}. It then counts in your profit numbers too.`, COSTS_PAGE);
+  if (noCourierFee > 0) add('courier_shipping_fee', `There is no usable shipping fee from the courier in ${currency} for ${count(noCourierFee, 'order', 'orders')}: the courier gave none, or no parcel is linked yet. You can use your own shipping cost instead of the courier’s, with a start date before ${noCourierFee === 1 ? 'this order' : 'these orders'}. It then counts in your profit numbers too.`, COSTS_PAGE);
   if (noReturnFee > 0) add('courier_return_fee', `There is no usable return shipping fee in ${currency} for ${count(noReturnFee, 'order that has a return parcel', 'orders that have a return parcel')}. Enter the return shipping cost on ${noReturnFee === 1 ? 'that order' : 'those orders'}.`);
   if (noOtherCost > 0) add('shipping_and_fees', `The shipping cost, payment fee or another cost of ${count(noOtherCost, 'order', 'orders')} is not known. Add your shipping cost and a fee rule for each payment method.`, COSTS_PAGE);
-  if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, or an ad account is in another currency.', INTEGRATIONS_PAGE);
+  if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, an ad account is in another currency, or your ad accounts were not synced in the last days.', INTEGRATIONS_PAGE);
   if (gaps.refunds) add('refunds', 'The refunds of the last 28 days are not known in full, so refunds are not projected.');
   if (input.bookedCosts.notConverted > 0) add('cost_currency', `${count(input.bookedCosts.notConverted, 'fixed or one-off cost is', 'fixed or one-off costs are')} in a currency without an exchange rate to ${currency}.`, COSTS_PAGE);
   else if (!input.bookedCosts.anyFixed) add('fixed_costs', 'No fixed costs are entered for these weeks, such as rent and salaries. Add them if you pay any.', COSTS_PAGE);
@@ -86,7 +88,8 @@ export function cashAssumptions(input: CashTextsInput): Array<{ key: string; tex
     else if (moved && moved.payments > 0 && moved.paidSince !== null) add('balance_date', `${entered}, less ${cashAmountText(moved.paidSince, currency)} paid to suppliers since. Other money that moved since then is not known, so it is not counted.`);
     else add('balance_date', `${entered}. Money that moved since then is not known, so it is not counted. Enter today’s balance for a better forecast.`);
   }
-  add('pace', `Sales, ad spend, shipping, fees and refunds continue at the daily pace of the last ${forecast.paceDays === 1 ? 'full day' : `${forecast.paceDays} full days`}. No growth is added.`);
+  if (input.paidOnBalanceDay > 0) add('paid_on_balance_day', `${count(input.paidOnBalanceDay, 'supplier payment was', 'supplier payments were')} marked paid on ${cashDayText(balance!.asOfDate)}, the day of your balance. ${input.paidOnBalanceDay === 1 ? 'It is' : 'They are'} taken to be in that balance already. If not, enter your balance again.`);
+  if (forecast.paceKnown) add('pace', `From tomorrow on, sales, ad spend, shipping, fees and refunds continue at the daily pace of the last ${forecast.paceDays === 1 ? 'full day' : `${forecast.paceDays} full days`}. No growth is added.`);
   const delays = [
     ...(forecast.used.cod && settings.codPayoutDelayDays !== null ? [`cash on delivery ${days(settings.codPayoutDelayDays)} after ${courier.connected ? 'delivery' : 'the order'}`] : []),
     ...(forecast.used.card && settings.cardPayoutDelayDays !== null ? [`card payments ${days(settings.cardPayoutDelayDays)} after the order`] : []),
@@ -105,7 +108,7 @@ export function cashAssumptions(input: CashTextsInput): Array<{ key: string; tex
 }
 
 /** Something to pay inside the weeks may be missing: a purchase, a payment or a suggested order with no known amount or date. */
-const mayBeMissing = ({ stock }: CashTextsInput) => stock.withoutPayments > 0 || stock.undated > 0 || stock.suggestedWithoutTerms > 0 || stock.suggestedWithoutCost > 0;
+const mayBeMissing = ({ stock, suggested }: CashTextsInput) => Boolean(suggested?.truncated) || stock.withoutPayments > 0 || stock.undated > 0 || stock.suggestedWithoutTerms > 0 || stock.suggestedWithoutCost > 0;
 
 /** Payments the balance does not include, in words. Null when there are none. A reassuring sentence must not hide them. */
 function notIncluded(input: CashTextsInput): string | null {
@@ -116,6 +119,7 @@ function notIncluded(input: CashTextsInput): string | null {
     ...(withoutPayments > 0 ? [count(withoutPayments, 'purchase without known payments', 'purchases without known payments')] : []),
     ...(beyond.count > 0 ? [`${count(beyond.count, 'supplier payment', 'supplier payments')} due after ${cashDayText(input.forecast.end)}`] : []),
     ...(suggestedWithoutTerms > 0 || suggestedWithoutCost > 0 ? ['suggested orders without payment terms or a cost'] : []),
+    ...(input.suggested?.truncated ? [`suggested orders for ${(input.suggested.truncated.total - input.suggested.truncated.shown).toLocaleString('en-US')} other variants`] : []),
   ];
   if (parts.length === 0) return null;
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;

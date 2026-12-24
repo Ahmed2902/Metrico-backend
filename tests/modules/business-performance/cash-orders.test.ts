@@ -74,6 +74,14 @@ describe('an order as cash', () => {
     expect(cash({}, { connectedSince: new Date('2026-03-02T00:00:00Z') })!.delivery).toBeNull();
   });
 
+  it('an order the customer sent back after delivery was collected, on its delivery day', () => {
+    const sentBack = [shipment({ status: 'DELIVERED', statusOccurredAt: new Date('2026-03-16T10:00:00Z') }), shipment({ shipmentId: 's2', kind: 'CUSTOMER_RETURN', status: 'RETURNED', statusOccurredAt: new Date('2026-03-18T10:00:00Z'), shippingFee: 12 })];
+    expect(cash({ shipments: sentBack })!.delivery).toEqual({ state: 'DELIVERED', date: '2026-03-16' });
+    const cameBack = shipment({ status: 'RETURNED', everDelivered: true, deliveredAt: new Date('2026-03-16T10:00:00Z'), statusOccurredAt: new Date('2026-03-18T10:00:00Z'), shippingFee: 12 });
+    expect(cash({ shipments: [cameBack] })!.delivery).toEqual({ state: 'DELIVERED', date: '2026-03-16' });
+    expect(cash({ shipments: [{ ...cameBack, deliveredAt: null }] })!.delivery).toEqual({ state: 'DELIVERED', date: null });
+  });
+
   it('return shipping: the recorded cost, else the courier’s fee, else unknown; never both', () => {
     const back = (shippingFee: number | null) => [shipment({ status: 'DELIVERY_FAILED' }), shipment({ kind: 'RETURN_TO_SENDER', status: 'RETURNED', shippingFee })];
     expect(cash({ shipments: back(12) }, {}, { returnShipping: 15 })!.costs).toBe(55);

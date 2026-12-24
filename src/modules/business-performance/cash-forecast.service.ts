@@ -14,6 +14,7 @@ import { moneyService, type MoneyService } from './money.service.js';
 
 /** With a courier, an order can be on the way this long before its payout delay starts. */
 const LONGEST_TRANSIT_DAYS = 30;
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 /** With a courier, parcels on the way are read back to here at least. */
 const OWED_DAYS_WITH_COURIER = 60;
 
@@ -61,8 +62,8 @@ export class CashForecastService {
       this.operating.operating(storeId, { from: today, to: end, days: 1 }),
       this.purchases.outstanding(storeId),
       this.purchases.hasAny(storeId),
-      balance === null ? [] : this.purchases.paidSince(storeId, balance.asOfDate, today),
-      query.includeSuggested ? this.plan.read(storeId) : null,
+      balance === null ? [] : this.purchases.paidSince(storeId, addDateDays(balance.asOfDate, -1), today),
+      query.includeSuggested ? this.plan.read(storeId, { listDays: daysBetween(today, end) }) : null,
     ]);
 
     // --- orders ---
@@ -106,6 +107,8 @@ export class CashForecastService {
       orders: tooMany ? null : orders,
       refundsOn: (date) => (refunds.truncated ? null : refundsByDay.has(date) ? refundsByDay.get(date)! : 0),
       adSpendOn: (date) => (inputs.adSpendBlocked ? null : inputs.adSpend.has(date) ? inputs.adSpend.get(date)! : 0),
+      // The day of the sync itself was not over yet.
+      adSpendThrough: inputs.adsSyncedAt ? addDateDays(storeDate(inputs.adsSyncedAt, timeZone), -1) : inputs.adsSyncedAt,
       adSpendChangePercent: query.adSpendChangePercent,
       fixedCostsOn: (date) => (noRateMonths.has(date.slice(0, 7)) ? null : (bookedByDay.get(date)?.fixed ?? 0)),
       oneOffsOn: (date) => (noRateDays.has(date) ? null : (bookedByDay.get(date)?.oneOff ?? 0)),
@@ -119,6 +122,7 @@ export class CashForecastService {
       settings,
       balance,
       moved,
+      paidOnBalanceDay: balance === null ? 0 : paid.filter((p) => p.paidDate === balance.asOfDate && p.amount > 0).length,
       courier: { connected: connection !== null, rate: collection?.rate ?? null, transitDays: collection?.transitDays ?? null, finished: collection?.finished ?? 0 },
       adSpendChangePercent: query.adSpendChangePercent,
       stock: {

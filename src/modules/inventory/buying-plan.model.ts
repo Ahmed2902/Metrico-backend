@@ -80,10 +80,10 @@ export function sumCosts(items: readonly PlanItem[]): CostSum {
 }
 
 /** The variants worth showing: something to order, a stock position that needs attention, or an order that should have arrived and may be counted twice. */
-export function planItem(v: PlanVariant, unitCost: number | null, coverDays: number, today: string): PlanItem | null {
+export function planItem(v: PlanVariant, unitCost: number | null, coverDays: number, today: string, listDays?: number): PlanItem | null {
   const f = v.forecast;
-  const advice = orderAdvice(f, coverDays, today);
-  if (f.status === null || advice === null || (advice.unitsToday === 0 && f.status === 'OK' && lateOrderNote(f, today) === null)) return null;
+  const advice = orderAdvice(f, coverDays, today, listDays);
+  if (f.status === null || advice === null || (advice.unitsToday === 0 && advice.units === 0 && f.status === 'OK' && lateOrderNote(f, today) === null)) return null;
   return {
     variantId: v.variantId,
     productId: v.product.id,
@@ -149,6 +149,8 @@ export function buildBuyingPlan(input: {
   currency: string;
   today: string;
   coverDays: number;
+  /** Also list orders due up to this many days ahead. Left out: only those inside the cover period. */
+  listDays?: number | undefined;
   variants: readonly PlanVariant[];
   /** What one unit costs from the supplier, in the store currency. Missing or null is unknown. */
   unitCosts: ReadonlyMap<string, number | null>;
@@ -167,7 +169,7 @@ export function buildBuyingPlan(input: {
       notPlanned.push({ variantId: v.variantId, productTitle: v.product.title, variantTitle: variantTitle(v.variant.title), reason: late === null ? reason : `${reason} ${late}` });
       continue;
     }
-    const item = planItem(v, input.unitCosts.get(v.variantId) ?? null, input.coverDays, input.today);
+    const item = planItem(v, input.unitCosts.get(v.variantId) ?? null, input.coverDays, input.today, input.listDays);
     if (item === null) continue;
     all.push(item);
     const key = supplierKeyOf(v.supplier);
