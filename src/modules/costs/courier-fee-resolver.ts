@@ -80,7 +80,7 @@ export function resolveCourierReturnFee(orderCurrency: string, shipments: Courie
 }
 
 /** A gateway name that means cash on delivery (`Cash on Delivery (COD)` becomes `cash_on_delivery_cod`), in English or Arabic. */
-export const isCodGateway = (gatewayKey: string): boolean => /(^|_)(cod|cash_on_delivery|عند_ال[اإ]ستلام)(_|$)/.test(gatewayKey);
+export const isCodGateway = (gatewayKey: string): boolean => /(^|_)(cod|cash_on_delivery|عند_(ال)?[اإ]ستلام|عند_(ال)?توصيل)(_|$)/.test(gatewayKey);
 
 export const COURIER_LABELS: Record<string, string> = { BOSTA: 'Bosta' };
 export const courierLabel = (provider: string | null): string => (provider ? (COURIER_LABELS[provider] ?? provider) : 'Courier');

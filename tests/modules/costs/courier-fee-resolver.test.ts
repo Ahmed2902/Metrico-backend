@@ -34,8 +34,8 @@ describe('courier fee resolver (AHM-211)', () => {
   });
 
   it('recognises a cash-on-delivery gateway', () => {
-    for (const key of ['cash_on_delivery_cod', 'cod', 'cash_on_delivery', 'paymob_cod', 'الدفع_عند_الاستلام', 'الدفع_عند_الإستلام']) expect(isCodGateway(key), key).toBe(true);
-    for (const key of ['paymob', 'shopify_payments', 'codex_pay', 'discount', 'تحويل_بنكي']) expect(isCodGateway(key), key).toBe(false);
+    for (const key of ['cash_on_delivery_cod', 'cod', 'cash_on_delivery', 'paymob_cod', 'الدفع_عند_الاستلام', 'الدفع_عند_الإستلام', 'الدفع_عند_استلام_الطلب', 'الدفع_عند_إستلام_الطلب', 'الدفع_عند_التوصيل', 'نقدا_عند_توصيل_الطلب']) expect(isCodGateway(key), key).toBe(true);
+    for (const key of ['paymob', 'shopify_payments', 'codex_pay', 'discount', 'تحويل_بنكي', 'التوصيل', 'استلام_من_الفرع']) expect(isCodGateway(key), key).toBe(false);
   });
 });
 
@@ -85,6 +85,14 @@ describe('COD fee from the courier (AHM-211)', () => {
     const missing = resolveCourierCodFee('EGP', [ship({ codFee: null })]);
     expect(resolveOrderPaymentFees(codOrder(missing), rules).lines[0]).toMatchObject({ source: 'ESTIMATED', amount: 10 });
     expect(resolveOrderPaymentFees(codOrder(null), []).lines[0]).toMatchObject({ source: 'UNKNOWN', reason: 'NO_RULE' });
+  });
+
+  it('counts the courier’s COD fee once when two gateway names mean cash on delivery', () => {
+    const o = { ...codOrder(resolveCourierCodFee('EGP', [ship({ codFee: 8 })])), gateways: [{ gatewayKey: 'cash_on_delivery_cod', gatewayName: 'Cash on Delivery (COD)', amount: null }, { gatewayKey: 'الدفع_عند_الاستلام', gatewayName: 'الدفع عند الاستلام', amount: null }] };
+    const r = resolveOrderPaymentFees(o, rules);
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]).toMatchObject({ gatewayName: 'Cash on Delivery (COD) + الدفع عند الاستلام', source: 'COURIER', amount: 8 });
+    expect(r).toMatchObject({ total: 8, status: 'KNOWN' });
   });
 
   it('never applies a courier COD fee to a non-COD gateway', () => {

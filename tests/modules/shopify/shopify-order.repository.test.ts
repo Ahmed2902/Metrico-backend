@@ -178,6 +178,19 @@ describeDatabase('ShopifyOrderRepository', () => {
     expect(await stored()).toEqual([]);
   });
 
+  it('keeps only the new gateway when a cash-on-delivery order is later paid another way', async () => {
+    const store = await createStore('GatewayChange');
+    const repository = new ShopifyOrderRepository();
+    const save = (paymentGatewayNames: string[]) => repository.upsertOrderWithLineItems(store.id, { ...orderFixture(), refunds: [], paymentGatewayNames });
+    const stored = async () => (await prisma.orderPaymentGateway.findMany({ where: { storeId: store.id } })).map((g) => [g.gatewayKey, g.gatewayName]);
+
+    await save(['Cash on Delivery (COD)']);
+    expect(await stored()).toEqual([['cash_on_delivery_cod', 'Cash on Delivery (COD)']]);
+    await save(['Paymob']);
+    expect(await stored()).toEqual([['paymob', 'Paymob']]);
+    expect(await prisma.order.count({ where: { storeId: store.id } })).toBe(1);
+  });
+
   it('persists order/refund history idempotently with nullable refund IDs and source metadata', async () => {
     const store = await createStore('order-repository');
     const repository = new ShopifyOrderRepository();

@@ -11,9 +11,10 @@ import {
   REFUND_TRANSACTIONS_QUERY,
   UPDATED_ORDERS_QUERY,
 } from './shopify-order.queries.js';
-import { withOrderCustomerFields, withoutOrderCustomerFields } from './shopify-order.customer-fields.js';
-import { paymentGatewaysRejected, withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
-import { withOrderRegionFields, withoutOrderRegionFields } from './shopify-order.region-fields.js';
+import { withOrderCustomerFields } from './shopify-order.customer-fields.js';
+import { queryWithoutDeniedFields, runWithoutDeniedFields, withoutOrderVisits } from './shopify-order.optional-fields.js';
+import { withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
+import { withOrderRegionFields } from './shopify-order.region-fields.js';
 
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
 import {
@@ -43,13 +44,6 @@ const regionQuery = (query: string, withoutAddress = false) => {
   return env.SHOPIFY_ORDER_CUSTOMER_SYNC ? withOrderCustomerFields(withRegion) : withRegion;
 };
 
-/** The query with the optional customer, address or payment gateway selection removed when Shopify says that field is denied. */
-export function queryWithoutDeniedFields(query: string, message: string): string {
-  if (paymentGatewaysRejected(message)) return withoutOrderPaymentGateways(query);
-  const withoutCustomer = /Access denied for customer field/i.test(message) ? withoutOrderCustomerFields(query) : query;
-  return /Access denied for shippingAddress field/i.test(message) ? withoutOrderRegionFields(withoutCustomer) : withoutCustomer;
-}
-
 const DETAIL_PAGE_SIZE = 250;
 const UPDATED_ORDER_PAGE_SIZE = 100;
 const RECONCILIATION_OVERLAP_MS = 5 * 60_000;
@@ -62,20 +56,12 @@ export class ShopifyOrderService {
   ) {}
 
   /**
-   * Starts the order-history export. Optional customer and address fields are dropped when Shopify denies them (a store
-   * without protected customer data approval), so the orders still import without them.
+   * Starts the order-history export. Optional fields Shopify denies (a store without protected customer data approval)
+   * are dropped, so the orders still import without them. `basic` asks for no customer, address or payment gateways.
    */
   async startBulkBackfill(input: ShopifySyncContext, options: { basic?: boolean; withoutAddress?: boolean } = {}) {
-    let query = options.basic ? ORDER_HISTORY_BULK_QUERY : regionQuery(ORDER_HISTORY_BULK_QUERY, options.withoutAddress);
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await this.bulkService.startQuery(input, query);
-      } catch (error) {
-        const fallback = queryWithoutDeniedFields(query, error instanceof AppError ? error.message : '');
-        if (attempt >= 2 || fallback === query) throw error;
-        query = fallback;
-      }
-    }
+    const query = options.basic ? withoutOrderPaymentGateways(ORDER_HISTORY_BULK_QUERY) : regionQuery(ORDER_HISTORY_BULK_QUERY, options.withoutAddress);
+    return (await runWithoutDeniedFields(query, (current) => this.bulkService.startQuery(input, current))).data;
   }
 
   async inspectBulkBackfill(
@@ -196,46 +182,34 @@ export class ShopifyOrderService {
     let header: ShopifyOrderHeader | null = null;
     const lineItems: ShopifyImportedOrder['lineItems'] = [];
 
+    let query = regionQuery(
+      input.apiVersion >= '2026-07'
+        ? ORDER_DETAILS_QUERY
+        : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
+    );
+
     while (true) {
-      const request = {
-        shop: input.shop,
-        accessToken: input.accessToken,
-        apiVersion: input.apiVersion,
-        connectionId: input.connectionId,
-        storeId: input.storeId,
-        query: regionQuery(
-          input.apiVersion >= '2026-07'
-            ? ORDER_DETAILS_QUERY
-            : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
-        ),
-        variables: { id: orderId, first: DETAIL_PAGE_SIZE, after: cursor },
-      };
-      let data: ShopifyOrderQueryData;
-      try {
-        data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>(request);
-      } catch (error) {
-        if (!(error instanceof AppError) || error.code !== 'SHOPIFY_GRAPHQL_FAILED') throw error;
-        // Customer permissions can deny optional B2B metadata while order access is valid.
-        // Preserve attribution fields when only purchasingEntity was denied.
-        const purchasingEntityDenied = /Access denied for purchasingEntity field/i.test(
-          error.message,
-        );
-        const addressDenied = /Access denied for shippingAddress field/i.test(error.message);
-        const customerDenied = /Access denied for customer field/i.test(error.message);
-        const fallbackQuery = paymentGatewaysRejected(error.message)
-          ? withoutOrderPaymentGateways(request.query)
-          : customerDenied
-          ? withoutOrderCustomerFields(request.query)
-          : addressDenied
-          ? withoutOrderRegionFields(request.query)
-          : purchasingEntityDenied
-          ? request.query.replace(/\s*purchasingEntity\s*\{\s*__typename\s*\}/g, '')
-          : request.query.replace(/\s*(?:firstVisit|lastVisit)\s*\{[^}]+\{[^}]+\}\s*\}/g, '');
-        data = await this.apiService.requestAdminGraphql<ShopifyOrderQueryData>({
-          ...request,
-          query: fallbackQuery,
-        });
-      }
+      const accepted = await runWithoutDeniedFields(
+        query,
+        (current) =>
+          this.apiService.requestAdminGraphql<ShopifyOrderQueryData>({
+            shop: input.shop,
+            accessToken: input.accessToken,
+            apiVersion: input.apiVersion,
+            connectionId: input.connectionId,
+            storeId: input.storeId,
+            query: current,
+            variables: { id: orderId, first: DETAIL_PAGE_SIZE, after: cursor },
+          }),
+        (current, error) => {
+          if (error.code !== 'SHOPIFY_GRAPHQL_FAILED') return current;
+          // An error that names no optional field we still ask for: the journey visits are the last thing to go without.
+          const allowed = queryWithoutDeniedFields(current, error.message);
+          return allowed === current ? withoutOrderVisits(current) : allowed;
+        },
+      );
+      query = accepted.query;
+      const data = accepted.data;
       if (!data.order) return { found: false };
 
       const parsed = shopifyOrderDetailsSchema.safeParse(data.order);

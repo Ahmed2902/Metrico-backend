@@ -1,0 +1,46 @@
+import { AppError } from '../../../errors/app-error.js';
+import { withoutOrderCustomerFields } from './shopify-order.customer-fields.js';
+import { withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
+import { withoutOrderRegionFields } from './shopify-order.region-fields.js';
+
+const withoutPurchasingEntity = (query: string) => query.replace(/\s*purchasingEntity\s*\{\s*__typename\s*\}/g, '');
+export const withoutOrderVisits = (query: string) => query.replace(/\s*(?:firstVisit|lastVisit)\s*\{[^}]+\{[^}]+\}\s*\}/g, '');
+
+/** The parts an order still imports without, and how to take each one out of a query. */
+const OPTIONAL_PARTS: Array<{ fields: string; without: (query: string) => string }> = [
+  { fields: 'paymentGatewayNames', without: withoutOrderPaymentGateways },
+  { fields: 'customer', without: withoutOrderCustomerFields },
+  { fields: 'shippingAddress', without: withoutOrderRegionFields },
+  { fields: 'purchasingEntity', without: withoutPurchasingEntity },
+  { fields: 'firstVisit|lastVisit', without: withoutOrderVisits },
+];
+
+/** The query without every optional field Shopify's message says is denied or unknown. The same query when it names none. */
+export function queryWithoutDeniedFields(query: string, message: string): string {
+  return OPTIONAL_PARTS.reduce(
+    (current, part) => (new RegExp(`Access denied for (?:${part.fields}) field|Field '(?:${part.fields})' doesn't exist`, 'i').test(message) ? part.without(current) : current),
+    query,
+  );
+}
+
+/**
+ * Runs an order query, taking out what Shopify rejects and trying again until it is accepted or nothing more can be
+ * removed. Shopify may reject one part at a time, so there is one retry per optional part. Returns the accepted query
+ * too, so the next page does not ask for the denied fields again.
+ */
+export async function runWithoutDeniedFields<T>(
+  query: string,
+  run: (query: string) => Promise<T>,
+  next: (query: string, error: AppError) => string = (current, error) => queryWithoutDeniedFields(current, error.message),
+): Promise<{ data: T; query: string }> {
+  let current = query;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return { data: await run(current), query: current };
+    } catch (error) {
+      const fallback = error instanceof AppError ? next(current, error) : current;
+      if (attempt >= OPTIONAL_PARTS.length || fallback === current) throw error;
+      current = fallback;
+    }
+  }
+}

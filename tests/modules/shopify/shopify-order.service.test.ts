@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
 import type { ShopifyBulkService } from '../../../src/modules/shopify/bulk/shopify-bulk.service.js';
 import type { ShopifyOrderRepository } from '../../../src/modules/shopify/order/shopify-order.repository.js';
-import { ShopifyOrderService, queryWithoutDeniedFields } from '../../../src/modules/shopify/order/shopify-order.service.js';
+import { env } from '../../../src/config/env.js';
+import { queryWithoutDeniedFields } from '../../../src/modules/shopify/order/shopify-order.optional-fields.js';
+import { ShopifyOrderService } from '../../../src/modules/shopify/order/shopify-order.service.js';
 import type { ShopifyApiService } from '../../../src/modules/shopify/shared/shopify-api.service.js';
 
 const syncContext = {
@@ -208,11 +210,60 @@ describe('ShopifyOrderService bulk history', () => {
   it('starts the backfill without the payment gateways when Shopify rejects that field, and keeps everything else', async () => {
     const { bulkService, service } = buildService();
     const startQuery = vi.mocked(bulkService.startQuery);
-    startQuery.mockRejectedValueOnce(new AppError("Invalid bulk query: Field 'paymentGatewayNames' doesn't exist on type 'Order'", 502, 'SHOPIFY_BULK_START_FAILED'));
+    startQuery.mockRejectedValueOnce(new AppError("Invalid bulk query: Field 'paymentGatewayNames' doesn't exist on type 'Order'", 502, 'SHOPIFY_BULK_REJECTED'));
     await service.startBulkBackfill(syncContext);
     const [first, second] = startQuery.mock.calls.map((call) => call[1]);
     expect(first).toContain('paymentGatewayNames');
     expect(second).toBe(first!.replace(/\n\s*paymentGatewayNames/, ''));
+  });
+
+  describe('with the customer and address fields switched on', () => {
+    const original = { customer: env.SHOPIFY_ORDER_CUSTOMER_SYNC, region: env.SHOPIFY_ORDER_REGION_SYNC };
+    afterEach(() => {
+      env.SHOPIFY_ORDER_CUSTOMER_SYNC = original.customer;
+      env.SHOPIFY_ORDER_REGION_SYNC = original.region;
+    });
+    const optional = ['paymentGatewayNames', 'customer { id }', 'shippingAddress', 'purchasingEntity'];
+    const rejected = (message: string) => new AppError(message, 502, 'SHOPIFY_BULK_REJECTED');
+    const start = () => {
+      env.SHOPIFY_ORDER_CUSTOMER_SYNC = true;
+      env.SHOPIFY_ORDER_REGION_SYNC = true;
+      const { bulkService, service } = buildService();
+      return { service, startQuery: vi.mocked(bulkService.startQuery) };
+    };
+
+    it('removes every field one message names at once', async () => {
+      const { service, startQuery } = start();
+      startQuery.mockRejectedValueOnce(rejected("Field 'paymentGatewayNames' doesn't exist on type 'Order'; Access denied for customer field.; Access denied for shippingAddress field.; Access denied for purchasingEntity field."));
+      await service.startBulkBackfill(syncContext);
+      expect(startQuery).toHaveBeenCalledTimes(2);
+      for (const field of optional) {
+        expect(startQuery.mock.calls[0]![1]).toContain(field);
+        expect(startQuery.mock.calls[1]![1]).not.toContain(field);
+      }
+      expect(startQuery.mock.calls[1]![1]).toContain('customerJourneySummary');
+    });
+
+    it('starts after the fields are denied one at a time', async () => {
+      const { service, startQuery } = start();
+      for (const field of ['paymentGatewayNames', 'customer', 'shippingAddress', 'purchasingEntity']) startQuery.mockRejectedValueOnce(rejected(`Access denied for ${field} field.`));
+      await expect(service.startBulkBackfill(syncContext)).resolves.toMatchObject({ status: 'CREATED' });
+      expect(startQuery).toHaveBeenCalledTimes(5);
+      for (const field of optional) expect(startQuery.mock.calls[4]![1]).not.toContain(field);
+    });
+
+    it('stops when the same field is denied again after it was removed', async () => {
+      const { service, startQuery } = start();
+      startQuery.mockRejectedValue(rejected('Access denied for customer field.'));
+      await expect(service.startBulkBackfill(syncContext)).rejects.toMatchObject({ code: 'SHOPIFY_BULK_REJECTED' });
+      expect(startQuery).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for no payment gateways, customer or address in basic mode', async () => {
+      const { service, startQuery } = start();
+      await service.startBulkBackfill(syncContext, { basic: true });
+      for (const field of ['paymentGatewayNames', 'customer { id }', 'shippingAddress']) expect(startQuery.mock.calls[0]![1]).not.toContain(field);
+    });
   });
 
   it('starts one Shopify bulk operation for order history', async () => {
