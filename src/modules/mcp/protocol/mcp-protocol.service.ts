@@ -168,6 +168,12 @@ export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   ...ADVISOR_TOOL_NAMES,
 ]);
 
+/**
+ * Prompts a person without money access may still use. Every other prompt puts store figures or the merchant's goals in its
+ * text, so a new prompt is refused for a Viewer until it is listed here.
+ */
+export const PROMPTS_WITHOUT_MONEY: ReadonlySet<string> = new Set(['explain_number']);
+
 const PUBLISHED_TOOLS = [...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((tool) => ({
   ...tool,
   securitySchemes: TOOL_SECURITY_SCHEMES,
@@ -513,6 +519,7 @@ export class McpProtocolService {
         if (!name || !this.prompts.has(name)) {
           throw new ProtocolRpcError(-32602, 'Unknown or missing Metrico prompt name');
         }
+        if (!access.canViewMoney && !PROMPTS_WITHOUT_MONEY.has(name)) throw new ProtocolRpcError(-32602, MONEY_REFUSAL);
         return completeResult(await this.prompts.get(storeId, name, params.arguments), modern);
       }
       case 'resources/templates/list':
