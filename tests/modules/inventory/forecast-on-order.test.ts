@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { addDateDays } from '../../../src/lib/store-dates.js';
 import { forecastFor, type ForecastInput, type UnitsOnOrder } from '../../../src/modules/inventory/forecast.model.js';
 import { ForecastService } from '../../../src/modules/inventory/forecast.service.js';
+import { inventoryFindingDrafts } from '../../../src/modules/inventory/inventory-findings.js';
 import { orderAdvice, orderReason } from '../../../src/modules/inventory/order-advice.js';
 
 const today = '2026-03-10';
@@ -81,7 +82,7 @@ describe('units on purchases', () => {
     expect(onOrder).toEqual({ ordered: 0, planned: 100, expectedArrivalDate: null });
     const advice = orderAdvice(planned, 30)!;
     expect(advice).toMatchObject({ units: 0, need: 'PLACE_PLANNED', coming: 100, onTheWay: 0 });
-    expect(orderReason(advice, planned, 30, today)).toBe('100 units are planned but not ordered. Place the order by 2026-03-10.');
+    expect(orderReason(advice, planned, 30, today)).toBe('100 units are planned but not ordered. Place the order.');
   });
 });
 
@@ -103,15 +104,61 @@ describe('what the buying plan says to order', () => {
   it('says to confirm the delivery when enough is on its way', () => {
     const { advice, text } = say(run(20, 0, { ordered: 100 }));
     expect(advice).toMatchObject({ units: 0, need: 'COMING' });
-    expect(text).toBe('100 units are already coming, so nothing more is needed. Confirm they arrive before 2026-03-20.');
+    expect(text).toBe('100 units are already coming, so nothing more is needed. Confirm they arrive before the stock runs out.');
   });
 
   it('points at an order that should have arrived, because its units may be counted twice', () => {
-    expect(say(run(20, 0, { ordered: 100, expectedArrivalDate: '2026-03-08' })).text).toMatch(/expected on 2026-03-08 is still open: mark it received/);
+    expect(say(run(20, 0, { ordered: 100, expectedArrivalDate: '2026-03-08' })).text).toMatch(/should have arrived is still open: mark it received/);
     expect(say(run(20, 0, { ordered: 100, expectedArrivalDate: '2026-03-12' })).text).not.toMatch(/still open/);
+  });
+
+  it('names no date, which the screen shows beside it', () => {
+    const late = { expectedArrivalDate: '2026-03-08' };
+    for (const f of [run(20, 0), run(20, 0, { planned: 30 }), run(20, 0, { planned: 100 }), run(20, 0, { ordered: 100, ...late }), run(200, 0, { ordered: 5, ...late })]) expect(say(f).text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  it('uses the singular for one', () => {
+    expect(say(run(1, 1, undefined, 1)).text).toContain('At 1 unit a day, 51 units cover the');
+    expect(say(run(1, 1, undefined, 1)).text).toContain('1 is available and 1 is already coming or planned');
+    expect(say(run(0, 0, undefined, 0.015)).text).toContain('1 unit covers the 14-day lead time');
+    expect(say(run(20, 0, { planned: 1 })).text).toContain('Place the 1 unit already planned as well: it is not in that number.');
+    expect(say(run(0, 0, { planned: 1 }, 0.015)).text).toBe('1 unit is planned but not ordered. Place the order.');
+    expect(say(run(0, 1, undefined, 0.015)).text).toBe('1 unit is already coming, so nothing more is needed. Confirm it arrives before the stock runs out.');
+    expect(run(20, 0, { ordered: 1 }).reason).toMatch(/^1 unit is on purchases marked as ordered in Metrico\. It is added/);
   });
 
   it('has nothing to say without a pace', () => {
     expect(orderAdvice(run(5, 0, undefined, 0), 30)).toBeNull();
+  });
+});
+
+describe('the inventory findings once units are ordered', () => {
+  const draftFor = (f: ReturnType<typeof run>) => inventoryFindingDrafts({ window: { from: '2026-02-10', to: '2026-03-09' }, spend: [], slowMoving: null, forecasts: [{ variantId: 'v1', product: { id: 'p1', title: 'Shirt' }, variant: { displayName: null, title: null }, unitsLast28: 56, forecast: f }] })[0]!;
+  // 15 days of cover: longer than the lead time, so reorder now is raised and not the stock-out.
+  const plain = 'Available plus incoming stock (30 units) is at or below the reorder point of 42 units, which covers the 14-day lead time and the 7-day safety buffer at the current pace.';
+
+  it('reorder now keeps its exact text without purchases, with a plan, and when Shopify reports as much', () => {
+    expect(draftFor(run(30, 0))).toMatchObject({ ruleId: 'inventory_reorder_now', summary: plain });
+    expect(draftFor(run(30, 0)).evidence).not.toHaveProperty('unitsOrdered');
+    expect(draftFor(run(30, 0, { planned: 9 })).summary).toBe(plain);
+    expect(draftFor(run(30, 5, { ordered: 5 })).summary).toBe(plain.replace('30 units', '35 units'));
+  });
+
+  it('reorder now says so when ordered units and not incoming ones are counted', () => {
+    const draft = draftFor(run(30, 2, { ordered: 10 }));
+    expect(draft.summary).toBe(plain.replace('Available plus incoming stock (30 units)', 'Available stock plus the 10 units on purchases marked as ordered (40 units)'));
+    expect(draft.evidence).toMatchObject({ unitsOrdered: 10, stockIncoming: 2 });
+    expect(draftFor(run(30, 0, { ordered: 1 })).summary).toContain('plus the 1 unit on purchases');
+  });
+
+  it('stock-out before restock names the units already ordered and keeps its number', () => {
+    const limitation = (f: ReturnType<typeof run>) => draftFor(f).limitations.find((l) => l.code === 'UNITS_ALREADY_ORDERED')?.message;
+    const [before, after] = [draftFor(run(20, 0)), draftFor(run(20, 0, { ordered: 60 }))];
+    expect(before.ruleId).toBe('inventory_stockout_before_restock');
+    expect(limitation(run(20, 0))).toBeUndefined();
+    expect(limitation(run(20, 0, { ordered: 60 }))).toMatch(/^60 units are already on purchases marked as ordered/);
+    expect(limitation(run(20, 0, { ordered: 1 }))).toMatch(/^1 unit is already on purchases .* does not take it off, so check when it arrives/);
+    expect(after.suggestedAction).toBe(before.suggestedAction);
+    expect(after.decision!.change).toEqual(before.decision!.change);
   });
 });

@@ -125,4 +125,24 @@ describeDatabase('Stock purchases with a real database', () => {
     const { suppliers } = await service.suppliers(s.storeId);
     expect(suppliers.map((x) => [x.supplierName, x.variants, x.terms?.depositPercent ?? null])).toEqual([['Delta', 1, null], ['NILE Textiles', 1, 50]]);
   });
+
+  it('stops at 500 open purchases, also for simultaneous creates, and still answers a repeated request', async () => {
+    const s = await setup();
+    const clientRequestId = randomUUID();
+    const first = await service.create(s.storeId, null, creation(s.small.id, { clientRequestId }));
+    await prisma.stockPurchase.createMany({ data: Array.from({ length: 498 }, () => ({ storeId: s.storeId, status: 'PLANNED' as const, orderDate: '2026-03-01', currencyCode: 'EGP' })) });
+    const results = await Promise.allSettled(Array.from({ length: 4 }, () => service.create(s.storeId, null, creation(s.small.id))));
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    for (const r of results) if (r.status === 'rejected') expect(r.reason).toMatchObject({ statusCode: 409, code: 'PURCHASE_LIMIT_REACHED' });
+    expect(await service.create(s.storeId, null, creation(s.small.id, { clientRequestId }))).toEqual({ purchase: first.purchase, created: false });
+  });
+
+  it('keeps the difference between no payments and unknown payments, and reads only what is due', async () => {
+    const s = await setup();
+    await service.create(s.storeId, null, creation(s.small.id, { payments: [] }));
+    await service.create(s.storeId, null, creation(s.small.id, { supplierName: 'Someone else' }));
+    await service.create(s.storeId, null, creation(s.small.id));
+    expect((await service.outstanding(s.storeId)).map((p) => [p.payments.length, p.paymentsDeclined])).toEqual([[0, true], [0, false], [2, false]]);
+    expect((await repository.paymentsDue(s.storeId, '2026-03-17')).map((p) => p.payments.map((x) => x.dueDate))).toEqual([['2026-03-08']]);
+  });
 });

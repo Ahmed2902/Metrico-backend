@@ -1,7 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { UnitsOnOrder } from './forecast.model.js';
-import type { PaymentValue, PurchaseStatus, StoredPayment, SupplierTermsValue } from './purchase.model.js';
+import { MAX_OPEN_PURCHASES, type PaymentValue, type PurchaseStatus, type StoredPayment, type SupplierTermsValue } from './purchase.model.js';
 
 type Tx = Prisma.TransactionClient;
 const num = (value: { toString(): string }) => Number(value.toString());
@@ -23,6 +23,8 @@ const toPurchase = (row: PurchaseRecord) => ({
   receivedDate: row.receivedDate,
   notes: row.notes,
   currencyCode: row.currencyCode,
+  /** The merchant said there is nothing to pay. False with no payments means what is owed is not known. */
+  paymentsDeclined: row.paymentsDeclined,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   lines: row.lines.map((l) => ({ variantId: l.variantId, title: l.title, units: l.units, unitCost: numOrNull(l.unitCost) })),
@@ -45,12 +47,13 @@ export interface NewPurchase extends PurchaseHeader {
   status: PurchaseStatus;
   currencyCode: string;
   createdByUserId: string | null;
+  paymentsDeclined: boolean;
   lines: PurchaseLineRow[];
   payments: PaymentValue[];
 }
 /** What an edit, a status change or a payment change writes. Lines and payments left out stay as they are. */
 export interface PurchaseChange {
-  header?: Partial<PurchaseHeader> & { status?: PurchaseStatus; receivedDate?: string | null };
+  header?: Partial<PurchaseHeader> & { status?: PurchaseStatus; receivedDate?: string | null; paymentsDeclined?: boolean };
   lines?: PurchaseLineRow[];
   payments?: Array<PaymentValue & { id?: string }>;
 }
@@ -141,19 +144,28 @@ export class StockPurchaseRepository {
   }
 
   /**
-   * Creates the purchase with its lines and payments. The unique (store, clientRequestId) index decides which of two
-   * simultaneous requests wins; the other reads the winner here, after its own transaction has failed and ended.
+   * Creates the purchase with its lines and payments, or answers null when the store has too many open ones. Creates of one
+   * store run one after the other, so the count holds and a repeated request finds the first purchase before it is counted.
+   * The unique (store, clientRequestId) index is the guarantee: a request that still loses reads the winner after its own
+   * transaction has failed and ended.
    */
-  async create(storeId: string, input: NewPurchase): Promise<{ row: PurchaseRow; created: boolean }> {
+  async create(storeId: string, input: NewPurchase): Promise<{ row: PurchaseRow; created: boolean } | null> {
     const { lines, payments, ...header } = input;
     try {
-      const id = await prisma.$transaction(async (tx) => {
+      const result = await prisma.$transaction(async (tx) => {
+        // NO KEY UPDATE: other tables can still insert rows that point at this store.
+        await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id" = ${storeId}::uuid FOR NO KEY UPDATE`;
+        if (input.clientRequestId !== null) {
+          const existing = await tx.stockPurchase.findFirst({ where: { storeId, clientRequestId: input.clientRequestId }, select: { id: true } });
+          if (existing) return { id: existing.id, created: false };
+        }
+        if ((await tx.stockPurchase.count({ where: { storeId, status: { in: ['PLANNED', 'ORDERED'] } } })) >= MAX_OPEN_PURCHASES) return null;
         const purchase = await tx.stockPurchase.create({ data: { storeId, ...header }, select: { id: true } });
         await this.writeLines(tx, storeId, purchase.id, lines);
         if (payments.length > 0) await tx.stockPurchasePayment.createMany({ data: payments.map((p, i) => ({ storeId, purchaseId: purchase.id, ...paymentData(p, i) })) });
-        return purchase.id;
+        return { id: purchase.id, created: true };
       });
-      return { row: (await this.find(storeId, id))!, created: true };
+      return result ? { row: (await this.find(storeId, result.id))!, created: result.created } : null;
     } catch (error) {
       if (input.clientRequestId !== null && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const row = await this.findByRequest(storeId, input.clientRequestId);
@@ -228,6 +240,16 @@ export class StockPurchaseRepository {
       orderBy: [{ orderDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
     return rows.map(toPurchase);
+  }
+
+  /** Unpaid payments due by a day, on ordered and received purchases. Only what the payment finding shows. */
+  async paymentsDue(storeId: string, until: string) {
+    const due = { paidDate: null, dueDate: { lte: until }, amount: { gt: 0 } };
+    const rows = await prisma.stockPurchase.findMany({
+      where: { storeId, status: { in: ['ORDERED', 'RECEIVED'] }, payments: { some: due } },
+      select: { id: true, supplierName: true, status: true, orderDate: true, currencyCode: true, payments: { where: due, select: { dueDate: true, amount: true, paidDate: true } } },
+    });
+    return rows.map((r) => ({ ...r, status: r.status as PurchaseStatus, payments: r.payments.map((p) => ({ ...p, amount: num(p.amount) })) }));
   }
 
   async hasAny(storeId: string): Promise<boolean> {

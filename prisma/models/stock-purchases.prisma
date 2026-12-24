@@ -55,6 +55,9 @@ model StockPurchase {
   notes               String?
   /// The store currency when the purchase was created.
   currencyCode        String
+  /// True when the merchant said there is nothing to pay (an explicit empty payment list). Otherwise a purchase without
+  /// payments is one whose cost or terms were not known, and what is owed is unknown.
+  paymentsDeclined    Boolean             @default(false)
   createdByUserId     String?
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt

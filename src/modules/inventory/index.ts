@@ -30,7 +30,7 @@ export type { PurchaseConverter } from './buying-plan.service.js';
 export type { BuyingPlan, PlanItem, PlanSupplier } from './buying-plan.model.js';
 export { stockPurchaseService, StockPurchaseService } from './purchase.service.js';
 export type { PurchaseRow } from './purchase.repository.js';
-export { paymentsFromTerms, purchaseTotal, supplierKeyOf } from './purchase.model.js';
+export { lacksPaymentPlan, paymentsFromTerms, purchaseTotal, supplierKeyOf } from './purchase.model.js';
 export type { PaymentValue, PurchaseDates, PurchaseStatus, StoredPayment, SupplierTermsValue } from './purchase.model.js';
 export { buyingPlanQuerySchema } from './purchase.schema.js';
 export { purchaseFindingSource, createPurchaseFindingSource } from './purchase-findings.source.js';

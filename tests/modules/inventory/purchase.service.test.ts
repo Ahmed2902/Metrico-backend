@@ -11,6 +11,7 @@ const VARIANT = randomUUID();
 
 /** The repository's contract in memory: rows are kept per store, and `change` applies what `decide` returns. */
 class FakeRepository {
+  full = false;
   rows = new Map<string, PurchaseRow & { storeId: string; clientRequestId: string | null }>();
   savedTerms = new Map<string, never>();
   async storeInfo() {
@@ -37,6 +38,7 @@ class FakeRepository {
     return [...this.rows.values()].find((r) => r.storeId === storeId && r.clientRequestId === requestId) ?? null;
   }
   async create(storeId: string, input: NewPurchase) {
+    if (this.full) return null;
     const row = { ...input, id: randomUUID(), storeId, receivedDate: null, createdAt: new Date(), updatedAt: new Date(), payments: input.payments.map((p) => ({ ...p, id: randomUUID() })) };
     this.rows.set(row.id, row);
     return { row, created: true };
@@ -220,5 +222,56 @@ describe('variants per supplier', () => {
       ],
     });
     expect(Object.fromEntries([...counts].map(([key, v]) => [key, v.variants]))).toEqual({ delta: 1, nile: 4, 'default co': 5 });
+  });
+});
+
+describe('nothing to pay, or not known what to pay', () => {
+  const marker = (id: string) => repository.rows.get(id)!.paymentsDeclined;
+
+  it('remembers an explicit empty list, clears it when payments are saved, and never answers it', async () => {
+    const unknown = await create({ lines: [{ ...line, unitCost: null }] });
+    expect(marker(unknown.id)).toBe(false);
+    const none = await create({ payments: [] });
+    expect(marker(none.id)).toBe(true);
+    expect(none).not.toHaveProperty('paymentsDeclined');
+    await update(none.id, { notes: 'x' });
+    expect(marker(none.id)).toBe(true);
+    await update(none.id, { payments: [{ label: 'OTHER', dueDate: null, amount: 5 }] });
+    expect(marker(none.id)).toBe(false);
+    await update(none.id, { payments: [] });
+    expect(marker(none.id)).toBe(true);
+  });
+});
+
+describe('a total raised after everything was paid', () => {
+  it('leaves the rest owed on the purchase', async () => {
+    const p = await create();
+    for (const x of p.payments) await service.setPaid(STORE, p.id, x.id, TODAY);
+    const raised = await update(p.id, { lines: [{ ...line, units: 15 }] });
+    expect(raised.payments.map((x) => [x.label, x.amount, x.paidDate, x.fromTerms])).toEqual([['DEPOSIT', 300, TODAY, true], ['BALANCE', 700, TODAY, true], ['BALANCE', 500, null, true]]);
+    expect((await update(p.id)).payments).toHaveLength(2);
+  });
+});
+
+describe('limits', () => {
+  it('answers 409 when the store has too many open purchases, but a repeated request still gets its purchase', async () => {
+    const clientRequestId = randomUUID();
+    const first = await create({ clientRequestId });
+    repository.full = true;
+    await expect(create()).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_LIMIT_REACHED' });
+    expect(await create({ clientRequestId })).toEqual(first);
+  });
+
+  it('refuses a total above 1e12 on create and edit, also when another cost is unknown', () => {
+    const big = { ...line, units: 1_000_000, unitCost: 1_000_000 };
+    const ok = (lines: unknown[]) => [purchaseCreateSchema.safeParse({ ...body, status: 'ORDERED', lines }).success, purchaseUpdateSchema.safeParse({ ...body, lines }).success];
+    expect(ok([big])).toEqual([true, true]); // exactly 1e12
+    expect(ok([big, line])).toEqual([false, false]);
+    expect(ok([big, line, { ...line, unitCost: null }])).toEqual([false, false]);
+  });
+
+  it('refuses dates outside 2000 to 2100', () => {
+    const ok = (orderDate: string) => purchaseCreateSchema.safeParse({ ...body, status: 'PLANNED', expectedArrivalDate: null, orderDate }).success;
+    expect(['1999-12-31', '2000-01-01', '2100-12-31', '2101-01-01'].map(ok)).toEqual([false, true, true, false]);
   });
 });

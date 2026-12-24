@@ -36,6 +36,7 @@ CREATE TABLE "StockPurchase" (
     "receivedDate" TEXT,
     "notes" TEXT,
     "currencyCode" TEXT NOT NULL,
+    "paymentsDeclined" BOOLEAN NOT NULL DEFAULT false,
     "createdByUserId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,

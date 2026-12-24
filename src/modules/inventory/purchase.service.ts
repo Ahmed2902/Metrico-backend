@@ -5,6 +5,7 @@ import {
   followPurchase,
   isOpen,
   lineCost,
+  MAX_OPEN_PURCHASES,
   mergePayments,
   paymentsFromTerms,
   purchaseTotal,
@@ -138,7 +139,7 @@ export class StockPurchaseService {
     const payments = input.payments
       ? input.payments.map(typedPayment)
       : paymentsFromTerms(supplierKey === null ? null : await this.repository.termsFor(storeId, supplierKey), purchaseTotal(input.lines), dates);
-    const { row, created } = await this.repository.create(storeId, {
+    const result = await this.repository.create(storeId, {
       clientRequestId: input.clientRequestId ?? null,
       supplierKey,
       supplierName: input.supplierName,
@@ -148,10 +149,12 @@ export class StockPurchaseService {
       notes: input.notes || null,
       currencyCode: currency,
       createdByUserId: userId,
+      paymentsDeclined: input.payments?.length === 0,
       lines: input.lines,
       payments,
     });
-    return { purchase: purchaseView(row), created };
+    if (!result) throw new AppError(`This store already has ${MAX_OPEN_PURCHASES} planned or ordered purchases. Mark some received or cancelled first`, 409, 'PURCHASE_LIMIT_REACHED');
+    return { purchase: purchaseView(result.row), created: result.created };
   }
 
   private async change(storeId: string, id: string, decide: (current: PurchaseRow) => PurchaseChange): Promise<PurchaseView> {
@@ -174,9 +177,9 @@ export class StockPurchaseService {
           : new AppError('A payment in the list is not on this purchase, or is there twice', 400, 'PURCHASE_PAYMENT_UNKNOWN');
       }
       return {
-        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null },
+        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null, ...(input.payments ? { paymentsDeclined: input.payments.length === 0 } : {}) },
         lines,
-        payments: followPurchase(merged.payments, purchaseTotal(lines), { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: current.receivedDate }),
+        payments: followPurchase(merged.payments, purchaseTotal(lines), { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: current.receivedDate }, { total: purchaseTotal(current.lines), payments: current.payments }),
       };
     });
   }
@@ -199,7 +202,7 @@ export class StockPurchaseService {
         // A plan received without being marked ordered: its planned order date cannot be later than the day it arrived.
         if (dates.orderDate > date) dates.orderDate = date;
       }
-      return { header: { status: input.status, orderDate: dates.orderDate, receivedDate: dates.receivedDate }, payments: followPurchase(current.payments, purchaseTotal(current.lines), dates) };
+      return { header: { status: input.status, orderDate: dates.orderDate, receivedDate: dates.receivedDate }, payments: followPurchase(current.payments, purchaseTotal(current.lines), dates, { total: purchaseTotal(current.lines) }) };
     });
   }
 
@@ -211,13 +214,16 @@ export class StockPurchaseService {
       if (!current.payments.some((p) => p.id === paymentId)) throw new AppError('Payment not found', 404, 'PURCHASE_PAYMENT_NOT_FOUND');
       const payments = current.payments.map((p) => (p.id === paymentId ? { ...p, paidDate } : p));
       // A payment that is unpaid again follows the purchase again, which may have changed since.
-      return { payments: followPurchase(payments, purchaseTotal(current.lines), datesOf(current)) };
+      return { payments: followPurchase(payments, purchaseTotal(current.lines), datesOf(current), { total: purchaseTotal(current.lines) }) };
     });
   }
 
   // --- for the cash forecast and the findings ----------------------------------------------------------------------
 
-  /** Planned and ordered purchases, plus received ones not fully paid, with every payment. Cancelled ones are never here. */
+  /**
+   * Planned and ordered purchases, plus received ones not fully paid, with every payment. Cancelled ones are never here.
+   * `paymentsDeclined` tells "nothing to pay" from "not known what to pay"; `lacksPaymentPlan` reads it.
+   */
   outstanding(storeId: string): Promise<PurchaseRow[]> {
     return this.repository.outstanding(storeId);
   }

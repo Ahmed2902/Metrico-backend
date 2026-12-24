@@ -4,8 +4,8 @@
  */
 import { addDateDays } from '../../lib/store-dates.js';
 import type { Forecast, ReorderStatus } from './forecast.model.js';
-import { orderAdvice, orderReason } from './order-advice.js';
-import { isOpen, roundMoney, supplierKeyOf, type PurchaseStatus, type SupplierTermsValue } from './purchase.model.js';
+import { lateOrderNote, orderAdvice, orderReason } from './order-advice.js';
+import { isOpen, lacksPaymentPlan, roundMoney, supplierKeyOf, type PurchaseStatus, type SupplierTermsValue } from './purchase.model.js';
 
 /** `dueNext30Days` looks this far ahead. */
 export const DUE_SOON_DAYS = 30;
@@ -51,12 +51,18 @@ export interface PlanSupplier extends CostSum {
   items: PlanItem[];
 }
 
-/** An unpaid payment, with its amount in the store currency (null when it could not be converted). */
-export interface PlanPayment {
+/** What the plan reads of a purchase that is open or still has something to pay. */
+export interface PlanPurchase {
   status: PurchaseStatus;
-  dueDate: string | null;
+  currencyCode: string;
+  paymentsDeclined: boolean;
+  lines: ReadonlyArray<{ units: number; unitCost: number | null }>;
+  payments: ReadonlyArray<{ dueDate: string | null; amount: number; paidDate: string | null }>;
+}
+
+export interface DueSoon {
   amount: number | null;
-  currency: string;
+  reason: string | null;
 }
 
 const variantTitle = (title: string | null) => (title === null || title === 'Default Title' || title === 'Default' ? null : title);
@@ -73,11 +79,11 @@ export function sumCosts(items: readonly PlanItem[]): CostSum {
   return { suggestedCost: unitsWithoutCost > 0 ? null : knownCost, knownCost, unitsWithoutCost };
 }
 
-/** The variants worth showing: something to order, or a stock position that already needs attention. */
+/** The variants worth showing: something to order, a stock position that needs attention, or an order that should have arrived and may be counted twice. */
 export function planItem(v: PlanVariant, unitCost: number | null, coverDays: number, today: string): PlanItem | null {
   const f = v.forecast;
   const advice = orderAdvice(f, coverDays);
-  if (f.status === null || advice === null || (advice.units === 0 && f.status === 'OK')) return null;
+  if (f.status === null || advice === null || (advice.units === 0 && f.status === 'OK' && lateOrderNote(f, today) === null)) return null;
   return {
     variantId: v.variantId,
     productId: v.product.id,
@@ -101,16 +107,42 @@ export function planItem(v: PlanVariant, unitCost: number | null, coverDays: num
 
 const byOrderDate = (a: { orderBy: string | null }, b: { orderBy: string | null }) => (a.orderBy ?? '9999').localeCompare(b.orderBy ?? '9999');
 
-/** Unpaid payments due within 30 days, overdue ones included. Unknown when one has no date or no exchange rate. */
-export function dueSoon(payments: readonly PlanPayment[], today: string, storeCurrency: string): { amount: number | null; reason: string | null } {
+const some = (count: number, one: string, many: string) => (count === 1 ? one : `${count} ${many}`);
+
+/**
+ * Unpaid payments due within 30 days, overdue ones included, in the store currency. Unknown, with every reason, when a purchase
+ * has no payment plan, a payment has no date or there is no exchange rate. `convert` runs once per currency and day; there are
+ * no rates for days still ahead, so a later payment uses today's.
+ */
+export async function dueSoon(purchases: readonly PlanPurchase[], today: string, storeCurrency: string, convert: (amount: number, from: string, to: string, date: string) => Promise<number | null>): Promise<DueSoon> {
   const until = addDateDays(today, DUE_SOON_DAYS);
-  const live = payments.filter((p) => p.status !== 'CANCELLED' && p.amount !== 0);
-  const undated = live.filter((p) => p.dueDate === null).length;
-  if (undated > 0) return { amount: null, reason: `${undated === 1 ? 'One payment has' : `${undated} payments have`} no due date yet. Enter the expected arrival date, or a due date, on the purchase.` };
-  const due = live.filter((p) => p.dueDate! <= until);
-  const unconverted = due.find((p) => p.amount === null);
-  if (unconverted) return { amount: null, reason: `A payment in ${unconverted.currency} could not be converted to ${storeCurrency}: there is no exchange rate for it.` };
-  return { amount: roundMoney(due.reduce((sum, p) => sum + p.amount!, 0)), reason: null };
+  const live = purchases.filter((p) => p.status !== 'CANCELLED');
+  const unpaid = live.flatMap((p) => p.payments.filter((x) => x.paidDate === null && x.amount > 0).map((x) => ({ ...x, currency: p.currencyCode, open: isOpen(p.status) })));
+  const reasons: string[] = [];
+  const unplanned = live.filter(lacksPaymentPlan).length;
+  if (unplanned > 0) reasons.push(`${some(unplanned, 'One open purchase has', 'open purchases have')} no payment plan, because a cost or the supplier’s terms were not known. Enter the payments on ${unplanned === 1 ? 'the' : 'each'} purchase.`);
+  const undated = unpaid.filter((p) => p.dueDate === null);
+  const undatedOpen = undated.filter((p) => p.open).length;
+  if (undatedOpen > 0) reasons.push(`${some(undatedOpen, 'One payment has', 'payments have')} no due date yet. Enter the expected arrival date, or a due date, on ${undatedOpen === 1 ? 'the purchase' : 'each purchase'}.`);
+  const undatedClosed = undated.length - undatedOpen;
+  if (undatedClosed > 0) reasons.push(`${some(undatedClosed, 'One payment on a received purchase has', 'payments on received purchases have')} no due date. Mark ${undatedClosed === 1 ? 'it' : 'each one'} paid when it is paid.`);
+  if (reasons.length > 0) return { amount: null, reason: reasons.join(' ') };
+
+  const groups = new Map<string, { currency: string; date: string; amount: number }>();
+  for (const p of unpaid) {
+    if (p.dueDate! > until) continue;
+    const date = p.dueDate! > today ? today : p.dueDate!;
+    const group = groups.get(`${p.currency}:${date}`) ?? { currency: p.currency, date, amount: 0 };
+    group.amount += p.amount;
+    groups.set(`${p.currency}:${date}`, group);
+  }
+  let amount = 0;
+  for (const group of groups.values()) {
+    const converted = group.currency === storeCurrency ? group.amount : await convert(roundMoney(group.amount), group.currency, storeCurrency, group.date);
+    if (converted === null) return { amount: null, reason: `A payment in ${group.currency} could not be converted to ${storeCurrency}: there is no exchange rate for it.` };
+    amount += converted;
+  }
+  return { amount: roundMoney(amount), reason: null };
 }
 
 export function buildBuyingPlan(input: {
@@ -122,7 +154,7 @@ export function buildBuyingPlan(input: {
   unitCosts: ReadonlyMap<string, number | null>;
   terms: ReadonlyMap<string, SupplierTermsValue>;
   purchases: ReadonlyArray<{ status: PurchaseStatus }>;
-  payments: readonly PlanPayment[];
+  due: DueSoon;
   truncated: { shown: number; total: number } | null;
 }) {
   const groups = new Map<string, { supplierName: string | null; terms: SupplierTermsValue | null; items: PlanItem[] }>();
@@ -130,7 +162,9 @@ export function buildBuyingPlan(input: {
   const all: PlanItem[] = [];
   for (const v of input.variants) {
     if (v.forecast.status === null) {
-      notPlanned.push({ variantId: v.variantId, productTitle: v.product.title, variantTitle: variantTitle(v.variant.title), reason: v.forecast.reason ?? 'There is no forecast for this variant.' });
+      const late = lateOrderNote(v.forecast, input.today);
+      const reason = v.forecast.reason ?? 'There is no forecast for this variant.';
+      notPlanned.push({ variantId: v.variantId, productTitle: v.product.title, variantTitle: variantTitle(v.variant.title), reason: late === null ? reason : `${reason} ${late}` });
       continue;
     }
     const item = planItem(v, input.unitCosts.get(v.variantId) ?? null, input.coverDays, input.today);
@@ -147,7 +181,7 @@ export function buildBuyingPlan(input: {
     return { supplierName: g.supplierName, terms: g.terms, orderBy: items[0]!.orderBy, ...sumCosts(items), items };
   });
   suppliers.sort((a, b) => byOrderDate(a, b) || (a.supplierName ?? '\uffff').localeCompare(b.supplierName ?? '\uffff'));
-  const due = dueSoon(input.payments, input.today, input.currency);
+  const { due } = input;
   return {
     currency: input.currency,
     today: input.today,

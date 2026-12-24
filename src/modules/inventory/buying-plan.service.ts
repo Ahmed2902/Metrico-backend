@@ -1,14 +1,14 @@
 import { DEFAULT_COVER_DAYS } from '../../lib/suggested-units.js';
 import { costService, type CostService } from '../costs/index.js';
 import { fxService } from '../fx/index.js';
-import { buildBuyingPlan, planItem, type BuyingPlan, type PlanPayment } from './buying-plan.model.js';
+import { buildBuyingPlan, dueSoon, planItem, type BuyingPlan } from './buying-plan.model.js';
 import { forecastService, type ForecastService } from './forecast.service.js';
 import { stockPurchaseService, type StockPurchaseService } from './purchase.service.js';
 
 /** An amount in another currency on one day, or null when there is no rate for it. */
 export type PurchaseConverter = (amount: number, from: string, to: string, date: string) => Promise<number | null>;
 
-/** Purchases use the existing daily rates. There are none for days still ahead, so a later payment is converted at today's rate. */
+/** Purchases use the existing daily rates. There are none for days still ahead: pass today's date for a later payment. */
 export const convertPurchaseAmount: PurchaseConverter = async (amount, from, to, date) => {
   if (from === to) return amount;
   const result = await fxService.convert(String(amount), from, to, date);
@@ -39,15 +39,8 @@ export class BuyingPlanService {
     const costs = listed.length === 0 ? new Map<string, never>() : await this.costs.unitCostsAt(storeId, listed.map((i) => ({ variantId: i.variantId, productId: i.product.id })), this.now());
     // The supplier is paid the purchase price, so the merchant's own extra costs per unit (packaging, labels) are left out.
     const unitCosts = new Map([...costs].map(([variantId, cost]) => [variantId, cost.baseCost]));
-    const payments: PlanPayment[] = [];
-    for (const p of outstanding) {
-      for (const payment of p.payments) {
-        if (payment.paidDate !== null) continue;
-        const date = payment.dueDate === null || payment.dueDate > today ? today : payment.dueDate;
-        payments.push({ status: p.status, dueDate: payment.dueDate, amount: await this.convert(payment.amount, p.currencyCode, currency, date), currency: p.currencyCode });
-      }
-    }
-    return buildBuyingPlan({ currency, today, coverDays, variants: items, unitCosts, terms, purchases: outstanding, payments, truncated: truncated ? { shown: items.length, total: facts.total } : null });
+    const due = await dueSoon(outstanding, today, currency, this.convert);
+    return buildBuyingPlan({ currency, today, coverDays, variants: items, unitCosts, terms, purchases: outstanding, due, truncated: truncated ? { shown: items.length, total: facts.total } : null });
   }
 }
 

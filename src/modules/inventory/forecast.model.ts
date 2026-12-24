@@ -201,7 +201,7 @@ export function forecastFor(input: ForecastInput): Forecast {
   const stockOutDate = outNow ? input.today : input.addDays(input.today, Math.floor(available / v));
   const notes: string[] = [];
   if (incoming > 0 && ordered <= incoming) notes.push(`${incoming} units are reported as incoming. Shopify does not say when they arrive, so the stock-out date counts only what is available now and the incoming units are added to the reorder decision.`);
-  if (ordered > incoming) notes.push(`${ordered} units are on purchases marked as ordered in Metrico. They are added to the reorder decision; the stock-out date counts only what is available now.`);
+  if (ordered > incoming) notes.push(`${ordered === 1 ? '1 unit is' : `${ordered} units are`} on purchases marked as ordered in Metrico. ${ordered === 1 ? 'It is' : 'They are'} added to the reorder decision; the stock-out date counts only what is available now.`);
   return {
     state: outNow ? 'OUT_OF_STOCK' : 'FORECAST',
     reason: outNow ? 'It is out of stock now.' : notes.length > 0 ? notes.join(' ') : null,

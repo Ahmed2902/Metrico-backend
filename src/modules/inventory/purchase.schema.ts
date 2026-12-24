@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
 import { DEFAULT_COVER_DAYS } from '../../lib/suggested-units.js';
-import { BALANCE_DUE, PAYMENT_LABELS, PURCHASE_STATUSES } from './purchase.model.js';
+import { BALANCE_DUE, PAYMENT_LABELS, PURCHASE_STATUSES, purchaseTotal } from './purchase.model.js';
 
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date such as 2026-03-15')
-  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Not a real date');
+  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Not a real date')
+  .refine((v) => v >= '2000-01-01' && v <= '2100-12-31', 'Use a date from 2000 to 2100');
 /** The database keeps six decimals: a longer number would come back different from what was sent. */
 const money = z.number().finite().min(0).max(1_000_000_000).transform((v) => Math.round(v * 1e6) / 1e6);
 const supplierName = z.string().trim().min(1).max(120).transform((v) => v.replace(/\s+/g, ' '));
@@ -36,19 +37,26 @@ const fields = {
   lines: z.array(line).min(1).max(200),
 };
 const arrivalAfterOrder = (v: { orderDate: string; expectedArrivalDate: string | null }) => v.expectedArrivalDate === null || v.expectedArrivalDate >= v.orderDate;
+/** Far above any real order, and far below where cents are lost. */
+export const MAX_PURCHASE_TOTAL = 1e12;
+// Lines without a cost are left out: the known part alone must fit.
+const totalWithinLimit = (v: { lines: Array<{ units: number; unitCost: number | null }> }) => purchaseTotal(v.lines.filter((l) => l.unitCost !== null))! <= MAX_PURCHASE_TOTAL;
+const totalMessage = { path: ['lines'], message: 'The total of the purchase is too large' };
 const arrivalMessage = { path: ['expectedArrivalDate'], message: 'The arrival date must not be before the order date' };
 
 export const purchaseCreateSchema = z
   .object({ ...fields, clientRequestId: z.uuid().optional(), status: z.enum(['PLANNED', 'ORDERED']), payments: z.array(payment).max(50).optional() })
   .strict()
-  .refine(arrivalAfterOrder, arrivalMessage);
+  .refine(arrivalAfterOrder, arrivalMessage)
+  .refine(totalWithinLimit, totalMessage);
 export type PurchaseCreateInput = z.infer<typeof purchaseCreateSchema>;
 
 /** The whole purchase again, without its status. `payments` left out keeps them; sent, it is the full list, known ones with their id. */
 export const purchaseUpdateSchema = z
   .object({ ...fields, payments: z.array(payment.extend({ id: z.uuid().optional() })).max(50).optional() })
   .strict()
-  .refine(arrivalAfterOrder, arrivalMessage);
+  .refine(arrivalAfterOrder, arrivalMessage)
+  .refine(totalWithinLimit, totalMessage);
 export type PurchaseUpdateInput = z.infer<typeof purchaseUpdateSchema>;
 
 export const purchaseStatusSchema = z.object({ status: z.enum(PURCHASE_STATUSES), date: date.optional() }).strict();

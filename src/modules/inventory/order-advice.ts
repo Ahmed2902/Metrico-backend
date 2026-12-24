@@ -44,17 +44,28 @@ export function orderAdvice(f: Forecast, coverDays: number): OrderAdvice | null 
   return { units, need, needed: unitsNeeded(base), coming, onTheWay, planned };
 }
 
-/** One plain explanation of the number. It never says "order 0 units". */
+/** "1 unit", "2 units". */
+export const unitsText = (count: number) => `${count} ${count === 1 ? 'unit' : 'units'}`;
+const are = (count: number) => (count === 1 ? 'is' : 'are');
+
+/** Said when an ordered purchase should have arrived: its units may already be on the shelf, and would then be counted twice. Null otherwise. */
+export function lateOrderNote(f: Forecast, today: string): string | null {
+  const expected = f.onOrder?.expectedArrivalDate ?? null;
+  return expected !== null && expected < today ? 'An order that should have arrived is still open: mark it received if it has arrived, or its units are counted twice.' : null;
+}
+
+/** One plain explanation of the number. It never says "order 0 units", and it names no date: the screen shows the dates beside it. */
 export function orderReason(advice: OrderAdvice, f: Forecast, coverDays: number, today: string): string {
   const say = (): string => {
+    const { planned, onTheWay, coming, needed } = advice;
     // A plan is not an order: a variant that has to be reordered now stays that way until the planned order is placed.
-    if (advice.need === 'PLACE_PLANNED' || (advice.units === 0 && advice.planned > 0 && f.status === 'REORDER_NOW')) return `${advice.planned} units are planned but not ordered. Place the order by ${f.reorderDate ?? 'today'}.`;
-    if (advice.need === 'COMING') return `${advice.onTheWay} units are already coming, so nothing more is needed. Confirm they arrive before ${f.stockOutDate ?? 'the stock runs out'}.`;
+    if (advice.need === 'PLACE_PLANNED' || (advice.units === 0 && planned > 0 && f.status === 'REORDER_NOW')) return `${unitsText(planned)} ${are(planned)} planned but not ordered. Place the order.`;
+    if (advice.need === 'COMING') return `${unitsText(onTheWay)} ${are(onTheWay)} already coming, so nothing more is needed. Confirm ${onTheWay === 1 ? 'it arrives' : 'they arrive'} before the stock runs out.`;
     if (advice.need === 'NONE') return 'The stock available already covers this period.';
-    const planned = advice.planned > 0 ? ` Place the ${advice.planned} units already planned as well: they are not in that number.` : '';
-    return `At ${round(f.unitsPerDay!)} units a day, ${advice.needed} units cover the ${f.planning.leadTimeDays}-day lead time, the ${f.planning.safetyBufferDays}-day safety buffer and ${coverDays} days after that; ${f.stock!.available} are available and ${advice.coming} are already coming or planned.${planned}`;
+    const place = planned > 0 ? ` Place the ${unitsText(planned)} already planned as well: ${planned === 1 ? 'it is' : 'they are'} not in that number.` : '';
+    const { available } = f.stock!;
+    return `At ${unitsText(round(f.unitsPerDay!))} a day, ${unitsText(needed)} ${needed === 1 ? 'covers' : 'cover'} the ${f.planning.leadTimeDays}-day lead time, the ${f.planning.safetyBufferDays}-day safety buffer and ${coverDays} days after that; ${available} ${are(available)} available and ${coming} ${are(coming)} already coming or planned.${place}`;
   };
-  // An order that should have arrived may already be on the shelf, and would then be counted twice.
-  const expected = f.onOrder?.expectedArrivalDate ?? null;
-  return expected !== null && expected < today ? `${say()} An order expected on ${expected} is still open: mark it received if it has arrived, or its units are counted twice.` : say();
+  const late = lateOrderNote(f, today);
+  return late === null ? say() : `${say()} ${late}`;
 }
