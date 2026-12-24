@@ -1,6 +1,6 @@
 # Line value after all discounts
 
-Contract v1.1. AHM-183 decides that order-level discounts are allocated to lines as Shopify allocates them.
+Contract v1.2. AHM-183 decides that order-level discounts are allocated to lines as Shopify allocates them.
 
 ## Why
 Shopify's `LineItem.discountedTotalSet` and `totalDiscountSet` do not include order-level discounts. `discountAllocations` holds every discount given to the line, refunded and removed units included. Reading `discountedTotal` as the final value makes revenue and profit too high on an order with a whole-order discount.
@@ -32,15 +32,16 @@ After a switch, on or off, the stored profit rows of that store are rebuilt in t
 ## Answers
 Only these change. With the flag off the values are the same as before; the new fields are always sent.
 
-- **Reason for a null amount**: `MISSING_COST`, `UNREADABLE_LINES` or `RECALCULATING`. When more than one applies: `RECALCULATING`, then `UNREADABLE_LINES`, then `MISSING_COST`.
+- **Reason for a null amount**: `MISSING_COST`, `UNREADABLE_LINES` or `RECALCULATING`. When more than one applies: `RECALCULATING`, then `UNREADABLE_LINES`, then `MISSING_COST`. It sits beside the values as `unknownReasons`, with only the null fields in it, `{}` when there are none: `{ netProductRevenue: "UNREADABLE_LINES", contributionBeforeAds: "RECALCULATING" }`. Same shape on leaderboard rows, `costs/returns/products` rows, and `current.commerce` and `current.intelligence` of Product x Ads.
+- **`breakEvenRoas.reason`** keeps `COST_OR_REVENUE_UNKNOWN` for a missing cost and its other codes; an unreadable line gives `UNREADABLE_LINES`, a rebuild gives `RECALCULATING`.
 - **`unknownRevenueLines`**: how many lines could not be read, beside every total built from lines. The total itself is null when it is above 0.
 - **`recalculating`**: per product row, and once for the answer when any row is.
 - **Products list, leaderboard, product detail and daily chart, collections, Product x Ads**: `productRevenue`, `netProductRevenue` and what follows from them (margin, share, percent change) can be null.
-- **Leaderboard**: a server total of net product revenue for the whole filter, with `unknownRevenueLines`. The screen no longer adds up its rows.
-- **`costs/returns/products`** (`netRevenue`, `netRevenueKnownSubtotal`, `revenueStatus`) follows the same flag: it is on one page with the leaderboard.
+- **Leaderboard**: `totals: { netProductRevenue: number|null, reason: string|null, unknownRevenueLines: number, recalculating: boolean }` over the whole filter, not only the rows sent. The screen no longer adds up its rows.
+- **`costs/returns/products`** (`netRevenue`, `netRevenueKnownSubtotal`, `revenueStatus`) follows the same flag: it is on one page with the leaderboard. It sends `totals: { netRevenue: number|null, netRevenueKnownSubtotal: number|null, unknownRevenueLines: number, netCogs: number|null, netCogsKnownSubtotal: number|null, unknownCostLines: number, currency: string|null, mixedCurrencies: boolean }` over every product. With mixed currencies the amounts are null: they are not added. It is worked out live, so it is never `RECALCULATING`.
 - **Overview top products**: `netRevenue` can be null; such a product sorts last.
-- **Order detail**: `netTotal` per line is always sent. Flag off: today's value. On: after all discounts, null when unreadable. The raw Shopify fields stay.
-- **Customers by first product**: customers whose first product cannot be decided are one group with a null key and the reason, so nobody disappears.
+- **Order detail**: `netTotal` per line is always sent. Flag off: today's value. On: after all discounts, null when unreadable. `netDiscount` per line is `originalTotal` minus `netTotal`, null when either is, so price, discount and net add up on screen. The raw Shopify fields stay.
+- **Customers by first product**: customers whose first product cannot be decided are one group with `key: null`, `label: "First product not known"` and `reason: "UNREADABLE_LINES"`, so nobody disappears. Every other group has `reason: null`. Findings never recommend this group.
 - **Product sales read**: `grossSales` and `netSales` can be null.
 - **Money in & out**: same shape, `PARTIAL` with `knownAmount`.
 
