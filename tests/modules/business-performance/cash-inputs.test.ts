@@ -30,7 +30,7 @@ describe('an order’s cash costs', () => {
   it('say which part is unknown, so the merchant is told what to do about it', () => {
     expect(unknownCashCosts(money())).toEqual([]);
     expect(unknownCashCosts(money({ shippingCost: unknownValue(), shippingSource: 'COURIER' }))).toEqual(['COURIER_SHIPPING']);
-    expect(unknownCashCosts(money({ shippingCost: unknownValue(), shippingSource: 'MERCHANT_RULE' }))).toEqual(['OTHER']);
+    expect(unknownCashCosts(money({ shippingCost: unknownValue(), shippingSource: 'MERCHANT_RULE' }))).toEqual(['SHIPPING']);
     expect(unknownCashCosts(money({ shippingCost: unknownValue(), shippingSource: 'COURIER', paymentFeesEstimated: unknownValue() }))).toEqual(['COURIER_SHIPPING', 'OTHER']);
     expect(unknownCashCosts(money({ otherCostsUnknown: 1 }))).toEqual(['OTHER']);
   });

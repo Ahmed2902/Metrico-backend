@@ -38,7 +38,9 @@ const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : 
 const days = (n: number) => count(n, 'day', 'days');
 
 const COSTS_PAGE = '/app/settings?tab=costs';
-const INTEGRATIONS_PAGE = '/app/settings?tab=integrations';
+const SHIPPING_PAGE = '/app/settings?tab=shipping';
+const CONNECTIONS_PAGE = '/app/integrations';
+const SHOPIFY_CONNECTION = '/app/integrations#shopify-integration';
 
 export function cashMissing(input: CashTextsInput): MissingItem[] {
   const { forecast, settings, balance, courier, stock, currency } = input;
@@ -53,15 +55,16 @@ export function cashMissing(input: CashTextsInput): MissingItem[] {
   if (gaps.tooManyOrders) add('too_many_orders', 'There are more orders than one forecast can read, so the money from sales is not shown rather than shown in part.');
   if (gaps.salesHistory) add('sales_history', 'At least 3 full days since your first order are needed to know your daily pace.');
   if (gaps.ordersWithoutMethod > 0)
-    add('payment_method', `Shopify does not say how ${count(gaps.ordersWithoutMethod, 'recent order was', 'recent orders were')} paid, or ${gaps.ordersWithoutMethod === 1 ? 'it was' : 'they were'} paid partly in cash on delivery. Until that is known, cash on delivery and card money cannot be told apart. Orders imported a while ago were saved without it: re-import your full order history in Settings, Integrations, Advanced sync actions.`, INTEGRATIONS_PAGE);
+    add('payment_method', `Shopify does not say how ${count(gaps.ordersWithoutMethod, 'recent order was', 'recent orders were')} paid, or ${gaps.ordersWithoutMethod === 1 ? 'it was' : 'they were'} paid partly in cash on delivery. Until that is known, cash on delivery and card money cannot be told apart. Orders imported a while ago were saved without it: open Connections and press Sync all Shopify data on the Shopify card.`, SHOPIFY_CONNECTION);
   if (gaps.deliveryRate)
     add('delivery_rate', courier.rate === null ? `Your delivery rate needs at least ${MIN_FINISHED_COD_ORDERS} finished cash on delivery orders. There ${courier.finished === 1 ? 'is' : 'are'} ${courier.finished} so far.` : 'The courier gave no delivery dates, so the days from order to delivery are not known.');
   if (gaps.ordersWithoutTotal > 0) add('order_total', `The amount received is not known for ${count(gaps.ordersWithoutTotal, 'order', 'orders')}: Shopify gave no total, or only part was paid.`);
-  const { COURIER_SHIPPING: noCourierFee, COURIER_RETURN: noReturnFee, OTHER: noOtherCost } = gaps.ordersWithoutCosts;
-  if (noCourierFee > 0) add('courier_shipping_fee', `There is no usable shipping fee from the courier in ${currency} for ${count(noCourierFee, 'order', 'orders')}: the courier gave none, or no parcel is linked yet. You can use your own shipping cost instead of the courier’s, with a start date before ${noCourierFee === 1 ? 'this order' : 'these orders'}. It then counts in your profit numbers too.`, COSTS_PAGE);
-  if (noReturnFee > 0) add('courier_return_fee', `There is no usable return shipping fee in ${currency} for ${count(noReturnFee, 'order that has a return parcel', 'orders that have a return parcel')}. Enter the return shipping cost on ${noReturnFee === 1 ? 'that order' : 'those orders'}.`);
-  if (noOtherCost > 0) add('shipping_and_fees', `The shipping cost, payment fee or another cost of ${count(noOtherCost, 'order', 'orders')} is not known. Add your shipping cost and a fee rule for each payment method.`, COSTS_PAGE);
-  if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, an ad account is in another currency, or your ad accounts were not synced in the last days.', INTEGRATIONS_PAGE);
+  const { COURIER_SHIPPING: noCourierFee, COURIER_RETURN: noReturnFee, SHIPPING: noShipping, OTHER: noOtherCost } = gaps.ordersWithoutCosts;
+  if (noCourierFee > 0) add('courier_shipping_fee', `There is no usable shipping fee from the courier in ${currency} for ${count(noCourierFee, 'order', 'orders')}: the courier gave none, or no parcel is linked yet. You can use your own shipping cost instead of the courier’s, with a start date before ${noCourierFee === 1 ? 'this order' : 'these orders'}. It then counts in your profit numbers too.`, SHIPPING_PAGE);
+  if (noShipping > 0) add('shipping_cost', `The shipping cost of ${count(noShipping, 'order', 'orders')} is not known. Set your shipping cost, with a start date before ${noShipping === 1 ? 'this order' : 'these orders'}.`, SHIPPING_PAGE);
+  if (noReturnFee > 0) add('courier_return_fee', `There is no usable return shipping fee from the courier in ${currency} for ${count(noReturnFee, 'order that has a return parcel', 'orders that have a return parcel')}. It is not guessed, so shipping and fees are not known until the courier gives it.`);
+  if (noOtherCost > 0) add('shipping_and_fees', `The payment fee or another cost of ${count(noOtherCost, 'order', 'orders')} is not known. Add a fee rule for each payment method.`, COSTS_PAGE);
+  if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, an ad account is in another currency, or your ad accounts were not synced in the last days.', CONNECTIONS_PAGE);
   if (gaps.refunds) add('refunds', 'The refunds of the last 28 days are not known in full, so refunds are not projected.');
   if (input.bookedCosts.notConverted > 0) add('cost_currency', `${count(input.bookedCosts.notConverted, 'fixed or one-off cost is', 'fixed or one-off costs are')} in a currency without an exchange rate to ${currency}.`, COSTS_PAGE);
   else if (!input.bookedCosts.anyFixed) add('fixed_costs', 'No fixed costs are entered for these weeks, such as rent and salaries. Add them if you pay any.', COSTS_PAGE);

@@ -120,12 +120,12 @@ export function orderCashCosts(o: OrderMoney): number | null {
   return round(o.shippingCost.amount + fees.amount + Object.values(o.otherCosts).reduce((sum, v) => sum + v, 0));
 }
 
-/** What makes `orderCashCosts` null: a fee the courier did not give, or something the merchant can fill in. Empty when it is known. */
-export function unknownCashCosts(o: OrderMoney): Array<'COURIER_SHIPPING' | 'OTHER'> {
-  const courierShipping = !complete(o.shippingCost) && o.shippingSource === 'COURIER';
-  // The rest, judged as if the courier had given its fee.
-  const other = orderCashCosts(courierShipping ? { ...o, shippingCost: knownValue(0) } : o) === null;
-  return [...(courierShipping ? (['COURIER_SHIPPING'] as const) : []), ...(other ? (['OTHER'] as const) : [])];
+/** What makes `orderCashCosts` null: a fee the courier did not give, the merchant's own shipping cost, or another cost. Empty when it is known. */
+export function unknownCashCosts(o: OrderMoney): Array<'COURIER_SHIPPING' | 'SHIPPING' | 'OTHER'> {
+  const shippingKnown = complete(o.shippingCost);
+  // The rest, judged as if shipping were known.
+  const other = orderCashCosts(shippingKnown ? o : { ...o, shippingCost: knownValue(0) }) === null;
+  return [...(shippingKnown ? [] : [o.shippingSource === 'COURIER' ? ('COURIER_SHIPPING' as const) : ('SHIPPING' as const)]), ...(other ? (['OTHER'] as const) : [])];
 }
 
 /**

@@ -80,7 +80,7 @@ export function shippingItems(rows: Array<{ code: string; orders: number; messag
     item({
       area: 'SHIPPING', code: r.code, severity: 'WARNING', title: 'Shipping cost is Unknown',
       message: r.message, count: r.orders, unit: 'orders',
-      fix: r.code === 'COURIER_SHIPMENT_NOT_LINKED' ? { label: 'Link shipments', path: '/app/delivery?tab=unmatched' } : { label: 'Set shipping cost', path: '/app/settings?tab=costs' },
+      fix: r.code === 'COURIER_SHIPMENT_NOT_LINKED' ? { label: 'Link shipments', path: '/app/delivery?tab=unmatched' } : { label: 'Set shipping cost', path: '/app/settings?tab=shipping' },
     }),
   );
 }
@@ -99,7 +99,7 @@ export function syncItems(integrations: Array<{ provider: string; alerts: string
       if (!text) return [];
       return [item({
         area: 'SYNC', code: `${alert}:${integration.provider}`, severity: text.severity, title: `${integration.provider}: ${text.title}`,
-        message: text.message(integration.provider), count: 1, unit: 'integrations', fix: { label: 'Open integrations', path: '/app/settings?tab=integrations' },
+        message: text.message(integration.provider), count: 1, unit: 'integrations', fix: { label: 'Open integrations', path: '/app/integrations' },
       })];
     }),
   );
@@ -128,7 +128,7 @@ export function courierItems(mode: 'none' | 'bosta', health: { items: Array<{ co
     return [item({
       area: 'DELIVERY', code: 'DELIVERY_NEEDS_COURIER', severity: 'INFO', title: 'Delivery outcomes need a courier',
       message: 'Connect a courier (Bosta) to see delivery, return and refusal outcomes. Until then revenue uses your assumed-revenue setting.',
-      count: null, unit: null, fix: { label: 'Connect a courier', path: '/app/settings?tab=integrations' },
+      count: null, unit: null, fix: { label: 'Connect a courier', path: '/app/integrations' },
     })];
   }
   return (health?.items ?? []).map((h) =>

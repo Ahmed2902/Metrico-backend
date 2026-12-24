@@ -154,8 +154,8 @@ describe('cash forecast service', () => {
   it('says how to fill in payment methods that were not saved', async () => {
     const answer = await setup({ rows: daily({ gatewayKeys: [] }) }).read();
     const item = answer.missing.find((m) => m.key === 'payment_method');
-    expect(item?.fixPath).toBe('/app/settings?tab=integrations');
-    expect(item?.text).toMatch(/re-import your full order history in Settings, Integrations, Advanced sync actions\.$/);
+    expect(item?.fixPath).toBe('/app/integrations#shopify-integration');
+    expect(item?.text).toMatch(/open Connections and press Sync all Shopify data on the Shopify card\.$/);
   });
 
   it('the warning names every payment it leaves out', async () => {
@@ -206,12 +206,15 @@ describe('cash forecast service', () => {
   it('says what to do when the courier gives no fee, and guesses none', async () => {
     const courier = await setup({ costs: null, unknownCosts: ['COURIER_SHIPPING'] }).read();
     expect(courier.weeks.every((w) => w.out.shippingAndFees === null)).toBe(true);
-    expect(courier.missing.find((m) => m.key === 'courier_shipping_fee')).toEqual({ key: 'courier_shipping_fee', text: 'There is no usable shipping fee from the courier in EGP for 28 orders: the courier gave none, or no parcel is linked yet. You can use your own shipping cost instead of the courier’s, with a start date before these orders. It then counts in your profit numbers too.', fixPath: '/app/settings?tab=costs' });
+    expect(courier.missing.find((m) => m.key === 'courier_shipping_fee')).toEqual({ key: 'courier_shipping_fee', text: 'There is no usable shipping fee from the courier in EGP for 28 orders: the courier gave none, or no parcel is linked yet. You can use your own shipping cost instead of the courier’s, with a start date before these orders. It then counts in your profit numbers too.', fixPath: '/app/settings?tab=shipping' });
+    const own = (await setup({ costs: null, unknownCosts: ['SHIPPING'] }).read()).missing;
+    expect(own.find((m) => m.key === 'shipping_cost')).toEqual({ key: 'shipping_cost', text: 'The shipping cost of 28 orders is not known. Set your shipping cost, with a start date before these orders.', fixPath: '/app/settings?tab=shipping' });
+    expect(keys(own)).not.toContain('shipping_and_fees');
     expect(keys(courier.missing)).not.toContain('shipping_and_fees');
     // Another cost is unknown as well: both are asked for, not one after the other.
     expect(keys((await setup({ costs: null, unknownCosts: ['COURIER_SHIPPING', 'OTHER'] }).read()).missing)).toEqual(expect.arrayContaining(['courier_shipping_fee', 'shipping_and_fees']));
     const returned = await setup({ rows: [...daily(), row('2026-03-08', { orderId: 'back', shipments: [{ shipmentId: 's', provider: 'BOSTA', kind: 'RETURN_TO_SENDER', status: 'RETURNED', statusOccurredAt: null, successorShipmentId: null, superseded: false, everDelivered: false, deliveredAt: null, codAmount: null, currencyCode: null, shippingFee: null, codFee: null }] })] }).read();
-    expect(text(returned, 'courier_return_fee')).toBe('There is no usable return shipping fee in EGP for 1 order that has a return parcel. Enter the return shipping cost on that order.');
+    expect(text(returned, 'courier_return_fee')).toBe('There is no usable return shipping fee from the courier in EGP for 1 order that has a return parcel. It is not guessed, so shipping and fees are not known until the courier gives it.');
     expect(keys(returned.missing)).not.toContain('shipping_and_fees');
   });
 

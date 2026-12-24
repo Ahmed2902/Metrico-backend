@@ -1,4 +1,4 @@
-# Contract v2.1: stock buying plan, cash forecast, price change results
+# Contract v2.2: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -151,7 +151,7 @@ Fixed values (v1.2)
 - `warning.state` is `BELOW_ZERO` if any week closes below zero, else `BELOW_LEVEL` if any week closes below `lowCashLevel`. `warning.week` is the first week that does. `UNKNOWN` without a balance, or when no known week is short and some week cannot be worked out: a shortage in a known week is a fact, also when a later week is unknown (v1.8).
 - Never `OK` while something to pay inside the weeks may be missing (v2.0): "cash stays above zero" would then be more than Metrico knows. The state is `UNKNOWN` when there is a purchase without known payments, a supplier payment without a date, or, with `includeSuggested`, a suggested order without terms or a cost, or a plan cut short to the best-selling variants (v2.1). `week` and `shortBy` are null, the weeks and `lowest` keep their numbers, and `message` says what is known and what is left out. A known shortage is still `BELOW_ZERO` or `BELOW_LEVEL`. A payment due after the last week does not change the state.
 - `warning.shortBy` is how much is missing at the lowest week: measured to 0 for `BELOW_ZERO`, to `lowCashLevel` for `BELOW_LEVEL`. Null otherwise.
-- `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`, `purchase_total` (a purchase whose payments are not known), `courier_shipping_fee`, `courier_return_fee` (v1.9); others may be added, so show the text of an unknown key. `payment_method` (orders saved before Metrico read how they were paid) has the integrations settings as `fixPath`: the merchant re-imports the full order history there (v2.0).
+- `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`, `purchase_total` (a purchase whose payments are not known), `courier_shipping_fee`, `courier_return_fee` (v1.9), `shipping_cost` (v2.2: the merchant's own shipping cost; `shipping_and_fees` is then the payment fee and other costs); others may be added, so show the text of an unknown key. `payment_method` (orders saved before Metrico read how they were paid) has `/app/integrations#shopify-integration` as `fixPath`: "Sync all Shopify data" there re-imports the full order history (v2.2).
 - `assumptions[].key` includes `ad_spend_change` when `adSpendChangePercent` is not 0.
 - `stockPayments[].label`: `DEPOSIT`, `BALANCE` or `OTHER`, as on purchases.
 

@@ -42,7 +42,7 @@ MCP: `metrico_get_cash_forecast`. Finding: `cash_runs_low`. Nothing is written t
 
 ## Unknown
 
-A part that is not known makes its line null for that week, and with it the totals, the net and every later balance. `missing` says what to fill in. A courier fee is never guessed: `courier_shipping_fee` points to the merchant's own shipping cost in the cost settings, which must start before the orders it is for, and `courier_return_fee` asks for the return shipping cost on the order. Amounts are rounded to cents only in the answer, so a total can differ from its shown parts by a cent.
+A part that is not known makes its line null for that week, and with it the totals, the net and every later balance. `missing` says what to fill in. A courier fee is never guessed: `courier_shipping_fee` points to the merchant's own shipping cost in the cost settings, which must start before the orders it is for, `shipping_cost` and `shipping_and_fees` point to the shipping and the cost settings, and `courier_return_fee` says that only the courier can give that fee for now: the API takes a return shipping cost on an order, but no screen offers it yet. Amounts are rounded to cents only in the answer, so a total can differ from its shown parts by a cent.
 
 ## Limits
 

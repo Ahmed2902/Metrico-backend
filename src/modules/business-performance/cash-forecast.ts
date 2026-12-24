@@ -22,8 +22,8 @@ export const CASH_PACE_DAYS = PACE_CONFIG.weekdayHistoryDays;
  */
 export type CashDelivery = { state: 'DELIVERED' | 'NOT_COLLECTED'; date: string | null } | { state: 'ON_THE_WAY' | 'NO_PARCEL_YET' } | null;
 
-/** A cost of an order that is not known: the courier's delivery fee, the courier's return fee, or anything else. */
-export type UnknownCost = 'COURIER_SHIPPING' | 'COURIER_RETURN' | 'OTHER';
+/** A cost of an order that is not known: the courier's delivery fee, the courier's return fee, the merchant's own shipping cost, or anything else. */
+export type UnknownCost = 'COURIER_SHIPPING' | 'COURIER_RETURN' | 'SHIPPING' | 'OTHER';
 
 /** One counted order, dated in the store timezone. Amounts are in the store currency. */
 export interface CashOrder {
@@ -146,7 +146,7 @@ export function cashForecast(input: CashForecastInput) {
     deliveryRate: used.cod && (rate === null || transitDays === null),
     ordersWithoutTotal: 0,
     /** Orders with a cost that is not known, by which cost. One order can be in more than one. */
-    ordersWithoutCosts: { COURIER_SHIPPING: 0, COURIER_RETURN: 0, OTHER: 0 } satisfies Record<UnknownCost, number>,
+    ordersWithoutCosts: { COURIER_SHIPPING: 0, COURIER_RETURN: 0, SHIPPING: 0, OTHER: 0 } satisfies Record<UnknownCost, number>,
     adSpend: false,
     refunds: false,
   };
