@@ -191,6 +191,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'A cost that is not known is null and the total is then null with the known part next to it, never 0. The pace is the last 28 days, not a prediction. It does not place an order or pay a supplier.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_cash_forecast: {
+    answers: 'Whether cash runs low in the coming weeks, when and by how much, and whether a restock or more ads can be afforded.',
+    states: 'A projection from the last 28 days’ pace, not a result. An unknown part is null and so is every later balance; missing says what to fill in. Payout dates come from the merchant’s own setting, never from Metrico.',
+    courier: 'With a courier, cash on delivery uses the store’s own delivery rate; without one, sales are assumed at order creation and the answer says so.',
+  },
   metrico_get_health_score: {
     answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
     states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',

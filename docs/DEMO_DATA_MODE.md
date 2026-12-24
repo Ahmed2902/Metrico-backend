@@ -24,6 +24,8 @@ The funnel chain (AHM-260) reads each campaign's visits. The demo seeds 15 paid 
 
 The stock buying plan has one supplier, Nile Textiles (30% deposit, the rest on arrival), set on products 1 and 3. Product 1 has an order on its way whose balance is due in five days, which raises `purchase_payment_due`; product 3 has a purchase that is only planned (`src/modules/demo/demo.purchases.ts`). Product 2 has neither, because its thin stock is what holds the best-sellers campaign.
 
+The cash forecast has a balance from today and one from last week, payout delays of 7 days (cash on delivery) and 3 days (card), and a lowest level (`src/modules/demo/demo.cash.ts`). The balance stays above the level, so `cash_runs_low` is not raised. No fixed cost is seeded, and the forecast says so.
+
 ### Two scenarios: without and with a courier
 
 `X-Metrico-Demo-Scenario: no-courier` (the default) is a store with Shopify and ads. Shipping cost comes from the merchant's flat rule, and every order paid by card.
@@ -63,7 +65,7 @@ Two prices changed 31 days ago in both scenarios. Product 1 went up (from 85% of
 
 ## Covered read surfaces
 
-Overview; Advisor findings and Top recommendations; inventory reads including the forecast (days of cover, lead time, reorder date), which the stock x ads panel uses, the stock buying plan, suppliers and purchases; Ads decisions and break-even; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
+Overview; Advisor findings and Top recommendations; inventory reads including the forecast (days of cover, lead time, reorder date), which the stock x ads panel uses, the stock buying plan, suppliers and purchases; the cash forecast, its settings and balances; Ads decisions and break-even; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
 
 The business brief and findings remain driven by the existing analytics and deterministic rules. Raw browser session/event replay is not manufactured. Empty weekly archives and unsupported provider capabilities remain empty rather than claiming a simulated capability the live application does not offer.
 

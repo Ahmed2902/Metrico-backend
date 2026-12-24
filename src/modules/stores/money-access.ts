@@ -66,7 +66,7 @@ const CURRENCY_UNIT = /^([A-Z]{3}|currency|money|minor)$/i;
 const FIGURE_FIELDS = ['value', 'values', 'knownValue', 'previousValue', 'previousValues', 'measuredValues', 'rawValue', 'current', 'previous', 'comparison', 'delta', 'change', 'total', 'amount', 'min', 'max', 'avg', 'average', 'sum', 'data', 'points'];
 const NAMING_FIELDS = ['key', 'metric', 'label', 'series', 'measure', 'name'];
 
-const FINDING_MONEY_RULE = /value|refund|discount|margin|cost|fee|loss|roas|spend|ltv|efficiency|revenue|profit|price|exposure|winner/i;
+const FINDING_MONEY_RULE = /value|refund|discount|margin|cost|fee|loss|roas|spend|ltv|efficiency|revenue|profit|price|exposure|winner|cash_runs/i;
 
 /** A Finding about money: a Viewer does not get it, since its title and reasons say the figures in words. */
 export function isMoneyFinding(value: unknown): boolean {

@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (61)
+## Tools (62)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -43,6 +43,7 @@ Start with `metrico_start_here`.
 | `metrico_get_cancelled_orders` | How many orders were cancelled before shipping and why. | `days`, `from`, `to` |
 | `metrico_get_month_pace` | Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit. | none |
 | `metrico_get_buying_plan` | What stock to order, how many units, from which supplier, by when and for how much, and what is owed to suppliers in the next 30 days. | `coverDays`, `limit` |
+| `metrico_get_cash_forecast` | Whether cash runs low in the coming weeks, when and by how much, and whether a restock or more ads can be afforded. | `weeks`, `includeSuggested`, `adSpendChangePercent` |
 | `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
 | `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
@@ -323,6 +324,14 @@ What stock to order, grouped by supplier: units, cost, the last day to order and
 - **Value states:** A cost that is not known is null and the total is then null with the known part next to it, never 0. The pace is the last 28 days, not a prediction. It does not place an order or pay a supplier.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** `coverDays`, `limit`
+
+### `metrico_get_cash_forecast`
+
+Money in and out per week (Sunday to Saturday) and the balance at the end of each week: cash on delivery, card payouts, ad spend, stock payments, shipping and fees, refunds, fixed and one-off costs. Cash, not profit: product cost is not a line, stock is counted when it is paid. Starts from the balance the merchant entered, on their own payout delays, and continues the last 28 days’ pace without growth. includeSuggested adds the buying plan’s orders on the supplier’s terms; adSpendChangePercent changes ads only and keeps sales as they are. An amount that is not known is null, with every later balance, and missing says what to fill in; it is never 0. warning says if and when cash goes below zero or below the merchant’s level. Say the assumptions with the numbers. Read-only. Value states: A projection from the last 28 days’ pace, not a result. An unknown part is null and so is every later balance; missing says what to fill in. Payout dates come from the merchant’s own setting, never from Metrico. Courier: With a courier, cash on delivery uses the store’s own delivery rate; without one, sales are assumed at order creation and the answer says so.
+
+- **Value states:** A projection from the last 28 days’ pace, not a result. An unknown part is null and so is every later balance; missing says what to fill in. Payout dates come from the merchant’s own setting, never from Metrico.
+- **Courier mode:** With a courier, cash on delivery uses the store’s own delivery rate; without one, sales are assumed at order creation and the answer says so.
+- **Inputs:** `weeks`, `includeSuggested`, `adSpendChangePercent`
 
 ### `metrico_explain_metric`
 

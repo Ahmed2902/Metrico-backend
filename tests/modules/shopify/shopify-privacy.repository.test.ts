@@ -567,4 +567,24 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     await prisma.store.delete({ where: { id: other.id } });
     await prisma.webhookDelivery.delete({ where: { id: redact.id } });
   });
+
+  it('purges the append-only cash balances and the cash settings with the store (shop/redact)', async () => {
+    const store = await createBaseStore('Cash');
+    const other = await createBaseStore('CashOther');
+    for (const storeId of [store.id, other.id]) {
+      await prisma.cashSettings.create({ data: { storeId, codPayoutDelayDays: 7, currencyCode: 'USD' } });
+      await prisma.cashBalance.create({ data: { storeId, amount: 1000, currencyCode: 'USD', asOfDate: '2026-03-01' } });
+    }
+    const redact = await prisma.webhookDelivery.create({ data: { provider: 'SHOPIFY', externalDeliveryId: randomUUID(), topic: 'shop/redact', payload: { shop: 'x' }, shopifyConnectionId: store.shopifyConnection!.id } });
+
+    expect(await new ShopifyPrivacyRepository().purgeStore(store.id, redact.id)).toBe(true);
+
+    expect(await prisma.cashBalance.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.cashSettings.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.cashBalance.count({ where: { storeId: other.id } })).toBe(1);
+
+    await prisma.shopifyConnection.deleteMany({ where: { storeId: other.id } });
+    await prisma.store.delete({ where: { id: other.id } });
+    await prisma.webhookDelivery.delete({ where: { id: redact.id } });
+  });
 });

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { ShopifyOrderRepository } from '../../../src/modules/shopify/order/shopify-order.repository.js';
+import { ShopifyOrderService } from '../../../src/modules/shopify/order/shopify-order.service.js';
 import type { ShopifyRefund } from '../../../src/modules/shopify/order/shopify-order.schema.js';
 import type { ShopifyImportedOrder } from '../../../src/modules/shopify/order/shopify-order.types.js';
 
@@ -176,6 +177,30 @@ describeDatabase('ShopifyOrderRepository', () => {
     expect(await stored()).toEqual([['الدفع_عند_الاستلام', 'الدفع عند الاستلام', null]]);
     await save([]);
     expect(await stored()).toEqual([]);
+  });
+
+  it('a history re-import saves the gateways of an order that was stored without them', async () => {
+    const store = await createStore('GatewayReimport');
+    const repository = new ShopifyOrderRepository();
+    await repository.upsertOrderWithLineItems(store.id, { ...orderFixture(), refunds: [] });
+    const before = await prisma.order.findFirstOrThrow({ where: { storeId: store.id }, include: { lineItems: true, paymentGateways: true } });
+    expect(before.paymentGateways).toEqual([]);
+
+    // The same order again, as the full history import reads it from Shopify's file.
+    const { lineItems, ...header } = orderFixture();
+    const bulk = {
+      getStatus: async () => ({ id: 'gid://shopify/BulkOperation/1', status: 'COMPLETED', errorCode: null, objectCount: '2', url: 'https://storage.example/orders.jsonl', partialDataUrl: null }),
+      streamJsonl: async function* () {
+        yield { ...header, refunds: [], paymentGatewayNames: ['Cash on Delivery (COD)'] };
+        for (const line of lineItems) yield { ...line, __parentId: header.id };
+      },
+    };
+    const service = new ShopifyOrderService(repository, undefined, bulk as never);
+    const context = { storeId: store.id, shop: 'example-store.myshopify.com', accessToken: 'test-token', connectionId: randomUUID(), apiVersion: '2026-07', syncRunId: randomUUID() };
+    expect(await service.inspectBulkBackfill(context, 'gid://shopify/BulkOperation/1')).toMatchObject({ state: 'COMPLETED', breakdown: { orders: 1 } });
+
+    const after = await prisma.order.findMany({ where: { storeId: store.id }, include: { lineItems: true, paymentGateways: true } });
+    expect(after.map((o) => [o.id, o.lineItems.length, o.paymentGateways.map((g) => g.gatewayKey)])).toEqual([[before.id, before.lineItems.length, ['cash_on_delivery_cod']]]);
   });
 
   it('keeps only the new gateway when a cash-on-delivery order is later paid another way', async () => {

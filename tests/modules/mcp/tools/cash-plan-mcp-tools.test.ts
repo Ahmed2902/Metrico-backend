@@ -31,3 +31,21 @@ describe('metrico_get_buying_plan', () => {
     expect(MONEY_ONLY_TOOLS.has('metrico_get_buying_plan')).toBe(true);
   });
 });
+
+describe('metrico_get_cash_forecast', () => {
+  it('passes the question on with the same defaults as the screen', async () => {
+    const read = vi.fn().mockResolvedValue({ weeks: [] });
+    const executor = new CashPlanMcpToolExecutor(undefined, { read });
+    expect(executor.has('metrico_get_cash_forecast')).toBe(true);
+    await executor.call('s1', 'metrico_get_cash_forecast', undefined);
+    expect(read).toHaveBeenLastCalledWith('s1', { weeks: 13, includeSuggested: false, adSpendChangePercent: 0 });
+    await executor.call('s1', 'metrico_get_cash_forecast', { weeks: 6, includeSuggested: true, adSpendChangePercent: -50 });
+    expect(read).toHaveBeenLastCalledWith('s1', { weeks: 6, includeSuggested: true, adSpendChangePercent: -50 });
+  });
+
+  it('refuses unknown input and is closed to a role that cannot see money', async () => {
+    const executor = new CashPlanMcpToolExecutor(undefined, { read: vi.fn() });
+    for (const bad of [{ weeks: 3 }, { adSpendChangePercent: 500 }, { storeId: 'x' }]) await expect(executor.call('s1', 'metrico_get_cash_forecast', bad)).rejects.toThrow();
+    expect(MONEY_ONLY_TOOLS.has('metrico_get_cash_forecast')).toBe(true);
+  });
+});

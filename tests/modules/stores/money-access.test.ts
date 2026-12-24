@@ -141,6 +141,9 @@ describe('scrubbing an answer for someone who may not see money', () => {
     expect(list.items.map((i) => i.ruleId)).toEqual(['customers_repeat_rate_dropping', 'delivery_events_late']);
     expect(isMoneyFinding({ ruleId: 'refund_rate_deterioration', area: 'PRODUCTS' })).toBe(true);
     expect(isMoneyFinding({ ruleId: 'inventory_runway_risk', area: 'PRODUCTS' })).toBe(false);
+    // The rule name alone is enough, also where a finding is sent without its area.
+    expect(isMoneyFinding({ ruleId: 'cash_runs_low', area: 'MONEY', category: 'COMMERCE_HEALTH' })).toBe(true);
+    expect(isMoneyFinding({ ruleId: 'cash_runs_low', category: 'COMMERCE_HEALTH' })).toBe(true);
   });
 
   it('does not change what it is given', () => {

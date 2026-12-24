@@ -37,8 +37,11 @@ export interface OrderAdvice {
 const round = (value: number) => Math.round(value * 100) / 100;
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
-/** Null when there is no sales pace or no stock figure to work from. */
-export function orderAdvice(f: Forecast, coverDays: number, today: string): OrderAdvice | null {
+/**
+ * Null when there is no sales pace or no stock figure to work from. `listDays` is how many days ahead an order date is still
+ * part of the plan, for a reader that looks further than the cover period; the units for an order date are the same either way.
+ */
+export function orderAdvice(f: Forecast, coverDays: number, today: string, listDays?: number): OrderAdvice | null {
   if (f.stock === null || f.unitsPerDay === null || f.unitsPerDay <= 0) return null;
   const ordered = f.onOrder?.ordered ?? 0;
   const planned = f.onOrder?.planned ?? 0;
@@ -46,8 +49,10 @@ export function orderAdvice(f: Forecast, coverDays: number, today: string): Orde
   const coming = Math.max(f.stock.incoming, ordered + planned);
   const orderToday = { unitsPerDay: f.unitsPerDay, leadTimeDays: f.planning.leadTimeDays, safetyBufferDays: f.planning.safetyBufferDays, coverDays, available: f.stock.available };
   const unitsToday = suggestedUnits({ ...orderToday, coming });
-  // An order date after the cover period is not part of this plan.
-  const daysUntilOrder = f.reorderDate === null || (f.status === 'OK' && unitsToday === 0) ? 0 : Math.max(0, daysBetween(today, f.reorderDate));
+  // An order date after the cover period is not part of this plan, unless the reader asked to look further.
+  const ahead = f.reorderDate === null ? 0 : Math.max(0, daysBetween(today, f.reorderDate));
+  const outside = f.status === 'OK' && unitsToday === 0 && (listDays === undefined || ahead > listDays);
+  const daysUntilOrder = outside ? 0 : ahead;
   const base = { ...orderToday, daysUntilOrder };
   const units = suggestedUnits({ ...base, coming });
   const need: OrderNeed = units > 0 ? 'ORDER' : suggestedUnits({ ...base, coming: onTheWay }) > 0 ? 'PLACE_PLANNED' : suggestedUnits({ ...base, coming: 0 }) > 0 ? 'COMING' : 'NONE';

@@ -1,4 +1,4 @@
-# Contract v1.9: stock buying plan, cash forecast, price change results
+# Contract v2.2: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -130,7 +130,7 @@ Payments and the total (v1.8)
 
 Rules
 - This is cash, not profit. Product cost is **not** a weekly cost line; buying stock is the cash event, taken from purchase payments. If there are no purchases, say so in `missing`.
-- `includeSuggested=true` adds the buying plan's suggested orders, on the supplier's terms, marked `suggested: true`. This answers "can I afford to restock and still run my ads?". There is one order per supplier and order date, with the units for that date. Each product is ordered once: a repeat order is not included, and `assumptions` says so (v1.9).
+- `includeSuggested=true` adds the buying plan's suggested orders, on the supplier's terms, marked `suggested: true`. This answers "can I afford to restock and still run my ads?". There is one order per supplier and order date, with the units for that date. Each product is ordered once: a repeat order is not included, and `assumptions` says so (v1.9). It covers every order due up to the last day of the forecast, also after the 30 cover days of the buying plan screen, with the same formula for the units (v2.1).
 - Future sales, ad spend, shipping and refunds use the recent daily pace, by the same method as `month-pace.ts` (extend it, no second projection engine). No growth is invented.
 - Cash already owed (delivered COD not paid out, card payments not paid out) comes in on its real date where a source gives one, else after the payout delay.
 - A payout delay the merchant has not set is not guessed: `cod`/`card` is null and `missing` asks for it.
@@ -138,17 +138,20 @@ Rules
 - `lowCashLevel` is its own setting. Do **not** reuse the Brain's `minCashPosition`: that one measures 30 days of money in minus fixed costs, not a balance.
 - An unpaid payment whose due date has passed counts in the current week.
 - `adSpendChangePercent` changes ad spend only; `assumptions` says that sales are kept as they are.
+- Cash on delivery of an order the customer sent back after delivery was collected: it comes in after the payout delay, and paying it back is a refund. A parcel that came back undelivered brings nothing (v2.1).
+- A day the ad accounts were not read for yet is left out of the ad pace, never 0. When the last sync misses more than 3 full days, `adSpend` is null and `missing` has `ad_spend` (v2.1).
 
 Requests (v1.1)
 - `PUT /business-performance/cash-settings`: any subset of the three settings; null clears one. Answer: the settings.
-- `POST /business-performance/cash-balances`: `{ amount, asOfDate, note: string|null }`, answer: the saved balance. A negative amount is allowed (overdraft); a future `asOfDate` is refused. `GET`: `{ currency, items: [{ id, amount, asOfDate, note, createdAt }] }`, newest first. The balance used is the latest `asOfDate`, then the latest saved.
+- `POST /business-performance/cash-balances`: `{ amount, asOfDate, note: string|null }`, answer: the saved balance. A negative amount is allowed (overdraft); a future `asOfDate` is refused. `GET`: `{ currency, items: [{ id, amount, asOfDate, note, createdAt }] }`, newest first. The balance used is the latest `asOfDate`, then the latest saved. Balances and `lowCashLevel` are answered in cents; what was entered is kept to six decimals (v2.1). A supplier payment marked paid on the day of the balance is taken to be in it, and `assumptions` has `paid_on_balance_day` (v2.1).
 - The forecast starts from that balance and moves it to today only with cash movements that are really known since `asOfDate`. A supplier payment counts as paid also when its purchase was cancelled later (v1.9). If the movements are not known, it starts from the balance as entered, and `assumptions` says so with the date.
 
 Fixed values (v1.2)
-- `lowest.week` and `warning.week` are the week's `from` date. When a later week is unknown, `lowest` and `shortBy` are over the known weeks and `message` says so; `lowest` is null when the state is `UNKNOWN` (v1.9).
+- `lowest.week` and `warning.week` are the week's `from` date. When a later week is unknown, `lowest` and `shortBy` are over the known weeks and `message` says so. `lowest` is null without a balance, or when a week is unknown and no known week is short (v2.0).
 - `warning.state` is `BELOW_ZERO` if any week closes below zero, else `BELOW_LEVEL` if any week closes below `lowCashLevel`. `warning.week` is the first week that does. `UNKNOWN` without a balance, or when no known week is short and some week cannot be worked out: a shortage in a known week is a fact, also when a later week is unknown (v1.8).
+- Never `OK` while something to pay inside the weeks may be missing (v2.0): "cash stays above zero" would then be more than Metrico knows. The state is `UNKNOWN` when there is a purchase without known payments, a supplier payment without a date, or, with `includeSuggested`, a suggested order without terms or a cost, or a plan cut short to the best-selling variants (v2.1). `week` and `shortBy` are null, the weeks and `lowest` keep their numbers, and `message` says what is known and what is left out. A known shortage is still `BELOW_ZERO` or `BELOW_LEVEL`. A payment due after the last week does not change the state.
 - `warning.shortBy` is how much is missing at the lowest week: measured to 0 for `BELOW_ZERO`, to `lowCashLevel` for `BELOW_LEVEL`. Null otherwise.
-- `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`, `purchase_total` (a purchase whose payments are not known), `courier_shipping_fee`, `courier_return_fee` (v1.9); others may be added, so show the text of an unknown key.
+- `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`, `purchase_total` (a purchase whose payments are not known), `courier_shipping_fee`, `courier_return_fee` (v1.9), `shipping_cost` (v2.2: the merchant's own shipping cost; `shipping_and_fees` is then the payment fee and other costs); others may be added, so show the text of an unknown key. `payment_method` (orders saved before Metrico read how they were paid) has `/app/integrations#shopify-integration` as `fixPath`: "Sync all Shopify data" there re-imports the full order history (v2.2).
 - `assumptions[].key` includes `ad_spend_change` when `adSpendChangePercent` is not 0.
 - `stockPayments[].label`: `DEPOSIT`, `BALANCE` or `OTHER`, as on purchases.
 

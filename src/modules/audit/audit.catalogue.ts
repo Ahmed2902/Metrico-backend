@@ -23,6 +23,7 @@ export const AUDIT_ACTIONS = {
   'cost.return_changed': { category: 'COSTS', label: 'Changed a return inspection or return cost', owner: 'returns.service' },
   'cost.supplier_terms_changed': { category: 'COSTS', label: 'Changed a supplier’s payment terms', owner: 'inventory purchase.service' },
   'cost.stock_purchase_changed': { category: 'COSTS', label: 'Changed a stock purchase', owner: 'inventory purchase.service' },
+  'cost.cash_changed': { category: 'COSTS', label: 'Changed the cash forecast settings or balance', owner: 'business-performance cash-settings.service' },
   'brain.edited': { category: 'BRAIN', label: 'Edited the Business Brain', owner: 'brain.service' },
   'team.member_invited': { category: 'TEAM', label: 'Invited someone', owner: 'team.service' },
   'team.invitation_cancelled': { category: 'TEAM', label: 'Cancelled an invitation', owner: 'team.service' },
@@ -100,6 +101,10 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.stock_purchase_changed', method: 'PUT', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/payments$/, target: { type: 'stock_purchase', group: 'id' }, summary: () => 'Edited the payments of a stock purchase' },
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/status$/, target: { type: 'stock_purchase', group: 'id' }, pick: ['status'], summary: (c) => `Marked a stock purchase ${(text(c.body.status) ?? 'with a new status').toLowerCase()}` },
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/payments\/(?<paymentId>[^/]+)\/paid$/, target: { type: 'stock_purchase', group: 'id' }, summary: (c) => (c.body.paidDate === null ? 'Marked a supplier payment unpaid' : 'Marked a supplier payment paid') },
+
+  // Cash forecast. No amount, date or note is copied.
+  { action: 'cost.cash_changed', method: 'PUT', pattern: /^\/business-performance\/cash-settings$/, summary: () => 'Changed the cash forecast settings' },
+  { action: 'cost.cash_changed', method: 'POST', pattern: /^\/business-performance\/cash-balances$/, summary: () => 'Entered a cash balance' },
 
   // Business Brain
   { action: 'brain.edited', method: 'PUT', pattern: /^\/business-brain\/(?<section>[^/]+)$/, target: { type: 'brain_section', group: 'section' }, summary: (c) => `Edited the Brain section ${c.groups.section?.toLowerCase().replace(/[-_]/g, ' ')}` },

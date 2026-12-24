@@ -43,7 +43,7 @@ describe('data quality items (AHM-220)', () => {
     expect(fees.map((i) => [i.code, i.severity, i.count])).toEqual([['GATEWAY_WITHOUT_FEE_RULE', 'WARNING', 4], ['SHOPIFY_PAYMENTS_FEES_ESTIMATED', 'INFO', 2]]);
     const ship = shippingItems([{ code: 'COURIER_SHIPMENT_NOT_LINKED', orders: 3, message: 'm' }, { code: 'COURIER_FEE_MISSING', orders: 1, message: 'm' }]);
     expect(ship[0]!.fix?.path).toBe('/app/delivery?tab=unmatched');
-    expect(ship[1]!.fix?.path).toBe('/app/settings?tab=costs');
+    expect(ship[1]!.fix?.path).toBe('/app/settings?tab=shipping');
     expect(ship.every((i) => i.area === 'SHIPPING' && i.severity === 'WARNING')).toBe(true);
   });
 
