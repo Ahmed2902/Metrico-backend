@@ -278,6 +278,10 @@ model Store {
   inventoryPlanningOverrides      InventoryPlanningOverride[]
   inventoryPlanningHistory        InventoryPlanningHistory[]
   inventoryForecastSnapshots      InventoryForecastSnapshot[]
+  supplierTerms                   SupplierTerms[]
+  stockPurchases                  StockPurchase[]
+  stockPurchaseLines              StockPurchaseLine[]
+  stockPurchasePayments           StockPurchasePayment[]
   variantPriceChanges             VariantPriceChange[]
   variantPriceRecording           VariantPriceRecording?
   courierShipmentLinks            CourierShipmentOrderLink[]

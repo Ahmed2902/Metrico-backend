@@ -186,6 +186,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_buying_plan: {
+    answers: 'What stock to order, how many units, from which supplier, by when and for how much, and what is owed to suppliers in the next 30 days.',
+    states: 'A cost that is not known is null and the total is then null with the known part next to it, never 0. The pace is the last 28 days, not a prediction. It does not place an order or pay a supplier.',
+    courier: NO_COURIER_USE,
+  },
   metrico_get_health_score: {
     answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
     states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',

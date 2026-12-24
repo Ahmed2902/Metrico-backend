@@ -8,7 +8,7 @@ import { customerFindingSource } from './modules/customers/index.js';
 import { deliveryHealthFindingSource, deliveryHealthService } from './modules/delivery-health/index.js';
 import { findingsService } from './modules/intelligence/index.js';
 import { courierProductFindingSource, returnFindingSource } from './modules/shipments/index.js';
-import { inventoryFindingSource } from './modules/inventory/index.js';
+import { inventoryFindingSource, purchaseFindingSource } from './modules/inventory/index.js';
 import { stockAdsFindingSource } from './modules/stock-ads/index.js';
 import { funnelChainFindingSource, storefrontFindingSource } from './modules/storefront/index.js';
 
@@ -36,6 +36,8 @@ findingsService.registerSource(storefrontFindingSource);
 findingsService.registerSource(funnelChainFindingSource);
 // Stock-risk and slow-moving findings from the forecast and valuation (AHM-201); also stores each day's forecast for the trend (AHM-199).
 findingsService.registerSource(inventoryFindingSource);
+// Supplier payments due within a week or late, from the merchant's own stock purchases.
+findingsService.registerSource(purchaseFindingSource);
 // Products the courier brings back far more often than the store average (AHM-266).
 findingsService.registerSource(courierProductFindingSource);
 // A rising share of wrong addresses, and an area that sends back far more parcels than the store average (AHM-311).

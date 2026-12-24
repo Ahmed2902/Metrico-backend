@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (60)
+## Tools (61)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -42,6 +42,7 @@ Start with `metrico_start_here`.
 | `metrico_get_inventory` | Stock, demand, lead time, stock-out forecast and stock value, per product and variant. | `view`, `variantId`, `days`, `page`, `limit`, `search`, `state`, `sort`, `includeNoDemand`, `groupBy`, `slowMovingDays`, `onlySlowMoving`, `status` |
 | `metrico_get_cancelled_orders` | How many orders were cancelled before shipping and why. | `days`, `from`, `to` |
 | `metrico_get_month_pace` | Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit. | none |
+| `metrico_get_buying_plan` | What stock to order, how many units, from which supplier, by when and for how much, and what is owed to suppliers in the next 30 days. | `coverDays`, `limit` |
 | `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
 | `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
@@ -314,6 +315,14 @@ Where the current month (store time zone) is heading: sales, ad spend, contribut
 - **Value states:** A projection, not a result. A line is null (Unknown) when a day’s input is Unknown; fewer than 3 full days is too early to project. Sales are assumed at order creation without a courier.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
 - **Inputs:** none
+
+### `metrico_get_buying_plan`
+
+What stock to order, grouped by supplier: units, cost, the last day to order and when it would arrive, plus the supplier’s payment terms and what is owed to suppliers in the next 30 days. Units = demand over lead time, safety buffer and coverDays, less available stock and stock already coming (the larger of Shopify incoming and open purchases here). A plan, not an order: Metrico never orders or pays. An unknown cost is null and the total is then null with knownCost, never 0. notPlanned lists variants with no forecast and why. The totals cover the whole plan even when the lists are cut by limit. Read-only. Value states: A cost that is not known is null and the total is then null with the known part next to it, never 0. The pace is the last 28 days, not a prediction. It does not place an order or pay a supplier. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** A cost that is not known is null and the total is then null with the known part next to it, never 0. The pace is the last 28 days, not a prediction. It does not place an order or pay a supplier.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** `coverDays`, `limit`
 
 ### `metrico_explain_metric`
 

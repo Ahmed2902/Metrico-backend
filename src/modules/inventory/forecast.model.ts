@@ -5,7 +5,7 @@
  *   daysOfCover         available / v
  *   stockOutDate        today + floor(available / v): the first store-local day with no stock left, at today's pace
  *   reorderPoint        ceil(v * (leadTimeDays + safetyBufferDays))
- *   position            available + incoming (what Shopify reports as arriving)
+ *   position            available + the larger of incoming (what Shopify reports as arriving) and the units on ORDERED purchases
  *   reorderDate         today when position is at or below the reorder point, else today + floor((position - reorderPoint) / v)
  *
  * A number that cannot be worked out is null with the reason, never 0.
@@ -30,6 +30,14 @@ export interface ForecastPlanning {
   merchantConfirmed: boolean;
 }
 
+/** Units on the merchant's open purchases in Metrico. A planned purchase is not an order, so it never changes the status. */
+export interface UnitsOnOrder {
+  ordered: number;
+  planned: number;
+  /** The earliest expected arrival among the ordered purchases. Null when none has a date. */
+  expectedArrivalDate: string | null;
+}
+
 export interface ForecastInput {
   today: string;
   tracked: boolean;
@@ -38,6 +46,8 @@ export interface ForecastInput {
   /** Units per in-stock day for each of the last four weeks that has at least three such days. */
   weeklyRates: readonly number[];
   planning: ForecastPlanning;
+  /** Left out when the variant is on no open purchase. */
+  onOrder?: UnitsOnOrder | undefined;
   addDays: (date: string, n: number) => string;
 }
 
@@ -52,6 +62,8 @@ export interface Forecast {
   reason: string | null;
   status: ReorderStatus | null;
   stock: { available: number; incoming: number; position: number } | null;
+  /** Units on open purchases in Metrico. Present only when there are any. */
+  onOrder?: UnitsOnOrder;
   unitsPerDay: number | null;
   daysOfCover: number | null;
   daysOfCoverWithIncoming: number | null;
@@ -140,6 +152,7 @@ export function forecastFor(input: ForecastInput): Forecast {
     status: null, stock: null, unitsPerDay: null, daysOfCover: null, daysOfCoverWithIncoming: null, stockOutDate: null, stockOutDateWithIncoming: null,
     reorderPoint: null, daysUntilReorder: null, reorderDate: null, stockOutBeforeRestock: null, confidence: null,
     planning: { ...planning, coverDays }, variability: { weeks, weeklyCv: cv }, velocityState: velocity.state,
+    ...(input.onOrder ? { onOrder: input.onOrder } : {}),
   } as const;
 
   if (!input.tracked || input.stock.state !== 'KNOWN' || !input.stock.counted) {
@@ -147,7 +160,10 @@ export function forecastFor(input: ForecastInput): Forecast {
   }
   const available = input.stock.counted.available;
   const incoming = Math.max(0, input.stock.counted.incoming);
-  const position = available + incoming;
+  const ordered = input.onOrder?.ordered ?? 0;
+  // One delivery is often in both places, so the larger of the two counts, not the sum.
+  const onTheWay = Math.max(incoming, ordered);
+  const position = available + onTheWay;
   const stock = { available, incoming, position };
   const outNow = available <= 0;
   const enoughHistory = velocity.daysCounted >= MIN_HISTORY_DAYS && velocity.unitsPerDay !== null;
@@ -180,11 +196,13 @@ export function forecastFor(input: ForecastInput): Forecast {
   const daysOfCover = outNow ? 0 : round(available / v);
   const withIncoming = round(Math.max(position, 0) / v);
   const reorderPoint = Math.ceil(v * coverDays);
-  const daysUntilReorder = position <= reorderPoint ? 0 : round((position - reorderPoint) / v);
+  const exactDays = position <= reorderPoint ? 0 : (position - reorderPoint) / v;
+  const daysUntilReorder = round(exactDays);
   const status: ReorderStatus = position <= reorderPoint ? 'REORDER_NOW' : daysUntilReorder <= REORDER_SOON_DAYS ? 'REORDER_SOON' : 'OK';
   const stockOutDate = outNow ? input.today : input.addDays(input.today, Math.floor(available / v));
   const notes: string[] = [];
-  if (incoming > 0) notes.push(`${incoming} units are reported as incoming. Shopify does not say when they arrive, so the stock-out date counts only what is available now and the incoming units are added to the reorder decision.`);
+  if (incoming > 0 && ordered <= incoming) notes.push(`${incoming} units are reported as incoming. Shopify does not say when they arrive, so the stock-out date counts only what is available now and the incoming units are added to the reorder decision.`);
+  if (ordered > incoming) notes.push(`${ordered === 1 ? '1 unit is' : `${ordered} units are`} on purchases marked as ordered in Metrico. ${ordered === 1 ? 'It is' : 'They are'} added to the reorder decision; the stock-out date counts only what is available now.`);
   return {
     state: outNow ? 'OUT_OF_STOCK' : 'FORECAST',
     reason: outNow ? 'It is out of stock now.' : notes.length > 0 ? notes.join(' ') : null,
@@ -192,16 +210,17 @@ export function forecastFor(input: ForecastInput): Forecast {
     stock,
     unitsPerDay: v,
     daysOfCover,
-    daysOfCoverWithIncoming: incoming > 0 ? withIncoming : null,
+    daysOfCoverWithIncoming: onTheWay > 0 ? withIncoming : null,
     stockOutDate,
-    stockOutDateWithIncoming: incoming > 0 && position > 0 ? input.addDays(input.today, Math.floor(position / v)) : null,
+    stockOutDateWithIncoming: onTheWay > 0 && position > 0 ? input.addDays(input.today, Math.floor(position / v)) : null,
     reorderPoint,
     daysUntilReorder,
-    reorderDate: status === 'REORDER_NOW' ? input.today : input.addDays(input.today, Math.floor(daysUntilReorder)),
+    reorderDate: status === 'REORDER_NOW' ? input.today : input.addDays(input.today, Math.floor(exactDays + 1e-9)),
     stockOutBeforeRestock: outNow ? true : Math.floor(available / v) < planning.leadTimeDays,
     planning: { ...planning, coverDays },
     confidence,
     variability: { weeks, weeklyCv: cv },
     velocityState: velocity.state,
+    ...(input.onOrder ? { onOrder: input.onOrder } : {}),
   };
 }

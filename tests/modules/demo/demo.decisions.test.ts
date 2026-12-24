@@ -421,6 +421,24 @@ describe('the demo store serves the inventory forecast over HTTP, which the stoc
     expect(response.body.dataMode.scenario).toBe(scenario);
     expect(response.body.items.length).toBeGreaterThanOrEqual(5);
 
+    const read = async (path: string) => {
+      const answer = await request(app).get(`/v1/stores/${storeId}/inventory/${path}`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').set('X-Metrico-Demo-Scenario', scenario);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      expect(answer.body.dataMode.scenario).toBe(scenario);
+      return answer.body;
+    };
+    // The stock buying plan: one supplier with terms, one order on its way and one plan.
+    const plan = await read('buying-plan');
+    expect(plan.totals).toMatchObject({ openPurchases: 2, dueNext30DaysReason: null });
+    expect(plan.totals.dueNext30Days).toBeGreaterThan(0);
+    expect(plan.suppliers.some((s: { supplierName: string | null; terms: unknown }) => s.supplierName === 'Nile Textiles' && s.terms !== null)).toBe(true);
+    expect((await read('suppliers')).suppliers).toEqual([expect.objectContaining({ supplierName: 'Nile Textiles', variants: 2 })]);
+    const purchases = await read('purchases');
+    expect(purchases.items.map((p: { status: string }) => p.status).sort()).toEqual(['ORDERED', 'PLANNED']);
+    for (const p of purchases.items) expect(p.payments.reduce((sum: number, x: { amount: number }) => sum + x.amount, 0)).toBeCloseTo(p.total, 2);
+    expect((await read(`purchases/${purchases.items[0].id}`)).id).toBe(purchases.items[0].id);
+    expect((await active(scenario)).find((f) => f.ruleId === 'purchase_payment_due')?.decision?.target).toMatchObject({ type: 'PURCHASE', name: 'Nile Textiles' });
+
     const write = await request(app).patch(`/v1/stores/${storeId}/inventory/locations/x`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').send({ countsTowardStock: false });
     expect(write.status).toBe(409);
     expect(write.body.error.code).toBe('DEMO_READ_ONLY');

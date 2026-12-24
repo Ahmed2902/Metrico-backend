@@ -1,0 +1,123 @@
+/// Stock buying plan: what the merchant plans to buy, from whom, and when it has to be paid. Metrico-owned records; nothing
+/// here is written to Shopify. Dates are store-local `YYYY-MM-DD` and do not move with the timezone.
+
+enum StockPurchaseStatus {
+  PLANNED
+  ORDERED
+  RECEIVED
+  CANCELLED
+}
+
+enum SupplierBalanceDue {
+  ON_ORDER
+  ON_ARRIVAL
+  DAYS_AFTER_ARRIVAL
+}
+
+enum StockPaymentLabel {
+  DEPOSIT
+  BALANCE
+  OTHER
+}
+
+/// How a supplier is paid. Used only when a purchase is created: later changes do not touch existing purchases.
+model SupplierTerms {
+  id              String             @id @default(uuid()) @db.Uuid
+  storeId         String             @db.Uuid
+  /// The supplier name trimmed, single-spaced and in lower case, so "Nile Textiles" and "nile  textiles" are one supplier.
+  supplierKey     String
+  supplierName    String
+  depositPercent  Decimal            @db.Decimal(5, 2)
+  balanceDue      SupplierBalanceDue
+  /// Days after arrival. Set only for DAYS_AFTER_ARRIVAL.
+  balanceDays     Int?
+  updatedByUserId String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, supplierKey])
+}
+
+/// One purchase from a supplier. Never deleted: it is cancelled.
+model StockPurchase {
+  id                  String              @id @default(uuid()) @db.Uuid
+  storeId             String              @db.Uuid
+  /// The id the client made for this request, so a repeated create returns the first purchase.
+  clientRequestId     String?             @db.Uuid
+  supplierKey         String?
+  supplierName        String?
+  status              StockPurchaseStatus
+  orderDate           String
+  expectedArrivalDate String?
+  receivedDate        String?
+  notes               String?
+  /// The store currency when the purchase was created.
+  currencyCode        String
+  /// True when the merchant said there is nothing to pay (an explicit empty payment list). Otherwise a purchase without
+  /// payments is one whose cost or terms were not known, and what is owed is unknown.
+  paymentsDeclined    Boolean             @default(false)
+  /// The part of the total the merchant decided to have no payment for, by removing or lowering one. It never comes back by itself.
+  paymentsLeftOut     Decimal             @default(0) @db.Decimal(20, 6)
+  /// When a balance is due, copied from the supplier's terms at creation. Null without terms, or when the deposit is everything.
+  balanceDueRule      SupplierBalanceDue?
+  balanceDueDays      Int?
+  createdByUserId     String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  store    Store                  @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  lines    StockPurchaseLine[]
+  payments StockPurchasePayment[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, clientRequestId])
+  @@index([storeId, status, orderDate])
+}
+
+model StockPurchaseLine {
+  id         String   @id @default(uuid()) @db.Uuid
+  storeId    String   @db.Uuid
+  purchaseId String   @db.Uuid
+  /// Null for something bought that is not a Shopify variant (packaging, a new product).
+  variantId  String?  @db.Uuid
+  position   Int
+  title      String
+  units      Int
+  /// Null while the merchant does not know the price. Never 0 for unknown.
+  unitCost   Decimal? @db.Decimal(20, 6)
+
+  store    Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  purchase StockPurchase   @relation(fields: [purchaseId, storeId], references: [id, storeId], onDelete: Cascade)
+  variant  ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([purchaseId, position])
+  @@index([storeId, variantId])
+}
+
+/// A payment to the supplier. One that Metrico built from the supplier's terms keeps the rule it came from, so while it is
+/// unpaid it follows the purchase's dates and total, whatever happens to the supplier's terms later.
+model StockPurchasePayment {
+  id             String              @id @default(uuid()) @db.Uuid
+  storeId        String              @db.Uuid
+  purchaseId     String              @db.Uuid
+  position       Int
+  label          StockPaymentLabel
+  /// Null while it depends on an arrival date nobody has entered.
+  dueDate        String?
+  amount         Decimal             @db.Decimal(20, 6)
+  paidDate       String?
+  /// False once the merchant typed or edited it: it then never moves.
+  fromTerms      Boolean             @default(false)
+  dueRule        SupplierBalanceDue?
+  dueOffsetDays  Int?
+  /// The deposit share this payment was built with. Null for a balance and for a typed payment.
+  depositPercent Decimal?            @db.Decimal(5, 2)
+
+  store    Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  purchase StockPurchase @relation(fields: [purchaseId, storeId], references: [id, storeId], onDelete: Cascade)
+
+  @@index([purchaseId, position])
+  @@index([storeId, paidDate, dueDate])
+}

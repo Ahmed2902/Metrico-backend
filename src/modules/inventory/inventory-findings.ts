@@ -13,6 +13,7 @@
  */
 import { changeOf, moneyRange, unknownMoney, type DecisionDraft, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
 import type { Forecast } from './forecast.model.js';
+import { unitsText } from './order-advice.js';
 
 export const INVENTORY_RULE_VERSION = '1';
 /** Units sold in the 28-day window before a pace is trusted for a finding. */
@@ -76,6 +77,9 @@ export function isEvidenceEnough(item: Pick<ForecastFact, 'unitsLast28' | 'forec
   return f.state === 'FORECAST' && f.unitsPerDay !== null && f.unitsPerDay > 0 && f.stock !== null && f.confidence !== null && f.confidence.level !== 'LOW' && item.unitsLast28 >= MIN_UNITS_SOLD;
 }
 
+/** Units on ORDERED purchases, when they and not Shopify's incoming units are what counts as coming. 0 otherwise. */
+const orderedBeyondIncoming = (f: Forecast) => ((f.onOrder?.ordered ?? 0) > (f.stock?.incoming ?? 0) ? f.onOrder!.ordered : 0);
+
 const name = (item: ForecastFact) => {
   const variant = item.variant.displayName ?? item.variant.title;
   return variant && variant !== 'Default Title' && variant !== 'Default' ? `${item.product.title} (${variant})` : item.product.title;
@@ -89,11 +93,18 @@ function limitationsFor(f: Forecast): RecommendationLimitation[] {
   return out;
 }
 
+/** The number to order does not take ordered units off, so the finding has to say they exist. */
+function alreadyOrdered(f: Forecast): RecommendationLimitation[] {
+  const ordered = f.onOrder?.ordered ?? 0;
+  return ordered > 0 ? [{ code: 'UNITS_ALREADY_ORDERED', message: `${unitsText(ordered)} ${ordered === 1 ? 'is' : 'are'} already on purchases marked as ordered. The number to order here does not take ${ordered === 1 ? 'it' : 'them'} off, so check when ${ordered === 1 ? 'it arrives' : 'they arrive'} before ordering more.` }] : [];
+}
+
 function variantEvidence(item: ForecastFact) {
   const f = item.forecast;
   return {
     stockAvailable: f.stock!.available,
     stockIncoming: f.stock!.incoming,
+    ...(orderedBeyondIncoming(f) > 0 ? { unitsOrdered: orderedBeyondIncoming(f) } : {}),
     unitsPerDay: round(f.unitsPerDay!),
     unitsSold28: item.unitsLast28,
     daysOfCover: f.daysOfCover,
@@ -248,7 +259,7 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
         confidenceScore: CONFIDENCE_SCORE[confidence],
         urgencyScore: urgent ? 0.95 : 0.8,
         evidenceQuality: confidence,
-        limitations: limitationsFor(f),
+        limitations: [...limitationsFor(f), ...alreadyOrdered(f)],
         evidence: { source: 'INVENTORY_FORECAST', ...variantEvidence(item), inventoryInterpretation: 'CURRENT_PACE_NOT_PREDICTION' },
       });
     } else {
@@ -262,7 +273,7 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
         externalEntityId: null,
         entityName: name(item),
         title: 'Time to reorder',
-        summary: `Available plus incoming stock (${f.stock!.position} units) is at or below the reorder point of ${f.reorderPoint} units, which covers the ${f.planning.leadTimeDays}-day lead time and the ${f.planning.safetyBufferDays}-day safety buffer at the current pace.`,
+        summary: `${orderedBeyondIncoming(f) > 0 ? `Available stock plus the ${unitsText(orderedBeyondIncoming(f))} on purchases marked as ordered` : 'Available plus incoming stock'} (${f.stock!.position} units) is at or below the reorder point of ${f.reorderPoint} units, which covers the ${f.planning.leadTimeDays}-day lead time and the ${f.planning.safetyBufferDays}-day safety buffer at the current pace.`,
         suggestedAction: `Order at least ${unitsToOrder(f)} units of ${name(item)} by ${f.reorderDate ?? 'today'}. That covers the ${f.planning.leadTimeDays}-day lead time plus the ${f.planning.safetyBufferDays}-day safety buffer at ${round(f.unitsPerDay!)} units a day.`,
         decision: restockDecision(item, f.planning.safetyBufferDays, `ordered ${f.planning.safetyBufferDays} days from now, using up the safety buffer`),
         impactScore: clamp01(0.35 + Math.min(0.4, item.unitsLast28 / 200)),

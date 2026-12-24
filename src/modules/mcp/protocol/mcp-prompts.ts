@@ -216,6 +216,7 @@ export class McpPromptService {
         ? ['Products holding slow-moving stock, by value (the stock value is the known part where a cost is missing, with its coverage; stock without enough sales history is shown separately and is not slow-moving):', json(slow, INVENTORY_DATA_CAP), '']
         : []),
       'For each product at risk, use metrico_get_finding for its evidence, then say: how many days of cover remain at the observed sales rate, whether the stock runs out before a reorder placed today could arrive (the lead time), whether paid ads are pushing it, and what to check first. Order the plan by urgency, and say how sure each number is (the forecast says its confidence). Incoming units Shopify reports have no arrival date, so do not promise they arrive in time.',
+      'For how many units to order, from which supplier and at what cost, use metrico_get_buying_plan: it covers the lead time, the safety buffer and 30 more days, less stock already coming. A finding that says “at least” N units gives the smaller minimum that covers only the lead time and the buffer.',
       ...(slow ? ['Then say which slow-moving stock to stop reordering or to move, using only the values above.'] : []),
       'The merchant\'s lead time, safety buffer and supplier (store default and per-product overrides) are in the inventoryPlanning section of the Brain context below. If inventoryPlanning.merchantConfirmed is false they are Metrico starting values, not the merchant\'s own: say so and do not present them as supplier terms.',
       'Inventory planning settings:',
