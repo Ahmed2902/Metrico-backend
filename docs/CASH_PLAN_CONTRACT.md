@@ -1,4 +1,4 @@
-# Contract v1.5: stock buying plan, cash forecast, price change results
+# Contract v1.6: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -32,6 +32,7 @@ Shared rules
     }>
   }>;
   notPlanned: Array<{ variantId: string; productTitle: string; variantTitle: string|null; reason: string }>;  // no forecast, and why
+  truncated: { shown: number; total: number } | null;                    // v1.6: a very large store plans only its best sellers
 }
 ```
 Suggested units = demand over (lead time + safety buffer + coverDays) minus available stock minus stock already coming, never below 0. Stock already coming = the larger of Shopify `incoming` and `onOrder`, so one delivery is not counted twice. The existing "Order at least N units" advice in `inventory-findings.ts` / `product-stock.ts` must not contradict this list: share one function.
@@ -83,6 +84,12 @@ Fixed meanings (v1.4)
 Safe writes (v1.5)
 - `POST /inventory/purchases` accepts an optional `clientRequestId` (UUID), unique per store and enforced by the database. A repeat with the same id answers 200 with the purchase that already exists, also when two requests arrive together. The id of another store is never matched.
 - `payments: []` on create or edit means "no payments" and is accepted when no payment is paid. The server does not build them again until the merchant asks by leaving `payments` out on a new purchase.
+
+Fixed meanings (v1.6)
+- `onOrder` counts units on PLANNED and ORDERED purchases, so a planned purchase is not suggested (or paid for in the forecast) a second time. Only ORDERED units can take a variant out of `REORDER_NOW`: a plan is not an order. A variant whose units are only planned stays `REORDER_NOW` with `suggestedUnits` 0, and `reason` says to place the order.
+- Status changes allowed: PLANNED to ORDERED, RECEIVED or CANCELLED; ORDERED to RECEIVED or CANCELLED. Anything else is refused (409).
+- A purchase is in the store currency at the time it was created. A Shopify unit cost in another currency is unknown (`unitCost: null`), as everywhere else in Metrico.
+- The findings' "Order N units" uses this formula with `coverDays` 30, so those numbers are larger than before (they used to cover only the lead time and the buffer).
 
 ## B. Cash forecast
 
@@ -139,6 +146,7 @@ Fixed values (v1.2)
 ```ts
 {
   currency: string; recordingSince: string|null;
+  courier: { connected: boolean; note?: string };              // v1.6: the same shape as the cash forecast
   items: Array<{
     id: string; variantId: string; productId: string; productTitle: string; variantTitle: string|null;
     changedOn: string; oldPrice: number; newPrice: number; changePercent: number;
@@ -166,6 +174,12 @@ Fixed meanings (v1.3)
 - Under 7 complete days the verdict is `TOO_EARLY`: both sides still have the same length, and every value in `change` is null. With no complete day yet, `windowDays` is 0 and the side values are null.
 - `unitsPerDay` and `profitPerDay` are per day the variant could be bought (`inStockDays`), so a stock-out does not look like lost demand.
 - `change.profitPerDay` = after minus before. `change.profitTotal` = that difference times `after.inStockDays`: the extra or lost profit over the days it was on sale since the change, inside the window. Null when either side's profit is unknown.
+
+Fixed meanings (v1.6)
+- The day of the change is on neither side: `before` ends the day before it, `after` starts the day after it.
+- With `windowDays` 0, each side has `from` and `to` equal to `changedOn`, `units` and `inStockDays` 0, and every other value null.
+- `source: 'ORDERS'` items come from online store orders only (no draft, POS, test, cancelled or B2B order) and only from before `recordingSince`.
+- `COST_UNKNOWN` also covers a refund without a value and costs still being prepared; `message` gives the real reason.
 
 ## Advisor and MCP
 - Findings: `cash_runs_low` (money), `purchase_payment_due` (money), `price_change_worse` (money). Registered in `src/finding-sources.ts`, with money at stake and a named, numeric suggestion.
