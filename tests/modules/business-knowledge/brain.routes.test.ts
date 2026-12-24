@@ -16,6 +16,7 @@ vi.mock('../../../src/modules/business-knowledge/brain.service.js', () => ({
 
 import { app } from '../../../src/app.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
+import { HIDDEN_BRAIN_TEXT } from '../../../src/modules/business-knowledge/brain-visibility.js';
 
 const token = (storeId: string, role: 'OWNER' | 'ADMIN' | 'MEMBER') => issueAccessToken(randomUUID(), [{ storeId, role }]);
 const store = randomUUID();
@@ -46,6 +47,26 @@ describe('Business Brain routes (AHM-174)', () => {
     const write = await request(app).put(`${base}/goals`).set('authorization', auth).send({ value: { targetRoas: 3 } });
     expect(write.status).toBe(403);
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('gives a Viewer how many rules and notes there are, but not their text, and everyone else the text', async () => {
+    const secret = 'Never spend above 5000 a day';
+    const items = [{ id: 'r1', text: secret }];
+    mocks.read.mockResolvedValue({ currencyCode: 'EGP', sections: { RULES: { version: 2, value: { items } }, NOTES: { version: 1, value: { items: [{ id: 'n1', text: secret, authorName: 'Ann', createdAt: '2026-12-01' }] } }, BRAND_VOICE: { version: 1, value: { voice: 'Warm' } } } });
+    mocks.history.mockResolvedValue({ section: 'RULES', slug: 'rules', versions: [{ version: 2, value: { items } }, { version: 1, value: null }] });
+    const viewer = `Bearer ${await issueAccessToken(randomUUID(), [{ storeId: store, role: 'VIEWER' }])}`;
+    const read = await request(app).get(base).set('authorization', viewer);
+    const history = await request(app).get(`${base}/rules/history`).set('authorization', viewer);
+    expect(read.text + history.text).not.toContain('5000');
+    expect(read.body.sections.RULES).toEqual({ version: 2, value: { items: [{ id: 'r1', text: HIDDEN_BRAIN_TEXT }] } });
+    expect(read.body.sections.NOTES.value.items).toEqual([{ id: 'n1', text: HIDDEN_BRAIN_TEXT, authorName: 'Ann', createdAt: '2026-12-01' }]);
+    expect(read.body.sections.BRAND_VOICE.value).toEqual({ voice: 'Warm' });
+    expect(history.body.versions).toEqual([{ version: 2, value: { items: [{ id: 'r1', text: HIDDEN_BRAIN_TEXT }] } }, { version: 1, value: null }]);
+    for (const role of ['OWNER', 'ADMIN', 'ANALYST'] as const) {
+      const auth = `Bearer ${await issueAccessToken(randomUUID(), [{ storeId: store, role }])}`;
+      expect((await request(app).get(base).set('authorization', auth)).text, role).toContain(secret);
+      expect((await request(app).get(`${base}/rules/history`).set('authorization', auth)).text, role).toContain(secret);
+    }
   });
 
   it('lets an owner or admin write, with the actor and expected version passed on', async () => {

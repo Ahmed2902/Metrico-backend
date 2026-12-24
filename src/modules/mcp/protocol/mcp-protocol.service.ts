@@ -5,6 +5,7 @@ import { isMoneyFinding, scrubMoney } from '../../stores/index.js';
 import {
   advisorReadService,
   type AdvisorReadService,
+  hideCompactBrainText,
 } from '../../business-knowledge/index.js';
 import { brainMcpReads, type BrainMcpReads } from '../tools/brain-mcp-tools.js';
 import { MCP_TOOLS, mcpToolExecutor, type McpToolExecutor } from '../tools/mcp-tools.js';
@@ -496,7 +497,7 @@ export class McpProtocolService {
         }
         const data = await this.tools.call(storeId, requested, params.arguments);
         if (!access.canViewMoney && isMoneyFinding(data)) return toolError(MONEY_REFUSAL, modern);
-        return toolPayload(access.canViewMoney ? data : scrubMoney(data), modern, requested === name ? undefined : requested);
+        return toolPayload(access.canViewMoney ? data : scrubMoney(name === 'metrico_get_brain_context' ? hideCompactBrainText(data) : data), modern, requested === name ? undefined : requested);
       }
       case 'resources/list':
         return completeResult(
@@ -538,7 +539,7 @@ export class McpProtocolService {
         }
         if (!access.canViewMoney && uri === 'metrico://store/snapshot') throw new ProtocolRpcError(-32602, MONEY_REFUSAL);
         const raw = await this.readResource(storeId, uri);
-        const data = access.canViewMoney ? raw : scrubMoney(raw);
+        const data = access.canViewMoney ? raw : scrubMoney(uri === 'metrico://brain/context' ? hideCompactBrainText(raw) : raw);
         return completeResult(
           {
             contents: [{ uri: requestedUri, mimeType: 'application/json', text: JSON.stringify(data) }],
