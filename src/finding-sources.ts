@@ -1,7 +1,7 @@
 import { adFundsFindingSource, adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
 import { adsTrendFindingSource } from './modules/analytics/index.js';
 import { urgentFindingSource } from './modules/business-alerts/index.js';
-import { discountFindingSource, moneyFindingSource } from './modules/business-performance/index.js';
+import { cashFindingSource, discountFindingSource, moneyFindingSource } from './modules/business-performance/index.js';
 import { courierFeeFindingSource } from './modules/costs/index.js';
 import { creativeFindingSource } from './modules/creatives/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
@@ -20,6 +20,8 @@ import { funnelChainFindingSource, storefrontFindingSource } from './modules/sto
 findingsService.registerSource(moneyFindingSource);
 // Discount codes that cost more than the sale earns, from orders that used one code (AHM-255).
 findingsService.registerSource(discountFindingSource);
+// Cash going below zero or below the merchant's own level, from the cash forecast and the balance they entered.
+findingsService.registerSource(cashFindingSource);
 // Four-week ad channel trends from the daily series the Ads graphs read (AHM-247).
 findingsService.registerSource(adsTrendFindingSource);
 // Cut / scale / stop decisions per campaign from break-even and what the pixel credits (AHM-251).

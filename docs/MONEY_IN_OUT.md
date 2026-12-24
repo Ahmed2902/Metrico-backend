@@ -88,6 +88,8 @@ Ahmed, 2026-12-12: no assumed payout delay. The old `CASH_PAID_OUT` basis (every
 
 `moneyFlow.received` adds the Bosta and gateway stages that are connected. A source that is not connected is `NOT_CONNECTED`, never 0. A shipment without an amount or fee, or a payment without a fee, makes its stage `PARTIAL` (amount null, `knownAmount` the known part) and is counted in `moneyFlow.courier` or `moneyFlow.gateways`. Amounts in another currency are left out and counted. The stages are separate readings, not one subtraction: Bosta's cash covers only cash-on-delivery parcels and the gateways only card payments. Kashier amounts are stored as the gateway sends them; whether they are pounds or piastres is still to be confirmed on a live account.
 
+**Payout delays the merchant types in** (the owner, December 2026): the cash forecast uses the number of days the merchant enters for cash on delivery and for card payments (`docs/CASH_FORECAST.md`). This does not change the decision above: Metrico itself never assumes a delay, an empty one leaves the line unknown, and the delays are used in that forecast only. Money in & out and `moneyFlow` never read them.
+
 ## Cost per delivered order (AHM-274)
 
 `GET /v1/stores/:storeId/business-performance/cost-per-order?from&to&days&compare` and the MCP tool `metrico_get_cost_per_delivered_order`. Viewers cannot read it.

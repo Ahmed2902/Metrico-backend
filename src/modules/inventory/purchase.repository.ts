@@ -252,6 +252,15 @@ export class StockPurchaseRepository {
     return rows.map((r) => ({ ...r, status: r.status as PurchaseStatus, payments: r.payments.map((p) => ({ ...p, amount: num(p.amount) })) }));
   }
 
+  /** Payments marked paid after one day and up to another, on purchases that are not cancelled. */
+  async paidBetween(storeId: string, after: string, until: string) {
+    const rows = await prisma.stockPurchasePayment.findMany({
+      where: { storeId, paidDate: { gt: after, lte: until }, purchase: { status: { not: 'CANCELLED' } } },
+      select: { amount: true, paidDate: true, purchase: { select: { currencyCode: true } } },
+    });
+    return rows.map((r) => ({ amount: num(r.amount), paidDate: r.paidDate!, currencyCode: r.purchase.currencyCode }));
+  }
+
   async hasAny(storeId: string): Promise<boolean> {
     return (await prisma.stockPurchase.findFirst({ where: { storeId }, select: { id: true } })) !== null;
   }

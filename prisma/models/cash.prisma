@@ -1,0 +1,38 @@
+/// Cash forecast: what the merchant told Metrico about their cash. Metrico-owned records; no provider writes them.
+
+/// The three settings of the cash forecast. A null delay is one the merchant has not entered: it is asked for, never guessed.
+model CashSettings {
+  storeId             String   @id @db.Uuid
+  /// Days from delivery (or from the order, without a courier) until the cash on delivery is paid out.
+  codPayoutDelayDays  Int?
+  /// Days from the order until the card payment is paid out.
+  cardPayoutDelayDays Int?
+  /// The balance the merchant does not want to go below. In `currencyCode`.
+  lowCashLevel        Decimal? @db.Decimal(20, 6)
+  /// The store currency when `lowCashLevel` was saved.
+  currencyCode        String
+  updatedByUserId     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+/// A bank balance the merchant entered. Append-only: a database trigger rejects UPDATE, and DELETE outside the privacy purge.
+/// The balance in use is the latest `asOfDate`, then the latest saved. Can be negative (an overdraft).
+model CashBalance {
+  id              String   @id @default(uuid()) @db.Uuid
+  storeId         String   @db.Uuid
+  amount          Decimal  @db.Decimal(20, 6)
+  /// The store currency when the balance was saved.
+  currencyCode    String
+  /// Store-local `YYYY-MM-DD`. It does not move with the timezone.
+  asOfDate        String
+  note            String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, asOfDate, createdAt])
+}

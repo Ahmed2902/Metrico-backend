@@ -112,3 +112,20 @@ export function orderValues(o: OrderMoney): { netRevenue: number | null; contrib
   if (!costsKnown) return { netRevenue, contribution: null };
   return { netRevenue, contribution: round(netRevenue + o.shippingCharged.amount - cogs.amount - o.shippingCost.amount - fees.amount - Object.values(o.otherCosts).reduce((sum, v) => sum + v, 0)) };
 }
+
+/** Shipping, payment fees and other per-order costs, without any product cost: what an order costs in cash besides its goods. Null when one is Unknown. */
+export function orderCashCosts(o: OrderMoney): number | null {
+  const fees = add(o.paymentFeesActual, o.paymentFeesEstimated);
+  if (!complete(o.shippingCost) || !complete(fees) || o.otherCostsUnknown > 0) return null;
+  return round(o.shippingCost.amount + fees.amount + Object.values(o.otherCosts).reduce((sum, v) => sum + v, 0));
+}
+
+/**
+ * The confirmed return shipping recorded on an order. Undefined when none is recorded, null when one is there without proof, or
+ * in another currency.
+ */
+export function recordedReturnShipping(costs: ReadonlyArray<{ component: string; amount: number | null; currency: string; evidenced: boolean; confirmed: boolean }>, currency: string): number | null | undefined {
+  const entries = costs.filter((c) => c.component === 'RETURN_SHIPPING' && c.confirmed);
+  if (entries.length === 0) return undefined;
+  return entries.some((c) => c.amount === null || !c.evidenced || c.currency !== currency) ? null : round(entries.reduce((sum, c) => sum + c.amount!, 0));
+}

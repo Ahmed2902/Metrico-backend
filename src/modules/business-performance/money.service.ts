@@ -8,7 +8,7 @@ import { operatingCostService, paymentFeeService, returnsService, shippingCostSe
 import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
-import { orderMoney } from './money-inputs.js';
+import { orderCashCosts, orderMoney, recordedReturnShipping } from './money-inputs.js';
 import { buildMoneyFlow, courierCash } from './money-flow.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type RevenueBasis } from './revenue-basis.js';
 import { buildCourierMetrics, buildMoneyMetrics, totalCostsOf } from './money-metrics.js';
@@ -67,7 +67,7 @@ export class MoneyService {
     ]);
     const shippingByOrder = new Map(shipping.rows.map((r) => [r.orderId, r]));
     const feesByOrder = new Map(fees.rows.map((r) => [r.orderId, r]));
-    const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean; returnLossRecognised: number }> = [];
+    const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean; returnLossRecognised: number; returnShipping: number | null | undefined }> = [];
     let cancelled = 0;
     let otherCurrency = 0;
     for (const row of orders.rows) {
@@ -92,10 +92,31 @@ export class MoneyService {
           fees: feesByOrder.get(row.view.orderId) ?? null,
         }),
         returnLossRecognised: loss ? loss.returnLoss.recognisedTotal : 0,
+        returnShipping: recordedReturnShipping(row.view.costs, currency),
         returnLossUnknown: Boolean(loss && row.view.returnedUnits > 0 && (loss.returnLoss.status === 'UNKNOWN' || loss.returnLoss.status === 'INCOMPLETE')),
       });
     }
     return { rows, shipping, counts: { total: orders.rows.length, cancelled, otherCurrency, counted: rows.length }, truncated: orders.truncated || shipping.truncated || fees.truncated };
+  }
+
+  /**
+   * What the cash forecast needs from the statement, in one pass over the orders: each order's costs besides the product, and
+   * ad spend per day. The same figures as the Money screen, so the two agree. A day with spend in another currency is null.
+   */
+  async cashInputs(storeId: string, range: { ordersFrom: string; adsFrom: string; to: string }, currency: string) {
+    const [level, ads] = await Promise.all([this.orderLevel(storeId, range.ordersFrom, range.to, currency), this.advertising.dailySpend(storeId, range.adsFrom, range.to)]);
+    const adSpend = new Map<string, number | null>();
+    for (const day of ads.days) {
+      const before = adSpend.has(day.date) ? adSpend.get(day.date)! : 0;
+      adSpend.set(day.date, before === null || day.unavailable > 0 ? null : before + day.amount);
+    }
+    return {
+      truncated: level.truncated,
+      otherCurrency: level.counts.otherCurrency,
+      orders: new Map(level.rows.map((r) => [r.orderId, { date: r.date, costs: orderCashCosts(r.money), returnShipping: r.returnShipping }])),
+      adSpend,
+      adSpendBlocked: ads.blocked !== null,
+    };
   }
 
   /** The orders of a range with money, as the chosen basis counts them (AHM-273). */

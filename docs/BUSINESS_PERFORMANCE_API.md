@@ -4,6 +4,8 @@
 
 Access: authentication, store membership and an active subscription are always required. The endpoint is always on for every store (the `canonical-finance-read` flag was removed on 2026-12-05). A flag never grants access.
 
+The cash forecast endpoints under the same path (`cash-forecast`, `cash-settings`, `cash-balances`) are described in `docs/CASH_FORECAST.md`.
+
 Methodology (Shopify-only, no courier connected):
 - Dates and weeks use the store IANA timezone. `range.timezone` echoes it.
 - Facts come from `deriveOrderFacts`: demand counts every genuine, non-test order (including COD, unpaid and cancelled); revenue is Assumed at Shopify order creation.

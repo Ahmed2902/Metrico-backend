@@ -26,26 +26,37 @@ const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4
 const sum = (values: Array<number | null>): number | null => (values.some((v) => v === null) ? null : round(values.reduce<number>((s, v) => s + (v as number), 0)));
 
 /** How much a weekday differs from the average day over the history. 1 when there is not enough history or an input is Unknown. */
-function weekdayFactors(history: PaceDay[], key: DayKey): number[] {
+function weekdayFactorsOf<T extends { date: string }>(history: readonly T[], value: (day: T) => number | null): number[] {
   const flat = [1, 1, 1, 1, 1, 1, 1];
   if (history.length < PACE_CONFIG.weekdayHistoryDays) return flat;
-  const values = history.map((d) => d[key]);
+  const values = history.map(value);
   if (values.some((v) => v === null)) return flat;
   const mean = (values as number[]).reduce((s, v) => s + v, 0) / values.length;
   if (mean <= 0) return flat;
   return flat.map((_, wd) => {
-    const same = history.filter((d) => weekday(d.date) === wd).map((d) => d[key] as number);
+    const same = history.filter((d) => weekday(d.date) === wd).map((d) => value(d) as number);
     return same.length >= 3 ? same.reduce((s, v) => s + v, 0) / same.length / mean : 1;
   });
 }
 
+/**
+ * The daily pace every projection uses (month pace and cash forecast): what one future day is expected to bring. It is the
+ * average of the completed days, shaped by how each weekday did over the history. No growth is added. Null when there is no
+ * completed day or one of them is Unknown.
+ */
+export function dailyPace<T extends { date: string }>(completed: readonly T[], history: readonly T[], value: (day: T) => number | null): ((date: string) => number) | null {
+  const done = sum(completed.map(value));
+  if (done === null || completed.length === 0) return null;
+  const average = done / completed.length;
+  const factors = weekdayFactorsOf(history, value);
+  return (date) => average * factors[weekday(date)]!;
+}
+
 function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: string[]) {
   const actual = sum(monthDays.map((d) => d[key]));
-  const done = sum(completed.map((d) => d[key]));
-  if (actual === null || done === null) return { actual, projected: null };
-  const average = done / completed.length;
-  const factors = weekdayFactors(history, key);
-  const rest = remaining.reduce((s, date) => s + average * factors[weekday(date)]!, 0);
+  const pace = dailyPace(completed, history, (d) => d[key]);
+  if (actual === null || pace === null) return { actual, projected: null };
+  const rest = remaining.reduce((s, date) => s + pace(date), 0);
   return { actual, projected: round(actual + rest) };
 }
 

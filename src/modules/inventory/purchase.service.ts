@@ -228,6 +228,11 @@ export class StockPurchaseService {
     return this.repository.outstanding(storeId);
   }
 
+  /** Supplier payments made after a day, also on purchases that are fully paid and so no longer outstanding. */
+  paidSince(storeId: string, after: string, today: string) {
+    return this.repository.paidBetween(storeId, after, today);
+  }
+
   hasAny(storeId: string): Promise<boolean> {
     return this.repository.hasAny(storeId);
   }

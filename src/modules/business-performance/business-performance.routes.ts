@@ -6,6 +6,9 @@ import { requireCapability, requireStoreMembership } from '../../middleware/stor
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
+import { cashForecastService } from './cash-forecast.service.js';
+import { cashBalanceSchema, cashForecastQuerySchema, cashSettingsSchema } from './cash-settings.schema.js';
+import { cashSettingsService } from './cash-settings.service.js';
 import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
 import { monthPaceService } from './month-pace.service.js';
 import { healthScoreService } from './health-score.service.js';
@@ -66,4 +69,21 @@ businessPerformanceRouter.post('/what-if/scenarios', async (req, res) => {
 // Business Overview extras: profit breakdown lines, margin warning, KPI series, RTO by city, month so far, what ad platforms claim.
 businessPerformanceRouter.get('/overview', async (req, res) => {
   res.json(await businessOverviewService.read(req.context.storeId!, overviewQuerySchema.parse(req.query)));
+});
+
+// Cash forecast: money in and out per week, from the merchant's own balance and payout delays. The settings and balances are Metrico records.
+businessPerformanceRouter.get('/cash-forecast', async (req, res) => {
+  res.json(await cashForecastService.read(req.context.storeId!, cashForecastQuerySchema.parse(req.query)));
+});
+businessPerformanceRouter.get('/cash-settings', async (req, res) => {
+  res.json(await cashSettingsService.settings(req.context.storeId!));
+});
+businessPerformanceRouter.put('/cash-settings', requireCapability('editCosts'), async (req, res) => {
+  res.json(await cashSettingsService.saveSettings(req.context.storeId!, req.context.userId ?? null, cashSettingsSchema.parse(req.body)));
+});
+businessPerformanceRouter.get('/cash-balances', async (req, res) => {
+  res.json(await cashSettingsService.balances(req.context.storeId!));
+});
+businessPerformanceRouter.post('/cash-balances', requireCapability('editCosts'), async (req, res) => {
+  res.status(201).json(await cashSettingsService.addBalance(req.context.storeId!, req.context.userId ?? null, cashBalanceSchema.parse(req.body)));
 });

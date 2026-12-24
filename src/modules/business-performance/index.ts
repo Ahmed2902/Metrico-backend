@@ -28,3 +28,8 @@ export type { WhatIfQuery } from './what-if.service.js';
 export { guardrailsService, GuardrailsService, guardrailsQuerySchema } from './guardrails.service.js';
 export { evaluateGuardrails, CHANNEL_LIMITS, NO_LIMITS } from './guardrails.js';
 export type { Guardrail, GuardrailKey, Guardrails, GuardrailLimits } from './guardrails.js';
+export { cashFindingSource, createCashFindingSource } from './cash-findings.source.js';
+export { cashForecastService, CashForecastService } from './cash-forecast.service.js';
+export type { CashForecast } from './cash-forecast.service.js';
+export { cashForecastQuerySchema } from './cash-settings.schema.js';
+export { cashSettingsService, CashSettingsService } from './cash-settings.service.js';

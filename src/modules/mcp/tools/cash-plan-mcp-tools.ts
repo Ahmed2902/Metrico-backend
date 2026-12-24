@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
+import { cashForecastQuerySchema, cashForecastService, type CashForecastService } from '../../business-performance/index.js';
 import { buyingPlanQuerySchema, buyingPlanService, type BuyingPlanService } from '../../inventory/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
-/** The stock buying plan for the connected AI. The same service as `GET /v1/stores/:storeId/inventory/buying-plan`. Read-only. */
+/** The stock buying plan and the cash forecast for the connected AI: the same services as `inventory/buying-plan` and `business-performance/cash-forecast`. Read-only. */
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 const outputSchema = { type: 'object', properties: { data: {} }, required: ['data'], additionalProperties: false };
 
@@ -24,19 +25,43 @@ export const CASH_PLAN_MCP_TOOLS: readonly McpToolDefinition[] = [
     outputSchema,
     annotations,
   },
+  {
+    name: 'metrico_get_cash_forecast',
+    title: 'Cash forecast',
+    description:
+      'Money in and out per week (Sunday to Saturday) and the balance at the end of each week: cash on delivery, card payouts, ad spend, stock payments, shipping and fees, refunds, fixed and one-off costs. Cash, not profit: product cost is not a line, stock is counted when it is paid. Starts from the balance the merchant entered, on their own payout delays, and continues the last 28 days’ pace without growth. includeSuggested adds the buying plan’s orders on the supplier’s terms; adSpendChangePercent changes ads only and keeps sales as they are. An amount that is not known is null, with every later balance, and missing says what to fill in; it is never 0. warning says if and when cash goes below zero or below the merchant’s level. Say the assumptions with the numbers. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        weeks: { type: 'integer', minimum: 4, maximum: 13, default: 13, description: 'Weeks ahead, this week included.' },
+        includeSuggested: { type: 'boolean', default: false, description: 'Also pay for the stock the buying plan suggests.' },
+        adSpendChangePercent: { type: 'number', minimum: -100, maximum: 200, default: 0, description: 'Try more or less ad spend, for example -50 for half.' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema,
+    annotations,
+  },
 ] as const;
 
 const names = new Set(CASH_PLAN_MCP_TOOLS.map((t) => t.name));
+const forecastSchema = z
+  .object({ weeks: cashForecastQuerySchema.shape.weeks, includeSuggested: z.boolean().default(false), adSpendChangePercent: cashForecastQuerySchema.shape.adSpendChangePercent })
+  .strict();
 const inputSchema = z.object({ coverDays: buyingPlanQuerySchema.shape.coverDays, limit: z.number().int().min(1).max(200).default(50) }).strict();
 
 export class CashPlanMcpToolExecutor {
-  constructor(private readonly plan: Pick<BuyingPlanService, 'read'> = buyingPlanService) {}
+  constructor(
+    private readonly plan: Pick<BuyingPlanService, 'read'> = buyingPlanService,
+    private readonly forecast: Pick<CashForecastService, 'read'> = cashForecastService,
+  ) {}
 
   has(name: string) {
     return names.has(name);
   }
 
   async call(storeId: string, name: string, raw: unknown) {
+    if (name === 'metrico_get_cash_forecast') return this.forecast.read(storeId, forecastSchema.parse(raw ?? {}));
     if (name !== 'metrico_get_buying_plan') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     const { coverDays, limit } = inputSchema.parse(raw ?? {});
     const plan = await this.plan.read(storeId, { coverDays });

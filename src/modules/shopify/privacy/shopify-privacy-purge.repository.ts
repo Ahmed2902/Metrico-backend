@@ -197,6 +197,9 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.stockPurchaseLine.deleteMany({ where: { storeId } });
         await tx.stockPurchase.deleteMany({ where: { storeId } });
         await tx.supplierTerms.deleteMany({ where: { storeId } });
+        // The bank balances and cash settings the merchant entered. Balances are append-only except under the purge flag above.
+        await tx.cashBalance.deleteMany({ where: { storeId } });
+        await tx.cashSettings.deleteMany({ where: { storeId } });
         await tx.inventoryLevelCurrent.deleteMany({ where: { inventoryItem: { storeId } } });
         await tx.inventorySnapshot.deleteMany({ where: { inventoryItem: { storeId } } });
         await tx.inventoryItem.deleteMany({ where: { storeId } });

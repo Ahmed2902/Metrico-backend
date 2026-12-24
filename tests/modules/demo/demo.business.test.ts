@@ -10,6 +10,8 @@ import { healthScoreService } from '../../../src/modules/business-performance/he
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
 import { whatIfService } from '../../../src/modules/business-performance/what-if.service.js';
 import { guardrailsService } from '../../../src/modules/business-performance/guardrails.service.js';
+import { cashForecastService } from '../../../src/modules/business-performance/cash-forecast.service.js';
+import { cashSettingsService } from '../../../src/modules/business-performance/cash-settings.service.js';
 import { monthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
 import { costPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { deliveryService } from '../../../src/modules/delivery/index.js';
@@ -63,6 +65,28 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         await monthPaceService.read(storeId);
         await costPerDeliveredOrderService.read(storeId, { days: 30 } as never);
         await operatingCostService.operating(storeId, { days: 30 } as never);
+      }), 120_000);
+
+    it('the cash forecast has a balance, settings, stock payments and every week worked out', async () =>
+      demo(async () => {
+        const forecast = await cashForecastService.read(storeId, { weeks: 13, includeSuggested: true, adSpendChangePercent: 0 });
+        expect(forecast.weeks).toHaveLength(13);
+        expect(forecast.balance).toMatchObject({ ageDays: 0 });
+        expect(forecast.warning.state, JSON.stringify(forecast.missing)).not.toBe('UNKNOWN');
+        expect(forecast.lowest).not.toBeNull();
+        // The table adds up, to the cent of its rounding.
+        let balance = forecast.balance!.amount;
+        for (const week of forecast.weeks) {
+          expect(week.opening!).toBeCloseTo(balance, 1);
+          expect(week.net!).toBeCloseTo(week.in.total! - week.out.total!, 1);
+          balance = week.closing!;
+        }
+        expect(forecast.weeks[0]!.in.card! + forecast.weeks[1]!.in.card!).toBeGreaterThan(0);
+        expect(forecast.weeks.some((w) => w.in.cod! > 0)).toBe(scenario === 'courier');
+        const payments = forecast.weeks.flatMap((w) => w.stockPayments);
+        expect(payments.some((p) => p.supplierName === 'Nile Textiles' && p.label === 'BALANCE' && !p.suggested)).toBe(true);
+        expect(forecast.courier.connected).toBe(scenario === 'courier');
+        expect((await cashSettingsService.balances(storeId)).items.map((b) => b.note)).toEqual(['Bank and wallet', null]);
       }), 120_000);
 
     it('payment methods carry an amount beside the order count', async () =>
