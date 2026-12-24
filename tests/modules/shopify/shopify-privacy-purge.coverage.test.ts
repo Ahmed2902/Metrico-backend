@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-// Imported as text through Vite, so a pull request that changes a model or the purge also reruns this test.
+// Read as text. CI runs this file on every pull request, because a changed model alone does not select it.
 const modelFiles = import.meta.glob<string>('../../../prisma/models/*.prisma', { query: '?raw', import: 'default', eager: true });
 const purgeFiles = import.meta.glob<string>('../../../src/modules/shopify/privacy/shopify-privacy-purge.repository.ts', { query: '?raw', import: 'default', eager: true });
 

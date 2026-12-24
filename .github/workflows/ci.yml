@@ -130,6 +130,8 @@ jobs:
           npm run prisma:validate
           npm run lint
           npx vitest run --changed "$BASE_SHA" --passWithNoTests
+          # A new Prisma model changes no imported file, so the changed-only run would miss a table the purge forgets.
+          npx vitest run tests/modules/shopify/shopify-privacy-purge.coverage.test.ts
           npm run smoke:v1-release:check
           npm run perf:pool-budget:check
 
