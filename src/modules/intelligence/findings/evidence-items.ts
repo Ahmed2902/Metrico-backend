@@ -20,7 +20,7 @@ export const PRECISION_SOURCE_LABELS: Record<RecommendationAttributionPrecision,
 
 const WORDS: Record<string, string> = { roas: 'ROAS', cpa: 'CPA', ctr: 'CTR', cpc: 'CPC', cpm: 'CPM', ad: 'Ad', ads: 'Ads', id: 'ID', url: 'URL' };
 const CURRENCY_LEAVES = new Set([
-  'limitAmount', 'actualAmount', 'remainingFunds', 'spendCap', 'spendLimit', 'averageDailySpend',
+  'amountDue', 'limitAmount', 'actualAmount', 'remainingFunds', 'spendCap', 'spendLimit', 'averageDailySpend',
   'spend', 'revenue', 'netRevenue', 'purchaseValue', 'cpa', 'cpc', 'cpm', 'orderValue', 'refunds', 'discounts',
   'contributionBeforeAds', 'contributionAfterAds', 'netProfit', 'revenueBase', 'shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost', 'knownFeeCost', 'knownProductCost', 'cost', 'previousCost', 'previousNetRevenue', 'mappedMetaSpend', 'sharedAdSpend', 'mappedProviderValue', 'totalMetaSpend', 'revenuePerCustomer', 'baselineRevenuePerCustomer', 'breakEvenCpa', 'budgetAmount', 'contributionPerOrder', 'adCostPerOrder',
 ]);

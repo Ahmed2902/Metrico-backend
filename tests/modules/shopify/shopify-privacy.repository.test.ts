@@ -509,4 +509,37 @@ describeDatabase('ShopifyPrivacyRepository', () => {
     expect(await prisma.store.findUnique({ where: { id: store.id } })).toBeNull();
     await prisma.webhookDelivery.delete({ where: { id: redact.id } });
   });
+
+  it('purges stock purchases, their lines and payments, and supplier terms with the store (shop/redact)', async () => {
+    const store = await createBaseStore('Purchases');
+    const other = await createBaseStore('PurchasesOther');
+    const unique = randomUUID();
+    const product = await prisma.product.create({ data: { storeId: store.id, shopifyProductId: `p-${unique}`, title: 'Shirt', status: 'ACTIVE' } });
+    const variant = await prisma.productVariant.create({ data: { storeId: store.id, productId: product.id, shopifyVariantId: `v-${unique}`, title: 'Default' } });
+    const purchase = async (storeId: string, variantId: string | null) => {
+      const row = await prisma.stockPurchase.create({ data: { storeId, status: 'ORDERED', orderDate: '2026-03-01', currencyCode: 'USD' } });
+      await prisma.stockPurchaseLine.create({ data: { storeId, purchaseId: row.id, position: 0, title: 'Shirt', units: 5, variantId } });
+      await prisma.stockPurchasePayment.create({ data: { storeId, purchaseId: row.id, position: 0, label: 'OTHER', amount: 10 } });
+      return row;
+    };
+    await purchase(store.id, variant.id);
+    const kept = await purchase(other.id, null);
+    await prisma.supplierTerms.create({ data: { storeId: store.id, supplierKey: 'a', supplierName: 'A', depositPercent: 30, balanceDue: 'ON_ORDER' } });
+    const redact = await prisma.webhookDelivery.create({ data: { provider: 'SHOPIFY', externalDeliveryId: randomUUID(), topic: 'shop/redact', payload: { shop: 'x' }, shopifyConnectionId: store.shopifyConnection!.id } });
+
+    expect(await new ShopifyPrivacyRepository().purgeStore(store.id, redact.id)).toBe(true);
+
+    const where = { storeId: store.id };
+    expect(await prisma.stockPurchase.count({ where })).toBe(0);
+    expect(await prisma.stockPurchaseLine.count({ where })).toBe(0);
+    expect(await prisma.stockPurchasePayment.count({ where })).toBe(0);
+    expect(await prisma.supplierTerms.count({ where })).toBe(0);
+    expect(await prisma.store.findUnique({ where: { id: store.id } })).toBeNull();
+    expect(await prisma.stockPurchase.findUnique({ where: { id: kept.id } })).not.toBeNull();
+
+    await prisma.stockPurchase.delete({ where: { id: kept.id } });
+    await prisma.shopifyConnection.deleteMany({ where: { storeId: other.id } });
+    await prisma.store.delete({ where: { id: other.id } });
+    await prisma.webhookDelivery.delete({ where: { id: redact.id } });
+  });
 });

@@ -187,6 +187,12 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.reportSnapshot.deleteMany({ where: { storeId } });
 
         await tx.restock.deleteMany({ where: { storeId } });
+        // Stock purchases and supplier terms point at the store, and purchase lines at variants, with restrictive FKs.
+        // Payments and lines go first, then the purchases they belong to.
+        await tx.stockPurchasePayment.deleteMany({ where: { storeId } });
+        await tx.stockPurchaseLine.deleteMany({ where: { storeId } });
+        await tx.stockPurchase.deleteMany({ where: { storeId } });
+        await tx.supplierTerms.deleteMany({ where: { storeId } });
         await tx.inventoryLevelCurrent.deleteMany({ where: { inventoryItem: { storeId } } });
         await tx.inventorySnapshot.deleteMany({ where: { inventoryItem: { storeId } } });
         await tx.inventoryItem.deleteMany({ where: { storeId } });

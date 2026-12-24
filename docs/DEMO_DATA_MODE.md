@@ -22,6 +22,8 @@ Each order the pixel "sold" carries first-party attribution evidence naming its 
 
 The funnel chain (AHM-260) reads each campaign's visits. The demo seeds 15 paid visits a day for each of the five campaigns over the last 14 days; four behave like a working funnel and "No purchases" loses most visitors before a product page. The same visits are added to the store's daily behaviour rollup, so the session list and the rollup agree. These visits carry a campaign id but no order link; the funnel's last stage is "the pixel saw checkout complete", not "an order was linked". Customers are seeded in the demo with a pool of store-scoped keys (no names or contacts), assigned in order of purchase so about a third of orders come from a returning customer. The Customers page, cohorts and the advisor reads (`/advisor/*`) therefore have data in demo mode.
 
+The stock buying plan has one supplier, Nile Textiles (30% deposit, the rest on arrival), set on products 1 and 3. Product 1 has an order on its way whose balance is due in five days, which raises `purchase_payment_due`; product 3 has a purchase that is only planned (`src/modules/demo/demo.purchases.ts`). Product 2 has neither, because its thin stock is what holds the best-sellers campaign.
+
 ### Two scenarios: without and with a courier
 
 `X-Metrico-Demo-Scenario: no-courier` (the default) is a store with Shopify and ads. Shipping cost comes from the merchant's flat rule, and every order paid by card.
@@ -59,7 +61,7 @@ Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with
 
 ## Covered read surfaces
 
-Overview; Advisor findings and Top recommendations; inventory reads including the forecast (days of cover, lead time, reorder date), which the stock x ads panel uses; Ads decisions and break-even; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
+Overview; Advisor findings and Top recommendations; inventory reads including the forecast (days of cover, lead time, reorder date), which the stock x ads panel uses, the stock buying plan, suppliers and purchases; Ads decisions and break-even; Marketing overview/campaigns/groups/ads; TikTok monitor; Product × Ads and product detail; performance/products/acquisition/inventory analytics; collections; commerce findings/briefs; storefront behavior and attribution aggregates; and read-only catalog/order/inventory previews all use their existing backend handlers against the same dataset.
 
 The business brief and findings remain driven by the existing analytics and deterministic rules. Raw browser session/event replay is not manufactured. Empty weekly archives and unsupported provider capabilities remain empty rather than claiming a simulated capability the live application does not offer.
 

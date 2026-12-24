@@ -21,6 +21,8 @@ export const AUDIT_ACTIONS = {
   'cost.payment_fee_rule_changed': { category: 'COSTS', label: 'Changed a payment fee rule', owner: 'payment-fee.service' },
   'cost.operating_cost_changed': { category: 'COSTS', label: 'Changed a fixed or one-off cost', owner: 'operating-cost.service' },
   'cost.return_changed': { category: 'COSTS', label: 'Changed a return inspection or return cost', owner: 'returns.service' },
+  'cost.supplier_terms_changed': { category: 'COSTS', label: 'Changed a supplier’s payment terms', owner: 'inventory purchase.service' },
+  'cost.stock_purchase_changed': { category: 'COSTS', label: 'Changed a stock purchase', owner: 'inventory purchase.service' },
   'brain.edited': { category: 'BRAIN', label: 'Edited the Business Brain', owner: 'brain.service' },
   'team.member_invited': { category: 'TEAM', label: 'Invited someone', owner: 'team.service' },
   'team.invitation_cancelled': { category: 'TEAM', label: 'Cancelled an invitation', owner: 'team.service' },
@@ -90,6 +92,13 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.operating_cost_changed', method: 'DELETE', pattern: /^\/costs\/one-offs\/(?<id>[^/]+)$/, target: { type: 'one_off_cost', group: 'id' }, summary: () => 'Deleted a one-off cost' },
   { action: 'cost.return_changed', method: 'PUT', pattern: /^\/costs\/returns\/orders\/(?<orderId>[^/]+)\/inspection$/, target: { type: 'order', group: 'orderId' }, summary: () => 'Recorded a return inspection' },
   { action: 'cost.return_changed', method: 'POST', pattern: /^\/costs\/returns\/orders\/(?<orderId>[^/]+)\/costs$/, target: { type: 'order', group: 'orderId' }, summary: () => 'Recorded a return cost' },
+
+  // Stock purchases. Only a status is copied: supplier names, prices and notes stay out of the audit history.
+  { action: 'cost.supplier_terms_changed', method: 'PUT', pattern: /^\/inventory\/suppliers\/terms$/, summary: () => 'Changed a supplier’s payment terms' },
+  { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases$/, pick: ['status'], summary: () => 'Added a stock purchase' },
+  { action: 'cost.stock_purchase_changed', method: 'PUT', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)$/, target: { type: 'stock_purchase', group: 'id' }, summary: () => 'Edited a stock purchase' },
+  { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/status$/, target: { type: 'stock_purchase', group: 'id' }, pick: ['status'], summary: (c) => `Marked a stock purchase ${(text(c.body.status) ?? 'with a new status').toLowerCase()}` },
+  { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/payments\/(?<paymentId>[^/]+)\/paid$/, target: { type: 'stock_purchase', group: 'id' }, summary: (c) => (c.body.paidDate === null ? 'Marked a supplier payment unpaid' : 'Marked a supplier payment paid') },
 
   // Business Brain
   { action: 'brain.edited', method: 'PUT', pattern: /^\/business-brain\/(?<section>[^/]+)$/, target: { type: 'brain_section', group: 'section' }, summary: (c) => `Edited the Brain section ${c.groups.section?.toLowerCase().replace(/[-_]/g, ' ')}` },

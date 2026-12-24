@@ -8,6 +8,7 @@ import { FORECAST_WINDOW_DAYS, MIN_HISTORY_DAYS, REORDER_SOON_DAYS, forecastFor,
 import { ForecastRepository } from './forecast.repository.js';
 import { INVENTORY_CONTRACT_VERSION } from './inventory.model.js';
 import { planningService, type PlanningService } from './planning.service.js';
+import { StockPurchaseRepository } from './purchase.repository.js';
 
 /** The most variants one forecast read or daily capture covers (the best sellers first). A larger store is told it was cut. */
 export const FORECAST_MAX_VARIANTS = 1000;
@@ -35,6 +36,9 @@ export const FORECAST_NOTES = [
   'Confidence comes from how long the history is, how steady weekly sales are, how many units sold and whether stock and lead time are known. It is not a probability.',
 ] as const;
 
+/** Added only when a variant is on an ordered purchase. */
+const PURCHASES_NOTE = 'Units on purchases marked as ordered in Metrico count as already coming. When Shopify also reports incoming units, the larger of the two is used, so one delivery is not counted twice. A planned purchase does not change the status.';
+
 const URGENCY: Record<string, number> = { OUT_OF_STOCK: 0, REORDER_NOW: 1, REORDER_SOON: 2, OK: 3, NOT_ENOUGH_HISTORY: 4, NO_DEMAND: 5, NO_FORECAST: 6 };
 /** Lower is more urgent. An out-of-stock variant with demand comes first. */
 const rank = (f: Forecast) => (f.state === 'OUT_OF_STOCK' ? (f.unitsPerDay && f.unitsPerDay > 0 ? 0 : 4) : f.status ? URGENCY[f.status]! : URGENCY[f.state]!);
@@ -49,13 +53,17 @@ export class ForecastService {
     private readonly demand: Facts = demandService,
     private readonly planning: Planning = planningService,
     private readonly repository: Pick<ForecastRepository, 'replaceDay' | 'history' | 'latest'> = new ForecastRepository(),
+    private readonly purchases: Pick<StockPurchaseRepository, 'unitsOnOrder'> = new StockPurchaseRepository(),
   ) {}
 
   /** The forecast of every variant (best sellers first, up to `limit`). Valuation reads the same items, so stock and cover agree. */
   async compute(storeId: string, input: { search?: string | undefined; includeNoDemand: boolean; variantId?: string; limit?: number }) {
     const facts = await this.demand.facts(storeId, { page: 1, limit: input.variantId ? 1 : (input.limit ?? FORECAST_MAX_VARIANTS), search: input.search, sort: 'units28_desc', includeNoDemand: input.includeNoDemand || input.variantId !== undefined }, input.variantId);
     const c = facts.context;
-    const resolved = await this.planning.resolveMany(storeId, facts.rows.map((r) => ({ variantId: r.row.variantId, productId: r.row.productId })));
+    const [resolved, onOrder] = await Promise.all([
+      this.planning.resolveMany(storeId, facts.rows.map((r) => ({ variantId: r.row.variantId, productId: r.row.productId }))),
+      this.purchases.unitsOnOrder(storeId, facts.rows.map((r) => r.row.variantId)),
+    ]);
     const items = facts.rows.map(({ row, tracked, byDate, statuses, stock }) => {
       const plan = resolved.get(row.variantId)!;
       const forecast = forecastFor({
@@ -65,6 +73,7 @@ export class ForecastService {
         velocity: velocityFor(c.dates28, byDate, statuses),
         weeklyRates: weeklyRates(c.dates28, byDate, statuses),
         planning: { leadTimeDays: plan.leadTimeDays.value, safetyBufferDays: plan.safetyBufferDays.value, merchantConfirmed: plan.leadTimeDays.merchantConfirmed && plan.safetyBufferDays.merchantConfirmed },
+        onOrder: onOrder.get(row.variantId),
         addDays: addDateDays,
       });
       return {
@@ -80,14 +89,14 @@ export class ForecastService {
     return { facts, items, truncated: facts.total > facts.rows.length };
   }
 
-  private envelope(c: Awaited<ReturnType<ForecastService['compute']>>['facts']) {
+  private envelope(c: Awaited<ReturnType<ForecastService['compute']>>['facts'], items: Array<{ forecast: Forecast }>) {
     const ctx = c.context;
     return {
       contractVersion: INVENTORY_CONTRACT_VERSION,
       asOf: { date: ctx.today, timezone: ctx.store.ianaTimezone, demandWindow: { from: ctx.dates28[0]!, to: ctx.to, days: FORECAST_WINDOW_DAYS } },
       thresholds: { minHistoryDays: MIN_HISTORY_DAYS, reorderSoonDays: REORDER_SOON_DAYS, velocityWindows: [...VELOCITY_WINDOWS] },
       seasonality: { label: 'Your own calendar in the Business Brain (context only)', items: seasonalContext(c.entries, ctx.dates28[0]!, ctx.today, LOOKAHEAD_DAYS, addDateDays) },
-      notes: FORECAST_NOTES,
+      notes: items.some((i) => (i.forecast.onOrder?.ordered ?? 0) > 0) ? [...FORECAST_NOTES, PURCHASES_NOTE] : FORECAST_NOTES,
     };
   }
 
@@ -111,7 +120,7 @@ export class ForecastService {
     });
     const start = (query.page - 1) * query.limit;
     return {
-      ...this.envelope(facts),
+      ...this.envelope(facts, items),
       counts: { total: items.length, byState, byStatus },
       items: sorted.slice(start, start + query.limit),
       pagination: { page: query.page, limit: query.limit, total: sorted.length },
@@ -126,7 +135,7 @@ export class ForecastService {
     const item = items[0];
     if (!item) throw new AppError('This variant was not found', 404, 'INVENTORY_VARIANT_NOT_FOUND');
     const history = await this.repository.history(storeId, variantId, HISTORY_SHOWN);
-    return { ...this.envelope(facts), item, history: { note: 'Stored once a day with the daily findings run, newest first. A day without a row was not captured.', days: history } };
+    return { ...this.envelope(facts, items), item, history: { note: 'Stored once a day with the daily findings run, newest first. A day without a row was not captured.', days: history } };
   }
 
   /** Stores today's forecast for the store (best sellers first), replacing an earlier capture of the same day. Called by the daily findings run. */

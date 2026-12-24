@@ -114,13 +114,15 @@ With `v` = units per day over the last 28 complete store-local days the variant 
 | `daysOfCover` | `available / v`, one decimal. 0 when out of stock |
 | `stockOutDate` | today + floor(`available / v`): the first store-local day expected with no stock left |
 | `reorderPoint` | ceil(`v * (L + B)`) |
-| `position` | `available + incoming` |
+| `position` | `available + max(incoming, ordered)`, where `ordered` is the units on purchases marked ORDERED in Metrico (0 when there are none, so the number is then `available + incoming`) |
 | `daysUntilReorder` | 0 if `position <= reorderPoint`, else `(position - reorderPoint) / v` |
 | `reorderDate` | today when `position <= reorderPoint`, else today + floor(`daysUntilReorder`) |
 | `status` | `REORDER_NOW` if `position <= reorderPoint`; `REORDER_SOON` if `daysUntilReorder <= 7`; else `OK` |
 | `stockOutBeforeRestock` | floor(`available / v`) < `L`: stock runs out before a reorder placed today could arrive |
 
-**Incoming stock.** Incoming units are the ones Shopify reports. Shopify does not say when they arrive, so `stockOutDate` counts only what is available now; the units are added to `position` for the reorder decision, and `daysOfCoverWithIncoming` / `stockOutDateWithIncoming` show the optimistic case, only when units are incoming.
+**Incoming stock.** Incoming units are the ones Shopify reports. Shopify does not say when they arrive, so `stockOutDate` counts only what is available now; the units are added to `position` for the reorder decision, and `daysOfCoverWithIncoming` / `stockOutDateWithIncoming` show the optimistic case, only when units are coming.
+
+**Units on purchases.** A variant on a PLANNED or ORDERED purchase carries `onOrder: { ordered, planned, expectedArrivalDate }`; the key is absent otherwise and nothing else changes. One delivery is often in both places, so the larger of `incoming` and `ordered` counts, not the sum. Known limit: when they are two different deliveries, the smaller one is not seen. A plan is not an order: `planned` never changes `position`, the status or a date.
 
 ### When there is no forecast
 
@@ -187,6 +189,36 @@ One source for inventory numbers: the findings, the Inventory screens and the MC
 **Commerce MCP.** `metrico_get_inventory` now returns the forecast list (`metrico_get_inventory` view=forecast) instead of its own variant runway calculation. The commerce snapshot's internal variant analysis is unchanged for its own findings and is not an inventory number the screens read.
 
 **`plan_restock` prompt.** It embeds the open inventory findings, the variants at the reorder point (forecast, most urgent first), the products holding slow-moving stock (valuation), and the merchant's lead time, buffer and supplier. The forecast reads are optional: if they fail the prompt says where to look instead.
+
+## Stock buying plan and purchases
+
+What to order, from whom, by when and for how much, and what is owed to suppliers. Request and answer shapes are in `CASH_PLAN_CONTRACT.md`, section A. Reads need `viewMoney`, writes `editCosts`. Everything here is a Metrico record: nothing is written to Shopify, and marking a purchase received does not change Shopify stock.
+
+| Route | MCP |
+| --- | --- |
+| `GET /v1/stores/:storeId/inventory/buying-plan` | `metrico_get_buying_plan` |
+| `GET /inventory/suppliers`, `PUT /inventory/suppliers/terms` | none |
+| `GET`, `POST /inventory/purchases`; `GET`, `PUT /inventory/purchases/:id`; `POST .../status`; `POST .../payments/:paymentId/paid` | none |
+
+| Number | Formula |
+| --- | --- |
+| stock already coming | `max(incoming, ordered + planned)` |
+| `suggestedUnits` | max(0, ceil(`v * (L + B + coverDays)`) - `available` - stock already coming) (`src/lib/suggested-units.ts`) |
+| `orderBy`, `arrivesBy` | the forecast's `reorderDate`, and that date + `L` |
+| `unitCost` | the purchase price from the cost model (`baseCost`: Metrico override, else Shopify). The merchant's own per-unit extras such as packaging are left out, because the supplier is not paid for them. Another currency is Unknown |
+
+- The plan lists a variant when there is something to order or its status is not `OK`. A variant with no forecast is in `notPlanned` with the reason. It covers the 1000 best sellers and says when it was cut.
+- An order far ahead is worked out from today's stock, so it is lower than what will be needed on that date. The plan is recalculated on every read.
+- An ORDERED purchase that has arrived but is not marked received is counted twice (on the shelf and as coming). The `reason` says so once its expected arrival date has passed.
+- The inventory findings still give the smaller minimum (lead time plus buffer), so their number is lower than the plan's.
+
+**Payments from terms.** The deposit is due on the order date and the balance on the order date, on arrival, or some days after it (received date, else expected date). The payment stores its own rule, so while it is unpaid it follows the purchase's dates and total, whatever happens to the supplier's terms. Balance = total less everything paid, everything fixed by hand and the unpaid deposit, never below 0. A typed, edited or paid payment never moves. While the total is unknown the amounts stay as last known. Terms are read only when a purchase is created.
+
+**Supplier.** Names are matched trimmed, single-spaced and in lower case. Which supplier a variant has comes from planning (AHM-198).
+
+**Finding `purchase_payment_due`** (area Money): an unpaid payment on an ORDERED or RECEIVED purchase that is late or due within 7 days; High when late or within 2 days, else Medium. One per purchase, at most 5. The amount is cash to pay, not a loss.
+
+**Rollout and recovery.** Migration `20270101000000_stock_purchases` only adds four tables and three enums, with row-level security and no browser grants. It must be deployed before the code, because every forecast read looks up open purchases. If the code has to be rolled back, the tables can stay: older code does not read them. There is no down migration; dropping the tables would lose the merchant's purchases.
 
 ## Product picture
 

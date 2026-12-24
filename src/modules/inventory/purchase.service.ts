@@ -1,0 +1,235 @@
+import { AppError } from '../../errors/app-error.js';
+import { storeDate } from '../../lib/store-dates.js';
+import {
+  canChangeStatus,
+  followPurchase,
+  isOpen,
+  lineCost,
+  mergePayments,
+  paymentsFromTerms,
+  purchaseTotal,
+  supplierKeyOf,
+  typedPayment,
+  type PurchaseDates,
+  type SupplierTermsValue,
+} from './purchase.model.js';
+import { StockPurchaseRepository, type PurchaseChange, type PurchaseLineRow, type PurchaseRow, type SupplierSources } from './purchase.repository.js';
+import type { PurchaseCreateInput, PurchaseListQuery, PurchaseStatusInput, PurchaseUpdateInput, SupplierTermsInput } from './purchase.schema.js';
+
+/** A purchase as the API answers it. */
+export function purchaseView(row: PurchaseRow) {
+  return {
+    id: row.id,
+    supplierName: row.supplierName,
+    status: row.status,
+    orderDate: row.orderDate,
+    expectedArrivalDate: row.expectedArrivalDate,
+    receivedDate: row.receivedDate,
+    notes: row.notes,
+    currency: row.currencyCode,
+    lines: row.lines.map((l) => ({ ...l, lineCost: lineCost(l) })),
+    total: purchaseTotal(row.lines),
+    payments: row.payments.map((p) => ({ id: p.id, label: p.label, dueDate: p.dueDate, amount: p.amount, paidDate: p.paidDate, fromTerms: p.fromTerms })),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+export type PurchaseView = ReturnType<typeof purchaseView>;
+
+/** How many variants each supplier has, by the planning rule: the variant's supplier, else its product's, else the store default. */
+export function countVariantsBySupplier(sources: SupplierSources): Map<string, { supplierName: string; variants: number }> {
+  const out = new Map<string, { supplierName: string; variants: number }>();
+  const add = (supplierName: string, variants: number) => {
+    const key = supplierKeyOf(supplierName);
+    if (key === null) return;
+    const entry = out.get(key) ?? { supplierName: supplierName.trim(), variants: 0 };
+    entry.variants += variants;
+    out.set(key, entry);
+  };
+  let counted = 0;
+  const own = new Map<string, number>();
+  for (const o of sources.overrides) {
+    if (o.variantId === null) continue;
+    add(o.supplierName, 1);
+    counted += 1;
+    if (o.variantProductId) own.set(o.variantProductId, (own.get(o.variantProductId) ?? 0) + 1);
+  }
+  for (const o of sources.overrides) {
+    if (o.productId === null) continue;
+    const rest = Math.max(0, (sources.variantsByProduct.get(o.productId) ?? 0) - (own.get(o.productId) ?? 0));
+    add(o.supplierName, rest);
+    counted += rest;
+  }
+  if (sources.defaultSupplier !== null) add(sources.defaultSupplier, Math.max(0, sources.totalVariants - counted));
+  return out;
+}
+
+const notFound = () => new AppError('Purchase not found', 404, 'PURCHASE_NOT_FOUND');
+const datesOf = (row: PurchaseDates): PurchaseDates => ({ orderDate: row.orderDate, expectedArrivalDate: row.expectedArrivalDate, receivedDate: row.receivedDate });
+
+/** Stock purchases and supplier terms: Metrico-owned records. Nothing here changes Shopify, its stock or a supplier. */
+export class StockPurchaseService {
+  constructor(
+    private readonly repository: StockPurchaseRepository = new StockPurchaseRepository(),
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  private async store(storeId: string) {
+    const store = await this.repository.storeInfo(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    return { currency: store.currencyCode, today: storeDate(this.now(), store.ianaTimezone) };
+  }
+
+  private notAfterToday(date: string, today: string, what: string) {
+    if (date > today) throw new AppError(`The ${what} date cannot be after today (${today})`, 400, 'PURCHASE_DATE_IN_FUTURE');
+  }
+
+  private async checkVariants(storeId: string, lines: ReadonlyArray<{ variantId: string | null }>) {
+    const ids = [...new Set(lines.flatMap((l) => (l.variantId ? [l.variantId] : [])))];
+    const owned = await this.repository.ownedVariantIds(storeId, ids);
+    if (ids.some((id) => !owned.has(id))) throw new AppError('Some variants are not in this store', 404, 'PURCHASE_VARIANT_NOT_FOUND');
+  }
+
+  // --- suppliers --------------------------------------------------------------------------------------------------
+
+  /** Every supplier named in planning or with saved terms. */
+  async suppliers(storeId: string) {
+    await this.store(storeId);
+    const [sources, terms] = await Promise.all([this.repository.supplierSources(storeId), this.repository.terms(storeId)]);
+    const byKey = countVariantsBySupplier(sources);
+    const keys = [...new Set([...byKey.keys(), ...terms.keys()])];
+    return {
+      suppliers: keys
+        .map((key) => ({ supplierName: terms.get(key)?.supplierName ?? byKey.get(key)!.supplierName, terms: terms.get(key) ?? null, variants: byKey.get(key)?.variants ?? 0 }))
+        .sort((a, b) => a.supplierName.localeCompare(b.supplierName)),
+    };
+  }
+
+  async saveTerms(storeId: string, userId: string | null, input: SupplierTermsInput): Promise<SupplierTermsValue> {
+    await this.store(storeId);
+    return this.repository.saveTerms(storeId, userId, supplierKeyOf(input.supplierName)!, input);
+  }
+
+  // --- purchases --------------------------------------------------------------------------------------------------
+
+  async list(storeId: string, query: PurchaseListQuery) {
+    const { currency } = await this.store(storeId);
+    const { total, rows } = await this.repository.list(storeId, query);
+    return { currency, items: rows.map(purchaseView), pagination: { page: query.page, limit: query.limit, total } };
+  }
+
+  async get(storeId: string, id: string): Promise<PurchaseView> {
+    const row = await this.repository.find(storeId, id);
+    if (!row) throw notFound();
+    return purchaseView(row);
+  }
+
+  /** `created` is false when this request was already handled: the first purchase is answered, whatever the repeat says. */
+  async create(storeId: string, userId: string | null, input: PurchaseCreateInput): Promise<{ purchase: PurchaseView; created: boolean }> {
+    if (input.clientRequestId) {
+      const existing = await this.repository.findByRequest(storeId, input.clientRequestId);
+      if (existing) return { purchase: purchaseView(existing), created: false };
+    }
+    const { currency, today } = await this.store(storeId);
+    if (input.status === 'ORDERED') this.notAfterToday(input.orderDate, today, 'order');
+    await this.checkVariants(storeId, input.lines);
+    const supplierKey = supplierKeyOf(input.supplierName);
+    const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: null };
+    const payments = input.payments
+      ? input.payments.map(typedPayment)
+      : paymentsFromTerms(supplierKey === null ? null : await this.repository.termsFor(storeId, supplierKey), purchaseTotal(input.lines), dates);
+    const { row, created } = await this.repository.create(storeId, {
+      clientRequestId: input.clientRequestId ?? null,
+      supplierKey,
+      supplierName: input.supplierName,
+      status: input.status,
+      orderDate: input.orderDate,
+      expectedArrivalDate: input.expectedArrivalDate,
+      notes: input.notes || null,
+      currencyCode: currency,
+      createdByUserId: userId,
+      lines: input.lines,
+      payments,
+    });
+    return { purchase: purchaseView(row), created };
+  }
+
+  private async change(storeId: string, id: string, decide: (current: PurchaseRow) => PurchaseChange): Promise<PurchaseView> {
+    const row = await this.repository.change(storeId, id, decide);
+    if (!row) throw notFound();
+    return purchaseView(row);
+  }
+
+  async update(storeId: string, id: string, input: PurchaseUpdateInput): Promise<PurchaseView> {
+    const { today } = await this.store(storeId);
+    await this.checkVariants(storeId, input.lines);
+    const lines: PurchaseLineRow[] = input.lines;
+    return this.change(storeId, id, (current) => {
+      if (!isOpen(current.status)) throw new AppError('A received or cancelled purchase can no longer be edited, only its payments can be marked paid or unpaid', 409, 'PURCHASE_CLOSED');
+      if (current.status === 'ORDERED') this.notAfterToday(input.orderDate, today, 'order');
+      const merged = input.payments ? mergePayments(current.payments, input.payments) : { payments: current.payments };
+      if ('problem' in merged) {
+        throw merged.problem === 'PAID_PAYMENT'
+          ? new AppError('A paid payment cannot be changed or removed. Mark it unpaid first', 409, 'PURCHASE_PAYMENT_PAID')
+          : new AppError('A payment in the list is not on this purchase, or is there twice', 400, 'PURCHASE_PAYMENT_UNKNOWN');
+      }
+      return {
+        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null },
+        lines,
+        payments: followPurchase(merged.payments, purchaseTotal(lines), { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: current.receivedDate }),
+      };
+    });
+  }
+
+  async setStatus(storeId: string, id: string, input: PurchaseStatusInput): Promise<PurchaseView> {
+    const { today } = await this.store(storeId);
+    const date = input.date ?? today;
+    if (input.status === 'ORDERED') this.notAfterToday(date, today, 'order');
+    if (input.status === 'RECEIVED') this.notAfterToday(date, today, 'received');
+    return this.change(storeId, id, (current) => {
+      if (!canChangeStatus(current.status, input.status)) throw new AppError(`A purchase that is ${current.status.toLowerCase()} cannot become ${input.status.toLowerCase()}`, 409, 'PURCHASE_STATUS_NOT_ALLOWED');
+      if (input.status === 'CANCELLED') return { header: { status: 'CANCELLED' } };
+      const dates = datesOf(current);
+      if (input.status === 'ORDERED') {
+        if (dates.expectedArrivalDate !== null && dates.expectedArrivalDate < date) throw new AppError('The expected arrival date is before the order date. Change it first', 400, 'PURCHASE_ARRIVAL_BEFORE_ORDER');
+        dates.orderDate = date;
+      } else {
+        if (current.status === 'ORDERED' && date < dates.orderDate) throw new AppError('The received date must not be before the order date', 400, 'PURCHASE_RECEIVED_BEFORE_ORDER');
+        dates.receivedDate = date;
+        // A plan received without being marked ordered: its planned order date cannot be later than the day it arrived.
+        if (dates.orderDate > date) dates.orderDate = date;
+      }
+      return { header: { status: input.status, orderDate: dates.orderDate, receivedDate: dates.receivedDate }, payments: followPurchase(current.payments, purchaseTotal(current.lines), dates) };
+    });
+  }
+
+  /** Marks one payment paid, or unpaid with null. Allowed on a closed purchase too. */
+  async setPaid(storeId: string, id: string, paymentId: string, paidDate: string | null): Promise<PurchaseView> {
+    const { today } = await this.store(storeId);
+    if (paidDate !== null) this.notAfterToday(paidDate, today, 'paid');
+    return this.change(storeId, id, (current) => {
+      if (!current.payments.some((p) => p.id === paymentId)) throw new AppError('Payment not found', 404, 'PURCHASE_PAYMENT_NOT_FOUND');
+      const payments = current.payments.map((p) => (p.id === paymentId ? { ...p, paidDate } : p));
+      // A payment that is unpaid again follows the purchase again, which may have changed since.
+      return { payments: followPurchase(payments, purchaseTotal(current.lines), datesOf(current)) };
+    });
+  }
+
+  // --- for the cash forecast and the findings ----------------------------------------------------------------------
+
+  /** Planned and ordered purchases, plus received ones not fully paid, with every payment. Cancelled ones are never here. */
+  outstanding(storeId: string): Promise<PurchaseRow[]> {
+    return this.repository.outstanding(storeId);
+  }
+
+  hasAny(storeId: string): Promise<boolean> {
+    return this.repository.hasAny(storeId);
+  }
+
+  /** Saved terms by supplier key (see `supplierKeyOf`). */
+  supplierTerms(storeId: string): Promise<Map<string, SupplierTermsValue>> {
+    return this.repository.terms(storeId);
+  }
+}
+
+export const stockPurchaseService = new StockPurchaseService();
