@@ -76,7 +76,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     const findings = await active(scenario);
     const raised = findings.filter((f) => f.ruleId === 'price_change_worse');
     expect(raised.map((f) => f.subject)).toEqual([expect.objectContaining({ type: 'VARIANT', id: demoId('decision-variant:1') })]);
-    expect(raised[0]!.suggestion).toMatch(/^Consider setting Product 2 · Default back from 59 USD to 70\.8 USD\. It makes [\d.]+ USD less profit a day since the change\.$/);
+    expect(raised[0]!.suggestion).toMatch(/^Consider setting Product 2 · Default back from USD 59\.00 to USD 70\.80\. It makes USD \d+\.\d{2} less profit a day since the change\.$/);
     // One decision per variant: Product 2 is also about to run out, so the reorder keeps the decision and names this one.
     const restock = findings.find((f) => f.decision?.action === 'RESTOCK' && f.decision.target.id === demoId('decision-variant:1'));
     expect(restock?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('price_change_worse');

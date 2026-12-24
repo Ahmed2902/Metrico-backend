@@ -1,6 +1,9 @@
 -- Price history per Shopify variant, recorded by the database so that every write path is covered.
 --
--- Rollout: additive. Creating the triggers and foreign keys takes a short lock on "ProductVariant" (writes wait, reads do not).
+-- Rollout: additive. Creating the triggers and foreign keys takes a short lock on "ProductVariant", and the foreign keys one on
+-- "Store" too (writes wait, reads do not).
+-- Rights: the triggers run with the rights of whoever writes the variant, not of their owner. The runtime database role therefore
+-- needs INSERT on both new tables (and SELECT, which the reads need as well); without it a catalogue write that adds a store's variants or changes a price fails.
 -- Recovery: drop the two triggers to stop recording (catalogue writes are then exactly as before); the tables can stay.
 --   DROP TRIGGER IF EXISTS variant_price_changed ON "ProductVariant";
 --   DROP TRIGGER IF EXISTS variant_price_recording_started ON "ProductVariant";

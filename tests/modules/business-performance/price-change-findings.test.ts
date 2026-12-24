@@ -16,14 +16,14 @@ describe('price_change_worse', () => {
   it('names the variant, both prices and the profit lost per day, and never blames the price', () => {
     const [draft] = drafts(item());
     expect(draft).toMatchObject({ ruleId: 'price_change_worse', severity: 'HIGH', entityType: 'VARIANT', entityId: 'v1', entityName: 'Linen shirt · Blue / M' });
-    expect(draft!.suggestedAction).toBe('Consider setting Linen shirt · Blue / M back from 90 EGP to 120 EGP. It makes 40 EGP less profit a day since the change.');
+    expect(draft!.suggestedAction).toBe('Consider setting Linen shirt · Blue / M back from EGP 90.00 to EGP 120.00. It makes EGP 40.00 less profit a day since the change.');
     expect(draft!.decision).toMatchObject({ action: 'HOLD', target: { type: 'VARIANT', id: 'v1' }, change: { metric: 'Price', from: 90, to: 120, unit: 'CURRENCY', currency: 'EGP' }, moneyAtStake: { low: 280, expected: 280, high: 280, state: 'KNOWN', horizonDays: 7 } });
     expect(`${draft!.title} ${draft!.summary} ${draft!.suggestedAction}`).not.toMatch(/because|caused|due to/i);
     expect(buildDefaultFindingRegistry().describe('price_change_worse')).toMatchObject({ area: 'MONEY' });
   });
 
   it('halves the low end and says so when other things moved', () => {
-    const [draft] = drafts(item({ alsoChanged: [{ key: 'AD_SPEND', text: 'Ad spend on this product fell from 100 EGP to 10 EGP a day.' }] }));
+    const [draft] = drafts(item({ alsoChanged: [{ key: 'AD_SPEND', text: 'Ad spend on this product fell from EGP 100.00 to EGP 10.00 a day.' }] }));
     expect(draft!.decision!.moneyAtStake).toMatchObject({ low: 140, expected: 280, state: 'PARTIAL' });
     expect(draft!.limitations.map((l) => l.code)).toEqual(['PRICE_IS_NOT_PROVEN_CAUSE', 'OTHER_THINGS_CHANGED']);
   });

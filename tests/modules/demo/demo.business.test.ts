@@ -11,6 +11,7 @@ import { healthScoreService } from '../../../src/modules/business-performance/he
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
 import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
 import { PriceChangesService, priceChangesQuerySchema, priceChangesService } from '../../../src/modules/business-performance/price-changes.service.js';
+import { UnifiedProductAdsRepository } from '../../../src/modules/intelligence/index.js';
 import { whatIfService } from '../../../src/modules/business-performance/what-if.service.js';
 import { guardrailsService } from '../../../src/modules/business-performance/guardrails.service.js';
 import { monthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
@@ -74,7 +75,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
       demo(async () => {
         const res = await priceChangesService.read(storeId, priceChangesQuerySchema.parse({}));
         expect(res.courier.connected).toBe(scenario === 'courier');
-        expect(res.recordingSince).not.toBeNull();
+        expect(res.recordingSince).toMatch(/^\d{4}-\d{2}-\d{2}$/);
         expect(res.pagination.total).toBe(2);
         const by = Object.fromEntries(res.items.map((i) => [i.productTitle, i]));
         expect(by['Product 1']).toMatchObject({ source: 'SHOPIFY', newPrice: 49, windowDays: 28, verdict: 'BETTER' });
@@ -82,6 +83,52 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(by['Product 2']!.change.profitPerDay).toBeLessThan(0);
         expect(by['Product 2']!.alsoChanged.map((a) => a.key)).toContain('AD_SPEND');
         expect((await priceChangesService.read(storeId, priceChangesQuerySchema.parse({ productId: catalog.products[0]!.id }))).items).toHaveLength(1);
+      }), 120_000);
+
+    it('leaves profit unknown for a refund no product can be charged with, and for one newer than the stored costs', async () =>
+      demo(async () => {
+        const productId = catalog.products[0]!.id;
+        const read = async () => (await priceChangesService.read(storeId, priceChangesQuerySchema.parse({ productId }))).items[0]!;
+        const before = await read();
+        const { date, order } = await dataset.client.orderLineItem
+          .findFirstOrThrow({ where: { productId, order: { shopifyCreatedAt: { gte: new Date(`${before.after.from}T12:00:00Z`), lte: new Date(`${before.after.to}T00:00:00Z`) } } }, select: { order: { select: { id: true, shopifyCreatedAt: true } } } })
+          .then((line) => ({ date: line.order.shopifyCreatedAt, order: line.order.id }));
+        const line = await dataset.client.orderLineItem.findFirstOrThrow({ where: { orderId: order }, select: { id: true } });
+        const old = new Date(date.getTime() - 86_400_000);
+        const refund = await dataset.client.refund.create({ data: { orderId: order, shopifyRefundId: 'demo-test-refund', totalRefunded: 5, updatedAt: old } });
+        try {
+          const unplaced = await read();
+          expect(unplaced).toMatchObject({ verdict: 'COST_UNKNOWN', after: { netRevenue: null, profitPerDay: null, units: before.after.units }, before: { profitPerDay: before.before.profitPerDay } });
+          expect(unplaced.message).toContain('did not link to a product');
+          // Money back is what makes it unknown: a refund of nothing changes nothing.
+          await dataset.client.refund.update({ where: { id: refund.id }, data: { totalRefunded: 0, updatedAt: old } });
+          expect(await read()).toEqual(before);
+          // The same refund placed on the line, but written after the line's costs were worked out.
+          await dataset.client.refundLineItem.create({ data: { refundId: refund.id, orderLineItemId: line.id, quantity: 1, subtotal: 5 } });
+          await dataset.client.refund.update({ where: { id: refund.id }, data: { totalRefunded: 5, updatedAt: new Date(Date.now() + 60_000) } });
+          const stale = await read();
+          expect(stale.verdict).toBe('COST_UNKNOWN');
+          expect(stale.message).toContain('still being prepared');
+        } finally {
+          await dataset.client.refundLineItem.deleteMany({ where: { refundId: refund.id } });
+          await dataset.client.refund.delete({ where: { id: refund.id } });
+        }
+      }), 120_000);
+
+    it('keeps the spend of an ad that was deleted since', async () =>
+      demo(async () => {
+        const productId = catalog.products[0]!.id;
+        const spend = () => new UnifiedProductAdsRepository().exactDailySpend({ storeId, productIds: [productId], from: new Date(Date.now() - 40 * 86_400_000), to: new Date() });
+        const before = await spend();
+        expect(before.rows.length).toBeGreaterThan(0);
+        expect(before.accounts).toEqual([expect.objectContaining({ productId, firstDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), lastSyncedAt: expect.any(Date) })]);
+        const where = { productMappings: { some: { productId } } };
+        await dataset.client.advertisingAd.updateMany({ where, data: { deletedAt: new Date() } });
+        try {
+          expect(await spend()).toEqual(before);
+        } finally {
+          await dataset.client.advertisingAd.updateMany({ where, data: { deletedAt: null } });
+        }
       }), 120_000);
 
     it('reads older price changes from the orders when nothing was recorded', async () =>

@@ -895,8 +895,9 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
   await batches(gateways, (data) => client.orderPaymentGateway.createMany({ data }));
-  // The demo database has no triggers, so what they would have recorded is written here.
-  await client.variantPriceRecording.create({ data: { storeId: s.id, startedAt: start } });
+  // The demo database has no triggers, so what they would have recorded is written here. On a real database the trigger has
+  // already made the recording row while the variants were created, with today as its start.
+  await client.variantPriceRecording.upsert({ where: { storeId: s.id }, create: { storeId: s.id, startedAt: start }, update: { startedAt: start } });
   const changedAt = new Date(startOfStoreDate(addDateDays(today, -PRICE_CHANGE_DAY), s.ianaTimezone).getTime() + 8 * 3600000);
   await client.variantPriceChange.createMany({
     data: variants

@@ -115,7 +115,7 @@ export class PriceChangesRepository {
     return prisma.productVariant.findMany({
       where: { storeId, id: { in: variantIds } },
       select: {
-        id: true, title: true, price: true, deletedAt: true, shopifyCreatedAt: true, productId: true,
+        id: true, title: true, price: true, inventoryPolicy: true, deletedAt: true, shopifyCreatedAt: true, productId: true,
         product: { select: { title: true } },
         inventoryItem: { select: { id: true, tracked: true, deletedAt: true } },
       },
@@ -124,20 +124,29 @@ export class PriceChangesRepository {
 
   /**
    * What each variant earned per store-local day, from the stored line economics the Money statement also adds up. Nothing is
-   * rebuilt here: a line without a current row is counted as still being prepared, never as free or as a sale without profit.
+   * rebuilt here: a line without a current row is counted as still being prepared, never as free or as a sale without profit. A row
+   * older than the order's newest refund is not current either. The order's own update time is not used: every sync moves it.
    */
   async variantDays(input: { storeId: string; timezone: string; currency: string; variantIds: string[]; from: Date; to: Date }): Promise<Map<string, Map<string, Omit<VariantDay, 'units' | 'refundedUnits'>>>> {
     const out = new Map<string, Map<string, Omit<VariantDay, 'units' | 'refundedUnits'>>>();
     if (input.variantIds.length === 0) return out;
-    const rows = await prisma.$queryRaw<Array<{ variantId: string; date: string; lines: bigint; revenue: Prisma.Decimal | null; profit: Prisma.Decimal | null; pending: bigint; revenueUnknown: bigint; costUnknown: bigint; listTotal: Prisma.Decimal | null; discountTotal: Prisma.Decimal | null; noTotal: bigint }>>(Prisma.sql`
+    const rows = await prisma.$queryRaw<Array<{ variantId: string; date: string; lines: bigint; revenue: Prisma.Decimal | null; profit: Prisma.Decimal | null; pending: bigint; revenueUnknown: bigint; costUnknown: bigint; unplacedRefund: bigint; listTotal: Prisma.Decimal | null; discountTotal: Prisma.Decimal | null; noTotal: bigint }>>(Prisma.sql`
       WITH line AS (
         SELECT li."variantId", ${localDay(Prisma.sql`o."shopifyCreatedAt"`, input.timezone)} AS day, li."originalTotal", li."discountedTotal",
                f."revenueNet", f."cogsNet", f."currency",
-               (f."id" IS NOT NULL AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END) AS ready
+               (f."id" IS NOT NULL
+                 AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END
+                 AND f."computedAt" >= COALESCE(refund.updated, TIMESTAMP 'epoch')) AS ready,
+               COALESCE(refund.unplaced, FALSE) AS refund_unplaced
         FROM "OrderLineItem" li
         JOIN "Order" o ON o."id" = li."orderId"
         LEFT JOIN "OrderLineEconomics" f ON f."orderLineItemId" = li."id" AND f."storeId" = o."storeId"
         LEFT JOIN "ProductEconomicsState" st ON st."storeId" = o."storeId"
+        LEFT JOIN LATERAL (
+          SELECT MAX(r."updatedAt") AS updated,
+                 BOOL_OR((r."totalRefunded" IS NULL OR r."totalRefunded" <> 0) AND NOT EXISTS (SELECT 1 FROM "RefundLineItem" rl WHERE rl."refundId" = r."id")) AS unplaced
+          FROM "Refund" r WHERE r."orderId" = o."id"
+        ) refund ON TRUE
         WHERE o."storeId" = ${input.storeId}::uuid AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
           AND li."variantId" = ANY(${input.variantIds}::uuid[]) AND o."shopifyCreatedAt" >= ${input.from} AND o."shopifyCreatedAt" <= ${input.to}
       ), judged AS (
@@ -149,6 +158,7 @@ export class PriceChangesRepository {
              COUNT(*) FILTER (WHERE NOT ready) AS pending,
              COUNT(*) FILTER (WHERE ready AND NOT revenue_known) AS "revenueUnknown",
              COUNT(*) FILTER (WHERE ready AND NOT cost_known) AS "costUnknown",
+             COUNT(*) FILTER (WHERE ready AND refund_unplaced) AS "unplacedRefund",
              SUM("originalTotal") AS "listTotal", SUM("originalTotal" - "discountedTotal") AS "discountTotal",
              COUNT(*) FILTER (WHERE "originalTotal" IS NULL OR "discountedTotal" IS NULL) AS "noTotal"
       FROM judged GROUP BY 1, day`);
@@ -156,11 +166,12 @@ export class PriceChangesRepository {
       const pendingLines = num(r.pending);
       const revenueUnknownLines = num(r.revenueUnknown);
       const costUnknownLines = num(r.costUnknown);
+      const unplacedRefundLines = num(r.unplacedRefund);
       const byDate = out.get(r.variantId) ?? new Map<string, Omit<VariantDay, 'units' | 'refundedUnits'>>();
       byDate.set(r.date, {
-        netRevenue: pendingLines + revenueUnknownLines > 0 ? null : num(r.revenue),
-        profit: pendingLines + revenueUnknownLines + costUnknownLines > 0 ? null : num(r.profit),
-        pendingLines, revenueUnknownLines, costUnknownLines,
+        netRevenue: pendingLines + revenueUnknownLines + unplacedRefundLines > 0 ? null : num(r.revenue),
+        profit: pendingLines + revenueUnknownLines + unplacedRefundLines + costUnknownLines > 0 ? null : num(r.profit),
+        pendingLines, revenueUnknownLines, costUnknownLines, unplacedRefundLines,
         listTotal: num(r.noTotal) > 0 ? null : num(r.listTotal),
         discountTotal: num(r.noTotal) > 0 ? null : num(r.discountTotal),
       });

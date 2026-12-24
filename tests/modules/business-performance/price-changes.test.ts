@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   detectOrderPriceChanges,
   evaluatePriceChange,
+  moneyText,
   priceChangeWindow,
   withoutRecorded,
   type OrderPriceDay,
@@ -15,7 +16,7 @@ import { addDateDays } from '../../../src/lib/store-dates.js';
 const day = (date: string, price: number, orders = 1): OrderPriceDay => ({ variantId: 'v1', productId: 'p1', date, price, orders, firstLineId: `line-${date}-${price}` });
 const change: PriceChange = { id: 'c1', variantId: 'v1', productId: 'p1', changedOn: '2026-03-10', oldPrice: 100, newPrice: 120, source: 'SHOPIFY' };
 const sold = (units: number, profitPerUnit: number, over: Partial<VariantDay> = {}): VariantDay => ({
-  units, refundedUnits: 0, netRevenue: units * 100, profit: units * profitPerUnit, pendingLines: 0, revenueUnknownLines: 0, costUnknownLines: 0, listTotal: units * 100, discountTotal: 0, ...over,
+  units, refundedUnits: 0, netRevenue: units * 100, profit: units * profitPerUnit, pendingLines: 0, revenueUnknownLines: 0, costUnknownLines: 0, unplacedRefundLines: 0, listTotal: units * 100, discountTotal: 0, ...over,
 });
 /** The same sales on every day of a side. */
 const steady = (from: string, days: number, value: VariantDay) => Array.from({ length: days }, (_, i) => [addDateDays(from, i), value] as const);
@@ -25,36 +26,55 @@ function input(before: VariantDay, after: VariantDay, over: Partial<PriceChangeI
   return {
     change, window, currency: 'EGP',
     days: new Map([...steady(window.before.from, window.days, before), ...steady(window.after.from, window.days, after)]),
-    outOfStock: new Set(), firstSaleDay: null, adSpend: new Map(), otherUnits: new Map(), siblingChangeDays: [], ...over,
+    outOfStock: new Set(), firstSaleDay: null, lastSaleDay: null, firstOrderDay: '2025-01-01', adSpend: new Map(), otherUnits: new Map(), siblingChangeDays: [], ...over,
   };
 }
 
 describe('detectOrderPriceChanges', () => {
   it('reads a change once the new price holds for three orders on two days, dated on its first day', () => {
-    const changes = detectOrderPriceChanges([day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 120), day('2026-01-06', 120), day('2026-01-08', 120)]);
+    const { changes } = detectOrderPriceChanges([day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 120), day('2026-01-06', 120), day('2026-01-08', 120)]);
     expect(changes).toEqual([expect.objectContaining({ changedOn: '2026-01-05', oldPrice: 100, newPrice: 120, source: 'ORDERS', productId: 'p1' })]);
     expect(changes[0]!.id).toMatch(/^ord_[0-9a-f]{32}$/);
   });
 
   it('ignores one odd order, many orders on a single day, and a price that later orders contradict', () => {
     const base = [day('2026-01-01', 100, 2), day('2026-01-02', 100, 2)];
-    expect(detectOrderPriceChanges([...base, day('2026-01-05', 1)])).toEqual([]);
-    expect(detectOrderPriceChanges([...base, day('2026-01-05', 80, 9)])).toEqual([]);
-    expect(detectOrderPriceChanges([...base, day('2026-01-05', 80, 2), day('2026-01-06', 100), day('2026-01-07', 80), day('2026-01-08', 100)])).toEqual([]);
+    expect(detectOrderPriceChanges([...base, day('2026-01-05', 1)]).changes).toEqual([]);
+    expect(detectOrderPriceChanges([...base, day('2026-01-05', 80, 9)]).changes).toEqual([]);
+    expect(detectOrderPriceChanges([...base, day('2026-01-05', 80, 2), day('2026-01-06', 100), day('2026-01-07', 80), day('2026-01-08', 100)]).changes).toEqual([]);
   });
 
   it('needs a steady price before the change, and allows both prices on the day of the change', () => {
-    expect(detectOrderPriceChanges([day('2026-01-01', 100, 2), day('2026-01-05', 120, 3), day('2026-01-06', 120, 3)])).toEqual([]);
-    const mixed = detectOrderPriceChanges([day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 100), day('2026-01-05', 120), day('2026-01-06', 120, 2)]);
+    expect(detectOrderPriceChanges([day('2026-01-01', 100, 2), day('2026-01-05', 120, 3), day('2026-01-06', 120, 3)]).changes).toEqual([]);
+    const { changes: mixed } = detectOrderPriceChanges([day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 100), day('2026-01-05', 120), day('2026-01-06', 120, 2)]);
     expect(mixed.map((c) => c.changedOn)).toEqual(['2026-01-05']);
   });
 
   it('keeps ids stable, follows several changes and keeps variants apart', () => {
     const rows = [day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 120, 2), day('2026-01-06', 120), day('2026-01-10', 90, 2), day('2026-01-11', 90)];
-    const first = detectOrderPriceChanges(rows);
+    const first = detectOrderPriceChanges(rows).changes;
     expect(first.map((c) => [c.oldPrice, c.newPrice])).toEqual([[100, 120], [120, 90]]);
-    expect(detectOrderPriceChanges([...rows].reverse()).map((c) => c.id)).toEqual(first.map((c) => c.id));
-    expect(detectOrderPriceChanges(rows.map((r, i) => ({ ...r, variantId: i < 2 ? 'v1' : 'v2' }))).filter((c) => c.variantId === 'v1')).toEqual([]);
+    expect(detectOrderPriceChanges([...rows].reverse()).changes.map((c) => c.id)).toEqual(first.map((c) => c.id));
+    expect(detectOrderPriceChanges(rows.map((r, i) => ({ ...r, variantId: i < 2 ? 'v1' : 'v2' }))).changes.filter((c) => c.variantId === 'v1')).toEqual([]);
+  });
+
+  it('does not date a change when more than three days passed without an order between the two prices', () => {
+    const old = [day('2026-01-01', 100, 2), day('2026-01-02', 100, 2)];
+    // 3, 4 and 5 January are quiet: three days, still accepted.
+    expect(detectOrderPriceChanges([...old, day('2026-01-06', 120, 2), day('2026-01-07', 120)]).changes.map((c) => c.changedOn)).toEqual(['2026-01-06']);
+    // Four quiet days: it changed some time between 3 and 7 January.
+    const unknown = detectOrderPriceChanges([...old, day('2026-01-07', 120, 2), day('2026-01-08', 120), day('2026-01-10', 90, 2), day('2026-01-11', 90)]);
+    expect(unknown.unclear.map((u) => u.changedOn)).toEqual(['2026-01-03', '2026-01-07']);
+    // The next change starts from the new price, so nothing is lost after it.
+    expect(unknown.changes.map((c) => [c.changedOn, c.oldPrice, c.newPrice])).toEqual([['2026-01-10', 120, 90]]);
+  });
+
+  it('drops a change when an order at the old price appears within seven days after it', () => {
+    const rows = [day('2026-01-01', 100, 2), day('2026-01-02', 100, 2), day('2026-01-05', 120, 2), day('2026-01-06', 120, 2)];
+    const alternating = detectOrderPriceChanges([...rows, day('2026-01-12', 100)]);
+    expect(alternating.changes).toEqual([]);
+    expect(alternating.unclear.map((u) => u.changedOn)).toEqual(['2026-01-05']);
+    expect(detectOrderPriceChanges([...rows, day('2026-01-13', 100)]).changes.map((c) => c.changedOn)).toEqual(['2026-01-05']);
   });
 
   it('drops a change Shopify already recorded within three days', () => {
@@ -94,7 +114,7 @@ describe('evaluatePriceChange', () => {
       after: { units: 112, unitsPerDay: 4, profitPerUnit: 40, profitPerDay: 160 },
       change: { unitsPerDayPercent: -20, profitPerDay: 60, profitTotal: 1_680 },
     });
-    expect(better.message).toBe('Profit is higher since the price went from 100 EGP to 120 EGP: 100 EGP a day before and 160 EGP a day after.');
+    expect(better.message).toBe('Profit is higher since the price went from EGP 100.00 to EGP 120.00: EGP 100.00 a day before and EGP 160.00 a day after.');
     expect(evaluatePriceChange(input(sold(5, 40), sold(2, 40))).verdict).toBe('WORSE');
     expect(better.message).not.toMatch(/because|caused|due to/i);
   });
@@ -104,6 +124,13 @@ describe('evaluatePriceChange', () => {
     // One unit a day over seven days each side: 1 against 1.3 profit is well inside the noise.
     const window = priceChangeWindow('2026-03-10', '2026-03-17', []);
     expect(evaluatePriceChange(input(sold(2, 10), sold(2, 11.5), { window })).verdict).toBe('NO_CLEAR_CHANGE');
+  });
+
+  it('writes money as the app does and one unit in the singular', () => {
+    expect([moneyText(512.8, 'EGP'), moneyText(12_345.678, 'EGP'), moneyText(-3, 'USD'), moneyText(-0.001, 'USD')]).toEqual(['EGP 512.80', 'EGP 12,345.68', '-USD 3.00', 'USD 0.00']);
+    const window = priceChangeWindow('2026-03-10', '2026-04-30', []);
+    const otherUnits = new Map([...steady(window.before.from, 28, sold(0, 0)).map(([d]) => [d, 5] as const), ...steady(window.after.from, 28, sold(0, 0)).map(([d]) => [d, 1] as const)]);
+    expect(evaluatePriceChange(input(sold(5, 20), sold(5, 20), { window, otherUnits })).alsoChanged).toEqual([{ key: 'STORE_DEMAND', text: 'Sales of your other products fell from 5 to 1 unit a day.' }]);
   });
 
   it('is too early under seven days: the sides are shown and the change is null', () => {
@@ -132,17 +159,46 @@ describe('evaluatePriceChange', () => {
     expect(cost).toMatchObject({ verdict: 'COST_UNKNOWN', after: { profitPerDay: null, profitPerUnit: null, netRevenue: 14_000 }, change: { profitPerDay: null, profitTotal: null, unitsPerDayPercent: 0 } });
     expect(cost.message).toContain('product cost is missing');
     expect(reason({ netRevenue: null, revenueUnknownLines: 1 }).message).toContain('has no recorded value');
+    expect(reason({ netRevenue: null, unplacedRefundLines: 1, costUnknownLines: 1 }).message).toContain('a refund that Shopify did not link to a product');
     expect(reason({ netRevenue: null, pendingLines: 1, costUnknownLines: 1 }).message).toContain('still being prepared');
   });
 
   it('leaves days it was out of stock, or not on sale yet, out of every rate', () => {
     const window = priceChangeWindow('2026-03-10', '2026-03-20', []);
-    const r = evaluatePriceChange(input(sold(5, 20), sold(5, 20), { window, outOfStock: new Set(['2026-03-12', '2026-03-13']), firstSaleDay: '2026-03-03' }));
+    const empty = [['2026-03-12', sold(0, 0)], ['2026-03-13', sold(0, 0)]] as const;
+    const base = input(sold(5, 20), sold(5, 20), { window });
+    const r = evaluatePriceChange({ ...base, days: new Map([...base.days, ...empty]), outOfStock: new Set(['2026-03-12', '2026-03-13']), firstSaleDay: '2026-03-03' });
     expect(r.before).toMatchObject({ inStockDays: 7, units: 35, unitsPerDay: 5 });
     expect(r.after).toMatchObject({ inStockDays: 8, units: 40, unitsPerDay: 5, profitPerDay: 100 });
     expect(r.alsoChanged.map((a) => a.key)).toEqual(['OUT_OF_STOCK']);
-    const sold_out = evaluatePriceChange(input(sold(5, 20), sold(5, 20), { window, outOfStock: new Set(steady('2026-03-11', 10, sold(0, 0)).map(([d]) => d)) }));
-    expect(sold_out).toMatchObject({ verdict: 'NOT_ENOUGH_SALES', after: { inStockDays: 0, unitsPerDay: null, profitPerDay: null } });
+    const soldOut = evaluatePriceChange(input(sold(5, 20), sold(0, 0), { window, outOfStock: new Set(steady('2026-03-11', 10, sold(0, 0)).map(([d]) => d)) }));
+    expect(soldOut).toMatchObject({ verdict: 'NOT_ENOUGH_SALES', after: { inStockDays: 0, unitsPerDay: null, profitPerDay: null } });
+  });
+
+  it('counts a day it sold on as on sale, even when it ended the day without stock', () => {
+    const window = priceChangeWindow('2026-03-10', '2026-03-20', []);
+    const r = evaluatePriceChange(input(sold(5, 20), sold(5, 20), { window, outOfStock: new Set(['2026-03-12', '2026-03-13']) }));
+    expect(r.after).toMatchObject({ inStockDays: 10, units: 50 });
+    expect(r.alsoChanged).toEqual([]);
+  });
+
+  it('leaves the days after the variant was deleted out', () => {
+    const base = input(sold(5, 20), sold(5, 20), { lastSaleDay: '2026-03-20' });
+    const r = evaluatePriceChange({ ...base, days: new Map([...base.days].filter(([date]) => date <= '2026-03-20')) });
+    expect(r.after).toMatchObject({ inStockDays: 10, units: 50, unitsPerDay: 5 });
+    expect(r.verdict).toBe('NO_CLEAR_CHANGE');
+  });
+
+  it('compares store demand only over days with synced orders, and not at all under seven of them', () => {
+    const window = priceChangeWindow('2026-03-10', '2026-04-30', []);
+    const others = (from: string) => new Map(steady(from, 60, sold(0, 0)).filter(([d]) => d !== '2026-03-10').map(([d]) => [d, 10] as const));
+    // Orders were synced from 1 March: nine of the 28 days before have data, at the same ten a day as after.
+    const keys = (firstOrderDay: string | null, otherUnits: ReadonlyMap<string, number>) => evaluatePriceChange(input(sold(5, 20), sold(5, 20), { window, firstOrderDay, otherUnits })).alsoChanged.map((a) => a.key);
+    expect(keys('2026-03-01', others('2026-03-01'))).toEqual([]);
+    const halved = new Map([...others('2026-03-01')].map(([d, units]) => [d, d > '2026-03-10' ? 5 : units] as const));
+    expect(keys('2026-03-03', halved)).toEqual(['STORE_DEMAND']);
+    expect(keys('2026-03-04', halved)).toEqual([]);
+    expect(keys(null, halved)).toEqual([]);
   });
 
   it('counts profit per unit over the units customers kept', () => {
@@ -157,7 +213,7 @@ describe('evaluatePriceChange', () => {
     expect(quiet.alsoChanged).toEqual([]);
     const moved = evaluatePriceChange(input(sold(5, 20), sold(5, 20, { discountTotal: 50 }), { adSpend: series(100, 150), otherUnits: series(10, 5), siblingChangeDays: [{ variantId: 'v2', changedOn: '2026-03-10' }, { variantId: 'v3', changedOn: '2025-01-01' }] }));
     expect(moved.alsoChanged).toEqual([
-      { key: 'AD_SPEND', text: 'Ad spend on this product rose from 100 EGP to 150 EGP a day.' },
+      { key: 'AD_SPEND', text: 'Ad spend on this product rose from EGP 100.00 to EGP 150.00 a day.' },
       { key: 'DISCOUNTS', text: 'Discounts on it rose from 0% to 10% of the listed price.' },
       { key: 'ANOTHER_PRICE_CHANGE', text: 'The price of 1 other variant of this product changed in the same days.' },
       { key: 'STORE_DEMAND', text: 'Sales of your other products fell from 10 to 5 units a day.' },

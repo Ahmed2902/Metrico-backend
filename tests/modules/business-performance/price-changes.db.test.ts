@@ -115,6 +115,13 @@ describeDatabase('Price change results with a real database', () => {
     for (const [at, available] of [['2026-01-01', 9], ['2026-01-22', 0], ['2026-01-25', 9]] as const) {
       await prisma.inventorySnapshot.create({ data: { inventoryItemId: stock.id, locationId: location.id, available, onHand: available, committed: 0, incoming: 0, reserved: 0, damaged: 0, safetyStock: 0, qualityControl: 0, observedAt: noon(at), source: 'INITIAL_SYNC' } });
     }
+    // It sold on all of those days, so they were days on sale whatever the count said at midnight.
+    const sold = (await read(s.storeId)).items[0]!;
+    expect(sold.after).toMatchObject({ inStockDays: 10, units: 20 });
+    expect(sold.alsoChanged.map((a) => a.key)).not.toContain('OUT_OF_STOCK');
+    const empty = { storeId: s.storeId, shopifyCreatedAt: { gte: noon('2026-01-22'), lte: noon('2026-01-24') } };
+    await prisma.orderLineItem.deleteMany({ where: { order: empty } });
+    await prisma.order.deleteMany({ where: empty });
     const item = (await read(s.storeId)).items[0]!;
     expect(item.after).toMatchObject({ inStockDays: 7, units: 14, unitsPerDay: 2 });
     expect(item.alsoChanged.map((a) => a.key)).toContain('OUT_OF_STOCK');
@@ -167,16 +174,20 @@ describeDatabase('Price change results with a real database', () => {
     const campaign = await prisma.advertisingCampaign.create({ data: { accountId: account.id, providerEntityId: `c-${randomUUID()}`, name: 'C' } });
     const group = await prisma.advertisingGroup.create({ data: { accountId: account.id, campaignId: campaign.id, providerEntityId: `g-${randomUUID()}`, kind: 'AD_SET', name: 'G' } });
     const other = await s.variant('Mug', 50);
-    const ad = async (products: string[]) => {
-      const row = await prisma.advertisingAd.create({ data: { accountId: account.id, campaignId: campaign.id, groupId: group.id, providerEntityId: `ad-${randomUUID()}`, name: 'Ad' } });
+    const ad = async (products: string[], deletedAt: Date | null = null) => {
+      const row = await prisma.advertisingAd.create({ data: { accountId: account.id, campaignId: campaign.id, groupId: group.id, providerEntityId: `ad-${randomUUID()}`, name: 'Ad', deletedAt } });
       for (const productId of products) await prisma.advertisingProductMapping.create({ data: { adId: row.id, productId, source: 'MANUAL', confidence: 1, isMerchantConfirmed: true } });
       await prisma.advertisingDailyMetric.create({ data: { metricKey: `m-${randomUUID()}`, accountId: account.id, campaignId: campaign.id, groupId: group.id, adId: row.id, level: 'AD', date: new Date('2026-01-10'), currency: 'EGP', spend: 25 } });
     };
     await ad([s.tee.productId]);
     await ad([s.tee.productId, other.productId]);
-    const spend = (storeId: string) => new UnifiedProductAdsRepository().exactDailySpend({ storeId, accountIds: [account.id], currency: 'EGP', productIds: [s.tee.productId, other.productId], from: new Date('2026-01-01'), to: new Date('2026-01-31') });
-    expect(await spend(s.storeId)).toEqual([{ productId: s.tee.productId, date: '2026-01-10', spend: 25 }]);
-    expect(await spend((await setup()).storeId)).toEqual([]);
+    // An ad the platform no longer returns still spent that money.
+    await ad([s.tee.productId], new Date('2026-01-25'));
+    const spend = (storeId: string) => new UnifiedProductAdsRepository().exactDailySpend({ storeId, productIds: [s.tee.productId, other.productId], from: new Date('2026-01-01'), to: new Date('2026-01-31') });
+    const result = await spend(s.storeId);
+    expect(result.rows).toEqual([{ productId: s.tee.productId, accountId: account.id, currency: 'EGP', date: '2026-01-10', spend: 50 }]);
+    expect(result.accounts).toEqual([{ productId: s.tee.productId, accountId: account.id, firstDay: '2026-01-10', lastSyncedAt: expect.any(Date) }]);
+    expect(await spend((await setup()).storeId)).toEqual({ rows: [], accounts: [] });
     await prisma.advertisingAccount.delete({ where: { id: account.id } });
   });
 });

@@ -4,7 +4,7 @@ import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { addDateDays, dateWindow, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 import { unifiedAdvertisingScopeService, type UnifiedAdvertisingScopeService } from '../advertising/index.js';
-import { UnifiedProductAdsRepository } from '../intelligence/index.js';
+import { UnifiedProductAdsRepository, type ExactProductSpend } from '../intelligence/index.js';
 import { InventoryRepository, dailyStockSeries, dayStockStatuses, resolveLocationRules, windowDates } from '../inventory/index.js';
 import {
   PRICE_CHANGE_CONFIG,
@@ -14,6 +14,7 @@ import {
   newestFirst,
   priceChangeWindow,
   withoutRecorded,
+  type DetectedPriceChanges,
   type PriceChange,
   type PriceChangeWindow,
   type VariantDay,
@@ -40,11 +41,14 @@ interface Context {
   timezone: string;
   today: string;
   from: string;
-  recordingSince: Date | null;
+  /** The store day recording started. Null when nothing is recorded yet. */
+  recordingDay: string | null;
 }
 
+const NOTHING_DETECTED: DetectedPriceChanges = { changes: [], unclear: [] };
+
 /** Units without economics for the day (an order that arrived between the two reads): still being prepared, never zero profit. */
-const NOT_READY = { netRevenue: null, profit: null, pendingLines: 1, revenueUnknownLines: 0, costUnknownLines: 0, listTotal: null, discountTotal: null };
+const NOT_READY = { netRevenue: null, profit: null, pendingLines: 1, revenueUnknownLines: 0, costUnknownLines: 0, unplacedRefundLines: 0, listTotal: null, discountTotal: null };
 
 /**
  * What sales and profit did before and after each price change. Reads only: it never rebuilds line economics or calls a
@@ -68,7 +72,7 @@ export class PriceChangesService {
     const evaluated = await this.evaluate(context, items, fromOrders);
     return {
       currency: context.currency,
-      recordingSince: context.recordingSince?.toISOString() ?? null,
+      recordingSince: context.recordingDay,
       courier: courierConnected
         ? { connected: true, note: 'Sales count from the moment they are ordered. A parcel the customer refused still counts as sold until Shopify shows it as cancelled or refunded.' }
         : { connected: false, note: 'Sales are assumed at order creation.' },
@@ -91,17 +95,18 @@ export class PriceChangesService {
     const [store, recordingSince] = await Promise.all([this.inventory.storeSettings(storeId), this.repository.recordingSince(storeId)]);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const today = storeDate(this.now(), store.ianaTimezone);
-    return { storeId, currency: store.currencyCode, timezone: store.ianaTimezone, today, from: addDateDays(today, -days), recordingSince };
+    return { storeId, currency: store.currencyCode, timezone: store.ianaTimezone, today, from: addDateDays(today, -days), recordingDay: recordingSince ? storeDate(recordingSince, store.ianaTimezone) : null };
   }
 
   /**
-   * Changes from before recording started, read from past orders, with the earlier ones a window may need. Orders shortly after
-   * the start are read too, because they can confirm a price that began before it.
+   * Changes from before recording started, read from past orders, with the earlier ones a window may need. The day recording
+   * started counts too: a price that changed that morning was already the new one when recording began. Orders shortly after the
+   * start are read as well, because they can confirm a price that began before it.
    */
-  private async changesFromOrders(c: Context, productId?: string): Promise<PriceChange[]> {
+  private async changesFromOrders(c: Context, productId?: string): Promise<DetectedPriceChanges> {
     const { maxWindowDays, detectionLookbackDays, sameChangeDays } = PRICE_CHANGE_CONFIG;
-    const recordingDay = c.recordingSince ? storeDate(c.recordingSince, c.timezone) : null;
-    if (recordingDay !== null && recordingDay <= addDateDays(c.from, -maxWindowDays - 1)) return [];
+    const { recordingDay } = c;
+    if (recordingDay !== null && recordingDay <= addDateDays(c.from, -maxWindowDays - 1)) return NOTHING_DETECTED;
     const lastDay = recordingDay === null ? c.today : [addDateDays(recordingDay, maxWindowDays), c.today].sort()[0]!;
     const { rows, capped } = await this.repository.orderPrices({
       storeId: c.storeId, timezone: c.timezone, currency: c.currency, productId,
@@ -109,23 +114,26 @@ export class PriceChangesService {
       to: startOfStoreDate(addDateDays(lastDay, 1), c.timezone),
     });
     if (capped) logger.info({ storeId: c.storeId, limit: ORDER_PRICE_VARIANT_LIMIT }, 'Older price changes were read for the most ordered variants only');
-    const found = detectOrderPriceChanges(rows).filter((change) => recordingDay === null || change.changedOn < recordingDay);
-    if (found.length === 0) return [];
+    const detected = detectOrderPriceChanges(rows);
+    const beforeRecording = (change: { changedOn: string }) => recordingDay === null || change.changedOn <= recordingDay;
+    const found = detected.changes.filter(beforeRecording);
+    const unclear = detected.unclear.filter(beforeRecording);
+    if (found.length === 0) return { changes: [], unclear };
     const earliest = found.reduce((min, f) => (f.changedOn < min ? f.changedOn : min), found[0]!.changedOn);
     const recorded = await this.repository.recordedForProducts({ ...c, from: startOfStoreDate(addDateDays(earliest, -sameChangeDays), c.timezone), productIds: [...new Set(found.map((f) => f.productId))] });
-    return withoutRecorded(found, recorded).sort(newestFirst);
+    return { changes: withoutRecorded(found, recorded).sort(newestFirst), unclear };
   }
 
-  /** One page: recorded changes first, then the older ones read from orders, which all come before recording started. */
-  private async changes(c: Context, fromOrders: readonly PriceChange[], page: { productId?: string | undefined; offset: number; limit: number }) {
+  /** One page: recorded changes first, then the older ones read from orders, which come before it or on its first day. */
+  private async changes(c: Context, fromOrders: DetectedPriceChanges, page: { productId?: string | undefined; offset: number; limit: number }) {
     const recorded = await this.repository.recordedPage({ ...c, from: startOfStoreDate(c.from, c.timezone), ...page });
-    const older = fromOrders.filter((change) => change.changedOn >= c.from);
+    const older = fromOrders.changes.filter((change) => change.changedOn >= c.from);
     const start = Math.max(0, page.offset - recorded.total);
     const room = page.limit - recorded.items.length;
     return { total: recorded.total + older.length, items: [...recorded.items, ...older.slice(start, start + room)] };
   }
 
-  private async evaluate(c: Context, changes: readonly PriceChange[], fromOrders: readonly PriceChange[]) {
+  private async evaluate(c: Context, changes: readonly PriceChange[], fromOrders: DetectedPriceChanges) {
     if (changes.length === 0) return [];
     const productIds = [...new Set(changes.map((x) => x.productId))];
     const variantIds = [...new Set(changes.map((x) => x.variantId))];
@@ -137,12 +145,16 @@ export class PriceChangesService {
       this.repository.firstOrderAt(c.storeId),
     ]);
     const products = new Set(productIds);
-    const neighbours = [...recorded, ...fromOrders.filter((x) => products.has(x.productId))];
     const neighboursByProduct = new Map<string, PriceChange[]>();
-    for (const n of neighbours) neighboursByProduct.set(n.productId, [...(neighboursByProduct.get(n.productId) ?? []), n]);
-    const windows = changes.map((change) =>
-      priceChangeWindow(change.changedOn, lastCompleteDay, (neighboursByProduct.get(change.productId) ?? []).filter((n) => n.variantId === change.variantId).map((n) => n.changedOn)),
-    );
+    for (const n of [...recorded, ...fromOrders.changes]) {
+      if (!products.has(n.productId)) continue;
+      const list = neighboursByProduct.get(n.productId);
+      if (list) list.push(n);
+      else neighboursByProduct.set(n.productId, [n]);
+    }
+    const changeDays = new Map<string, string[]>(variantIds.map((id) => [id, []]));
+    for (const n of [...recorded, ...fromOrders.changes, ...fromOrders.unclear]) changeDays.get(n.variantId)?.push(n.changedOn);
+    const windows = changes.map((change) => priceChangeWindow(change.changedOn, lastCompleteDay, changeDays.get(change.variantId) ?? []));
     const variantById = new Map(variants.map((v) => [v.id, v]));
     const facts = await this.facts(c, windows, variants, productIds);
     const firstOrderDay = firstOrderAt ? storeDate(firstOrderAt, c.timezone) : null;
@@ -157,7 +169,9 @@ export class PriceChangesService {
         days: facts.days.get(change.variantId) ?? new Map<string, VariantDay>(),
         outOfStock: facts.outOfStock(change.variantId, window),
         firstSaleDay: [createdDay, firstOrderDay].filter((d): d is string => d !== null).sort().at(-1) ?? null,
-        adSpend: facts.adSpend === null ? null : (facts.adSpend.get(change.productId) ?? new Map<string, number>()),
+        lastSaleDay: variant.deletedAt ? storeDate(variant.deletedAt, c.timezone) : null,
+        firstOrderDay,
+        adSpend: facts.adSpend(change.productId, window),
         otherUnits: facts.otherUnits(change.productId),
         siblingChangeDays: (neighboursByProduct.get(change.productId) ?? []).filter((n) => n.variantId !== change.variantId),
       });
@@ -174,14 +188,15 @@ export class PriceChangesService {
   private async facts(c: Context, windows: readonly PriceChangeWindow[], variants: Awaited<ReturnType<PriceReads['variants']>>, productIds: string[]) {
     const open = windows.filter((w) => w.days > 0);
     if (open.length === 0) {
-      return { days: new Map<string, Map<string, VariantDay>>(), adSpend: null, outOfStock: () => new Set<string>(), otherUnits: () => new Map<string, number>() };
+      return { days: new Map<string, Map<string, VariantDay>>(), adSpend: () => null, outOfStock: () => new Set<string>(), otherUnits: () => new Map<string, number>() };
     }
     const from = open.map((w) => w.before.from).sort()[0]!;
     const to = open.map((w) => w.after.to).sort().at(-1)!;
     const span = dateWindow(from, to, c.timezone);
     const range = { storeId: c.storeId, timezone: c.timezone, from: span.instantFrom, to: span.instantTo };
     const variantIds = variants.map((v) => v.id);
-    const stockItems = new Map(variants.flatMap((v) => (v.inventoryItem && v.inventoryItem.tracked && !v.inventoryItem.deletedAt ? [[v.id, v.inventoryItem.id] as const] : [])));
+    // Shopify keeps selling a variant whose policy is CONTINUE at zero stock, so its stock never takes a day away.
+    const stockItems = new Map(variants.flatMap((v) => (v.inventoryPolicy !== 'CONTINUE' && v.inventoryItem && v.inventoryItem.tracked && !v.inventoryItem.deletedAt ? [[v.id, v.inventoryItem.id] as const] : [])));
     const [demand, economics, units, locations, snapshots, adSpend] = await Promise.all([
       this.inventory.dailyDemand({ ...range, variantIds }),
       this.repository.variantDays({ ...range, currency: c.currency, variantIds }),
@@ -216,22 +231,43 @@ export class PriceChangesService {
     };
   }
 
-  /** Ad spend per product and day. A store without ad access still gets its price results, so a failed read only leaves ad spend out. */
-  private async adSpend(c: Context, productIds: string[], from: Date, to: Date): Promise<Map<string, Map<string, number>> | null> {
+  /**
+   * Ad spend of a product per day over one window, or null when it is not known. Missing ad results are not zero spend: every
+   * account with an ad for the product must have results from the first day of the window on, written after its last day ended.
+   * Spend from an account that is not in scope or not in the store currency makes it unknown too. A store without ad access
+   * still gets its price results.
+   */
+  private async adSpend(c: Context, productIds: string[], from: Date, to: Date): Promise<(productId: string, window: PriceChangeWindow) => Map<string, number> | null> {
+    let spend: ExactProductSpend;
+    let accounts: Map<string, { timezone: string | null }>;
     try {
       const scope = await this.ads.scope.resolve({ storeId: c.storeId, currency: c.currency });
-      const rows = await this.ads.spend.exactDailySpend({ storeId: c.storeId, accountIds: scope.accounts.map((a) => a.id), currency: c.currency, productIds, from, to });
-      const out = new Map<string, Map<string, number>>();
-      for (const row of rows) {
-        const byDate = out.get(row.productId) ?? new Map<string, number>();
-        byDate.set(row.date, row.spend);
-        out.set(row.productId, byDate);
-      }
-      return out;
+      accounts = new Map(scope.accounts.map((a) => [a.id, a]));
+      spend = await this.ads.spend.exactDailySpend({ storeId: c.storeId, productIds, from, to });
     } catch (error) {
       logger.warn({ storeId: c.storeId, code: error instanceof AppError ? error.code : 'AD_SPEND_READ_FAILED' }, 'Price change results were built without ad spend');
-      return null;
+      return () => null;
     }
+    const covers = (account: ExactProductSpend['accounts'][number], window: PriceChangeWindow) =>
+      account.firstDay !== null && account.firstDay <= window.before.from
+      && account.lastSyncedAt !== null && account.lastSyncedAt > endOfDay(window.after.to, accounts.get(account.accountId)?.timezone, c.timezone);
+    return (productId, window) => {
+      const rows = spend.rows.filter((r) => r.productId === productId && r.date >= window.before.from && r.date <= window.after.to);
+      if (rows.some((r) => r.spend > 0 && (r.currency !== c.currency || !accounts.has(r.accountId)))) return null;
+      if (spend.accounts.some((a) => a.productId === productId && accounts.has(a.accountId) && !covers(a, window))) return null;
+      const byDate = new Map<string, number>();
+      for (const row of rows) byDate.set(row.date, (byDate.get(row.date) ?? 0) + row.spend);
+      return byDate;
+    };
+  }
+}
+
+/** The last instant of an ad account's day. Platforms report by the account's time zone; one we cannot read falls back to the store's. */
+function endOfDay(date: string, timezone: string | null | undefined, storeTimezone: string): Date {
+  try {
+    return dateWindow(date, date, timezone || storeTimezone).instantTo;
+  } catch {
+    return dateWindow(date, date, storeTimezone).instantTo;
   }
 }
 

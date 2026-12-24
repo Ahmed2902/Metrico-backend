@@ -5,7 +5,7 @@
  * says the price was the reason: anything else that moved in the same days is named and lowers the conservative amount.
  */
 import { changeOf, moneyRange, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
-import type { PriceChangeResult } from './price-changes.js';
+import { moneyText, type PriceChangeResult } from './price-changes.js';
 
 export const PRICE_CHANGE_RULE_VERSION = '1';
 /** Price changes older than this many days are not raised any more. */
@@ -20,8 +20,6 @@ export interface PriceChangeFindingItem extends PriceChangeResult {
   variantTitle: string | null;
   currentPrice: number | null;
 }
-
-const money = (value: number, currency: string) => `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency}`;
 
 export function priceChangeFindingDrafts(input: { currency: string; items: readonly PriceChangeFindingItem[] }): RecommendationDraft[] {
   const { currency } = input;
@@ -44,7 +42,7 @@ export function priceChangeFindingDrafts(input: { currency: string; items: reado
         { code: 'PRICE_IS_NOT_PROVEN_CAUSE', message: 'This compares the days before and after the change. It does not prove the price made the difference.' },
         ...(mixed ? [{ code: 'OTHER_THINGS_CHANGED', message: `Other things moved in the same days: ${item.alsoChanged.map((a) => a.text).join(' ')}` }] : []),
       ];
-      const summary = `${name} went from ${money(item.oldPrice, currency)} to ${money(item.newPrice, currency)} on ${item.changedOn}. Since then it makes ${money(loss, currency)} less profit a day: ${money(before, currency)} before, ${money(item.after.profitPerDay ?? 0, currency)} after, over ${item.windowDays} days on each side.`;
+      const summary = `${name} went from ${moneyText(item.oldPrice, currency)} to ${moneyText(item.newPrice, currency)} on ${item.changedOn}. Since then it makes ${moneyText(loss, currency)} less profit a day: ${moneyText(before, currency)} before, ${moneyText(item.after.profitPerDay ?? 0, currency)} after, over ${item.windowDays} days on each side.`;
       return {
         ruleId: 'price_change_worse',
         ruleVersion: PRICE_CHANGE_RULE_VERSION,
@@ -57,7 +55,7 @@ export function priceChangeFindingDrafts(input: { currency: string; items: reado
         attributionPrecision: 'SHOPIFY_COMMERCE',
         title: `${name} makes less profit since its price changed`,
         summary,
-        suggestedAction: `Consider setting ${name} back from ${money(item.newPrice, currency)} to ${money(item.oldPrice, currency)}. It makes ${money(loss, currency)} less profit a day since the change.`,
+        suggestedAction: `Consider setting ${name} back from ${moneyText(item.newPrice, currency)} to ${moneyText(item.oldPrice, currency)}. It makes ${moneyText(loss, currency)} less profit a day since the change.`,
         impactScore: Math.min(1, 0.3 + (before > 0 ? loss / before : 1) * 0.5),
         confidenceScore: mixed ? 0.55 : 0.75,
         urgencyScore: 0.6,
@@ -83,7 +81,7 @@ export function priceChangeFindingDrafts(input: { currency: string; items: reado
           change: changeOf({ metric: 'Price', from: item.newPrice, to: item.oldPrice, unit: 'CURRENCY', currency }),
           moneyAtStake: moneyRange({
             low: mixed ? Math.round(weekly / 2) : weekly, expected: weekly, high: weekly, currency, horizonDays: 7, partial: mixed,
-            basis: `Profit a day after the change (${money(item.after.profitPerDay ?? 0, currency)}) against before it (${money(before, currency)}), for a week.${mixed ? ' The low end is half, as other things moved in the same days.' : ''}`,
+            basis: `Profit a day after the change (${moneyText(item.after.profitPerDay ?? 0, currency)}) against before it (${moneyText(before, currency)}), for a week.${mixed ? ' The low end is half, as other things moved in the same days.' : ''}`,
           }),
           because: [{ domain: 'MARGIN', summary, evidenceKeys: ['previousPrice', 'currentPrice', 'previousProfitPerDay', 'profitPerDay'] }],
           reviewAfterDays: 14,

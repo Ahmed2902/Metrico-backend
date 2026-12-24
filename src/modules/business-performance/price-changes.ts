@@ -20,12 +20,18 @@ export const PRICE_CHANGE_CONFIG = {
   minOrderDays: 2,
   /** Days before the requested period that are read, so the price before the first change is known. */
   detectionLookbackDays: 60,
+  /** More days than this without an order between the old and the new price, and the day of the change is not known. */
+  maxQuietDays: 3,
+  /** An order at the old price this many days or less after the change means both prices were in use, not a change. */
+  oldPriceReturnDays: 7,
   /** A change read from orders is the same as a recorded one with the same new price this many days apart or less. */
   sameChangeDays: 3,
   adSpendMove: 0.2,
   discountMovePoints: 5,
   storeDemandMove: 0.2,
   storeDemandMinUnits: 50,
+  /** Days before the change with synced orders that store demand needs to be compared. */
+  storeDemandMinDays: 7,
 } as const;
 
 export type PriceChangeSource = 'SHOPIFY' | 'ORDERS';
@@ -77,45 +83,75 @@ function datesOf(from: string, days: number): string[] {
   return Array.from({ length: days }, (_, i) => shift(from, i));
 }
 
+/** Changes read from orders, and days on which a price moved in a way that cannot be reported but still limits other windows. */
+export interface DetectedPriceChanges {
+  changes: PriceChange[];
+  unclear: Array<{ variantId: string; productId: string; changedOn: string }>;
+}
+
 /**
  * Price changes read from what past orders were charged. A price counts only once it held for several orders over more than
  * one day, and a later order at the current price clears a price that was only seen in passing, so one odd order is never a change.
+ *
+ * Two more cases are not reported, only kept as `unclear` days so no other window is compared across them:
+ *  - too many days without an order between the old and the new price: the price changed on an unknown day in between;
+ *  - an order at the old price again within a week: both prices were in use.
  */
-export function detectOrderPriceChanges(rows: readonly OrderPriceDay[]): PriceChange[] {
+export function detectOrderPriceChanges(rows: readonly OrderPriceDay[]): DetectedPriceChanges {
   const byVariant = new Map<string, OrderPriceDay[]>();
   for (const row of rows) {
     const list = byVariant.get(row.variantId);
     if (list) list.push(row);
     else byVariant.set(row.variantId, [row]);
   }
-  const { minOrders, minOrderDays } = PRICE_CHANGE_CONFIG;
-  const changes: PriceChange[] = [];
+  const { minOrders, minOrderDays, maxQuietDays, oldPriceReturnDays } = PRICE_CHANGE_CONFIG;
+  const out: DetectedPriceChanges = { changes: [], unclear: [] };
   for (const [variantId, list] of byVariant) {
+    const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date) || b.orders - a.orders || a.price - b.price);
+    const productId = sorted[0]!.productId;
     const days = new Map<string, OrderPriceDay[]>();
-    for (const row of [...list].sort((a, b) => a.date.localeCompare(b.date) || b.orders - a.orders || a.price - b.price)) days.set(row.date, [...(days.get(row.date) ?? []), row]);
+    for (const row of sorted) {
+      const dayRows = days.get(row.date);
+      if (dayRows) dayRows.push(row);
+      else days.set(row.date, [row]);
+    }
     let current: number | null = null;
-    let seen = new Map<number, { firstDay: string; firstLineId: string; days: number; orders: number }>();
+    let lastCurrentDay = '';
+    let seen = new Map<number, { firstDay: string; firstLineId: string; days: number; orders: number; lastOldDay: string }>();
     for (const [date, dayRows] of days) {
       if (current !== null && dayRows.some((r) => r.price === current)) {
+        lastCurrentDay = date;
         for (const [price, tally] of seen) if (tally.firstDay < date) seen.delete(price);
       }
       for (const row of dayRows) {
         if (row.price === current) continue;
-        const tally = seen.get(row.price) ?? { firstDay: date, firstLineId: row.firstLineId, days: 0, orders: 0 };
+        const tally = seen.get(row.price) ?? { firstDay: date, firstLineId: row.firstLineId, days: 0, orders: 0, lastOldDay: lastCurrentDay };
         seen.set(row.price, { ...tally, days: tally.days + 1, orders: tally.orders + row.orders });
       }
       const held = [...seen].filter(([, t]) => t.orders >= minOrders && t.days >= minOrderDays).sort((a, b) => b[1].orders - a[1].orders)[0];
       if (!held) continue;
       const [price, tally] = held;
-      if (current !== null) {
-        const id = `ord_${createHash('sha256').update(`${variantId}|${price}|${tally.firstLineId}`).digest('hex').slice(0, 32)}`;
-        changes.push({ id, variantId, productId: dayRows[0]!.productId, changedOn: tally.firstDay, oldPrice: current, newPrice: price, source: 'ORDERS' });
+      const oldPrice: number | null = current;
+      seen = new Map();
+      if (oldPrice !== null) {
+        const returned = sorted.some((r) => r.price === oldPrice && r.date > tally.firstDay && daysBetween(tally.firstDay, r.date) <= oldPriceReturnDays);
+        if (returned) {
+          // The old price is still the current one.
+          out.unclear.push({ variantId, productId, changedOn: tally.firstDay });
+          continue;
+        }
+        if (daysBetween(tally.lastOldDay, tally.firstDay) - 1 > maxQuietDays) {
+          out.unclear.push({ variantId, productId, changedOn: shift(tally.lastOldDay, 1) }, { variantId, productId, changedOn: tally.firstDay });
+        } else {
+          const id = `ord_${createHash('sha256').update(`${variantId}|${price}|${tally.firstLineId}`).digest('hex').slice(0, 32)}`;
+          out.changes.push({ id, variantId, productId, changedOn: tally.firstDay, oldPrice, newPrice: price, source: 'ORDERS' });
+        }
       }
       current = price;
-      seen = new Map();
+      lastCurrentDay = date;
     }
   }
-  return changes;
+  return out;
 }
 
 /** Newest first, with a stable order inside a day. */
@@ -158,6 +194,8 @@ export interface VariantDay {
   pendingLines: number;
   revenueUnknownLines: number;
   costUnknownLines: number;
+  /** Lines of orders with a refund that Shopify did not place on any line (REV-09), so no product's revenue is known. */
+  unplacedRefundLines: number;
   /** Before and after discounts. Null when Shopify gave no total for a line. */
   listTotal: number | null;
   discountTotal: number | null;
@@ -171,7 +209,11 @@ export interface PriceChangeInput {
   outOfStock: ReadonlySet<string>;
   /** Before this day the variant or the store did not exist here yet. Null when neither is known. */
   firstSaleDay: string | null;
-  /** Ad spend on this product per store day. Null when it could not be read. */
+  /** The day the variant was deleted. Null when it was not. */
+  lastSaleDay: string | null;
+  /** The day of the store's first synced order. Null when there is none. */
+  firstOrderDay: string | null;
+  /** Ad spend on this product per day. Null when it is not known for the whole window. */
   adSpend: ReadonlyMap<string, number> | null;
   /** Units of every other product of the store per store day. */
   otherUnits: ReadonlyMap<string, number>;
@@ -185,6 +227,7 @@ interface SideFacts {
   pending: number;
   revenueUnknown: number;
   costUnknown: number;
+  unplacedRefunds: number;
   profitPerUnitRaw: number;
   profitPerDayRaw: number | null;
   outOfStockDays: number;
@@ -198,15 +241,17 @@ function sideFacts(range: { from: string; to: string }, input: PriceChangeInput)
   let profit: number | null = 0;
   let inStockDays = 0;
   let outOfStockDays = 0;
-  const unknown = { pending: 0, revenue: 0, cost: 0 };
+  const unknown = { pending: 0, revenue: 0, cost: 0, unplaced: 0 };
   for (const date of dates) {
     if (input.firstSaleDay !== null && date < input.firstSaleDay) continue;
-    if (input.outOfStock.has(date)) {
+    if (input.lastSaleDay !== null && date > input.lastSaleDay) continue;
+    const day = input.days.get(date);
+    // Stock is read at the end of the day. A day it sold on is a day it could be bought, even when it sold out.
+    if (input.outOfStock.has(date) && !(day && day.units > 0)) {
       outOfStockDays += 1;
       continue;
     }
     inStockDays += 1;
-    const day = input.days.get(date);
     if (!day) continue;
     units += day.units;
     refunded += day.refundedUnits;
@@ -215,6 +260,7 @@ function sideFacts(range: { from: string; to: string }, input: PriceChangeInput)
     unknown.pending += day.pendingLines;
     unknown.revenue += day.revenueUnknownLines;
     unknown.cost += day.costUnknownLines;
+    unknown.unplaced += day.unplacedRefundLines;
   }
   const open = inStockDays > 0;
   const profitPerDayRaw = open && profit !== null ? profit / inStockDays : null;
@@ -234,13 +280,15 @@ function sideFacts(range: { from: string; to: string }, input: PriceChangeInput)
     pending: unknown.pending,
     revenueUnknown: unknown.revenue,
     costUnknown: unknown.cost,
+    unplacedRefunds: unknown.unplaced,
     profitPerUnitRaw: profit !== null && net > 0 ? profit / net : 0,
     profitPerDayRaw,
     outOfStockDays,
   };
 }
 
-const amount = (value: number, currency: string) => `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency}`;
+/** Money in a sentence, as the app writes it: the currency first and always two decimals, for example "EGP 512.80". */
+export const moneyText = (value: number, currency: string) => `${round(value) < 0 ? '-' : ''}${currency} ${Math.abs(round(value)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const direction = (before: number, after: number) => (after > before ? 'rose' : 'fell');
 
@@ -269,7 +317,7 @@ function alsoChanged(input: PriceChangeInput, before: SideFacts, after: SideFact
       const was = sumOver(window.before, window.days, input.adSpend) / window.days;
       const is = sumOver(window.after, window.days, input.adSpend) / window.days;
       const moved = was === 0 ? is > 0 : Math.abs(is - was) / was >= PRICE_CHANGE_CONFIG.adSpendMove;
-      if (moved) out.push({ key: 'AD_SPEND', text: `Ad spend on this product ${direction(was, is)} from ${amount(round(was), currency)} to ${amount(round(is), currency)} a day.` });
+      if (moved) out.push({ key: 'AD_SPEND', text: `Ad spend on this product ${direction(was, is)} from ${moneyText(round(was), currency)} to ${moneyText(round(is), currency)} a day.` });
     }
     if (before.outOfStockDays + after.outOfStockDays > 0) {
       out.push({ key: 'OUT_OF_STOCK', text: `It was out of stock on ${count(before.outOfStockDays, 'day')} before and ${count(after.outOfStockDays, 'day')} after. Those days are left out.` });
@@ -285,11 +333,15 @@ function alsoChanged(input: PriceChangeInput, before: SideFacts, after: SideFact
   const siblings = new Set(input.siblingChangeDays.filter((s) => s.changedOn >= from && s.changedOn <= to).map((s) => s.variantId)).size;
   if (window.cutByAnotherChange) out.push({ key: 'ANOTHER_PRICE_CHANGE', text: `Its price changed again close to this change, so only ${count(window.days, 'day')} on each side can be compared.` });
   else if (siblings > 0) out.push({ key: 'ANOTHER_PRICE_CHANGE', text: `The price of ${count(siblings, 'other variant')} of this product changed in the same days.` });
-  if (window.days > 0) {
-    const was = sumOver(window.before, window.days, input.otherUnits);
-    const is = sumOver(window.after, window.days, input.otherUnits);
-    if (was + is >= PRICE_CHANGE_CONFIG.storeDemandMinUnits && (was === 0 || Math.abs(is - was) / was >= PRICE_CHANGE_CONFIG.storeDemandMove)) {
-      out.push({ key: 'STORE_DEMAND', text: `Sales of your other products ${direction(was, is)} from ${round(was / window.days, 1)} to ${round(is / window.days, 1)} units a day.` });
+  // Days before the store's first synced order have no data, which is not the same as no sales.
+  const daysBefore = window.days === 0 ? [] : datesOf(window.before.from, window.days).filter((date) => input.firstOrderDay !== null && date >= input.firstOrderDay);
+  if (daysBefore.length >= PRICE_CHANGE_CONFIG.storeDemandMinDays) {
+    const unitsBefore = daysBefore.reduce((sum, date) => sum + (input.otherUnits.get(date) ?? 0), 0);
+    const unitsAfter = sumOver(window.after, window.days, input.otherUnits);
+    const was = unitsBefore / daysBefore.length;
+    const is = unitsAfter / window.days;
+    if (unitsBefore + unitsAfter >= PRICE_CHANGE_CONFIG.storeDemandMinUnits && (was === 0 || Math.abs(is - was) / was >= PRICE_CHANGE_CONFIG.storeDemandMove)) {
+      out.push({ key: 'STORE_DEMAND', text: `Sales of your other products ${direction(was, is)} from ${round(was, 1)} to ${count(round(is, 1), 'unit')} a day.` });
     }
   }
   return out;
@@ -312,6 +364,7 @@ function unknownReason(before: SideFacts, after: SideFacts): string {
   if (before.pending + after.pending > 0) return 'Profit cannot be compared yet because the costs of some of these orders are still being prepared.';
   const revenue = before.revenueUnknown + after.revenueUnknown > 0;
   const cost = before.costUnknown + after.costUnknown > 0;
+  if (before.unplacedRefunds + after.unplacedRefunds > 0) return 'Profit cannot be compared because an order in these days has a refund that Shopify did not link to a product.';
   if (revenue && cost) return 'Profit cannot be compared because the product cost is missing on some orders and a refund or sale has no recorded value.';
   if (revenue) return 'Profit cannot be compared because a refund or sale in these days has no recorded value.';
   return 'Profit cannot be compared because the product cost is missing for some of the units sold.';
@@ -329,8 +382,8 @@ function messageFor(verdict: PriceChangeVerdict, input: PriceChangeInput, before
     return `It sold ${count(before.soldUnits + after.soldUnits, 'unit')} in the ${window.days} days before and after the change, too few to compare.`;
   }
   if (verdict === 'COST_UNKNOWN') return unknownReason(before, after);
-  const profits = `${amount(before.side.profitPerDay!, currency)} a day before and ${amount(after.side.profitPerDay!, currency)} a day after`;
-  const prices = `the price went from ${amount(change.oldPrice, currency)} to ${amount(change.newPrice, currency)}`;
+  const profits = `${moneyText(before.side.profitPerDay!, currency)} a day before and ${moneyText(after.side.profitPerDay!, currency)} a day after`;
+  const prices = `the price went from ${moneyText(change.oldPrice, currency)} to ${moneyText(change.newPrice, currency)}`;
   if (verdict === 'NO_CLEAR_CHANGE') return `Profit is about the same since ${prices}: ${profits}.`;
   return `Profit is ${verdict === 'BETTER' ? 'higher' : 'lower'} since ${prices}: ${profits}.`;
 }
