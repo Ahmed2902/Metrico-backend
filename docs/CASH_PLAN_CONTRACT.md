@@ -1,4 +1,4 @@
-# Contract v1.8: stock buying plan, cash forecast, price change results
+# Contract v1.9: stock buying plan, cash forecast, price change results
 
 Chosen by Ahmed on 2026-12-23. All paths are under `/v1/stores/:storeId`. Reads are deterministic and never call a provider. Metrico never changes Shopify, an ad account or a courier: purchases, balances and settings below are Metrico-owned records.
 
@@ -51,6 +51,7 @@ type Purchase = {
   lines: Array<{ variantId: string|null; title: string; units: number; unitCost: number|null; lineCost: number|null }>;
   total: number|null;
   payments: Array<{ id: string; label: 'DEPOSIT'|'BALANCE'|'OTHER'; dueDate: string|null; amount: number; paidDate: string|null; fromTerms: boolean }>;
+  paymentsDifference: number|null;                                          // v1.9: total minus all payments, see below
   createdAt: string; updatedAt: string;
 }
 ```
@@ -93,7 +94,12 @@ Fixed meanings (v1.6)
 
 Payments and the total (v1.8)
 - `PUT /inventory/purchases/:id/payments`, body `{ payments: [{ id?, label, dueDate, amount }] }` and nothing else, answer: the `Purchase`. It is the full list, as in the PUT of the purchase. Allowed on PLANNED, ORDERED and RECEIVED; CANCELLED is 409 `PURCHASE_CLOSED`. Changing or dropping a paid payment is 409 `PURCHASE_PAYMENT_PAID`; an unknown or repeated id is 400 `PURCHASE_PAYMENT_UNKNOWN`. An empty list means there is nothing to pay.
-- What the merchant leaves out of the total by removing or lowering a payment never comes back by itself. When the total rises later, only the rise is added, from the supplier terms. The same total always gives the same payments, whatever it was in between.
+- While a balance from the terms is unpaid and untouched, it takes up any other change (deposit lowered from 300 to 100: balance 900). Only lowering or removing that balance itself, or a payment when no such balance is left, leaves money out of the plan (v1.9).
+- What is left out never comes back by itself. When the total rises later, only the rise is added, from the supplier terms, also when every payment was edited or replaced by hand. The same total always gives the same payments, whatever it was in between.
+- A new date or label never changes what is left out (v1.9).
+- A total and payments in one save (v1.9): with a higher total, the payment edit counts first and the rise second (balance removed, 1,000 to 1,500: 450 and 350). With a lower total, payments that add up to the new total leave nothing out.
+- Removing a payment that was typed for a left-out part gives its amount to the balance that is still open.
+- `paymentsDifference` (v1.9) is the total minus every payment, paid ones included. Above 0: that much has no payment. Below 0: the payments are more than the total. 0: they add up. Null when the total is unknown, or when there are no payments and the merchant has not said there is nothing to pay. With "nothing to pay" on a known total it is the whole total.
 - A purchase whose payments are not known makes `dueNext30Days` null, also after it is received, until payments are entered or an empty list is sent.
 - Half a cent is rounded up.
 
@@ -124,7 +130,7 @@ Payments and the total (v1.8)
 
 Rules
 - This is cash, not profit. Product cost is **not** a weekly cost line; buying stock is the cash event, taken from purchase payments. If there are no purchases, say so in `missing`.
-- `includeSuggested=true` adds the buying plan's suggested orders, on the supplier's terms, marked `suggested: true`. This answers "can I afford to restock and still run my ads?".
+- `includeSuggested=true` adds the buying plan's suggested orders, on the supplier's terms, marked `suggested: true`. This answers "can I afford to restock and still run my ads?". There is one order per supplier and order date, with the units for that date. Each product is ordered once: a repeat order is not included, and `assumptions` says so (v1.9).
 - Future sales, ad spend, shipping and refunds use the recent daily pace, by the same method as `month-pace.ts` (extend it, no second projection engine). No growth is invented.
 - Cash already owed (delivered COD not paid out, card payments not paid out) comes in on its real date where a source gives one, else after the payout delay.
 - A payout delay the merchant has not set is not guessed: `cod`/`card` is null and `missing` asks for it.
@@ -136,13 +142,13 @@ Rules
 Requests (v1.1)
 - `PUT /business-performance/cash-settings`: any subset of the three settings; null clears one. Answer: the settings.
 - `POST /business-performance/cash-balances`: `{ amount, asOfDate, note: string|null }`, answer: the saved balance. A negative amount is allowed (overdraft); a future `asOfDate` is refused. `GET`: `{ currency, items: [{ id, amount, asOfDate, note, createdAt }] }`, newest first. The balance used is the latest `asOfDate`, then the latest saved.
-- The forecast starts from that balance and moves it to today only with cash movements that are really known since `asOfDate`. If they are not known, it starts from the balance as entered, and `assumptions` says so with the date.
+- The forecast starts from that balance and moves it to today only with cash movements that are really known since `asOfDate`. A supplier payment counts as paid also when its purchase was cancelled later (v1.9). If the movements are not known, it starts from the balance as entered, and `assumptions` says so with the date.
 
 Fixed values (v1.2)
-- `lowest.week` and `warning.week` are the week's `from` date.
+- `lowest.week` and `warning.week` are the week's `from` date. When a later week is unknown, `lowest` and `shortBy` are over the known weeks and `message` says so; `lowest` is null when the state is `UNKNOWN` (v1.9).
 - `warning.state` is `BELOW_ZERO` if any week closes below zero, else `BELOW_LEVEL` if any week closes below `lowCashLevel`. `warning.week` is the first week that does. `UNKNOWN` without a balance, or when no known week is short and some week cannot be worked out: a shortage in a known week is a fact, also when a later week is unknown (v1.8).
 - `warning.shortBy` is how much is missing at the lowest week: measured to 0 for `BELOW_ZERO`, to `lowCashLevel` for `BELOW_LEVEL`. Null otherwise.
-- `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`; others may be added, so show the text of an unknown key.
+- `missing[].key`: `balance`, `cod_payout_delay`, `card_payout_delay`, `low_cash_level`, `purchases`, `payment_date`, `purchase_total` (a purchase whose payments are not known), `courier_shipping_fee`, `courier_return_fee` (v1.9); others may be added, so show the text of an unknown key.
 - `assumptions[].key` includes `ad_spend_change` when `adSpendChangePercent` is not 0.
 - `stockPayments[].label`: `DEPOSIT`, `BALANCE` or `OTHER`, as on purchases.
 
