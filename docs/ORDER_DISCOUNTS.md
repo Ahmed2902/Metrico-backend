@@ -1,0 +1,48 @@
+# Line value after all discounts
+
+Contract v1.0. AHM-183 decides that order-level discounts are allocated to lines as Shopify allocates them.
+
+## Why
+Shopify's `LineItem.discountedTotalSet` and `totalDiscountSet` do not include order-level discounts. `discountAllocations` holds every discount given to the line, refunded and removed units included. Reading `discountedTotal` as the final value makes revenue and profit too high on an order with a whole-order discount.
+
+## The rule
+Net line value = `originalTotal` minus the sum of the allocations, in shop money. One TypeScript function and one SQL fragment, tested against each other on the same cases. Nothing else works it out.
+
+It is unknown (null), never 0 and never the old value, when:
+- `originalTotal` is missing or negative
+- the allocations are missing or not a list
+- an amount is not a plain, non-negative number, or its currency is not the order's
+- the sum is above `originalTotal`
+- the list is empty although `totalDiscount` is above 0 or `discountedTotal` is below `originalTotal`
+
+Gross minus discounts minus refunds is always the net.
+
+## Refunds: an assumption
+Shopify describes a refund line's subtotal only as "the subtotal price of a refunded line item". We assume that the order discount is already taken off it. **This is not proven.** It lives in one place in the code. No store is switched on before a real discounted and partly refunded test order proves it.
+- All units refunded: the refund is capped at the net value, so the line comes to exactly 0. A difference of rounding (one cent per refund row) also comes to 0.
+- Some units refunded for more than the whole line is worth: unknown.
+
+## The switch
+Store flag `order-discount-net`, off by default. Off: every number is what it was. On: every reader below uses the rule. A half-switched store would show two different revenues, so no reader has its own switch.
+
+After a switch, on or off, the stored profit rows of that store are rebuilt in the background right away. Until a row is rebuilt its profit is unknown with reason `RECALCULATING`, never the old number. Break-even and the ads advice say unknown too and never mix old and new rows.
+
+## Answers
+Only these change. With the flag off the values are the same as before; the new fields are always sent.
+
+- **Reason for a null amount**: `MISSING_COST`, `UNREADABLE_LINES` or `RECALCULATING`. When more than one applies: `RECALCULATING`, then `UNREADABLE_LINES`, then `MISSING_COST`.
+- **`unknownRevenueLines`**: how many lines could not be read, beside every total built from lines. The total itself is null when it is above 0.
+- **`recalculating`**: per product row, and once for the answer when any row is.
+- **Products list, leaderboard, product detail and daily chart, collections, Product x Ads**: `productRevenue`, `netProductRevenue` and what follows from them (margin, share, percent change) can be null.
+- **Leaderboard**: a server total of net product revenue for the whole filter, with `unknownRevenueLines`. The screen no longer adds up its rows.
+- **`costs/returns/products`** (`netRevenue`, `netRevenueKnownSubtotal`, `revenueStatus`) follows the same flag: it is on one page with the leaderboard.
+- **Overview top products**: `netRevenue` can be null; such a product sorts last.
+- **Order detail**: `netTotal` per line is always sent. Flag off: today's value. On: after all discounts, null when unreadable. The raw Shopify fields stay.
+- **Customers by first product**: customers whose first product cannot be decided are one group with a null key and the reason, so nobody disappears.
+- **Product sales read**: `grossSales` and `netSales` can be null.
+- **Money in & out**: same shape, `PARTIAL` with `knownAmount`.
+
+## Not changed
+- Purchase events sent to ad platforms, and Shopify's own order totals.
+- Tax: whether revenue includes VAT is an open question.
+- Units removed from an order without a refund: Money keeps their revenue, Products leaves them out. Its own item.
