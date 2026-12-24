@@ -42,7 +42,7 @@ export class StorefrontRepository {
     const rows = await prisma.$queryRaw<
       Array<{ day: string; channel: string | null; provider: string | null; paid: boolean | null; sessions: bigint; pv: bigint; atc: bigint; cv: bigint; cs: bigint; cc: bigint; ps: bigint; po: bigint }>
     >(Prisma.sql`
-      SELECT to_char((s."startedAt" AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD') AS day,
+      SELECT to_char((s."startedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD') AS day,
         t.channel, t.provider, t.paid,
         COUNT(*) AS sessions,
         COUNT(*) FILTER (WHERE s."productViewCount" > 0) AS pv,

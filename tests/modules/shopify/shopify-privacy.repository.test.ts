@@ -427,6 +427,17 @@ describeDatabase('ShopifyPrivacyRepository', () => {
       data: { storeId: store.id, source: 'MERCHANT_RULE', defaultAmount: 40, currencyCode: 'USD', effectiveFrom: now, rates: { create: [{ regionKey: 'EG-C', amount: 30 }] } },
     });
 
+    // Inventory planning and forecasts, payment gateways and the courier rate card restrict the store delete too.
+    await prisma.inventoryPlanningOverride.create({ data: { storeId: store.id, productId: product.id, leadTimeDays: 10 } });
+    await prisma.inventoryPlanningOverride.create({ data: { storeId: store.id, variantId: variant.id, supplierName: 'Supplier' } });
+    await prisma.inventoryPlanningHistory.create({ data: { storeId: store.id, scope: 'VARIANT', variantId: variant.id, after: { supplierName: 'Supplier' } } });
+    await prisma.inventoryForecastSnapshot.create({ data: { storeId: store.id, variantId: variant.id, date: new Date('2026-03-08'), state: 'NO_DEMAND', leadTimeDays: 14, safetyBufferDays: 7 } });
+    const gateway = await prisma.paymentGatewayConnection.create({ data: { storeId: store.id, provider: 'PAYMOB', credentialCiphertext: 'x', webhookToken: randomUUID() } });
+    await prisma.paymentGatewayTransaction.create({
+      data: { storeId: store.id, connectionId: gateway.id, provider: 'PAYMOB', providerTransactionId: 'tx-1', status: 'PAID', kind: 'CARD', amount: 100, currencyCode: 'USD', occurredAt: now, matchStatus: 'MATCHED', orderId: order.id },
+    });
+    const rateCard = await prisma.courierRateCard.create({ data: { storeId: store.id, currencyCode: 'USD', deliveryFee: 5, effectiveFrom: now, regions: { create: [{ regionKey: 'EG-C', deliveryFee: 4 }] } } });
+
     // Report snapshots (AHM-215) are immutable and chained; only the privacy purge may remove them, in one statement.
     const report = { storeId: store.id, type: 'MONEY_SUMMARY', periodFrom: new Date('2026-03-02'), periodTo: new Date('2026-03-08'), timezone: 'UTC', completeness: 'COMPLETE' as const, missing: [], sources: [], content: {}, courierMode: 'none', versions: {}, contractVersion: 1 };
     const firstReport = await prisma.reportSnapshot.create({ data: { ...report, version: 1 } });
@@ -437,6 +448,13 @@ describeDatabase('ShopifyPrivacyRepository', () => {
 
     expect(await repository.purgeStore(store.id, redactDelivery.id)).toBe(true);
 
+    expect(await prisma.inventoryPlanningOverride.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.inventoryPlanningHistory.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.inventoryForecastSnapshot.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.paymentGatewayTransaction.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.paymentGatewayConnection.count({ where: { storeId: store.id } })).toBe(0);
+    expect(await prisma.courierRateCardRegion.count({ where: { cardId: rateCard.id } })).toBe(0);
+    expect(await prisma.courierRateCard.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.reportSnapshot.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.reportPublicLink.count({ where: { storeId: store.id } })).toBe(0);
     expect(await prisma.reportLinkAccess.count({ where: { linkId: publicLink.id } })).toBe(0);
