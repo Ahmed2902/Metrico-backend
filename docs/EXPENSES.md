@@ -1,6 +1,6 @@
 # Expenses
 
-Contract v1.0 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
+Contract v1.1 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
 
 A merchant records every payment the business makes, payroll included, once or repeating, for example "5,000 salary for department X every month on day 28". All paths are under `/v1/stores/:storeId/costs`. Reads need `viewMoney`, writes `editCosts`, as for costs today.
 
@@ -25,7 +25,11 @@ The unit is one **payment**. It covers one **period**.
 **Repeats**
 - `ONCE`, `WEEKLY`, `BIWEEKLY`, `MONTHLY`, `QUARTERLY`, `YEARLY`, with a start and an optional end. `payDay` 1 to 31 for the last three; day 29 to 31 is the last day of a shorter month.
 - A change of the plan (amount, currency, payment day, group, department) applies from the first payment on or after `fromDate`, and to that whole payment. `fromDate` cannot be before the current month.
-- Repeat, kind and start cannot change: end the expense and add a new one.
+- Repeat, kind, start and `coversMonth` cannot change: end the expense and add a new one.
+- **`coversMonth`** (only `MONTHLY`): `SAME` (default) or `BEFORE`. `BEFORE` is for a salary paid at the start of a month for the month that just ended: the payment of 1 January covers 1 to 31 December. The forecast still counts it on the day it is paid. With `BEFORE`:
+  - The first payment is the first payment day on or after `startDate`, and it covers the whole month before it.
+  - `fromDate` of a change means the covered month: it applies from the payment that covers the month of `fromDate`, and that month cannot be before the current one. So on 10 January a raise can start with January, which is paid on 1 February, and not with the payment of 1 January.
+  - An end cannot drop a payment that covers an earlier month.
 - One payment can have another amount or be skipped. That touches no other payment.
 
 **Payments**
@@ -61,16 +65,16 @@ Planned amount, real amount, paid date and covered days are kept apart. When mon
 
 **Hints** are keys and never stop a save: `ADS_ALREADY_COUNTED`, `COURIER_ALREADY_COUNTED`, `PAYMENT_FEES_ALREADY_COUNTED`, `STOCK_ALREADY_PLANNED`, `SAME_NAME_EXISTS`. The first four need a matching word in the name (English or Arabic) and that source in the store.
 
-**Removing.** Delete only when nothing was paid or taken as paid and no past month is touched; else 409 `EXPENSE_HAS_PAST`, and the merchant ends it. Proposed exceptions, see "Open". Old one-off costs are removed as today.
+**Removing** corrects a mistake. It is allowed at any time while no payment is marked paid by hand; else 409 `EXPENSE_PAYMENT_PAID`, and "paid" is undone first. Payments taken as paid do not stop it. The expense then counts nowhere, also not in past months. The row stays as history (removed, when, by whom) and stored reports stay. `GET /expenses/:id/removal` says before it which past months change and by how much, so the screen can offer "End it instead". Removing an expense that came from an old cost brings that old cost back. Old one-off costs are removed as today.
 
 **Limits.** Amount above 0 and up to 1,000,000,000. 500 active expenses, 50 groups, 100 departments. Lists: up to 100 rows a page.
 
 ## Covered periods
 
 1. **First payment:** the first pay day on or after `startDate`. ONCE, WEEKLY and BIWEEKLY: `startDate` itself.
-2. **Period:** ONCE = that day. WEEKLY / BIWEEKLY = the payment day and the next 6 / 13 days. MONTHLY = its calendar month. QUARTERLY / YEARLY = 3 / 12 calendar months, starting with the month of the first payment.
-3. **First part-period:** days before `startDate` are cut off, and the full amount is spread over the rest. Nothing is pro-rated; the merchant can change that one payment.
-4. **End:** no payment after `endDate`. The last payment still covers its whole period. Cutting it would rewrite earlier months: a yearly cost ended in June would double January to May.
+2. **Period:** ONCE = that day. WEEKLY / BIWEEKLY = the payment day and the next 6 / 13 days. MONTHLY = its calendar month. With `coversMonth: BEFORE`, the calendar month before it. QUARTERLY / YEARLY = 3 / 12 calendar months, starting with the month of the first payment. Each of these months carries an equal amount (the first months take the leftover cents), spread over the days of that month. So 12,000 a year is 1,000.00 in every month.
+3. **First part-period:** days before `startDate` are cut off, and the full amount (for QUARTERLY and YEARLY: that month's equal share) is spread over the days that are left. Nothing is pro-rated; the merchant can change that one payment. With `BEFORE` nothing is cut off: the first payment covers the whole month before it.
+4. **End:** no payment after `endDate`. The last payment still covers its whole period. Cutting it would rewrite earlier months: a yearly cost of 12,000 ended in June would put 2,000 in each month from January to June.
 5. Skipped = 0 on every day of its period.
 
 | # | Case | Result |
@@ -86,11 +90,16 @@ Planned amount, real amount, paid date and covered days are kept apart. When mon
 | 9 | March skipped | March 0 and no payment; February and April unchanged |
 | 10 | 700 weekly from Wed 28 Jan 2026 | 28 Jan–3 Feb at 100: January 400, February 300. Next payment 4 Feb |
 | 11 | 1,000 every 2 weeks from 20 Feb 2026 | 12×71.43 + 2×71.42: February 642.87, March 357.13 |
-| 12 | 3,000 quarterly from 10 Jan 2026, day 10 | 81 days, 57×37.04 + 24×37.03: Jan 814.88, Feb 1,037.12, Mar 1,148.00. Next 10 Apr covers Apr–Jun |
-| 13 | 12,000 yearly from 1 Jan 2026 | 245×32.88 + 120×32.87 = 12,000.00; January 1,019.28. In 2028: 252×32.79 + 114×32.78 |
-| 14 | Yearly from 29 Feb 2028, day 29 | Next payment 28 Feb 2029 |
+| 12 | 3,000 quarterly from 10 Jan 2026, day 10 | 1,000.00 a month. 10–31 Jan: 10×45.46 + 12×45.45; Feb: 12×35.72 + 16×35.71; Mar: 25×32.26 + 6×32.25. Next 10 Apr covers Apr–Jun |
+| 13 | 12,000 yearly from 1 Jan 2026 | 1,000.00 in every month, also in a leap year. 100.00 a year: 4 months of 8.34, then 8 of 8.33 |
+| 14 | 12,000 yearly from 29 Feb 2028, day 29 | Covers Feb 2028 to Jan 2029. February's 1,000 is on 29 Feb alone. Next payment 28 Feb 2029 |
 | 15 | 250 once on 5 Mar | 250 that day, nothing on any other day |
 | 16 | JPY 1,000 over 31 days | 8×33 + 23×32 = 1,000 |
+| 17 | 5,000 monthly, day 1, `BEFORE`, from 1 Feb 2026 | The 1 Feb payment is January's cost: 1×161.30 + 30×161.29. The 1 Mar payment is February's: 4×178.58 + 24×178.57 |
+| 18 | Same in the forecast | 5,000 on 1 Feb and 5,000 on 1 Mar, whole |
+| 19 | `BEFORE`, day 1, from 1 Jan 2026, entered on 10 Jan 2026 | The 1 Jan payment covers December 2025, a month already over: the preview shows it in `pastMonths` |
+| 20 | `BEFORE`, day 1, on 10 Jan 2026 a raise to 6,000 from January | December (paid 1 Jan) stays 5,000. January (paid 1 Feb): 26×193.55 + 5×193.54 = 6,000.00 |
+| 21 | `BEFORE`, day 1, last month worked is March | End on 1 April or later in April: the 1 Apr payment covers March. An end on 31 March would leave March without a cost |
 
 ## Answers
 
@@ -103,10 +112,10 @@ type Payment = { expenseId: string; name: string; kind: 'EXPENSE'|'CASH_ONLY'; p
 type ExpenseInput = { name: string; kind: 'EXPENSE'|'CASH_ONLY'; amount: number; currencyCode?: string;
   groupId: string|null; departmentId: string|null; paidTo: string|null; notes: string|null;
   repeat: 'ONCE'|'WEEKLY'|'BIWEEKLY'|'MONTHLY'|'QUARTERLY'|'YEARLY';
-  payDay: number|null; startDate: string; endDate: string|null; trackPayments: boolean };
+  payDay: number|null; coversMonth: 'SAME'|'BEFORE'; startDate: string; endDate: string|null; trackPayments: boolean };
 type Expense = ExpenseInput & { id: string; currencyCode: string; category: 'OPERATIONS'|'MARKETING'|'OTHER'|null;
   groupName: string|null; departmentName: string|null; state: 'ACTIVE'|'ENDED'|'REMOVED';
-  nextPayment: Payment|null; nextChange: {fromDate:string;amount:number}|null; canDelete: boolean; hints: string[] };
+  nextPayment: Payment|null; nextChange: {fromDate:string;amount:number}|null; canRemove: boolean; hints: string[] };
 ```
 
 | Call | Body or query | Answer |
@@ -118,7 +127,8 @@ type Expense = ExpenseInput & { id: string; currencyCode: string; category: 'OPE
 | `PATCH /expenses/:id` | `{ name?, paidTo?, notes?, trackPayments? }` | `Expense` |
 | `POST /expenses/:id/changes` | `{ fromDate, amount?, currencyCode?, payDay?, groupId?, departmentId? }` | `Expense` |
 | `POST /expenses/:id/end` | `{ endDate }` | `Expense` |
-| `DELETE /expenses/:id` | | `Expense`, or 409 `EXPENSE_HAS_PAST` |
+| `GET /expenses/:id/removal` | | `{ allowed: boolean, reason: 'PAYMENT_MARKED_PAID'\|null, pastMonths: Array<{month: string, amount: number\|null}> }`; `amount` is what leaves the cost of that month |
+| `DELETE /expenses/:id` | | `Expense`, or 409 `EXPENSE_PAYMENT_PAID` |
 | `GET /expenses/payments` | `from, to, status, expenseId, page, limit` | `{ currency, items: Payment[], pagination }` |
 | `PUT /expenses/:id/payments/:periodStart` | `{ amount: number }`, `{ skipped: true }`, or `{ reset: true }` | `Payment` |
 | `POST /expenses/:id/payments/:periodStart/paid` | `{ paidDate, amount? }`, or `{ paidDate: null }` to undo | `Payment` |
@@ -138,7 +148,7 @@ expenses: { byGroup: Array<{id:string|null; name:string|null; category:string; a
             byDepartment: Array<{id:string|null; name:string|null; amount:number|null; knownAmount:number; notConverted:number}> }
 ```
 
-- **The two totals differ on purpose.** A yearly 12,000 paid in January is 12,000 in the January **payments** and 1,019.28 in the January **cost**. The screens need two different labels.
+- **The two totals differ on purpose.** A yearly 12,000 paid in January is 12,000 in the January **payments** and 1,000 in the January **cost**. The screens need two different labels.
 - Both Money lists add up exactly to `fixedCosts` + `oneOffExpenses`. Old costs appear with `id: null`.
 - A payment due in January and paid in February belongs to January in `/expenses/month`.
 
@@ -155,7 +165,7 @@ Its own migration, additive only. All ids are UUID. All five tables have `storeI
 |---|---|---|
 | `ExpenseGroup` | `name`, `nameKey`, `category` CostCategory, `starterKey?`, `archivedAt?`, `createdAt`, `updatedAt` | Unique (`storeId`,`nameKey`), (`storeId`,`starterKey`), (`id`,`storeId`). CHECK category is one of the three |
 | `ExpenseDepartment` | `name`, `nameKey`, `archivedAt?`, `createdAt`, `updatedAt` | Unique (`storeId`,`nameKey`), (`id`,`storeId`) |
-| `Expense` | `clientRequestId?`, `kind`, `repeat`, `name`, `paidTo?`, `notes?`, `startDate`, `endDate?`, `trackPaymentsFrom?`, `replacesFixedCostKey?`, `replacesFromMonth?`, `voidedAt?`, `voidedByUserId?`, `createdByUserId?`, `createdAt`, `updatedAt` | Unique (`storeId`,`clientRequestId`), (`storeId`,`replacesFixedCostKey`), (`id`,`storeId`). CHECK end ≥ start; both `replaces*` set or neither. Index (`storeId`,`voidedAt`,`startDate`) |
+| `Expense` | `clientRequestId?`, `kind`, `repeat`, `coversMonth`, `name`, `paidTo?`, `notes?`, `startDate`, `endDate?`, `trackPaymentsFrom?`, `replacesFixedCostKey?`, `replacesFromMonth?`, `voidedAt?`, `voidedByUserId?`, `createdByUserId?`, `createdAt`, `updatedAt` | Unique (`storeId`,`clientRequestId`), (`storeId`,`replacesFixedCostKey`) among those not removed, (`id`,`storeId`). CHECK `coversMonth` BEFORE only with MONTHLY; end ≥ start; both `replaces*` set or neither. Index (`storeId`,`voidedAt`,`startDate`) |
 | `ExpenseVersion` | `expenseId`, `version`, `fromDate`, `fromPeriodStart`, `amount` Decimal(20,6), `currencyCode`, `payDay?`, `groupId?`, `departmentId?`, `createdByUserId?`, `createdAt` | Unique (`expenseId`,`version`), (`expenseId`,`fromPeriodStart`). CHECK amount > 0, `payDay` 1 to 31. Expense: cascade. Group, department: **NO ACTION**. Indexes (`storeId`,`groupId`), (`storeId`,`departmentId`) |
 | `ExpensePayment` (only payments with something stored) | `expenseId`, `periodStart`, `plannedAmount?`, `skipped`, `paidDate?`, `paidAmount?`, `updatedByUserId?`, `updatedAt` | Unique (`expenseId`,`periodStart`). CHECK `paidDate` and `paidAmount` both set or neither; skipped excludes paid. Expense: cascade. Index (`storeId`,`paidDate`) |
 
@@ -174,10 +184,8 @@ Before any change, a test saves today's answers of the cost read, Money, month p
 ## For the monthly profit and loss report
 Category, group, department, covered days, planned and real amount and the conversion are all in the data, and Money gives the totals per group. The report works nothing out itself.
 
-## Open
-| Question | Proposal |
-| --- | --- |
-| A mistyped expense with a past start is "taken as paid" at once and could never be removed | Allow removal on the day it was entered, and of a one-time expense at any time, unless it was marked paid by hand |
-| A yearly cost: by days (12,000 gives January 1,019.28 and February 920.64) or 1,000 each month? | By days: "in the days it covers" |
-| A salary paid on the 1st for the month before | It counts in the month of the payment. An option "covers the month before" can come later without changing data |
-| Skipping or changing a past payment that is not tracked | Allowed: a fact about that one payment, like the real amount |
+## Decided after v1.0
+- A mistake can be removed at any time unless a payment was marked paid by hand.
+- Yearly and quarterly costs are equal per month, as an accountant expects in a monthly profit and loss report.
+- A salary can cover the month before its payment.
+- Skipping or changing one past payment, tracked or not, is a fact about that payment, like the real amount: it corrects the days it covers.
