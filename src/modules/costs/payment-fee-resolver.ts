@@ -20,13 +20,7 @@ import { courierLabel, isCodGateway, type CourierFeeResult } from './courier-fee
 
 export const SHOPIFY_PAYMENTS_KEY = 'shopify_payments';
 
-/** `Cash on Delivery (COD)` becomes `cash_on_delivery_cod`: the form rules are keyed by. */
-export const gatewayKeyOf = (name: string): string =>
-  name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+export { gatewayKeyOf } from '../../lib/payment-gateway-key.js';
 
 export type FeeSource = 'ACTUAL' | 'ESTIMATED' | 'COURIER' | 'GATEWAY' | 'UNKNOWN';
 export type FeeUnknownReason = 'NO_RULE' | 'NO_AMOUNT' | 'CURRENCY_MISMATCH' | 'NO_GATEWAY_DATA';

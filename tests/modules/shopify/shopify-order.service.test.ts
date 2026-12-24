@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AppError } from '../../../src/errors/app-error.js';
 import type { ShopifyBulkService } from '../../../src/modules/shopify/bulk/shopify-bulk.service.js';
 import type { ShopifyOrderRepository } from '../../../src/modules/shopify/order/shopify-order.repository.js';
 import { ShopifyOrderService, queryWithoutDeniedFields } from '../../../src/modules/shopify/order/shopify-order.service.js';
@@ -202,6 +203,16 @@ describe('ShopifyOrderService bulk history', () => {
     expect(queryWithoutDeniedFields(query, 'Access denied for customer field. Required access: protected customer data')).not.toContain('customer');
     expect(queryWithoutDeniedFields(query, 'Access denied for customer field')).toContain('sourceName');
     expect(queryWithoutDeniedFields(query, 'Throttled')).toBe(query);
+  });
+
+  it('starts the backfill without the payment gateways when Shopify rejects that field, and keeps everything else', async () => {
+    const { bulkService, service } = buildService();
+    const startQuery = vi.mocked(bulkService.startQuery);
+    startQuery.mockRejectedValueOnce(new AppError("Invalid bulk query: Field 'paymentGatewayNames' doesn't exist on type 'Order'", 502, 'SHOPIFY_BULK_START_FAILED'));
+    await service.startBulkBackfill(syncContext);
+    const [first, second] = startQuery.mock.calls.map((call) => call[1]);
+    expect(first).toContain('paymentGatewayNames');
+    expect(second).toBe(first!.replace(/\n\s*paymentGatewayNames/, ''));
   });
 
   it('starts one Shopify bulk operation for order history', async () => {

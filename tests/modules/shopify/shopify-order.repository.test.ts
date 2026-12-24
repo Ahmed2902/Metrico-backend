@@ -155,6 +155,29 @@ afterEach(async () => {
 });
 
 describeDatabase('ShopifyOrderRepository', () => {
+  it('stores the payment gateways Shopify names, follows a change, and leaves them alone when the field is missing', async () => {
+    const store = await createStore('Gateways');
+    const repository = new ShopifyOrderRepository();
+    const save = (paymentGatewayNames?: string[] | null) => repository.upsertOrderWithLineItems(store.id, { ...orderFixture(), refunds: [], ...(paymentGatewayNames !== undefined ? { paymentGatewayNames } : {}) });
+    const stored = async () => (await prisma.orderPaymentGateway.findMany({ where: { storeId: store.id }, orderBy: { gatewayKey: 'asc' } })).map((g) => [g.gatewayKey, g.gatewayName, g.amount]);
+
+    await save();
+    expect(await stored()).toEqual([]);
+    // Two gateways: how much each took is unknown, never split.
+    await save(['Shopify Payments', 'Gift Card', 'gift_card']);
+    expect(await stored()).toEqual([['gift_card', 'gift_card', null], ['shopify_payments', 'Shopify Payments', null]]);
+    const before = await prisma.orderPaymentGateway.findMany({ where: { storeId: store.id }, orderBy: { id: 'asc' } });
+    await save(['Shopify Payments', 'Gift Card']);
+    expect(await prisma.orderPaymentGateway.findMany({ where: { storeId: store.id }, orderBy: { id: 'asc' } })).toEqual(before);
+    await save();
+    await save(null);
+    expect(await stored()).toHaveLength(2);
+    await save(['الدفع عند الاستلام']);
+    expect(await stored()).toEqual([['الدفع_عند_الاستلام', 'الدفع عند الاستلام', null]]);
+    await save([]);
+    expect(await stored()).toEqual([]);
+  });
+
   it('persists order/refund history idempotently with nullable refund IDs and source metadata', async () => {
     const store = await createStore('order-repository');
     const repository = new ShopifyOrderRepository();

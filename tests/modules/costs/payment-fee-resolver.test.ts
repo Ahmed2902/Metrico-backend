@@ -36,6 +36,9 @@ describe('payment fee resolver (AHM-181)', () => {
     expect(gatewayKeyOf('Cash on Delivery (COD)')).toBe('cash_on_delivery_cod');
     expect(gatewayKeyOf('  Shopify Payments ')).toBe('shopify_payments');
     expect(gatewayKeyOf('shopify_payments')).toBe('shopify_payments');
+    // A manual payment method can be named in Arabic; it must not disappear.
+    expect(gatewayKeyOf('الدفع عند الاستلام')).toBe('الدفع_عند_الاستلام');
+    expect(gatewayKeyOf(' (--) ')).toBe('');
   });
 
   describe('Shopify Payments actual fees', () => {

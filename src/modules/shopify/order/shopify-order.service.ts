@@ -12,6 +12,7 @@ import {
   UPDATED_ORDERS_QUERY,
 } from './shopify-order.queries.js';
 import { withOrderCustomerFields, withoutOrderCustomerFields } from './shopify-order.customer-fields.js';
+import { paymentGatewaysRejected, withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
 import { withOrderRegionFields, withoutOrderRegionFields } from './shopify-order.region-fields.js';
 
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
@@ -42,8 +43,9 @@ const regionQuery = (query: string, withoutAddress = false) => {
   return env.SHOPIFY_ORDER_CUSTOMER_SYNC ? withOrderCustomerFields(withRegion) : withRegion;
 };
 
-/** The query with the optional customer or address selection removed when Shopify says that field is denied. */
+/** The query with the optional customer, address or payment gateway selection removed when Shopify says that field is denied. */
 export function queryWithoutDeniedFields(query: string, message: string): string {
+  if (paymentGatewaysRejected(message)) return withoutOrderPaymentGateways(query);
   const withoutCustomer = /Access denied for customer field/i.test(message) ? withoutOrderCustomerFields(query) : query;
   return /Access denied for shippingAddress field/i.test(message) ? withoutOrderRegionFields(withoutCustomer) : withoutCustomer;
 }
@@ -220,7 +222,9 @@ export class ShopifyOrderService {
         );
         const addressDenied = /Access denied for shippingAddress field/i.test(error.message);
         const customerDenied = /Access denied for customer field/i.test(error.message);
-        const fallbackQuery = customerDenied
+        const fallbackQuery = paymentGatewaysRejected(error.message)
+          ? withoutOrderPaymentGateways(request.query)
+          : customerDenied
           ? withoutOrderCustomerFields(request.query)
           : addressDenied
           ? withoutOrderRegionFields(request.query)

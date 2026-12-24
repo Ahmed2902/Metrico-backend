@@ -40,12 +40,18 @@ Implemented and tested (database and unit tests): the three tables (migration `2
 the rules with effective dates, the resolver, the summary and Data quality items, and idempotent ingestion
 (`recordOrderGateways`, `recordActualFees`) that a Shopify sync calls.
 
-**Not built, and why:** the Shopify sync that feeds those two ingestion methods. It needs (a) the order's payment gateway
-names on the order queries and (b) the Shopify Payments balance transactions query. Neither was written because this
-session could not read Shopify's schema docs (network and tool access), and a wrong field in the order query would break
-the whole order sync. Both are Documented-by-Shopify but Needs real-account verification once written. Until then no
-order has a gateway or an actual fee, so the summary reports orders as Unknown with `ORDER_GATEWAY_UNKNOWN`, which is the
-honest state.
+**Payment gateways come with the order sync.** Every order query (history export, incremental sync, webhook) asks Shopify for
+`paymentGatewayNames`, and `ShopifyOrderRepository` stores them in the order's own transaction (the providers layer may not
+import `costs`, so it does not go through `recordOrderGateways`). Shopify gives names, not amounts: with several gateways the
+split is Unknown and never guessed. A method named in another script, such as Arabic, keeps its letters in the key, and
+`الدفع عند الاستلام` counts as cash on delivery. If Shopify rejects the field, the query is retried without it and the order
+imports with its gateway Unknown.
+
+**Orders stored before this** have no gateway until they are imported again: by the next full order history import, or when
+Shopify next reports a change to the order. Until then they are reported as `ORDER_GATEWAY_UNKNOWN`.
+
+**Not built:** the Shopify Payments balance transactions query that would feed `recordActualFees`. Until it exists a Shopify
+Payments fee is estimated from the merchant's rule, or Unknown.
 
 Also needed from a human: adding `read_shopify_payments_payouts` to `SHOPIFY_SCOPES` (and the Partner Dashboard request)
 when ready; the readiness script does not require it. Metering through the usage budget applies to that sync once written.

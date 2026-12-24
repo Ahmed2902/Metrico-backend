@@ -18,6 +18,7 @@ export const ORDER_HISTORY_BULK_QUERY = `#graphql
           presentmentCurrencyCode
           displayFinancialStatus
           displayFulfillmentStatus
+          paymentGatewayNames
           currentSubtotalLineItemsQuantity
           currentSubtotalPriceSet { ...MoneyBagFields }
           currentShippingPriceSet { ...MoneyBagFields }
@@ -109,6 +110,7 @@ export const ORDER_DETAILS_QUERY = `#graphql
       presentmentCurrencyCode
       displayFinancialStatus
       displayFulfillmentStatus
+      paymentGatewayNames
       currentSubtotalLineItemsQuantity
       currentSubtotalPriceSet { ...MoneyBagFields }
       currentShippingPriceSet { ...MoneyBagFields }

@@ -190,6 +190,25 @@ describe('ShopifyOrderService current-order reconciliation', () => {
     );
   });
 
+  it('passes the payment gateway names on, and still imports the order when Shopify rejects the field', async () => {
+    const page = orderPage();
+    const withGateways = { order: { ...page.order, paymentGatewayNames: ['Cash on Delivery (COD)'] } };
+    const { service, repository, requestAdminGraphql } = buildService([withGateways]);
+    await service.reconcileOrder(context, page.order.id);
+    expect(requestAdminGraphql.mock.calls[0]![0].query).toContain('paymentGatewayNames');
+    expect(repository.upsertOrderWithLineItems).toHaveBeenLastCalledWith(context.storeId, expect.objectContaining({ paymentGatewayNames: ['Cash on Delivery (COD)'] }));
+
+    requestAdminGraphql
+      .mockRejectedValueOnce(new AppError("Shopify GraphQL request failed: Field 'paymentGatewayNames' doesn't exist on type 'Order'", 502, 'SHOPIFY_GRAPHQL_FAILED'))
+      .mockResolvedValueOnce(page);
+    await expect(service.reconcileOrder(context, page.order.id)).resolves.toMatchObject({ found: true });
+    const retried = requestAdminGraphql.mock.calls[2]![0].query;
+    expect(retried).not.toContain('paymentGatewayNames');
+    expect(retried).toContain('purchasingEntity');
+    // Left out, not empty: an empty list would erase gateways stored earlier.
+    expect(vi.mocked(repository.upsertOrderWithLineItems).mock.lastCall![1]).not.toHaveProperty('paymentGatewayNames');
+  });
+
   it('paginates only the line items of the single changed order and persists one complete order', async () => {
     const first = orderPage({
       nodes: [lineItem('gid://shopify/LineItem/1')],

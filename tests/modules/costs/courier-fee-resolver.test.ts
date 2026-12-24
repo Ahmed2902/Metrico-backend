@@ -34,8 +34,8 @@ describe('courier fee resolver (AHM-211)', () => {
   });
 
   it('recognises a cash-on-delivery gateway', () => {
-    for (const key of ['cash_on_delivery_cod', 'cod', 'cash_on_delivery', 'paymob_cod']) expect(isCodGateway(key), key).toBe(true);
-    for (const key of ['paymob', 'shopify_payments', 'codex_pay', 'discount']) expect(isCodGateway(key), key).toBe(false);
+    for (const key of ['cash_on_delivery_cod', 'cod', 'cash_on_delivery', 'paymob_cod', 'الدفع_عند_الاستلام', 'الدفع_عند_الإستلام']) expect(isCodGateway(key), key).toBe(true);
+    for (const key of ['paymob', 'shopify_payments', 'codex_pay', 'discount', 'تحويل_بنكي']) expect(isCodGateway(key), key).toBe(false);
   });
 });
 

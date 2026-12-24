@@ -4,6 +4,7 @@ import { verifyCartReceipt } from '../../tracking-core/index.js';
 import { extractStorefrontAttribution, sanitizeAttributionValue, sanitizeStorefrontUrl } from '../../tracking-core/index.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { normaliseRegion } from '../../regions/index.js';
+import { gatewayKeyOf } from '../../../lib/payment-gateway-key.js';
 import { prisma } from '../../../lib/prisma.js';
 import type {
   ShopifyOrderLineItem,
@@ -72,6 +73,9 @@ export class ShopifyOrderRepository {
 
       // Region only, and only when the sync asked for it: an order synced without the field leaves any earlier region alone.
       if (order.shippingAddress !== undefined) await this.saveRegion(tx, storeId, savedOrder.id, order.shippingAddress);
+
+      // Only when Shopify sent the list: an order synced without the field leaves any earlier gateways alone.
+      if (order.paymentGatewayNames) await this.saveGateways(tx, storeId, savedOrder.id, order.paymentGatewayNames);
 
       // Upgrade existing orders once. A later reconcile never changes frozen facts.
       const facts = canonicalPurchaseFacts(order);
@@ -247,6 +251,18 @@ export class ShopifyOrderRepository {
 
       return true;
     });
+  }
+
+  /** The gateways Shopify names on the order. With several, the amount each took is not known and is never split by guess. */
+  private async saveGateways(tx: Prisma.TransactionClient, storeId: string, orderId: string, names: string[]) {
+    const byKey = new Map(names.map((name) => [gatewayKeyOf(name), name.trim()]).filter((entry): entry is [string, string] => entry[0] !== ''));
+    await tx.orderPaymentGateway.deleteMany({ where: { storeId, orderId, gatewayKey: { notIn: [...byKey.keys()] } } });
+    if (byKey.size > 0) {
+      await tx.orderPaymentGateway.createMany({
+        data: [...byKey].map(([gatewayKey, gatewayName]) => ({ storeId, orderId, gatewayKey, gatewayName })),
+        skipDuplicates: true,
+      });
+    }
   }
 
   private async saveRegion(
