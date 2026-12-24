@@ -1,6 +1,6 @@
 # Expenses
 
-Contract v1.1 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
+Contract v1.2 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
 
 A merchant records every payment the business makes, payroll included, once or repeating, for example "5,000 salary for department X every month on day 28". All paths are under `/v1/stores/:storeId/costs`. Reads need `viewMoney`, writes `editCosts`, as for costs today.
 
@@ -29,7 +29,7 @@ The unit is one **payment**. It covers one **period**.
 - **`coversMonth`** (only `MONTHLY`): `SAME` (default) or `BEFORE`. `BEFORE` is for a salary paid at the start of a month for the month that just ended: the payment of 1 January covers 1 to 31 December. The forecast still counts it on the day it is paid. With `BEFORE`:
   - The first payment is the first payment day on or after `startDate`, and it covers the whole month before it.
   - `fromDate` of a change means the covered month: it applies from the payment that covers the month of `fromDate`, and that month cannot be before the current one. So on 10 January a raise can start with January, which is paid on 1 February, and not with the payment of 1 January.
-  - An end cannot drop a payment that covers an earlier month.
+  - An end must leave in the payment for every covered month that has already started, the current one included. An earlier end is refused with 400 `EXPENSE_END_TOO_EARLY` and `earliestEndDate`. On 10 March, with day 1, that is 1 April.
 - One payment can have another amount or be skipped. That touches no other payment.
 
 **Payments**
@@ -65,7 +65,7 @@ Planned amount, real amount, paid date and covered days are kept apart. When mon
 
 **Hints** are keys and never stop a save: `ADS_ALREADY_COUNTED`, `COURIER_ALREADY_COUNTED`, `PAYMENT_FEES_ALREADY_COUNTED`, `STOCK_ALREADY_PLANNED`, `SAME_NAME_EXISTS`. The first four need a matching word in the name (English or Arabic) and that source in the store.
 
-**Removing** corrects a mistake. It is allowed at any time while no payment is marked paid by hand; else 409 `EXPENSE_PAYMENT_PAID`, and "paid" is undone first. Payments taken as paid do not stop it. The expense then counts nowhere, also not in past months. The row stays as history (removed, when, by whom) and stored reports stay. `GET /expenses/:id/removal` says before it which past months change and by how much, so the screen can offer "End it instead". Removing an expense that came from an old cost brings that old cost back. Old one-off costs are removed as today.
+**Removing** corrects a mistake. It is allowed at any time while no payment is marked paid by hand; else 409 `EXPENSE_PAYMENT_PAID`, and "paid" is undone first. Payments taken as paid do not stop it. The expense then counts nowhere, also not in past months. The row stays as history (removed, when, by whom) and stored reports stay. `GET /expenses/:id/removal` says before it which past months change and by how much, so the screen can offer "End it instead". Removing an expense that came from an old cost brings that old cost back, and it goes on every month: `restoresOldCost` says so, because a merchant who no longer pays it wants "End it" instead. Old one-off costs are removed as today.
 
 **Limits.** Amount above 0 and up to 1,000,000,000. 500 active expenses, 50 groups, 100 departments. Lists: up to 100 rows a page.
 
@@ -113,21 +113,25 @@ type ExpenseInput = { name: string; kind: 'EXPENSE'|'CASH_ONLY'; amount: number;
   groupId: string|null; departmentId: string|null; paidTo: string|null; notes: string|null;
   repeat: 'ONCE'|'WEEKLY'|'BIWEEKLY'|'MONTHLY'|'QUARTERLY'|'YEARLY';
   payDay: number|null; coversMonth: 'SAME'|'BEFORE'; startDate: string; endDate: string|null; trackPayments: boolean };
+// "Last salary: March, paid on 1 April". lastCoveredMonth is null for ONCE, WEEKLY, BIWEEKLY and CASH_ONLY.
+type LastPayment = { date: string; lastCoveredMonth: string|null };
 type Expense = ExpenseInput & { id: string; currencyCode: string; category: 'OPERATIONS'|'MARKETING'|'OTHER'|null;
   groupName: string|null; departmentName: string|null; state: 'ACTIVE'|'ENDED'|'REMOVED';
-  nextPayment: Payment|null; nextChange: {fromDate:string;amount:number}|null; canRemove: boolean; hints: string[] };
+  nextPayment: Payment|null; nextChange: {fromDate:string;amount:number}|null; canRemove: boolean;
+  lastPayment: LastPayment|null;                                             // null without an end hints: string[] };
 ```
 
 | Call | Body or query | Answer |
 |---|---|---|
 | `GET /expenses` | `state, kind, groupId, departmentId, page, limit` | `{ currency, today, items: Expense[], withoutPaymentDay: Array<{costKey,name,category,amount,currency}>, pagination }` |
-| `POST /expenses/preview` (saves nothing) | `ExpenseInput` | `{ payments: Payment[] (next 6), pastMonths: {count, amount: number\|null}, hints }` |
+| `POST /expenses/preview` (saves nothing) | `ExpenseInput` | `{ payments: Payment[] (next 6), lastPayment: LastPayment\|null, pastMonths: {count, amount: number\|null}, hints }` |
 | `POST /expenses` | `ExpenseInput & { clientRequestId? }` | 201 `Expense`; repeat 200 |
 | `GET /expenses/:id` | | `Expense & { versions }` |
 | `PATCH /expenses/:id` | `{ name?, paidTo?, notes?, trackPayments? }` | `Expense` |
 | `POST /expenses/:id/changes` | `{ fromDate, amount?, currencyCode?, payDay?, groupId?, departmentId? }` | `Expense` |
-| `POST /expenses/:id/end` | `{ endDate }` | `Expense` |
-| `GET /expenses/:id/removal` | | `{ allowed: boolean, reason: 'PAYMENT_MARKED_PAID'\|null, pastMonths: Array<{month: string, amount: number\|null}> }`; `amount` is what leaves the cost of that month |
+| `GET /expenses/:id/end?endDate=` (saves nothing) | | `{ allowed: boolean, earliestEndDate: string, lastPayment: LastPayment\|null }` |
+| `POST /expenses/:id/end` | `{ endDate }` | `Expense`, or 400 `EXPENSE_END_TOO_EARLY` |
+| `GET /expenses/:id/removal` | | `{ allowed: boolean, reason: 'PAYMENT_MARKED_PAID'\|null, pastMonths: Array<{month: string, amount: number\|null}>, restoresOldCost: { name, amount, currency }\|null }`; `amount` is what leaves the cost of that month |
 | `DELETE /expenses/:id` | | `Expense`, or 409 `EXPENSE_PAYMENT_PAID` |
 | `GET /expenses/payments` | `from, to, status, expenseId, page, limit` | `{ currency, items: Payment[], pagination }` |
 | `PUT /expenses/:id/payments/:periodStart` | `{ amount: number }`, `{ skipped: true }`, or `{ reset: true }` | `Payment` |
