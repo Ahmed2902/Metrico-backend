@@ -1,6 +1,6 @@
 # Line value after all discounts
 
-Contract v1.0. AHM-183 decides that order-level discounts are allocated to lines as Shopify allocates them.
+Contract v1.1. AHM-183 decides that order-level discounts are allocated to lines as Shopify allocates them.
 
 ## Why
 Shopify's `LineItem.discountedTotalSet` and `totalDiscountSet` do not include order-level discounts. `discountAllocations` holds every discount given to the line, refunded and removed units included. Reading `discountedTotal` as the final value makes revenue and profit too high on an order with a whole-order discount.
@@ -11,16 +11,18 @@ Net line value = `originalTotal` minus the sum of the allocations, in shop money
 It is unknown (null), never 0 and never the old value, when:
 - `originalTotal` is missing or negative
 - the allocations are missing or not a list
-- an amount is not a plain, non-negative number, or its currency is not the order's
+- an amount is not a plain, non-negative number, or its currency is not the shop currency of the order (`Order.currencyCode`; the customer's currency is not compared)
 - the sum is above `originalTotal`
 - the list is empty although `totalDiscount` is above 0 or `discountedTotal` is below `originalTotal`
 
 Gross minus discounts minus refunds is always the net.
 
+Shipping discounts are not line allocations and are not part of this rule. Shipping charged already has them taken off: it is Shopify's `currentShippingPriceSet`, "the current shipping price after applying refunds and discounts".
+
 ## Refunds: an assumption
 Shopify describes a refund line's subtotal only as "the subtotal price of a refunded line item". We assume that the order discount is already taken off it. **This is not proven.** It lives in one place in the code. No store is switched on before a real discounted and partly refunded test order proves it.
-- All units refunded: the refund is capped at the net value, so the line comes to exactly 0. A difference of rounding (one cent per refund row) also comes to 0.
-- Some units refunded for more than the whole line is worth: unknown.
+- All units refunded, and the refund differs from the net value by at most one cent per refund row, up or down: rounding. The line comes to exactly 0.
+- A refund above the net value by more than that, for all units or for some: unknown (`UNREADABLE_LINES`), and counted in `unknownRevenueLines`. It is not capped: this is the very case that would prove the assumption wrong, so it must stay visible.
 
 ## The switch
 Store flag `order-discount-net`, off by default. Off: every number is what it was. On: every reader below uses the rule. A half-switched store would show two different revenues, so no reader has its own switch.
