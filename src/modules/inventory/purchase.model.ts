@@ -88,7 +88,7 @@ const isTermsBalance = (p: PaymentValue) => p.dueRule !== null && p.depositPerce
 export interface PaymentPlan {
   /** The part of the total the merchant decided not to have a payment for, by removing or lowering one. */
   leftOut: number;
-  /** When a balance is due, copied from the supplier's terms. Null when they asked for everything as a deposit. */
+  /** When a balance is due, copied from the supplier's terms. Null when the payments were not built from terms. */
   balanceRule: { dueRule: BalanceDue; dueOffsetDays: number | null } | null;
 }
 export const NO_PLAN: PaymentPlan = { leftOut: 0, balanceRule: null };
@@ -101,8 +101,9 @@ const sumOf = (payments: readonly PaymentValue[]) => roundMoney(payments.reduce(
  * the dates still follow.
  *
  * When nothing unpaid can take what is left (the balance was paid before the total rose), one more balance is added on the due
- * rule of the terms, or on the order date when there was only a deposit. It shrinks with the total and goes away at 0. The same
- * total therefore always gives the same payments, whatever it was in between.
+ * rule of the terms, or on the order date when there was only a deposit. That is also so when the merchant edited or replaced every
+ * payment. It shrinks with the total and goes away at 0. The same total therefore always gives the same payments, whatever it was
+ * in between. An empty list stays empty: the merchant said there is nothing to pay, or nobody knows yet.
  */
 export function followPurchase<T extends PaymentValue>(payments: readonly T[], total: number | null, dates: PurchaseDates, plan: PaymentPlan = NO_PLAN): Array<T | PaymentValue> {
   let left = total === null ? null : Math.max(0, roundMoney(total - sumOf(payments.filter((p) => !follows(p)))));
@@ -125,32 +126,42 @@ export function followPurchase<T extends PaymentValue>(payments: readonly T[], t
     return { ...p, dueDate: dueDateOf(p.dueRule!, p.dueOffsetDays, dates), amount };
   });
   if (left === null) return next;
-  if (left > 0 && payments.some((p) => p.fromTerms)) {
+  if (left > 0 && payments.length > 0 && (plan.balanceRule !== null || payments.some((p) => p.dueRule !== null))) {
     const { dueRule, dueOffsetDays } = plan.balanceRule ?? { dueRule: 'ON_ORDER' as const, dueOffsetDays: null };
     next.push({ label: 'BALANCE', dueDate: dueDateOf(dueRule, dueOffsetDays, dates), amount: left, paidDate: null, fromTerms: true, dueRule, dueOffsetDays, depositPercent: null });
   }
-  // The balance of the terms is shown at 0 too. One that only takes a rise is not.
-  const ofTheTerms = plan.balanceRule === null || plan.leftOut > 0 ? undefined : next.find(isTermsBalance);
-  return next.filter((p) => !(follows(p) && isTermsBalance(p) && p.amount === 0 && p !== ofTheTerms));
+  // The balance of the terms is shown at 0 too: it comes first, or right after its deposit. One that only takes a rise is not.
+  const firstOther = next.findIndex((p) => p.depositPercent === null || p.depositPercent >= 100);
+  const ofTheTerms = plan.balanceRule === null || plan.leftOut > 0 ? undefined : next[firstOther];
+  const shown = next.filter((p) => !(follows(p) && isTermsBalance(p) && p.amount === 0 && p !== ofTheTerms));
+  // The only payment stays, also at 0: without it a later rise would have nothing to follow.
+  return shown.length > 0 ? shown : next.slice(0, 1);
 }
 
+/** The total the payments were last worked out from, for when it is no longer known. */
+export const lastKnownTotal = (payments: readonly PaymentValue[], plan: PaymentPlan) => roundMoney(sumOf(payments) + plan.leftOut);
+
 /**
- * What is left out after the merchant sent a payment list. A list that comes back untouched changes nothing. While a balance
+ * What is left out after the merchant sent a payment list. A list with the same amounts changes nothing. While a balance
  * still follows the purchase it takes up whatever the merchant changes, so the left-out part can only shrink, when a payment is
- * added for it. Otherwise it is the total less the payments. Without a known total, the last known one is used.
+ * added for it. Otherwise it is the total less the payments. When the total changes in the same edit the lower of the two counts:
+ * a rise is not something the merchant left out, and payments typed for a lower total leave nothing out.
  */
 export function leftOutAfterEdit(input: { stored: readonly PaymentValue[]; edited: readonly PaymentValue[]; plan: PaymentPlan; totalBefore: number | null; total: number | null; dates: PurchaseDates }): number {
   const { stored, edited, plan } = input;
-  if (edited.length === stored.length && edited.every((p) => stored.includes(p))) return plan.leftOut;
-  const lastKnown = roundMoney(sumOf(stored) + plan.leftOut);
+  // Only dates or labels changed, or nothing did.
+  const amountsOf = (list: readonly PaymentValue[]) => list.map((p) => p.amount).sort((a, b) => a - b).join();
+  if (amountsOf(edited) === amountsOf(stored)) return plan.leftOut;
+  const before = input.totalBefore ?? (stored.length > 0 ? lastKnownTotal(stored, plan) : null);
   const missing = (total: number) => {
     // Deposits follow the total first; no balance is added while measuring.
     const followed = followPurchase(edited, total, input.dates, { ...plan, leftOut: Number.MAX_SAFE_INTEGER });
     const balances = edited.filter((p) => follows(p) && isTermsBalance(p));
     return Math.max(0, roundMoney(total - sumOf(followed) - sumOf(balances)));
   };
-  if (edited.some((p) => follows(p) && isTermsBalance(p))) return Math.min(plan.leftOut, missing(input.totalBefore ?? lastKnown));
-  return missing(input.total ?? lastKnown);
+  if (edited.some((p) => follows(p) && isTermsBalance(p))) return before === null ? plan.leftOut : Math.min(plan.leftOut, missing(before));
+  const known = [before, input.total].filter((total) => total !== null);
+  return known.length === 0 ? 0 : Math.min(...known.map(missing));
 }
 
 /** The payments of a new purchase. Empty without terms or a known total: nothing is made up. */
@@ -160,12 +171,13 @@ export function paymentsFromTerms(terms: Omit<SupplierTermsValue, 'supplierName'
   const built: PaymentValue[] = [];
   const balanceRule = balanceRuleOf(terms);
   if (terms.depositPercent > 0) built.push({ ...base, label: 'DEPOSIT', dueRule: 'ON_ORDER', dueOffsetDays: null, depositPercent: terms.depositPercent });
-  if (balanceRule) built.push({ ...base, label: 'BALANCE', ...balanceRule, depositPercent: null });
+  if (terms.depositPercent < 100) built.push({ ...base, label: 'BALANCE', ...balanceRule, depositPercent: null });
   return followPurchase(built, total, dates, { leftOut: 0, balanceRule });
 }
 
-export const balanceRuleOf = (terms: Omit<SupplierTermsValue, 'supplierName'>): PaymentPlan['balanceRule'] =>
-  terms.depositPercent >= 100 ? null : { dueRule: terms.balanceDue, dueOffsetDays: terms.balanceDue === 'DAYS_AFTER_ARRIVAL' ? (terms.balanceDays ?? 0) : null };
+/** With everything asked as a deposit there is no balance, but a later rise still needs a date: the order date, like the deposit. */
+export const balanceRuleOf = (terms: Omit<SupplierTermsValue, 'supplierName'>): NonNullable<PaymentPlan['balanceRule']> =>
+  terms.depositPercent >= 100 ? { dueRule: 'ON_ORDER', dueOffsetDays: null } : { dueRule: terms.balanceDue, dueOffsetDays: terms.balanceDue === 'DAYS_AFTER_ARRIVAL' ? (terms.balanceDays ?? 0) : null };
 
 /** A payment the merchant typed. */
 export const typedPayment = (input: Omit<PaymentInput, 'id'>): PaymentValue => ({ label: input.label, dueDate: input.dueDate, amount: input.amount, paidDate: null, fromTerms: false, dueRule: null, dueOffsetDays: null, depositPercent: null });
@@ -196,6 +208,16 @@ export function mergePayments(stored: readonly StoredPayment[], sent: readonly P
   }
   if (stored.some((p) => p.paidDate !== null && !kept.has(p.id))) return { problem: 'PAID_PAYMENT' };
   return { payments };
+}
+
+/**
+ * The total less every payment, paid ones included. Above 0: that much has no payment. Below 0: the payments are more than the
+ * total. Null when the total is unknown, or when there are no payments and the merchant has not said there is nothing to pay.
+ */
+export function paymentsDifference(p: { lines: ReadonlyArray<{ units: number; unitCost: number | null }>; payments: ReadonlyArray<{ amount: number }>; paymentsDeclined: boolean }): number | null {
+  const total = purchaseTotal(p.lines);
+  if (total === null || (p.payments.length === 0 && !p.paymentsDeclined)) return null;
+  return roundMoney(total - p.payments.reduce((sum, payment) => sum + payment.amount, 0));
 }
 
 const NEXT: Record<PurchaseStatus, readonly PurchaseStatus[]> = {

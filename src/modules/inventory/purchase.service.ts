@@ -4,11 +4,13 @@ import {
   canChangeStatus,
   balanceRuleOf,
   followPurchase,
+  lastKnownTotal,
   leftOutAfterEdit,
   isOpen,
   lineCost,
   MAX_OPEN_PURCHASES,
   mergePayments,
+  paymentsDifference,
   paymentsFromTerms,
   purchaseTotal,
   supplierKeyOf,
@@ -33,6 +35,7 @@ export function purchaseView(row: PurchaseRow) {
     lines: row.lines.map((l) => ({ ...l, lineCost: lineCost(l) })),
     total: purchaseTotal(row.lines),
     payments: row.payments.map((p) => ({ id: p.id, label: p.label, dueDate: p.dueDate, amount: p.amount, paidDate: p.paidDate, fromTerms: p.fromTerms })),
+    paymentsDifference: paymentsDifference(row),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -174,7 +177,9 @@ export class StockPurchaseService {
         : new AppError('A payment in the list is not on this purchase, or is there twice', 400, 'PURCHASE_PAYMENT_UNKNOWN');
     }
     const leftOut = leftOutAfterEdit({ stored: current.payments, edited: merged.payments, plan: current.plan, totalBefore: purchaseTotal(current.lines), total, dates });
-    return { payments: followPurchase(merged.payments, total, dates, { ...current.plan, leftOut }), header: { paymentsDeclined: sent.length === 0, paymentsLeftOut: leftOut } };
+    // With the total unknown, the payments still add up to the last one that was known.
+    const followed = total ?? (current.payments.length > 0 ? lastKnownTotal(current.payments, current.plan) : null);
+    return { payments: followPurchase(merged.payments, followed, dates, { ...current.plan, leftOut }), header: { paymentsDeclined: sent.length === 0, paymentsLeftOut: leftOut } };
   }
 
   async update(storeId: string, id: string, input: PurchaseUpdateInput): Promise<PurchaseView> {
