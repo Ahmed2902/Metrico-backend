@@ -198,7 +198,7 @@ What to order, from whom, by when and for how much, and what is owed to supplier
 | --- | --- |
 | `GET /v1/stores/:storeId/inventory/buying-plan` | `metrico_get_buying_plan` |
 | `GET /inventory/suppliers`, `PUT /inventory/suppliers/terms` | none |
-| `GET`, `POST /inventory/purchases`; `GET`, `PUT /inventory/purchases/:id`; `POST .../status`; `POST .../payments/:paymentId/paid` | none |
+| `GET`, `POST /inventory/purchases`; `GET`, `PUT /inventory/purchases/:id`; `PUT .../payments`; `POST .../status`; `POST .../payments/:paymentId/paid` | none |
 
 | Number | Formula |
 | --- | --- |
@@ -208,7 +208,7 @@ What to order, from whom, by when and for how much, and what is owed to supplier
 | `unitCost` | the purchase price from the cost model (`baseCost`: Metrico override, else Shopify). The merchant's own per-unit extras such as packaging are left out, because the supplier is not paid for them. Another currency is Unknown |
 
 - The plan lists a variant when there is something to order, its status is not `OK`, or an ORDERED purchase of it is past its expected arrival. A variant with no forecast is in `notPlanned` with the reason. It covers the 1000 best sellers and says when it was cut.
-- An order far ahead is worked out from today's stock, so it is lower than what will be needed on that date. The plan is recalculated on every read.
+- For a later order the units count the stock that will still sell until `orderBy`, so an order placed that day lasts the buffer and the cover days after it arrives. The plan is recalculated on every read.
 - An ORDERED purchase that has arrived but is not marked received is counted twice (on the shelf and as coming). The `reason` says so once its expected arrival date has passed. `reason` names no date: the screen shows the dates beside it.
 - The inventory findings still give the smaller minimum (lead time plus buffer), so their number is lower than the plan's. `inventory_stockout_before_restock` names units already ordered as a limitation (`UNITS_ALREADY_ORDERED`) without taking them off.
 
@@ -224,7 +224,7 @@ When the total rises and nothing unpaid can take the rise (the balance was alrea
 
 **Finding `purchase_payment_due`** (area Money): an unpaid payment on an ORDERED or RECEIVED purchase that is late or due within 7 days; High when late or within 2 days, else Medium. One per purchase, at most 5; the last one says how many more there are. Late and upcoming money are named apart. The amount is cash to pay, not a loss.
 
-**Rollout and recovery.** Migration `20270101000000_stock_purchases` only adds four tables and three enums, with row-level security and no browser grants. It must be deployed before the code, because every forecast read looks up open purchases. If the code has to be rolled back, the tables can stay: older code does not read them, with one exception: a `shop/redact` handled by the old code fails for a store that already has purchases or supplier terms, because their foreign keys restrict deleting the store and its variants. After a rollback, hold such requests and handle them once the new code is back, or delete those rows for that store first. There is no down migration; dropping the tables would lose the merchant's purchases.
+**Rollout and recovery.** Migration `20270101300000_stock_purchases` only adds four tables and three enums, with row-level security and no browser grants. It must be deployed before the code, because every forecast read looks up open purchases. If the code has to be rolled back, the tables can stay: older code does not read them, with one exception: a `shop/redact` handled by the old code fails for a store that already has purchases or supplier terms, because their foreign keys restrict deleting the store and its variants. After a rollback, hold such requests and handle them once the new code is back, or delete those rows for that store first. There is no down migration; dropping the tables would lose the merchant's purchases.
 
 ## Product picture
 

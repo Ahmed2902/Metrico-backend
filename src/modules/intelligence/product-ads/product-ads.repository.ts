@@ -5,7 +5,55 @@ import type { RawAccountingRow, RawCandidateRow, RawResolutionRow, UnifiedMappin
 import { decimal, integer, mappingClassificationCtes, uuidList } from './product-ads.queries.js';
 export type { UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow } from './product-ads.queries.js';
 
+export interface ExactProductSpend {
+  rows: Array<{ productId: string; accountId: string; currency: string | null; date: string; spend: number }>;
+  /** Accounts with an ad mapped to the product: the first day with ad results, and when results were last written. */
+  accounts: Array<{ productId: string; accountId: string; firstDay: string | null; lastSyncedAt: Date | null }>;
+}
+
 export class UnifiedProductAdsRepository {
+  /**
+   * Past ad spend per product and day, only from ads that promote exactly one of these products (shared ads are never split),
+   * with what is known about each account's synced days. Every ad account of the store is read, and ads that were deleted
+   * since, so a caller can tell "no spend" from "spend that is not known".
+   */
+  async exactDailySpend(input: { storeId: string; productIds: string[]; from: Date; to: Date }): Promise<ExactProductSpend> {
+    const accounts = await prisma.advertisingAccount.findMany({ where: { storeId: input.storeId }, select: { id: true } });
+    if (accounts.length === 0 || input.productIds.length === 0) return { rows: [], accounts: [] };
+    const ctes = mappingClassificationCtes({ storeId: input.storeId, accountIds: accounts.map((account) => account.id), includeDeletedAds: true });
+    const exact = Prisma.sql`classification.classification = 'EXACT' AND classification.exact_product_id = ANY(${input.productIds}::uuid[])`;
+    const [rows, mapped] = await Promise.all([
+      prisma.$queryRaw<Array<{ productId: string; accountId: string; currency: string | null; date: string; spend: Prisma.Decimal }>>(Prisma.sql`
+        WITH
+        ${ctes}
+        SELECT classification.exact_product_id AS "productId", metric."accountId", metric."currency", to_char(metric."date", 'YYYY-MM-DD') AS date, SUM(metric."spend") AS spend
+        FROM mapping_classification classification
+        INNER JOIN "AdvertisingDailyMetric" metric ON metric."adId" = classification.ad_id
+        WHERE ${exact}
+          AND metric."level" = 'AD'::"AdvertisingMetricLevel"
+          AND metric."date" BETWEEN ${input.from}::date AND ${input.to}::date
+        GROUP BY 1, 2, 3, metric."date"`),
+      prisma.$queryRaw<Array<{ productId: string; accountId: string; firstDay: string | null; lastSyncedAt: Date | null }>>(Prisma.sql`
+        WITH
+        ${ctes},
+        mapped AS (
+          SELECT DISTINCT classification.exact_product_id AS product_id, ad."accountId" AS account_id
+          FROM mapping_classification classification
+          INNER JOIN "AdvertisingAd" ad ON ad."id" = classification.ad_id
+          WHERE ${exact}
+        ),
+        synced AS (
+          SELECT ids.account_id,
+            (SELECT MIN(metric."date") FROM "AdvertisingDailyMetric" metric WHERE metric."accountId" = ids.account_id AND metric."level" = 'AD'::"AdvertisingMetricLevel") AS first_day,
+            (SELECT MAX(metric."syncedAt") FROM "AdvertisingDailyMetric" metric WHERE metric."accountId" = ids.account_id AND metric."level" = 'AD'::"AdvertisingMetricLevel" AND metric."date" >= ${input.from}::date) AS last_synced
+          FROM (SELECT DISTINCT account_id FROM mapped) ids
+        )
+        SELECT mapped.product_id AS "productId", mapped.account_id AS "accountId", to_char(synced.first_day, 'YYYY-MM-DD') AS "firstDay", synced.last_synced AS "lastSyncedAt"
+        FROM mapped INNER JOIN synced ON synced.account_id = mapped.account_id`),
+    ]);
+    return { rows: rows.map((row) => ({ ...row, spend: decimal(row.spend) ?? 0 })), accounts: mapped };
+  }
+
   async rankedProductCandidates(input: {
     storeId: string;
     accountIds: string[];

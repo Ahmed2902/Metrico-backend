@@ -5,6 +5,7 @@ vi.mock('../../../src/modules/intelligence/index.js', async (importOriginal) => 
   findingsService: { list: vi.fn(), courierMode: vi.fn(), ensureGenerated: vi.fn() },
 }));
 
+import { HIDDEN_BRAIN_TEXT } from '../../../src/modules/business-knowledge/brain-visibility.js';
 import { AdvisorFeedService } from '../../../src/modules/business-knowledge/advisor-feed.service.js';
 import { rankTop, scrubDecisionMoney } from '../../../src/modules/business-knowledge/top-recommendations.js';
 import { findingsService, type StoredFinding } from '../../../src/modules/intelligence/index.js';
@@ -106,6 +107,16 @@ describe('AdvisorFeedService.top', () => {
     const result = await service().top('store', { limit: 1 });
     expect(result.items.map((i) => [i.rank, i.finding.id])).toEqual([[1, 'fnd_b']]);
     expect(result.totalWithDecision).toBe(2);
+  });
+
+  it('keeps the merchant\u2019s rule texts from a Viewer in the feed, and shows them to others', async () => {
+    stub([]);
+    const read = await (brain as { read: () => Promise<{ sections: object }> }).read();
+    const withRules = { read: async () => ({ ...read, sections: { ...read.sections, RULES: { value: { items: [{ id: 'r1', text: 'Never spend above 5000 a day' }] } } } }) } as never;
+    const feed = new AdvisorFeedService(withRules, () => new Date('2026-12-09T09:00:00Z'), { courierPromptDismissed: async () => true } as never, undefined, outcomes as never);
+    const query = { status: 'OPEN', page: 1, pageSize: 10 } as never;
+    expect((await feed.feed('store', query, false)).context.rules).toEqual([{ id: 'r1', text: HIDDEN_BRAIN_TEXT }]);
+    expect((await feed.feed('store', query, true)).context.rules).toEqual([{ id: 'r1', text: 'Never spend above 5000 a day' }]);
   });
 
   it('gives a Viewer no money findings and no amounts on the rest', async () => {

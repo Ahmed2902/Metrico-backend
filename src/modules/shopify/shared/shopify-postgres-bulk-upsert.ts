@@ -110,6 +110,10 @@ export async function bulkUpsertProducts(
   `;
 }
 
+/**
+ * Two syncs can read the same variant and save in the wrong order. A row is only overwritten by data Shopify updated at the
+ * same time or later, so an older read can never put an old price back (which would also record a false price change).
+ */
 export async function bulkUpsertVariants(
   db: ShopifyPostgresBulkClient,
   storeId: string,
@@ -205,6 +209,19 @@ export async function bulkUpsertVariants(
       "deletedAt" = NULL,
       "rawJson" = EXCLUDED."rawJson",
       "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "ProductVariant"."shopifyUpdatedAt" IS NULL
+      OR EXCLUDED."shopifyUpdatedAt" IS NULL
+      OR EXCLUDED."shopifyUpdatedAt" >= "ProductVariant"."shopifyUpdatedAt"
+  `;
+
+  // A row still marked deleted here was skipped above because this read is older than what is stored. Shopify returned the
+  // variant, so it exists: bring it back and keep the newer values. The price is not touched, so no price change is recorded.
+  await db.$executeRaw`
+    UPDATE "ProductVariant"
+    SET "deletedAt" = NULL, "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "storeId" = ${storeId}::uuid
+      AND "shopifyVariantId" = ANY(${variants.map((variant) => variant.id)}::text[])
+      AND "deletedAt" IS NOT NULL
   `;
 }
 

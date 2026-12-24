@@ -55,6 +55,22 @@ describe('scrubbing an answer for someone who may not see money', () => {
     });
   });
 
+  it.each([
+    ['Spend 500 EGP a day', 'Spend [hidden] a day'],
+    ['Pay EGP 500 now', 'Pay [hidden] now'],
+    ['Pay EGP 1,512.80.', 'Pay [hidden].'],
+    ['Net -EGP 3.00 and EGP -4', 'Net [hidden] and [hidden]'],
+    ['Pay EGP\u00a01,512.80 now', 'Pay [hidden] now'],
+    ['From EGP 100.00 to EGP 80.50, then 64.29 EGP', 'From [hidden] to [hidden], then [hidden]'],
+    ['It costs TRY 1,512.80', 'It costs [hidden]'],
+  ])('hides the amount in %j', (text, shown) => {
+    expect(scrubMoney({ why: text })).toEqual({ why: shown });
+  });
+
+  it.each(['Reorder 40 units by 2026-03-12', 'Sells 3.5 a day over 28 days', 'Order #1024 at 10:30', 'TOP 10 Tee', 'CUP 250 ml', 'TRY 3 times', 'TOP10-BLK', 'EGP', 'EGP100X', 'USD price list 2026', '12 March 2026', '40% of 90 sessions'])('leaves %j as it is', (text) => {
+    expect(scrubMoney({ title: text })).toEqual({ title: text });
+  });
+
   it('keeps the shape and counts of a cash section, without its figures', () => {
     const scrubbed = scrubMoney({
       groups: [{ count: 4, cashToCollect: { amount: 900, shipmentsWithAmount: 3, currency: 'EGP' } }],

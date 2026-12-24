@@ -7,7 +7,7 @@
  *  2. Everything else is scrubbed on the way out: any field whose name says money becomes `null`, never 0 and never an error.
  *     A reader without the capability gets a missing figure, which the product already shows as "not available".
  * The scrub errs toward hiding. Advisor findings about money are left out for a Viewer, since their whole point is a figure. Any other
- * sentence keeps its words and loses its amounts (`500 EGP` reads `[hidden]`).
+ * sentence keeps its words and loses its amounts (`500 EGP` and `EGP 500` read `[hidden]`).
  */
 import type { StoreRoleClaim } from '../../types/auth.js';
 import { can } from './capabilities.js';
@@ -47,7 +47,18 @@ export function isMoneyKey(key: string): boolean {
 }
 
 const CURRENCIES = Intl.supportedValuesOf('currency').join('|');
-const AMOUNT = new RegExp(`[-\u2212]?\\d[\\d,.]*\\s?(?:${CURRENCIES})\\b`, 'g');
+/** Currency codes that are also words: `TOP 10 Tee` is a name, so before a number these count only with two decimals. */
+const WORD_CODES = 'ALL|CUP|GEL|MOP|PEN|SOS|TOP|TRY';
+const MINUS = '[-\u2212]?';
+/** `500 EGP`, and `EGP 1,512.80` or `-EGP 3.00` as the app writes it. A code glued to a number (`TOP10`) is a name or a SKU. */
+const AMOUNT = new RegExp(
+  [
+    `${MINUS}\\d[\\d,.]*\\s?(?:${CURRENCIES})\\b`,
+    `${MINUS}\\b(?:${WORD_CODES})\\s${MINUS}\\d[\\d,]*\\.\\d{2}(?![\\d\\p{L}])`,
+    `${MINUS}\\b(?!(?:${WORD_CODES})\\b)(?:${CURRENCIES})\\s${MINUS}\\d(?:[\\d,.]*\\d)?(?![\\d\\p{L}])`,
+  ].join('|'),
+  'gu',
+);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const CURRENCY_UNIT = /^([A-Z]{3}|currency|money|minor)$/i;

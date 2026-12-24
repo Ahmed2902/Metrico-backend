@@ -211,6 +211,9 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.fixedCost.deleteMany({ where: { storeId } });
         await tx.oneOffExpense.deleteMany({ where: { storeId } });
         await tx.variantCost.deleteMany({ where: { variant: { storeId } } });
+        // Price history cascades with the variant and the store; deleted first for clarity.
+        await tx.variantPriceChange.deleteMany({ where: { storeId } });
+        await tx.variantPriceRecording.deleteMany({ where: { storeId } });
         await tx.productVariant.deleteMany({ where: { storeId } });
         await tx.product.deleteMany({ where: { storeId } });
         await tx.collection.deleteMany({ where: { storeId } });

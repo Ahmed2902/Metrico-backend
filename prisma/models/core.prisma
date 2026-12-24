@@ -282,6 +282,8 @@ model Store {
   stockPurchases                  StockPurchase[]
   stockPurchaseLines              StockPurchaseLine[]
   stockPurchasePayments           StockPurchasePayment[]
+  variantPriceChanges             VariantPriceChange[]
+  variantPriceRecording           VariantPriceRecording?
   courierShipmentLinks            CourierShipmentOrderLink[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]

@@ -78,6 +78,7 @@ model ProductVariant {
   planningOverrides     InventoryPlanningOverride[]
   forecastSnapshots     InventoryForecastSnapshot[]
   stockPurchaseLines    StockPurchaseLine[]
+  priceChanges          VariantPriceChange[]
   adMappings            AdProductMapping[]
   catalogMappings       CatalogItemVariantMapping[]
   tiktokAdMappings      TikTokAdProductMapping[]
