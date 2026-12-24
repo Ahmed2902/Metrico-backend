@@ -267,8 +267,8 @@ export class UnifiedAdvertisingService {
   /**
    * Daily spend by channel for a store-local date range, in the store currency. Uses the same scope, accounts and
    * facts as `read`, so the totals match the Ads API for the same period. `blocked` is set when the plan needs the merchant
-   * to pick an ad channel first; spend is then Unknown rather than zero. `syncedAt` is the oldest last sync of the channels read:
-   * a day after it has no row because it was not read yet, not because nothing was spent. Null when one was never synced.
+   * to pick an ad channel first; spend is then Unknown rather than zero. `syncedAt` is when the spend of every channel was last read, the oldest one:
+   * a day after it has no row because it was not read yet, not because nothing was spent. Null when one was never read.
    */
   async dailySpend(storeId: string, from: string, to: string) {
     const store = await this.analyticsRepository.getStoreContext(storeId);
@@ -282,12 +282,12 @@ export class UnifiedAdvertisingService {
     }
     const days = await this.repository.dailySpend(scoped.accounts, new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), store.currencyCode);
     const connectedProviders = [...new Set(scoped.accounts.map((a) => a.provider))];
-    const synced = connectedProviders.map((provider) => scoped.states.find((s) => s.provider === provider)?.lastSyncedAt?.getTime() ?? null);
+    const read = await this.repository.spendReadAt(storeId, connectedProviders);
     return {
       connectedProviders,
       accountCount: scoped.accounts.length,
       days,
-      syncedAt: synced.length === 0 || synced.some((at) => at === null) ? null : new Date(Math.min(...(synced as number[]))),
+      syncedAt: read.length === 0 || read.some((at) => at === null) ? null : new Date(Math.min(...read.map((at) => at!.getTime()))),
       blocked: null as string | null,
     };
   }

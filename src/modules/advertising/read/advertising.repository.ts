@@ -91,6 +91,25 @@ export class UnifiedAdvertisingRepository {
     return states;
   }
 
+  /**
+   * When each channel's daily spend was last read in full. Meta and TikTok move the connection's own `lastSyncedAt` after reading
+   * only the campaign list too, so for them it is the last insights run that succeeded, by its start: what was spent after that
+   * was not read. Google Ads writes its metrics in the same run, and moves the connection's date only when all of it succeeded.
+   */
+  async spendReadAt(storeId: string, providers: readonly UnifiedAdvertisingProvider[]): Promise<Array<Date | null>> {
+    return Promise.all(
+      providers.map(async (provider) => {
+        if (provider === 'GOOGLE_ADS') return (await prisma.adConnection.findFirst({ where: { storeId, provider }, select: { lastSyncedAt: true } }))?.lastSyncedAt ?? null;
+        const run = await prisma.syncRun.findFirst({
+          where: { provider, resourceType: 'AdInsightsDaily', status: 'SUCCEEDED', adConnection: { is: { storeId, provider } } },
+          orderBy: { createdAt: 'desc' },
+          select: { startedAt: true, finishedAt: true },
+        });
+        return run?.startedAt ?? run?.finishedAt ?? null;
+      }),
+    );
+  }
+
   async selectedAccounts(
     storeId: string,
     states: UnifiedProviderConnectionState[],
