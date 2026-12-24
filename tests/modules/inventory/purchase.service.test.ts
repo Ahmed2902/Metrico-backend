@@ -315,3 +315,55 @@ describe('editing the payments alone', () => {
     await expect(service.updatePayments(randomUUID(), p.id, { payments: [] })).rejects.toMatchObject({ statusCode: 404 });
   });
 });
+
+describe('paymentsDifference: the total less every payment', () => {
+  const differenceOf = async (over: Record<string, unknown>) => (await create(over)).paymentsDifference;
+  const typed = (...amounts: number[]) => ({ payments: amounts.map((amount) => ({ label: 'OTHER', dueDate: null, amount })) });
+  const unknownCost = { lines: [{ ...line, unitCost: null }] };
+
+  it('is 0 when they add up, above 0 for a part without a payment, below 0 for payments above the total', async () => {
+    expect(await differenceOf({})).toBe(0);
+    expect(await differenceOf(typed(300, 450.55))).toBe(249.45);
+    expect(await differenceOf(typed(300, 800))).toBe(-100);
+  });
+
+  it('is null without a known total, or without payments nobody decided on, and the whole total when there is nothing to pay', async () => {
+    expect(await differenceOf({ ...unknownCost, ...typed(300) })).toBeNull();
+    expect(await differenceOf({ supplierName: 'No terms' })).toBeNull();
+    expect(await differenceOf({ payments: [] })).toBe(1000);
+    expect(await differenceOf({ ...unknownCost, payments: [] })).toBeNull();
+  });
+
+  it('counts paid payments, and is in every answer', async () => {
+    const p = await create();
+    expect((await service.setPaid(STORE, p.id, p.payments[0]!.id, TODAY)).paymentsDifference).toBe(0);
+    // Received, then the balance of 700 lowered to 500: 200 has no payment, and it stays out.
+    await service.setStatus(STORE, p.id, { status: 'RECEIVED', date: TODAY });
+    const [deposit, balance] = sendBack(p);
+    const edited = await service.updatePayments(STORE, p.id, purchasePaymentsSchema.parse({ payments: [deposit, { ...balance, amount: 500 }] }));
+    expect(edited.payments.map((x) => x.amount)).toEqual([300, 500]);
+    expect(edited.paymentsDifference).toBe(200);
+    expect((await service.get(STORE, p.id)).paymentsDifference).toBe(200);
+  });
+});
+
+describe('a new total and payments in one save', () => {
+  const units = (n: number) => ({ lines: [{ ...line, units: n }] });
+  it('keeps a rise', async () => {
+    const p = await create();
+    const [deposit, balance] = sendBack(p);
+    // 1,000 to 1,500, balance moved to 1 April: 450 + 700, and 350 more on arrival.
+    const risen = await update(p.id, { ...units(15), payments: [deposit, { ...balance, dueDate: '2026-04-01' }] });
+    expect(short(risen)).toEqual([['DEPOSIT', '2026-03-08', 450, true], ['BALANCE', '2026-04-01', 700, false], ['BALANCE', '2026-03-20', 350, true]]);
+    expect(risen.paymentsDifference).toBe(0);
+  });
+
+  it('keeps a fall', async () => {
+    const p = await create();
+    const [deposit, balance] = sendBack(p);
+    const fallen = await update(p.id, { ...units(8), payments: [{ ...deposit, amount: 240 }, { ...balance, amount: 560 }] });
+    expect([fallen.payments.map((x) => x.amount), fallen.paymentsDifference]).toEqual([[240, 560], 0]);
+    const back = await update(p.id, units(10));
+    expect([back.payments.map((x) => x.amount), back.paymentsDifference]).toEqual([[240, 560, 200], 0]);
+  });
+});

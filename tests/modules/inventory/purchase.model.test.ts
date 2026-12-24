@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canChangeStatus, followPurchase, lacksPaymentPlan, mergePayments, NO_PLAN, paymentsFromTerms, PURCHASE_STATUSES, purchaseTotal, supplierKeyOf, type PaymentPlan, type PaymentValue, type PurchaseDates, type StoredPayment } from '../../../src/modules/inventory/purchase.model.js';
+import { canChangeStatus, followPurchase, lacksPaymentPlan, mergePayments, NO_PLAN, paymentsFromTerms, PURCHASE_STATUSES, purchaseTotal, supplierKeyOf, typedPayment, type PaymentPlan, type PaymentValue, type PurchaseDates, type StoredPayment } from '../../../src/modules/inventory/purchase.model.js';
 
 const dates = (over: Partial<PurchaseDates> = {}): PurchaseDates => ({ orderDate: '2026-03-01', expectedArrivalDate: null, receivedDate: null, ...over });
 const terms = { depositPercent: 30, balanceDue: 'ON_ARRIVAL' as const, balanceDays: null };
@@ -147,8 +147,13 @@ describe('a total that rises after the balance is paid', () => {
     expect(follow(added, 1000, arrival, NO_PLAN)).toHaveLength(1);
   });
 
-  it('is never added when every payment was typed by hand, or the total is unknown', () => {
-    expect(follow(allPaid().map((p) => ({ ...p, fromTerms: false })), 1500, arrival)).toHaveLength(2);
+  it('is also added when every payment was edited by hand', () => {
+    expect(follow(allPaid().map((p) => ({ ...p, fromTerms: false })), 1500, arrival).map((p) => p.amount)).toEqual([300, 700, 500]);
+  });
+
+  it('is never added without supplier terms, or when the total is unknown', () => {
+    const typed = typedPayment({ label: 'OTHER', dueDate: null, amount: 1000 });
+    expect(followPurchase([typed], 1500, arrival, NO_PLAN)).toEqual([typed]);
     expect(follow(allPaid(), null, arrival)).toHaveLength(2);
   });
 });

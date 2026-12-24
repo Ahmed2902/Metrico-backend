@@ -4,7 +4,7 @@ import { addDateDays, storeDate } from '../../../src/lib/store-dates.js';
 import { buildBuyingPlan, dueSoon, type PlanPurchase, type PlanVariant } from '../../../src/modules/inventory/buying-plan.model.js';
 import { forecastFor } from '../../../src/modules/inventory/forecast.model.js';
 import { purchasePaymentDrafts } from '../../../src/modules/inventory/purchase-findings.js';
-import { balanceRuleOf, followPurchase, leftOutAfterEdit, mergePayments, paymentsFromTerms, purchaseTotal, type PaymentPlan, type PaymentValue, type PurchaseDates, type StoredPayment } from '../../../src/modules/inventory/purchase.model.js';
+import { balanceRuleOf, followPurchase, lastKnownTotal, leftOutAfterEdit, mergePayments, paymentsFromTerms, purchaseTotal, type PaymentPlan, type PaymentValue, type PurchaseDates, type StoredPayment } from '../../../src/modules/inventory/purchase.model.js';
 
 const today = '2026-12-24';
 interface V { v: number; available: number; incoming?: number; ordered?: number; planned?: number; lead?: number; buffer?: number; supplier?: string }
@@ -151,7 +151,9 @@ describe('what the merchant leaves out', () => {
     const merged = mergePayments(s.payments, change(s.payments.map(({ id: key, label, dueDate, amount }) => ({ id: key, label, dueDate, amount }))));
     if ('problem' in merged) throw new Error(merged.problem);
     const leftOut = leftOutAfterEdit({ stored: s.payments, edited: merged.payments, plan: s.plan, totalBefore: s.total, total, dates: s.dates });
-    return follow({ ...s, payments: merged.payments as StoredPayment[] }, { plan: { ...s.plan, leftOut }, total });
+    const plan = { ...s.plan, leftOut };
+    // As the service does it: without a known total, the last known one.
+    return { ...s, plan, total, payments: stored(followPurchase(merged.payments, total ?? lastKnownTotal(s.payments, s.plan), s.dates, plan)) };
   };
   const show = (s: State) => s.payments.map((p) => [p.label, p.dueDate, p.amount]);
   const typed = (amount: number) => ({ label: 'OTHER' as const, dueDate: null, amount });
@@ -202,6 +204,155 @@ describe('what the merchant leaves out', () => {
     expect(show(follow(s, { total: 1000 })).map((p) => p[2])).toEqual([300]);
   });
 
+  const sums = (s: State) => show(s).map((p) => p[2]);
+  const later = (sent: Array<{ id?: string; label: 'DEPOSIT' | 'BALANCE' | 'OTHER'; dueDate: string | null; amount: number }>, i: number) => sent.map((p, at) => (at === i ? { ...p, dueDate: '2027-02-01' } : p));
+  const none = { ...terms, depositPercent: 0 };
+  const full = { ...terms, depositPercent: 100 };
+
+  // Every one starts at 1,000 and rises to 1,500: exactly 500 more to pay.
+  it.each([
+    ['0% deposit, only the date moved', none, (s: State) => edit(s, (x) => later(x, 0)), [1000, 500]],
+    ['0% deposit, balance lowered to 600', none, (s: State) => edit(s, ([b]) => [{ ...b!, amount: 600 }]), [600, 500]],
+    ['100% deposit lowered to 800', full, (s: State) => edit(s, ([d]) => [{ ...d!, amount: 800 }]), [800, 500]],
+    ['30/70 lowered to 200 and 500', terms, (s: State) => edit(s, ([d, b]) => [{ ...d!, amount: 200 }, { ...b!, amount: 500 }]), [200, 500, 500]],
+    ['30/70 replaced by two typed ones', terms, (s: State) => edit(s, () => [typed(400), typed(600)]), [400, 600, 500]],
+    ['100% deposit replaced by a typed one', full, (s: State) => edit(s, () => [typed(1000)]), [1000, 500]],
+  ])('a rise is never lost: %s', (_name, t, change, expected) => {
+    const edited = change(start(1000, t));
+    const risen = follow(edited, { total: 1500 });
+    expect(sums(risen)).toEqual(expected);
+    expect(show(follow(risen, { total: 1000 }))).toEqual(show(edited));
+  });
+
+  it('a rise in the same save as another change is not left out', () => {
+    // Balance only moved to another day: 450 + 700, and 1,500 - 1,150 = 350 more.
+    const moved = edit(start(), (sent) => later(sent, 1), 1500);
+    expect([sums(moved), moved.plan.leftOut]).toEqual([[450, 700, 350], 0]);
+    // Both paid, and 100 typed: 1,500 - 1,100 = 400 more.
+    const s = start();
+    const added = edit({ ...s, payments: s.payments.map((p) => ({ ...p, paidDate: '2026-12-02' })) }, (sent) => [...sent, typed(100)], 1500);
+    expect([sums(added), added.plan.leftOut]).toEqual([[300, 700, 100, 400], 0]);
+    // The balance of 700 removed: that stays out, the rise does not.
+    const removed = edit(start(), (sent) => sent.slice(0, 1), 1500);
+    expect([sums(removed), removed.plan.leftOut]).toEqual([[450, 350], 700]);
+  });
+
+  it('payments typed for a lower total leave nothing out', () => {
+    const s = edit(start(), ([d, b]) => [{ ...d!, amount: 240 }, { ...b!, amount: 560 }], 800);
+    expect([sums(s), s.plan.leftOut]).toEqual([[240, 560], 0]);
+    expect(sums(follow(s, { total: 1000 }))).toEqual([240, 560, 200]);
+  });
+
+  it('a balance that is the only payment stays at 0, so a later rise is not lost', () => {
+    // Balance lowered to 600 (400 left out), 1,500 adds 500, the 600 removed: 1,100. Down to 300: 0. Up to 1,500: 1,100 again.
+    const risen = follow(edit(start(1000, none), ([b]) => [{ ...b!, amount: 600 }]), { total: 1500 });
+    const alone = edit(risen, (sent) => sent.slice(1));
+    expect(sums(alone)).toEqual([1100]);
+    expect(sums(follow(alone, { total: 300 }))).toEqual([0]);
+    expect(sums(follow(follow(alone, { total: 300 }), { total: 1500 }))).toEqual([1100]);
+  });
+
+  it('nothing to pay stays nothing to pay when the total rises', () => expect(sums(follow(edit(start(), () => []), { total: 1500 }))).toEqual([]));
+
+  it('a payment typed while the total is unknown is taken off the balance', () => {
+    const typing = edit(follow(start(), { total: null }), (sent) => [...sent, typed(200)]);
+    expect(sums(typing)).toEqual([300, 500, 200]);
+    const removed = edit(typing, ([d, , other]) => [d!, other!]);
+    expect(removed.plan.leftOut).toBe(500);
+    expect(sums(follow(removed, { total: 1500 }))).toEqual([450, 200, 350]);
+  });
+
+  describe('over random sequences', () => {
+    const seeded = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    type Sent = Array<{ id?: string; label: 'DEPOSIT' | 'BALANCE' | 'OTHER'; dueDate: string | null; amount: number }>;
+    const sum = (s: State) => s.payments.reduce((all, p) => all + p.amount, 0);
+    const fixed = (s: State) => s.payments.filter((p) => !p.fromTerms || p.paidDate !== null).reduce((all, p) => all + p.amount, 0);
+    /** Everything but the balance that takes what is left: fixed by hand, paid, or a deposit at its share. */
+    const held = (s: State) => s.payments.filter((p) => !p.fromTerms || p.paidDate !== null || p.depositPercent !== null).reduce((all, p) => all + p.amount, 0);
+    /** One change by hand. The amounts are chosen before, so the same change can be sent in one save or in two. */
+    const handEdit = (random: (n: number) => number, s: State) => {
+      const kind = (['amount', 'date', 'label', 'remove', 'add', 'replace', 'nothing'] as const)[random(7)]!;
+      const at = random(s.payments.length);
+      const amount = 1 + random(60_000) / 100;
+      const open = s.payments[at]!.paidDate === null;
+      const change = (sent: Sent): Sent => {
+        if (kind === 'add') return [...sent, typed(amount)];
+        if (kind === 'replace') return [...sent.filter((_, i) => s.payments[i]!.paidDate !== null), typed(amount), typed(amount / 2 > 1 ? Math.floor(amount / 2) : 1)];
+        if (!open) return sent;
+        if (kind === 'remove') return sent.length > 1 ? sent.filter((_, i) => i !== at) : sent;
+        const over = { amount: { amount }, date: { dueDate: '2027-02-02' }, label: { label: 'OTHER' as const }, nothing: {} }[kind];
+        return sent.map((p, i) => (i === at ? { ...p, ...over } : p));
+      };
+      return { kind, change };
+    };
+    const walk = (seed: number, check: (random: (n: number) => number, s: State, name: string) => void) => {
+      const random = seeded(seed);
+      for (let run = 0; run < 2500; run += 1) {
+        const t = { depositPercent: [0, 30, 33.33, 100][random(4)]!, balanceDue: (['ON_ORDER', 'ON_ARRIVAL', 'DAYS_AFTER_ARRIVAL'] as const)[random(3)]!, balanceDays: 15 };
+        let s = start(1000, t);
+        for (let step = 0; step < 6; step += 1) {
+          check(random, s, `run ${run} step ${step}`);
+          const kind = random(6);
+          const at = random(s.payments.length);
+          if (kind === 0) s = follow(s, { total: 1 + random(300_000) / 100 });
+          else if (kind === 1) s = follow(s, { total: null });
+          else if (kind === 2) s = follow(s, { payments: s.payments.map((p, i) => (i === at ? { ...p, paidDate: p.paidDate === null ? '2026-12-05' : null } : p)) });
+          else if (kind === 3) s = edit(s, handEdit(random, s).change, 1 + random(300_000) / 100);
+          else s = edit(s, handEdit(random, s).change);
+        }
+      }
+    };
+
+    it('the payments and what is left out are the total, unless what is fixed or paid and left out is already more', () => {
+      let checked = 0;
+      walk(11, (_random, s, name) => {
+        if (s.total === null) return;
+        expect(s.plan.leftOut, name).toBeGreaterThanOrEqual(0);
+        if (held(s) + s.plan.leftOut > s.total + 0.001) return void expect(sum(s) + s.plan.leftOut, name).toBeGreaterThan(s.total - 0.005);
+        checked += 1;
+        expect(sum(s) + s.plan.leftOut, name).toBeCloseTo(s.total, 2);
+      });
+      expect(checked).toBeGreaterThan(5000);
+    });
+
+    it('a rise adds exactly itself, or the part above what is already fixed or paid', () => {
+      let above = 0;
+      walk(12, (random, s, name) => {
+        if (s.total === null) return;
+        const rise = 1 + random(100_000) / 100;
+        const added = sum(follow(s, { total: s.total + rise })) - sum(s);
+        if (held(s) + s.plan.leftOut <= s.total + 0.001) return void expect(added, name).toBeCloseTo(rise, 2);
+        // Without anything left out, and more fixed than the total was.
+        if (s.plan.leftOut > 0) return;
+        above += 1;
+        expect(added, name).toBeCloseTo(Math.max(0, s.total + rise - fixed(s)), 2);
+      });
+      expect(above).toBeGreaterThan(100);
+    });
+
+    it('one save with a higher total is the payment edit first and the total second', () => {
+      walk(13, (random, s, name) => {
+        if (s.total === null) return;
+        const { change } = handEdit(random, s);
+        const total = s.total + random(100_000) / 100;
+        const once = edit(s, change, total);
+        const twice = follow(edit(s, change), { total });
+        // The place in the list of a balance that only takes a rise can differ.
+        const sorted = (x: State) => show(x).map((p) => p.join()).sort();
+        expect([sorted(once), once.plan.leftOut], name).toEqual([sorted(twice), twice.plan.leftOut]);
+      });
+    });
+
+    it('another date or label never changes what is left out', () => {
+      walk(14, (random, s, name) => {
+        const { kind, change } = handEdit(random, s);
+        if (kind !== 'date' && kind !== 'label') return;
+        const total = [s.total, null, 1 + random(300_000) / 100][random(3)]!;
+        expect(edit(s, change, total).plan.leftOut, name).toBe(s.plan.leftOut);
+      });
+    });
+  });
+
   it('gives the same payments for the same total and dates, whatever came between', () => {
     let seed = 7;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
@@ -210,10 +361,13 @@ describe('what the merchant leaves out', () => {
       (s) => edit(s, (sent) => sent.slice(0, 1)),
       (s) => edit(s, (sent) => sent.map((p, i) => (i === sent.length - 1 ? { ...p, amount: Math.floor(p.amount / 3) } : p))),
       (s) => edit(s, (sent) => [...sent, typed(120)]),
+      (s) => edit(s, () => [typed(1000)]),
+      (s) => edit(s, () => [typed(400), typed(350)]),
+      (s) => edit(s, (sent) => sent.map((p) => ({ ...p, dueDate: '2027-02-02' }))),
     ];
     for (let run = 0; run < 600; run += 1) {
       const t = { depositPercent: [0, 30, 33.33, 100][random(4)]!, balanceDue: (['ON_ORDER', 'ON_ARRIVAL', 'DAYS_AFTER_ARRIVAL'] as const)[random(3)]!, balanceDays: 15 };
-      const first = choices[random(4)]!(start(1000, t));
+      const first = choices[random(choices.length)]!(start(1000, t));
       let s = first;
       for (let step = 0; step < 8; step += 1) {
         const kind = random(4);
