@@ -82,8 +82,8 @@ export function sumCosts(items: readonly PlanItem[]): CostSum {
 /** The variants worth showing: something to order, a stock position that needs attention, or an order that should have arrived and may be counted twice. */
 export function planItem(v: PlanVariant, unitCost: number | null, coverDays: number, today: string): PlanItem | null {
   const f = v.forecast;
-  const advice = orderAdvice(f, coverDays);
-  if (f.status === null || advice === null || (advice.units === 0 && f.status === 'OK' && lateOrderNote(f, today) === null)) return null;
+  const advice = orderAdvice(f, coverDays, today);
+  if (f.status === null || advice === null || (advice.unitsToday === 0 && f.status === 'OK' && lateOrderNote(f, today) === null)) return null;
   return {
     variantId: v.variantId,
     productId: v.product.id,
@@ -120,12 +120,12 @@ export async function dueSoon(purchases: readonly PlanPurchase[], today: string,
   const unpaid = live.flatMap((p) => p.payments.filter((x) => x.paidDate === null && x.amount > 0).map((x) => ({ ...x, currency: p.currencyCode, open: isOpen(p.status) })));
   const reasons: string[] = [];
   const unplanned = live.filter(lacksPaymentPlan).length;
-  if (unplanned > 0) reasons.push(`${some(unplanned, 'One open purchase has', 'open purchases have')} no payment plan, because a cost or the supplier’s terms were not known. Enter the payments on ${unplanned === 1 ? 'the' : 'each'} purchase.`);
+  if (unplanned > 0) reasons.push(`${some(unplanned, 'One purchase has', 'purchases have')} no payment plan, because a cost or the supplier’s terms were not known. Enter the payments on ${unplanned === 1 ? 'the' : 'each'} purchase.`);
   const undated = unpaid.filter((p) => p.dueDate === null);
   const undatedOpen = undated.filter((p) => p.open).length;
   if (undatedOpen > 0) reasons.push(`${some(undatedOpen, 'One payment has', 'payments have')} no due date yet. Enter the expected arrival date, or a due date, on ${undatedOpen === 1 ? 'the purchase' : 'each purchase'}.`);
   const undatedClosed = undated.length - undatedOpen;
-  if (undatedClosed > 0) reasons.push(`${some(undatedClosed, 'One payment on a received purchase has', 'payments on received purchases have')} no due date. Mark ${undatedClosed === 1 ? 'it' : 'each one'} paid when it is paid.`);
+  if (undatedClosed > 0) reasons.push(`${some(undatedClosed, 'One payment on a received purchase has', 'payments on received purchases have')} no due date. Enter ${undatedClosed === 1 ? 'one' : 'the dates'}, or mark ${undatedClosed === 1 ? 'it' : 'them'} paid.`);
   if (reasons.length > 0) return { amount: null, reason: reasons.join(' ') };
 
   const groups = new Map<string, { currency: string; date: string; amount: number }>();

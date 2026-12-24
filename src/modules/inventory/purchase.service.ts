@@ -2,7 +2,9 @@ import { AppError } from '../../errors/app-error.js';
 import { storeDate } from '../../lib/store-dates.js';
 import {
   canChangeStatus,
+  balanceRuleOf,
   followPurchase,
+  leftOutAfterEdit,
   isOpen,
   lineCost,
   MAX_OPEN_PURCHASES,
@@ -15,7 +17,7 @@ import {
   type SupplierTermsValue,
 } from './purchase.model.js';
 import { StockPurchaseRepository, type PurchaseChange, type PurchaseLineRow, type PurchaseRow, type SupplierSources } from './purchase.repository.js';
-import type { PurchaseCreateInput, PurchaseListQuery, PurchaseStatusInput, PurchaseUpdateInput, SupplierTermsInput } from './purchase.schema.js';
+import type { PurchaseCreateInput, PurchaseListQuery, PurchasePaymentsInput, PurchaseStatusInput, PurchaseUpdateInput, SupplierTermsInput } from './purchase.schema.js';
 
 /** A purchase as the API answers it. */
 export function purchaseView(row: PurchaseRow) {
@@ -136,9 +138,8 @@ export class StockPurchaseService {
     await this.checkVariants(storeId, input.lines);
     const supplierKey = supplierKeyOf(input.supplierName);
     const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: null };
-    const payments = input.payments
-      ? input.payments.map(typedPayment)
-      : paymentsFromTerms(supplierKey === null ? null : await this.repository.termsFor(storeId, supplierKey), purchaseTotal(input.lines), dates);
+    const terms = input.payments || supplierKey === null ? null : await this.repository.termsFor(storeId, supplierKey);
+    const payments = input.payments ? input.payments.map(typedPayment) : paymentsFromTerms(terms, purchaseTotal(input.lines), dates);
     const result = await this.repository.create(storeId, {
       clientRequestId: input.clientRequestId ?? null,
       supplierKey,
@@ -150,6 +151,7 @@ export class StockPurchaseService {
       currencyCode: currency,
       createdByUserId: userId,
       paymentsDeclined: input.payments?.length === 0,
+      balanceRule: terms === null ? null : balanceRuleOf(terms),
       lines: input.lines,
       payments,
     });
@@ -163,24 +165,42 @@ export class StockPurchaseService {
     return purchaseView(row);
   }
 
+  /** The payments after the merchant sent a list, and what they leave out of the total. */
+  private editPayments(current: PurchaseRow, sent: PurchasePaymentsInput['payments'], total: number | null, dates: PurchaseDates) {
+    const merged = mergePayments(current.payments, sent);
+    if ('problem' in merged) {
+      throw merged.problem === 'PAID_PAYMENT'
+        ? new AppError('A paid payment cannot be changed or removed. Mark it unpaid first', 409, 'PURCHASE_PAYMENT_PAID')
+        : new AppError('A payment in the list is not on this purchase, or is there twice', 400, 'PURCHASE_PAYMENT_UNKNOWN');
+    }
+    const leftOut = leftOutAfterEdit({ stored: current.payments, edited: merged.payments, plan: current.plan, totalBefore: purchaseTotal(current.lines), total, dates });
+    return { payments: followPurchase(merged.payments, total, dates, { ...current.plan, leftOut }), header: { paymentsDeclined: sent.length === 0, paymentsLeftOut: leftOut } };
+  }
+
   async update(storeId: string, id: string, input: PurchaseUpdateInput): Promise<PurchaseView> {
     const { today } = await this.store(storeId);
     await this.checkVariants(storeId, input.lines);
     const lines: PurchaseLineRow[] = input.lines;
     return this.change(storeId, id, (current) => {
-      if (!isOpen(current.status)) throw new AppError('A received or cancelled purchase can no longer be edited, only its payments can be marked paid or unpaid', 409, 'PURCHASE_CLOSED');
+      if (!isOpen(current.status)) throw new AppError('A received or cancelled purchase can no longer be edited, only its payments', 409, 'PURCHASE_CLOSED');
       if (current.status === 'ORDERED') this.notAfterToday(input.orderDate, today, 'order');
-      const merged = input.payments ? mergePayments(current.payments, input.payments) : { payments: current.payments };
-      if ('problem' in merged) {
-        throw merged.problem === 'PAID_PAYMENT'
-          ? new AppError('A paid payment cannot be changed or removed. Mark it unpaid first', 409, 'PURCHASE_PAYMENT_PAID')
-          : new AppError('A payment in the list is not on this purchase, or is there twice', 400, 'PURCHASE_PAYMENT_UNKNOWN');
-      }
+      const total = purchaseTotal(lines);
+      const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: current.receivedDate };
+      const edited = input.payments ? this.editPayments(current, input.payments, total, dates) : { payments: followPurchase(current.payments, total, dates, current.plan), header: {} };
       return {
-        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null, ...(input.payments ? { paymentsDeclined: input.payments.length === 0 } : {}) },
+        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null, ...edited.header },
         lines,
-        payments: followPurchase(merged.payments, purchaseTotal(lines), { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: current.receivedDate }, { total: purchaseTotal(current.lines), payments: current.payments }),
+        payments: edited.payments,
       };
+    });
+  }
+
+  /** The payments alone. Also on a received purchase, because a supplier is often paid after the goods arrive. */
+  async updatePayments(storeId: string, id: string, input: PurchasePaymentsInput): Promise<PurchaseView> {
+    await this.store(storeId);
+    return this.change(storeId, id, (current) => {
+      if (current.status === 'CANCELLED') throw new AppError('The payments of a cancelled purchase can no longer be edited', 409, 'PURCHASE_CLOSED');
+      return this.editPayments(current, input.payments, purchaseTotal(current.lines), datesOf(current));
     });
   }
 
@@ -202,7 +222,7 @@ export class StockPurchaseService {
         // A plan received without being marked ordered: its planned order date cannot be later than the day it arrived.
         if (dates.orderDate > date) dates.orderDate = date;
       }
-      return { header: { status: input.status, orderDate: dates.orderDate, receivedDate: dates.receivedDate }, payments: followPurchase(current.payments, purchaseTotal(current.lines), dates, { total: purchaseTotal(current.lines) }) };
+      return { header: { status: input.status, orderDate: dates.orderDate, receivedDate: dates.receivedDate }, payments: followPurchase(current.payments, purchaseTotal(current.lines), dates, current.plan) };
     });
   }
 
@@ -214,14 +234,14 @@ export class StockPurchaseService {
       if (!current.payments.some((p) => p.id === paymentId)) throw new AppError('Payment not found', 404, 'PURCHASE_PAYMENT_NOT_FOUND');
       const payments = current.payments.map((p) => (p.id === paymentId ? { ...p, paidDate } : p));
       // A payment that is unpaid again follows the purchase again, which may have changed since.
-      return { payments: followPurchase(payments, purchaseTotal(current.lines), datesOf(current), { total: purchaseTotal(current.lines) }) };
+      return { payments: followPurchase(payments, purchaseTotal(current.lines), datesOf(current), current.plan) };
     });
   }
 
   // --- for the cash forecast and the findings ----------------------------------------------------------------------
 
   /**
-   * Planned and ordered purchases, plus received ones not fully paid, with every payment. Cancelled ones are never here.
+   * Planned and ordered purchases, plus received ones not fully paid or without known payments, with every payment. Cancelled ones are never here.
    * `paymentsDeclined` tells "nothing to pay" from "not known what to pay"; `lacksPaymentPlan` reads it.
    */
   outstanding(storeId: string): Promise<PurchaseRow[]> {

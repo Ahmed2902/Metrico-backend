@@ -203,7 +203,7 @@ What to order, from whom, by when and for how much, and what is owed to supplier
 | Number | Formula |
 | --- | --- |
 | stock already coming | `max(incoming, ordered + planned)` |
-| `suggestedUnits` | max(0, ceil(`v * (L + B + coverDays)`) - `available` - stock already coming) (`src/lib/suggested-units.ts`) |
+| `suggestedUnits` | max(0, ceil(`v * (daysUntilOrder + L + B + coverDays)`) - `available` - stock already coming) (`src/lib/suggested-units.ts`). `daysUntilOrder` is the whole days from today to `orderBy`, 0 for an order today: the units belong to that date. An `OK` variant is listed only when its order date falls within the cover days |
 | `orderBy`, `arrivesBy` | the forecast's `reorderDate`, and that date + `L` |
 | `unitCost` | the purchase price from the cost model (`baseCost`: Metrico override, else Shopify). The merchant's own per-unit extras such as packaging are left out, because the supplier is not paid for them. Another currency is Unknown |
 
@@ -214,9 +214,9 @@ What to order, from whom, by when and for how much, and what is owed to supplier
 
 **Payments from terms.** The deposit is due on the order date and the balance on the order date, on arrival, or some days after it (received date, else expected date). The payment stores its own rule, so while it is unpaid it follows the purchase's dates and total, whatever happens to the supplier's terms. Balance = total less everything paid, everything fixed by hand and the unpaid deposit, never below 0. A typed, edited or paid payment never moves. While the total is unknown the amounts stay as last known. Terms are read only when a purchase is created.
 
-When the total rises and nothing unpaid can take the rise (the balance was already paid), one more unpaid BALANCE is added on the due rule of the first balance, or on the order date when there was only a deposit. Later edits reuse it; it shrinks with the total and goes away at 0. What the merchant removed or lowered by hand stays out: only the real rise is added then, as a fixed payment. Nothing is added when every payment was typed or edited by hand.
+When the total rises and nothing unpaid can take the rise (the balance was already paid), one more unpaid BALANCE is added on the due rule of the terms, or on the order date when there was only a deposit. It shrinks with the total and goes away at 0. What the merchant removed or lowered by hand stays out: it is stored on the purchase (`paymentsLeftOut`, with the due rule in `balanceDueRule` and `balanceDueDays`) when they edit the payments, and every later total is worked out from it. The same total therefore always gives the same payments, whatever it was in between. Nothing is added when every payment was typed or edited by hand. Half a cent is rounded up.
 
-**No payments.** An explicit `payments: []` means there is nothing to pay (`StockPurchase.paymentsDeclined`, not in the API answer). An open purchase with no payments and without that mark is one whose cost or terms were not known: what is owed is Unknown, so `dueNext30Days` is null with the number of such purchases in `dueNext30DaysReason` (`lacksPaymentPlan`).
+**No payments.** An explicit `payments: []` means there is nothing to pay (`StockPurchase.paymentsDeclined`, not in the API answer). A purchase with no payments and without that mark, open or received, is one whose cost or terms were not known: what is owed is Unknown, so `dueNext30Days` is null with the number of such purchases in `dueNext30DaysReason` (`lacksPaymentPlan`). `PUT .../purchases/:id/payments` enters them, also on a received purchase.
 
 **Limits.** At most 500 planned and ordered purchases per store (409 `PURCHASE_LIMIT_REACHED`; a repeated `clientRequestId` still answers 200), a purchase total of at most 1e12, dates from 2000-01-01 to 2100-12-31.
 

@@ -44,6 +44,7 @@ const ROUTES: Array<[Capability, 'get' | 'post' | 'put' | 'patch' | 'delete', st
   ['editCosts', 'put', `/v1/stores/${store}/inventory/suppliers/terms`],
   ['editCosts', 'post', `/v1/stores/${store}/inventory/purchases`],
   ['editCosts', 'put', `/v1/stores/${store}/inventory/purchases/${id}`],
+  ['editCosts', 'put', `/v1/stores/${store}/inventory/purchases/${id}/payments`],
   ['editCosts', 'post', `/v1/stores/${store}/inventory/purchases/${id}/status`],
   ['editCosts', 'post', `/v1/stores/${store}/inventory/purchases/${id}/payments/${id}/paid`],
   ['exportData', 'get', `/v1/stores/${store}/exports/orders`],

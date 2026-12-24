@@ -196,7 +196,8 @@ export function forecastFor(input: ForecastInput): Forecast {
   const daysOfCover = outNow ? 0 : round(available / v);
   const withIncoming = round(Math.max(position, 0) / v);
   const reorderPoint = Math.ceil(v * coverDays);
-  const daysUntilReorder = position <= reorderPoint ? 0 : round((position - reorderPoint) / v);
+  const exactDays = position <= reorderPoint ? 0 : (position - reorderPoint) / v;
+  const daysUntilReorder = round(exactDays);
   const status: ReorderStatus = position <= reorderPoint ? 'REORDER_NOW' : daysUntilReorder <= REORDER_SOON_DAYS ? 'REORDER_SOON' : 'OK';
   const stockOutDate = outNow ? input.today : input.addDays(input.today, Math.floor(available / v));
   const notes: string[] = [];
@@ -214,7 +215,7 @@ export function forecastFor(input: ForecastInput): Forecast {
     stockOutDateWithIncoming: onTheWay > 0 && position > 0 ? input.addDays(input.today, Math.floor(position / v)) : null,
     reorderPoint,
     daysUntilReorder,
-    reorderDate: status === 'REORDER_NOW' ? input.today : input.addDays(input.today, Math.floor(daysUntilReorder)),
+    reorderDate: status === 'REORDER_NOW' ? input.today : input.addDays(input.today, Math.floor(exactDays + 1e-9)),
     stockOutBeforeRestock: outNow ? true : Math.floor(available / v) < planning.leadTimeDays,
     planning: { ...planning, coverDays },
     confidence,

@@ -145,4 +145,26 @@ describeDatabase('Stock purchases with a real database', () => {
     expect((await service.outstanding(s.storeId)).map((p) => [p.payments.length, p.paymentsDeclined])).toEqual([[0, true], [0, false], [2, false]]);
     expect((await repository.paymentsDue(s.storeId, '2026-03-17')).map((p) => p.payments.map((x) => x.dueDate))).toEqual([['2026-03-08']]);
   });
+
+  it('remembers what the merchant left out, on a received purchase too, and keeps an unknown one until it is answered', async () => {
+    const s = await setup();
+    const purchase = (await service.create(s.storeId, null, creation(s.small.id))).purchase;
+    const total = purchase.total!;
+    const [deposit] = purchase.payments;
+    await service.setStatus(s.storeId, purchase.id, { status: 'RECEIVED' });
+    const only = { id: deposit!.id, label: deposit!.label, dueDate: deposit!.dueDate, amount: deposit!.amount };
+    const edited = await service.updatePayments(s.storeId, purchase.id, { payments: [only] });
+    expect(edited.payments.map((p) => [p.id, p.amount])).toEqual([[deposit!.id, deposit!.amount]]);
+    expect(Number((await prisma.stockPurchase.findUniqueOrThrow({ where: { id: purchase.id } })).paymentsLeftOut)).toBeCloseTo(total - deposit!.amount, 2);
+    // Paid and unpaid again: the removed balance does not come back.
+    await service.setPaid(s.storeId, purchase.id, deposit!.id, '2026-03-10');
+    expect((await service.setPaid(s.storeId, purchase.id, deposit!.id, null)).payments).toHaveLength(1);
+    await service.setPaid(s.storeId, purchase.id, deposit!.id, '2026-03-10');
+
+    const unknown = (await service.create(s.storeId, null, creation(s.small.id, { supplierName: 'Someone else' }))).purchase;
+    await service.setStatus(s.storeId, unknown.id, { status: 'RECEIVED' });
+    expect((await service.outstanding(s.storeId)).map((p) => p.id)).toEqual([unknown.id]);
+    await service.updatePayments(s.storeId, unknown.id, { payments: [] });
+    expect(await service.outstanding(s.storeId)).toEqual([]);
+  });
 });

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ open: 0, existing: null as null | { id: string }, creates: 0, findMany: vi.fn() }));
 vi.mock('../../../src/lib/prisma.js', () => {
-  const row = (id: string) => ({ id, supplierKey: null, supplierName: null, status: 'PLANNED', orderDate: '2026-03-01', expectedArrivalDate: null, receivedDate: null, notes: null, currencyCode: 'EGP', paymentsDeclined: false, createdAt: new Date(0), updatedAt: new Date(0), lines: [], payments: [] });
+  const row = (id: string) => ({ id, supplierKey: null, supplierName: null, status: 'PLANNED', orderDate: '2026-03-01', expectedArrivalDate: null, receivedDate: null, notes: null, currencyCode: 'EGP', paymentsDeclined: false, paymentsLeftOut: 0, balanceDueRule: null, balanceDueDays: null, createdAt: new Date(0), updatedAt: new Date(0), lines: [], payments: [] });
   const stockPurchase = {
     count: async () => db.open,
     create: async () => ({ id: `new-${++db.creates}` }),
@@ -16,7 +16,7 @@ vi.mock('../../../src/lib/prisma.js', () => {
 import { StockPurchaseRepository, type NewPurchase } from '../../../src/modules/inventory/purchase.repository.js';
 
 const repository = new StockPurchaseRepository();
-const input = (clientRequestId: string | null): NewPurchase => ({ clientRequestId, supplierKey: null, supplierName: null, status: 'PLANNED', orderDate: '2026-03-01', expectedArrivalDate: null, notes: null, currencyCode: 'EGP', createdByUserId: null, paymentsDeclined: false, lines: [], payments: [] });
+const input = (clientRequestId: string | null): NewPurchase => ({ clientRequestId, supplierKey: null, supplierName: null, status: 'PLANNED', orderDate: '2026-03-01', expectedArrivalDate: null, notes: null, currencyCode: 'EGP', createdByUserId: null, paymentsDeclined: false, balanceRule: null, lines: [], payments: [] });
 
 beforeEach(() => Object.assign(db, { open: 0, existing: null, creates: 0 }));
 

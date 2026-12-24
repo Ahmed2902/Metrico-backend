@@ -49,7 +49,8 @@ export interface PaymentInput {
   amount: number;
 }
 
-export const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+/** Half a cent goes up. The value is cleaned first, because 8.165 is stored as a little less than that. */
+export const roundMoney = (value: number) => Math.round(Number((value * 100).toFixed(6))) / 100;
 
 /** "Nile  Textiles " and "nile textiles" are one supplier. Null for no supplier. */
 export function supplierKeyOf(name: string | null | undefined): string | null {
@@ -80,29 +81,31 @@ function dueDateOf(rule: BalanceDue, offsetDays: number | null, dates: PurchaseD
 /** True for a payment that still follows the purchase. */
 const follows = (p: PaymentValue) => p.fromTerms && p.paidDate === null && p.dueRule !== null;
 
-/** A balance that came from the terms, also after it was paid or edited: it still knows when a balance is due. */
+/** A balance that came from the terms, also after it was paid or edited. */
 const isTermsBalance = (p: PaymentValue) => p.dueRule !== null && p.depositPercent === null;
 
-/** The purchase before the change being made. Left out for a new purchase. */
-export interface PreviousPlan {
-  total?: number | null;
-  /** The payments before the merchant's edit: they still have the due rule of a balance the edit removed. */
-  payments?: readonly PaymentValue[];
+/** What the purchase remembers about its payments, so they are worked out from it and never from the step before. */
+export interface PaymentPlan {
+  /** The part of the total the merchant decided not to have a payment for, by removing or lowering one. */
+  leftOut: number;
+  /** When a balance is due, copied from the supplier's terms. Null when they asked for everything as a deposit. */
+  balanceRule: { dueRule: BalanceDue; dueOffsetDays: number | null } | null;
 }
+export const NO_PLAN: PaymentPlan = { leftOut: 0, balanceRule: null };
+
+const sumOf = (payments: readonly PaymentValue[]) => roundMoney(payments.reduce((sum, p) => sum + p.amount, 0));
 
 /**
- * Works out the unpaid payments from terms again. The balance is the total less everything paid, everything fixed by hand and
- * the unpaid deposit, never below 0. With no known total the amounts stay as they were last known; the dates still follow.
+ * Works out the unpaid payments from terms again. The balance is the total less everything paid, everything fixed by hand, the
+ * unpaid deposit and what the merchant left out, never below 0. With no known total the amounts stay as they were last known;
+ * the dates still follow.
  *
- * When nothing unpaid can take what is left (the balance was paid before the total rose), one more balance is added on the same
- * due rule, or on the order date when there was only a deposit. It shrinks with the total and goes away at 0.
- *
- * What the merchant left out by hand (a balance removed or lowered) stays out: only a real rise of the total is added, as a
- * fixed payment, because one that follows would take the left-out part back on the next change.
+ * When nothing unpaid can take what is left (the balance was paid before the total rose), one more balance is added on the due
+ * rule of the terms, or on the order date when there was only a deposit. It shrinks with the total and goes away at 0. The same
+ * total therefore always gives the same payments, whatever it was in between.
  */
-export function followPurchase<T extends PaymentValue>(payments: readonly T[], total: number | null, dates: PurchaseDates, previous: PreviousPlan = {}): Array<T | PaymentValue> {
-  const leftOut = previous.total == null ? 0 : Math.max(0, roundMoney(previous.total - payments.reduce((sum, p) => sum + p.amount, 0)));
-  let left = total === null ? null : Math.max(0, roundMoney(total - payments.filter((p) => !follows(p)).reduce((sum, p) => sum + p.amount, 0)));
+export function followPurchase<T extends PaymentValue>(payments: readonly T[], total: number | null, dates: PurchaseDates, plan: PaymentPlan = NO_PLAN): Array<T | PaymentValue> {
+  let left = total === null ? null : Math.max(0, roundMoney(total - sumOf(payments.filter((p) => !follows(p)))));
   const deposits = new Map<T, number>();
   for (const p of payments) {
     if (left === null || !follows(p) || p.depositPercent === null) continue;
@@ -110,6 +113,7 @@ export function followPurchase<T extends PaymentValue>(payments: readonly T[], t
     deposits.set(p, amount);
     left = roundMoney(left - amount);
   }
+  if (left !== null) left = Math.max(0, roundMoney(left - plan.leftOut));
   const next: Array<T | PaymentValue> = payments.map((p) => {
     if (!follows(p)) return p;
     let amount = p.amount;
@@ -121,16 +125,32 @@ export function followPurchase<T extends PaymentValue>(payments: readonly T[], t
     return { ...p, dueDate: dueDateOf(p.dueRule!, p.dueOffsetDays, dates), amount };
   });
   if (left === null) return next;
-  const owed = roundMoney(left - leftOut);
-  if (owed > 0 && payments.some((p) => p.fromTerms)) {
-    const rule = payments.find(isTermsBalance) ?? previous.payments?.find(isTermsBalance);
-    const dueRule = rule?.dueRule ?? 'ON_ORDER';
-    const dueOffsetDays = rule?.dueOffsetDays ?? null;
-    next.push({ label: 'BALANCE', dueDate: dueDateOf(dueRule, dueOffsetDays, dates), amount: owed, paidDate: null, fromTerms: leftOut === 0, dueRule, dueOffsetDays, depositPercent: null });
+  if (left > 0 && payments.some((p) => p.fromTerms)) {
+    const { dueRule, dueOffsetDays } = plan.balanceRule ?? { dueRule: 'ON_ORDER' as const, dueOffsetDays: null };
+    next.push({ label: 'BALANCE', dueDate: dueDateOf(dueRule, dueOffsetDays, dates), amount: left, paidDate: null, fromTerms: true, dueRule, dueOffsetDays, depositPercent: null });
   }
-  // An added balance goes away at 0. The original one stays, so it can grow again on its own due rule.
-  const original = payments.some((p) => p.depositPercent === 100) ? undefined : next.find(isTermsBalance);
-  return next.filter((p) => !(follows(p) && isTermsBalance(p) && p.amount === 0 && p !== original));
+  // The balance of the terms is shown at 0 too. One that only takes a rise is not.
+  const ofTheTerms = plan.balanceRule === null || plan.leftOut > 0 ? undefined : next.find(isTermsBalance);
+  return next.filter((p) => !(follows(p) && isTermsBalance(p) && p.amount === 0 && p !== ofTheTerms));
+}
+
+/**
+ * What is left out after the merchant sent a payment list. A list that comes back untouched changes nothing. While a balance
+ * still follows the purchase it takes up whatever the merchant changes, so the left-out part can only shrink, when a payment is
+ * added for it. Otherwise it is the total less the payments. Without a known total, the last known one is used.
+ */
+export function leftOutAfterEdit(input: { stored: readonly PaymentValue[]; edited: readonly PaymentValue[]; plan: PaymentPlan; totalBefore: number | null; total: number | null; dates: PurchaseDates }): number {
+  const { stored, edited, plan } = input;
+  if (edited.length === stored.length && edited.every((p) => stored.includes(p))) return plan.leftOut;
+  const lastKnown = roundMoney(sumOf(stored) + plan.leftOut);
+  const missing = (total: number) => {
+    // Deposits follow the total first; no balance is added while measuring.
+    const followed = followPurchase(edited, total, input.dates, { ...plan, leftOut: Number.MAX_SAFE_INTEGER });
+    const balances = edited.filter((p) => follows(p) && isTermsBalance(p));
+    return Math.max(0, roundMoney(total - sumOf(followed) - sumOf(balances)));
+  };
+  if (edited.some((p) => follows(p) && isTermsBalance(p))) return Math.min(plan.leftOut, missing(input.totalBefore ?? lastKnown));
+  return missing(input.total ?? lastKnown);
 }
 
 /** The payments of a new purchase. Empty without terms or a known total: nothing is made up. */
@@ -138,10 +158,14 @@ export function paymentsFromTerms(terms: Omit<SupplierTermsValue, 'supplierName'
   if (terms === null || total === null || total <= 0) return [];
   const base = { dueDate: null, amount: 0, paidDate: null, fromTerms: true };
   const built: PaymentValue[] = [];
+  const balanceRule = balanceRuleOf(terms);
   if (terms.depositPercent > 0) built.push({ ...base, label: 'DEPOSIT', dueRule: 'ON_ORDER', dueOffsetDays: null, depositPercent: terms.depositPercent });
-  if (terms.depositPercent < 100) built.push({ ...base, label: 'BALANCE', dueRule: terms.balanceDue, dueOffsetDays: terms.balanceDue === 'DAYS_AFTER_ARRIVAL' ? (terms.balanceDays ?? 0) : null, depositPercent: null });
-  return followPurchase(built, total, dates);
+  if (balanceRule) built.push({ ...base, label: 'BALANCE', ...balanceRule, depositPercent: null });
+  return followPurchase(built, total, dates, { leftOut: 0, balanceRule });
 }
+
+export const balanceRuleOf = (terms: Omit<SupplierTermsValue, 'supplierName'>): PaymentPlan['balanceRule'] =>
+  terms.depositPercent >= 100 ? null : { dueRule: terms.balanceDue, dueOffsetDays: terms.balanceDue === 'DAYS_AFTER_ARRIVAL' ? (terms.balanceDays ?? 0) : null };
 
 /** A payment the merchant typed. */
 export const typedPayment = (input: Omit<PaymentInput, 'id'>): PaymentValue => ({ label: input.label, dueDate: input.dueDate, amount: input.amount, paidDate: null, fromTerms: false, dueRule: null, dueOffsetDays: null, depositPercent: null });
@@ -167,7 +191,7 @@ export function mergePayments(stored: readonly StoredPayment[], sent: readonly P
     const same = current.label === input.label && current.dueDate === input.dueDate && current.amount === input.amount;
     if (same) payments.push(current);
     else if (current.paidDate !== null) return { problem: 'PAID_PAYMENT' };
-    // The due rule is kept as a record: a balance added later is due the same way.
+    // The due rule is kept as a record that this one came from the terms.
     else payments.push({ ...current, label: input.label, dueDate: input.dueDate, amount: input.amount, fromTerms: false });
   }
   if (stored.some((p) => p.paidDate !== null && !kept.has(p.id))) return { problem: 'PAID_PAYMENT' };
@@ -186,6 +210,6 @@ export const MAX_OPEN_PURCHASES = 500;
 
 export const isOpen = (status: PurchaseStatus) => status === 'PLANNED' || status === 'ORDERED';
 
-/** True for an open purchase that costs something, or may, with no payment on it and no word from the merchant that there is none. */
+/** True for a purchase that costs something, or may, with no payment on it and no word from the merchant that there is none. Receiving it does not make that known. */
 export const lacksPaymentPlan = (p: { status: PurchaseStatus; lines: ReadonlyArray<{ units: number; unitCost: number | null }>; payments: readonly unknown[]; paymentsDeclined: boolean }) =>
-  isOpen(p.status) && p.payments.length === 0 && !p.paymentsDeclined && purchaseTotal(p.lines) !== 0;
+  p.status !== 'CANCELLED' && p.payments.length === 0 && !p.paymentsDeclined && purchaseTotal(p.lines) !== 0;

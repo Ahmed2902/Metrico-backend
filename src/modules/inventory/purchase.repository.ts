@@ -1,7 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { UnitsOnOrder } from './forecast.model.js';
-import { MAX_OPEN_PURCHASES, type PaymentValue, type PurchaseStatus, type StoredPayment, type SupplierTermsValue } from './purchase.model.js';
+import { MAX_OPEN_PURCHASES, type PaymentPlan, type PaymentValue, type PurchaseStatus, type StoredPayment, type SupplierTermsValue } from './purchase.model.js';
 
 type Tx = Prisma.TransactionClient;
 const num = (value: { toString(): string }) => Number(value.toString());
@@ -25,6 +25,7 @@ const toPurchase = (row: PurchaseRecord) => ({
   currencyCode: row.currencyCode,
   /** The merchant said there is nothing to pay. False with no payments means what is owed is not known. */
   paymentsDeclined: row.paymentsDeclined,
+  plan: { leftOut: num(row.paymentsLeftOut), balanceRule: row.balanceDueRule === null ? null : { dueRule: row.balanceDueRule, dueOffsetDays: row.balanceDueDays } } as PaymentPlan,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   lines: row.lines.map((l) => ({ variantId: l.variantId, title: l.title, units: l.units, unitCost: numOrNull(l.unitCost) })),
@@ -48,12 +49,13 @@ export interface NewPurchase extends PurchaseHeader {
   currencyCode: string;
   createdByUserId: string | null;
   paymentsDeclined: boolean;
+  balanceRule: PaymentPlan['balanceRule'];
   lines: PurchaseLineRow[];
   payments: PaymentValue[];
 }
 /** What an edit, a status change or a payment change writes. Lines and payments left out stay as they are. */
 export interface PurchaseChange {
-  header?: Partial<PurchaseHeader> & { status?: PurchaseStatus; receivedDate?: string | null; paymentsDeclined?: boolean };
+  header?: Partial<PurchaseHeader> & { status?: PurchaseStatus; receivedDate?: string | null; paymentsDeclined?: boolean; paymentsLeftOut?: number };
   lines?: PurchaseLineRow[];
   payments?: Array<PaymentValue & { id?: string }>;
 }
@@ -150,7 +152,8 @@ export class StockPurchaseRepository {
    * transaction has failed and ended.
    */
   async create(storeId: string, input: NewPurchase): Promise<{ row: PurchaseRow; created: boolean } | null> {
-    const { lines, payments, ...header } = input;
+    const { lines, payments, balanceRule, ...rest } = input;
+    const header = { ...rest, balanceDueRule: balanceRule?.dueRule ?? null, balanceDueDays: balanceRule?.dueOffsetDays ?? null };
     try {
       const result = await prisma.$transaction(async (tx) => {
         // NO KEY UPDATE: other tables can still insert rows that point at this store.
@@ -232,10 +235,10 @@ export class StockPurchaseRepository {
     return out;
   }
 
-  /** Planned and ordered purchases, and received ones that still have something to pay. */
+  /** Planned and ordered purchases, and received ones that still have something to pay or whose payments are not known. */
   async outstanding(storeId: string): Promise<PurchaseRow[]> {
     const rows = await prisma.stockPurchase.findMany({
-      where: { storeId, OR: [{ status: { in: ['PLANNED', 'ORDERED'] } }, { status: 'RECEIVED', payments: { some: { paidDate: null } } }] },
+      where: { storeId, OR: [{ status: { in: ['PLANNED', 'ORDERED'] } }, { status: 'RECEIVED', payments: { some: { paidDate: null } } }, { status: 'RECEIVED', paymentsDeclined: false, payments: { none: {} } }] },
       include: INCLUDE,
       orderBy: [{ orderDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
