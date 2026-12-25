@@ -39,6 +39,7 @@ export function factRowsForOrder(storeId: string, e: Economics, computedAt: Date
       revenueNet: line.revenue.status === 'KNOWN' ? line.revenue.net : null,
       cogsNet,
       computedAt,
+      discountNet: e.order.discountNet,
     };
   });
 }
@@ -56,7 +57,7 @@ export class OrderLineEconomicsService {
     const computedAt = this.now();
     const economics = await this.returns.economicsForOrders(storeId, orderIds);
     const rows = economics.flatMap((e) => factRowsForOrder(storeId, e, computedAt));
-    await this.repository.replace(orderIds, rows);
+    await this.repository.replace(storeId, orderIds, rows);
     return economics.length;
   }
 

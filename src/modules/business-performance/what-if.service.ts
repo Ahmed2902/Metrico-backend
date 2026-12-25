@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { orderDiscountNetEnabled } from '../feature-flags/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
+import type { Statement } from './money-statement.js';
 import { adPlan, AD_TARGET_KINDS, buildWhatIf, baselineFromStatement, WHAT_IF_INPUTS, type AdTargetKind, type WhatIfInput, type WhatIfOverrides } from './what-if.js';
 import { moneyService, type MoneyService } from './money.service.js';
 
@@ -56,12 +58,18 @@ export class WhatIfService {
   constructor(
     private readonly moneyReader: Pick<MoneyService, 'read'> = moneyService,
     private readonly outcomes: Pick<CourierOutcomesService, 'read'> = courierOutcomesService,
+    private readonly discountNet: (storeId: string) => Promise<boolean> = orderDiscountNetEnabled,
   ) {}
+
+  /** True when the statement's revenue leaves out lines that cannot be read (docs/ORDER_DISCOUNTS.md). Never with the switch off. */
+  private async unreadableLines(storeId: string, total: Statement) {
+    return total.revenue.netRevenue.state !== 'KNOWN' && (await this.discountNet(storeId));
+  }
 
   /** Several scenarios against one baseline: the store is read once, each scenario only overrides what it types. */
   async readScenarios(storeId: string, query: { from?: string; to?: string; days: number }, scenarios: Array<{ label: string; overrides: Partial<Record<WhatIfInput, number>>; adTarget?: { kind: AdTargetKind; value: number } }>) {
     const { statement, rate, courierConnected } = await this.load(storeId, query);
-    const baseline = baselineFromStatement(statement.total, { rate, courierConnected });
+    const baseline = baselineFromStatement(statement.total, { rate, courierConnected }, { unreadableLines: await this.unreadableLines(storeId, statement.total) });
     return {
       range: statement.range,
       currency: statement.currency,
@@ -110,7 +118,7 @@ export class WhatIfService {
       range: statement.range,
       currency: statement.currency,
       courierConnected,
-      ...buildWhatIf(baselineFromStatement(statement.total, { rate, courierConnected }), overrides),
+      ...buildWhatIf(baselineFromStatement(statement.total, { rate, courierConnected }, { unreadableLines: await this.unreadableLines(storeId, statement.total) }), overrides),
     };
   }
 }

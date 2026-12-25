@@ -6,7 +6,7 @@
  * the draft says so.
  */
 import { unknownMoney, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
-import { NO_PRODUCT, UNATTRIBUTED, type BreakdownGroup, type Cohort, type PeriodMetrics } from './customer-aggregates.js';
+import { NO_PRODUCT, UNATTRIBUTED, type BreakdownGroup as AnyBreakdownGroup, type Cohort, type PeriodMetrics } from './customer-aggregates.js';
 
 export const CUSTOMER_RULE_VERSION = '1';
 /** Customers a period or cohort needs before a rate is trusted. */
@@ -25,6 +25,10 @@ const PRODUCT_RETENTION_MIN_BASELINE = 100;
 const PRODUCT_RETENTION_MULTIPLE = 1.5;
 const PRODUCT_RETENTION_MIN_POINTS = 0.08;
 
+/** A group that can be named, so it can be compared and recommended. */
+type BreakdownGroup = AnyBreakdownGroup & { key: string };
+const isNamed = (group: AnyBreakdownGroup): group is BreakdownGroup => group.key !== null;
+
 export type CustomerCourierMode = 'NO_COURIER' | 'COURIER_CONNECTED_OUTCOMES_PENDING';
 
 export interface CustomerFindingInput {
@@ -33,7 +37,7 @@ export interface CustomerFindingInput {
   period: PeriodMetrics;
   previous: PeriodMetrics | null;
   cohorts: Cohort[];
-  breakdowns: { channel: BreakdownGroup[]; firstProduct: BreakdownGroup[] };
+  breakdowns: { channel: AnyBreakdownGroup[]; firstProduct: AnyBreakdownGroup[] };
   courierMode: CustomerCourierMode;
 }
 
@@ -96,10 +100,17 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
     }
   }
 
+  // Customers whose first product cannot be decided may belong to any product, so they are on neither side of a comparison, and it is said.
+  const products = input.breakdowns.firstProduct.filter(isNamed);
+  const undecided = input.breakdowns.firstProduct.filter((g) => !isNamed(g)).reduce((sum, g) => sum + g.customers, 0);
+  const undecidedLimit: RecommendationLimitation[] = undecided > 0
+    ? [{ code: 'FIRST_PRODUCT_NOT_KNOWN', message: `${undecided} customers are left out of this comparison: an order line of their first order cannot be read, so their first product is not known.` }]
+    : [];
+
   // 2 and 3. A first-order channel or product whose customers are worth much more than the rest.
   const dimensions = [
-    { ruleId: 'customers_channel_ltv_better', groups: input.breakdowns.channel, skip: UNATTRIBUTED, noun: 'first-order channel', action: (label: string, multiple: number) => `Test up to 20% more budget on "${label}" and compare repeat orders after 30 days: customers who first came from it have spent ${multiple} times as much each as the rest.` },
-    { ruleId: 'customers_product_ltv_better', groups: input.breakdowns.firstProduct, skip: NO_PRODUCT, noun: 'first product', action: (label: string, multiple: number) => `Lead your ads and first-order offers with "${label}": customers whose first order included it have spent ${multiple} times as much each as the rest.` },
+    { ruleId: 'customers_channel_ltv_better', groups: input.breakdowns.channel.filter(isNamed), limits: [] as RecommendationLimitation[], skip: UNATTRIBUTED, noun: 'first-order channel', action: (label: string, multiple: number) => `Test up to 20% more budget on "${label}" and compare repeat orders after 30 days: customers who first came from it have spent ${multiple} times as much each as the rest.` },
+    { ruleId: 'customers_product_ltv_better', groups: products, limits: undecidedLimit, skip: NO_PRODUCT, noun: 'first product', action: (label: string, multiple: number) => `Lead your ads and first-order offers with "${label}": customers whose first order included it have spent ${multiple} times as much each as the rest.` },
   ] as const;
   for (const dimension of dimensions) {
     const measured = dimension.groups.filter((g) => g.customers >= MIN_GROUP_CUSTOMERS && g.revenuePerCustomer !== null);
@@ -129,7 +140,7 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
       confidenceScore: 0.6,
       urgencyScore: 0.2,
       evidenceQuality: 'MEDIUM',
-      limitations: [...limitations, { code: 'LTV_OBSERVED_NOT_PREDICTED', message: 'Lifetime value is what customers have spent so far, not a prediction. Older customers have had longer to spend.' }],
+      limitations: [...limitations, ...dimension.limits, { code: 'LTV_OBSERVED_NOT_PREDICTED', message: 'Lifetime value is what customers have spent so far, not a prediction. Older customers have had longer to spend.' }],
       observationStart: day(`${to.slice(0, 4)}-01-01`),
       observationEnd: day(to, true),
       comparisonStart: null,
@@ -149,10 +160,10 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
   // 3b. A first product whose customers come back much more often: lead the ads with it (AHM-261). Stock gates it: a RESTOCK on the
   // same product outranks this SCALE, so it is never pushed into an empty shelf.
   {
-    const measured = input.breakdowns.firstProduct.filter((g) => g.key !== NO_PRODUCT && g.customers >= PRODUCT_RETENTION_MIN_CUSTOMERS && g.repeatRate !== null);
+    const measured = products.filter((g) => g.key !== NO_PRODUCT && g.customers >= PRODUCT_RETENTION_MIN_CUSTOMERS && g.repeatRate !== null);
     let best: { group: BreakdownGroup; baseline: number } | null = null;
     for (const group of measured) {
-      const others = input.breakdowns.firstProduct.filter((g) => g.key !== group.key && g.repeatRate !== null);
+      const others = products.filter((g) => g.key !== group.key && g.repeatRate !== null);
       const customers = others.reduce((t, g) => t + g.customers, 0);
       if (customers < PRODUCT_RETENTION_MIN_BASELINE) continue;
       const baseline = others.reduce((t, g) => t + g.repeatRate! * g.customers, 0) / customers;
@@ -181,7 +192,7 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
         confidenceScore: 0.55,
         urgencyScore: 0.2,
         evidenceQuality: 'MEDIUM',
-        limitations: [...limitations, { code: 'LTV_OBSERVED_NOT_PREDICTED', message: 'Repeat behaviour is what customers have done so far, not a prediction. Older customers have had longer to come back.' }],
+        limitations: [...limitations, ...undecidedLimit, { code: 'LTV_OBSERVED_NOT_PREDICTED', message: 'Repeat behaviour is what customers have done so far, not a prediction. Older customers have had longer to come back.' }],
         observationStart: day(`${period.range.to.slice(0, 4)}-01-01`),
         observationEnd: day(period.range.to, true),
         comparisonStart: null,

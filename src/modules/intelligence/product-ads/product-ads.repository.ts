@@ -1,5 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 import type { UnifiedAdvertisingAccountRow } from '../../advertising/index.js';
 import type { RawAccountingRow, RawCandidateRow, RawResolutionRow, UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow} from './product-ads.queries.js';
 import { decimal, integer, mappingClassificationCtes, uuidList } from './product-ads.queries.js';
@@ -113,7 +114,7 @@ export class UnifiedProductAdsRepository {
           line_item."id",
           line_item."productId" AS product_id,
           line_item."quantity", line_item."currentQuantity",
-          COALESCE(line_item."discountedTotal", 0) AS revenue
+          ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`line_item`, currencyCode: Prisma.sql`orders."currencyCode"`, before: Prisma.sql`COALESCE(line_item."discountedTotal", 0)` })} AS revenue
         FROM "OrderLineItem" line_item
         INNER JOIN "Order" orders ON orders."id" = line_item."orderId"
         WHERE line_item."productId" IS NOT NULL
@@ -126,22 +127,30 @@ export class UnifiedProductAdsRepository {
       current_refunds AS (
         SELECT
           refund_line."orderLineItemId" AS line_item_id,
-          COALESCE(SUM(refund_line."subtotal"), 0) AS refunds
+          COALESCE(SUM(refund_line."subtotal"), 0) AS refunds,
+          COALESCE(SUM(refund_line."quantity"), 0) AS refunded_units,
+          ${refundReadabilitySql(Prisma.sql`refund_line`)}
         FROM "RefundLineItem" refund_line
         INNER JOIN current_lines current_line ON current_line."id" = refund_line."orderLineItemId"
         GROUP BY refund_line."orderLineItemId"
       ),
-      current_commerce AS (
+      current_nets AS (
         SELECT
           current_line.product_id,
-          GREATEST(
-            COALESCE(SUM(current_line.revenue - LEAST(current_line.revenue, GREATEST(COALESCE(current_refunds.refunds, 0),
-              current_line.revenue * GREATEST(current_line."quantity" - current_line."currentQuantity", 0) / NULLIF(current_line."quantity", 0), 0))), 0),
-            0
-          ) AS net_revenue
+          current_line.revenue - ${lineRefundSql({
+            storeId: input.storeId, value: Prisma.sql`current_line.revenue`, quantity: Prisma.sql`current_line."quantity"`, currentQuantity: Prisma.sql`current_line."currentQuantity"`,
+            refundedUnits: Prisma.sql`current_refunds.refunded_units`, refundedValue: Prisma.sql`current_refunds.refunds`, refunds: Prisma.sql`current_refunds`,
+            before: Prisma.sql`LEAST(current_line.revenue, GREATEST(COALESCE(current_refunds.refunds, 0),
+              current_line.revenue * GREATEST(current_line."quantity" - current_line."currentQuantity", 0) / NULLIF(current_line."quantity", 0), 0))`,
+          })} AS net
         FROM current_lines current_line
         LEFT JOIN current_refunds ON current_refunds.line_item_id = current_line."id"
-        GROUP BY current_line.product_id
+      ),
+      current_commerce AS (
+        -- A product with a line that cannot be read has no known revenue, and ranks after every product that has one.
+        SELECT product_id, CASE WHEN COUNT(*) = COUNT(net) THEN GREATEST(COALESCE(SUM(net), 0), 0) END AS net_revenue
+        FROM current_nets
+        GROUP BY product_id
       ),
       mapped_products AS (
         SELECT DISTINCT product_id FROM active_mapping
@@ -170,23 +179,34 @@ export class UnifiedProductAdsRepository {
           AND classification.exact_product_id IS NOT NULL
         GROUP BY classification.exact_product_id
       ),
+      -- One row per candidate by grouping, and its product by primary key. Joined freely, the planner takes these lists for a
+      -- few rows and reads all candidates again for every product of the store.
+      candidate_figures AS (
+        SELECT product_id, MAX(spend) AS spend, MAX(net_revenue) AS net_revenue, BOOL_OR(has_sales) AS has_sales
+        FROM (
+          SELECT product_id, NULL::numeric AS spend, NULL::numeric AS net_revenue, FALSE AS has_sales FROM candidate_ids
+          UNION ALL
+          SELECT product_id, spend, NULL::numeric, FALSE FROM exact_product_spend
+          UNION ALL
+          SELECT product_id, NULL::numeric, net_revenue, TRUE FROM current_commerce
+        ) figures
+        GROUP BY product_id
+      ),
       candidate AS (
         SELECT
-          product."id" AS product_id,
-          exact_spend.spend,
-          CASE
-            WHEN current_commerce.product_id IS NULL AND ${input.historyComplete}
-              THEN 0::numeric
-            ELSE current_commerce.net_revenue
-          END AS net_revenue,
+          figures.product_id,
+          figures.spend,
+          CASE WHEN NOT figures.has_sales AND ${input.historyComplete} THEN 0::numeric ELSE figures.net_revenue END AS net_revenue,
           product."title"
-        FROM candidate_ids ids
-        INNER JOIN "Product" product
-          ON product."id" = ids.product_id
-          AND product."storeId" = ${input.storeId}::uuid
-          AND product."deletedAt" IS NULL
-        LEFT JOIN exact_product_spend exact_spend ON exact_spend.product_id = product."id"
-        LEFT JOIN current_commerce ON current_commerce.product_id = product."id"
+        FROM candidate_figures figures
+        CROSS JOIN LATERAL (
+          SELECT owned."title"
+          FROM "Product" owned
+          WHERE owned."id" = figures.product_id
+            AND owned."storeId" = ${input.storeId}::uuid
+            AND owned."deletedAt" IS NULL
+          OFFSET 0
+        ) product
       )
       SELECT candidate.product_id, COUNT(*) OVER() AS total_count
       FROM candidate

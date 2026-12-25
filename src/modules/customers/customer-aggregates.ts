@@ -32,6 +32,8 @@ export interface CustomerOrderFact {
   /** First-touch attribution source, where Metrico kept one. */
   channel: string | null;
   firstProduct: { id: string; name: string } | null;
+  /** True when the order has products but which one is the first cannot be decided. */
+  firstProductUnknown?: boolean;
   /** The paid campaign the order was credited to, `PROVIDER:platformCampaignId`. Null for an organic or unattributed order. */
   campaign?: string | null;
 }
@@ -228,8 +230,10 @@ export function buildCohorts(facts: CustomerOrderFact[], opts: { today: string; 
 }
 
 export interface BreakdownGroup {
-  key: string;
+  /** Null for the one group whose attribute cannot be decided; `reason` then says why. */
+  key: string | null;
   label: string;
+  reason: 'UNREADABLE_LINES' | null;
   customers: number;
   repeatRate: number | null;
   revenuePerCustomer: number | null;
@@ -241,9 +245,9 @@ export const UNATTRIBUTED = 'UNATTRIBUTED';
 export const NO_PRODUCT = 'NO_PRODUCT';
 
 /** Customers grouped by an attribute of their first order. Largest groups first; the rest are counted, not listed. */
-export function buildBreakdown(facts: CustomerOrderFact[], pick: (first: CustomerOrderFact) => { key: string; label: string }, opts: { firstCohort: string; limit: number }) {
+export function buildBreakdown(facts: CustomerOrderFact[], pick: (first: CustomerOrderFact) => Pick<BreakdownGroup, 'key' | 'label'>, opts: { firstCohort: string; limit: number }) {
   const { eligible } = eligibleCustomers(facts);
-  const groups = new Map<string, { label: string; members: CustomerHistory[] }>();
+  const groups = new Map<string | null, { label: string; members: CustomerHistory[] }>();
   for (const c of eligible) {
     if (monthOf(c.first.date) < opts.firstCohort) continue;
     const { key, label } = pick(c.first);
@@ -258,6 +262,7 @@ export function buildBreakdown(facts: CustomerOrderFact[], pick: (first: Custome
     return {
       key,
       label,
+      reason: key === null ? ('UNREADABLE_LINES' as const) : null,
       customers: members.length,
       repeatRate: ratio(members.filter((m) => m.orders.length >= 2).length, members.length),
       revenuePerCustomer: per(revenue, members.length),
@@ -266,9 +271,11 @@ export function buildBreakdown(facts: CustomerOrderFact[], pick: (first: Custome
       contribution,
     };
   });
-  all.sort((a, b) => b.customers - a.customers || a.key.localeCompare(b.key));
+  all.sort((a, b) => b.customers - a.customers || (a.key ?? '').localeCompare(b.key ?? ''));
   return { groups: all.slice(0, opts.limit), otherGroups: Math.max(0, all.length - opts.limit) };
 }
 
 export const channelOf = (first: CustomerOrderFact) => (first.channel ? { key: first.channel, label: first.channel } : { key: UNATTRIBUTED, label: 'Not attributed' });
-export const productOf = (first: CustomerOrderFact) => (first.firstProduct ? { key: first.firstProduct.id, label: first.firstProduct.name } : { key: NO_PRODUCT, label: 'No product' });
+/** "No product" (the order has none) and "not known" (it has some, and a line cannot be read) are two different groups. */
+export const productOf = (first: CustomerOrderFact): Pick<BreakdownGroup, 'key' | 'label'> =>
+  first.firstProductUnknown ? { key: null, label: 'First product not known' } : (first.firstProduct ? { key: first.firstProduct.id, label: first.firstProduct.name } : { key: NO_PRODUCT, label: 'No product' });

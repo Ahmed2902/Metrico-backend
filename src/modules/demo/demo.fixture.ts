@@ -716,6 +716,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           discountedTotal: price,
           discountedUnitPriceAfterAllDiscounts: price,
           totalDiscount: 0,
+          discountAllocations: [],
         });
         // Only some purchases get their 35 visits materialized; the funnel below counts exactly those, so the two always agree.
         if (sequence % SESSION_EVERY === 0) {
@@ -785,6 +786,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           discountedTotal: stalled.price,
           discountedUnitPriceAfterAllDiscounts: stalled.price,
           totalDiscount: 0,
+          discountAllocations: [],
         });
       }
     }

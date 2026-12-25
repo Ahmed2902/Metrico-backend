@@ -237,7 +237,8 @@ export function inventoryRunwayRiskRule(
     evidence.stockAvailable < 0 ||
     evidence.recentUnitsPerDay === null ||
     evidence.recentUnitsPerDay <= 0 ||
-    (evidence.units < 3 && evidence.revenueShare < 0.03) ||
+    // Few units only matter on a product that carries revenue; with an unknown share that cannot be said.
+    (evidence.units < 3 && (evidence.revenueShare === null || evidence.revenueShare < 0.03)) ||
     evidence.mappedMetaSpend > 0
   ) {
     return null;
@@ -264,7 +265,7 @@ export function inventoryRunwayRiskRule(
     title: 'Observed stock runway is getting short',
     summary: 'Trusted Shopify inventory and recent observed unit velocity place current stock at or below the merchant-configured reorder point even without mapped paid-spend pressure.',
     suggestedAction: `Order at least ${Math.max(1, shortfall)} more units today: ${evidence.stockAvailable} in stock is at or below the reorder point of ${reorderPoint} (${evidence.recentUnitsPerDay.toFixed(1)} units a day × ${planning.restockLeadTimeDays}-day lead time${planning.lowStockThreshold > 0 ? ` + ${planning.lowStockThreshold} low-stock threshold` : ''}).`,
-    impactScore: clamp01(Math.max(0.25, evidence.revenueShare)),
+    impactScore: clamp01(Math.max(0.25, evidence.revenueShare ?? 0)),
     confidenceScore: 0.82,
     urgencyScore: urgency,
     evidenceQuality: 'HIGH',

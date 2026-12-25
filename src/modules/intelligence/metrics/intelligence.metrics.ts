@@ -1,4 +1,5 @@
 import { productEconomics, type LineEconomicsFact } from '../../analytics-core/index.js';
+import { lineSales } from '../../shopify/index.js';
 import type {
   IntelligenceCommerceEvidenceRow,
   IntelligenceInventoryEvidenceRow,
@@ -273,17 +274,20 @@ interface ProductAggregate {
   costRelevantUnits: number;
   factRevenueNet: number;
   revenueUnknownLines: number;
+  /** Lines that cannot be read; `revenue` and `refunds` are not totals when it is above 0. */
+  unknownRevenueLines: number;
 }
 
 const economicsOf = (product: ProductAggregate) =>
   productEconomics({
-    productRevenue: product.revenue,
-    refunds: product.refunds,
+    productRevenue: product.unknownRevenueLines > 0 ? null : product.revenue,
+    refunds: product.unknownRevenueLines > 0 ? null : product.refunds,
     rawCogs: product.cogs,
     costCoveredUnits: product.costCoveredUnits,
     costRelevantUnits: product.costRelevantUnits,
     factRevenueNet: product.factRevenueNet,
     revenueUnknownLines: product.revenueUnknownLines,
+    unknownRevenueLines: product.unknownRevenueLines,
   });
 
 interface ExactProductMapping {
@@ -365,13 +369,15 @@ function finishProductEvidence(
       costRelevantUnits: 0,
       factRevenueNet: 0,
       revenueUnknownLines: 0,
+      unknownRevenueLines: 0,
     });
   }
 
-  const totalRevenue = [...products.values()].reduce(
-    (sum, product) => sum + Math.max(0, economicsOf(product).netProductRevenue),
-    0,
-  );
+  // One product that cannot be read makes the total unknown, and with it every product's share of it.
+  const totalRevenue = [...products.values()].reduce<number | null>((sum, product) => {
+    const { netProductRevenue } = economicsOf(product);
+    return sum === null || netProductRevenue === null ? null : sum + Math.max(0, netProductRevenue);
+  }, 0);
   const productMappingConfidence = new Map<string, number[]>();
   for (const mapping of exactMappings.values()) {
     const values = productMappingConfidence.get(mapping.productId) ?? [];
@@ -428,7 +434,7 @@ function finishProductEvidence(
   const mappingCoverage = totalMetaSpend > 0 ? exactMappedSpend / totalMetaSpend : 0;
   const evidence: ProductEvidence[] = [...products.values()].map((product) => {
     const economics = economicsOf(product);
-    const netRevenue = Math.max(0, economics.netProductRevenue);
+    const netRevenue = economics.netProductRevenue === null ? null : Math.max(0, economics.netProductRevenue);
     const paid = paidByProduct.get(product.entityId) ?? {
       spend: 0,
       impressions: 0,
@@ -459,10 +465,10 @@ function finishProductEvidence(
       externalEntityId: product.externalEntityId,
       name: product.name,
       currency: input.storeCurrency,
-      revenue: product.revenue,
+      revenue: product.unknownRevenueLines > 0 ? null : product.revenue,
       netRevenue,
       units: product.units,
-      revenueShare: totalRevenue > 0 ? netRevenue / totalRevenue : 0,
+      revenueShare: totalRevenue === null || netRevenue === null ? null : totalRevenue > 0 ? netRevenue / totalRevenue : 0,
       mappedMetaSpend: paid.spend,
       mappedImpressions: paid.impressions,
       mappedSpendShare: totalMetaSpend > 0 ? paid.spend / totalMetaSpend : 0,
@@ -499,7 +505,6 @@ export function buildProductEvidence(input: ProductEvidenceContext & {
   const products = new Map<string, ProductAggregate>();
   for (const row of input.commerceRows) {
     if (!row.product || !row.productId || row.order.currencyCode !== input.storeCurrency) continue;
-    const refunds = row.refundLines.reduce((sum, refund) => sum + number(refund.subtotal), 0);
     const refundedUnits = row.refundLines.reduce((sum, refund) => sum + refund.quantity, 0);
     const restockedUnits = row.refundLines.reduce(
       (sum, refund) => sum + (refund.restocked ? refund.quantity : 0),
@@ -507,7 +512,10 @@ export function buildProductEvidence(input: ProductEvidenceContext & {
     );
     const netUnits = Math.max(0, row.quantity - refundedUnits);
     const cogsUnits = Math.max(0, row.quantity - restockedUnits);
-    const revenue = number(row.discountedTotal);
+    // With the store's switch off this path keeps its own uncapped refunds; with it on it reads the shared line rule.
+    const sales = row.discountNet
+      ? lineSales(row)
+      : { productRevenue: number(row.discountedTotal), refunds: row.refundLines.reduce((sum, refund) => sum + number(refund.subtotal), 0) };
     const aggregate = products.get(row.productId) ?? {
       entityId: row.product.id,
       externalEntityId: row.product.shopifyProductId,
@@ -521,9 +529,13 @@ export function buildProductEvidence(input: ProductEvidenceContext & {
       costRelevantUnits: 0,
       factRevenueNet: 0,
       revenueUnknownLines: 0,
+      unknownRevenueLines: 0,
     };
-    aggregate.revenue += revenue;
-    aggregate.refunds += refunds;
+    if (sales.productRevenue === null || sales.refunds === null) aggregate.unknownRevenueLines += 1;
+    else {
+      aggregate.revenue += sales.productRevenue;
+      aggregate.refunds += sales.refunds;
+    }
     aggregate.units += netUnits;
     aggregate.cogsUnits += cogsUnits;
     aggregate.costRelevantUnits += row.quantity;
@@ -560,6 +572,7 @@ export function buildProductEvidenceFromAggregates(input: ProductEvidenceContext
       costRelevantUnits: row.costRelevantUnits,
       factRevenueNet: row.factRevenueNet,
       revenueUnknownLines: row.revenueUnknownLines,
+      unknownRevenueLines: row.unknownRevenueLines,
     });
   }
   return finishProductEvidence(products, input, compactProductStock(input.inventoryRows));

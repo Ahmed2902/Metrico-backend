@@ -12,7 +12,7 @@ import { pagination } from '../../analytics-core/index.js';
 import { UnifiedProductAdsRepository, type UnifiedMappingAccountingRow, type UnifiedProductMappingRow } from './product-ads.repository.js';
 import type { Confidence, MappingResolution} from './product-ads.helpers.js';
 import { mappedSpendByMethod, reconcileSpend } from './product-ads.reconciliation.js';
-import { MIN_AUTOMATIC_MAPPING_CONFIDENCE, MIN_COST_COVERAGE, aggregateAdRows, commerceFromAggregate, insertRanked, inventoryStatus, pixelMetrics, rankCompare } from './product-ads.helpers.js';
+import { MIN_AUTOMATIC_MAPPING_CONFIDENCE, MIN_COST_COVERAGE, afterAdsReasons, aggregateAdRows, commerceFromAggregate, insertRanked, inventoryStatus, pixelMetrics, rankCompare } from './product-ads.helpers.js';
 
 export class UnifiedProductAdsService {
   constructor(
@@ -42,6 +42,7 @@ export class UnifiedProductAdsService {
     }
     return {
       ...this.header(dataset, query),
+      recalculating: ranked.some((item) => item.current.commerce.recalculating || item.comparison.commerce.recalculating),
       summary: dataset.summary,
       items: ranked,
       pagination: pagination(query.page, query.limit, dataset.total),
@@ -61,7 +62,8 @@ export class UnifiedProductAdsService {
     });
     const item = this.productItem(productId, dataset);
     if (!item) throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
-    return { ...this.header(dataset, query), summary: dataset.summary, ...item };
+    const recalculating = item.current.commerce.recalculating || item.comparison.commerce.recalculating;
+    return { ...this.header(dataset, query), recalculating, summary: dataset.summary, ...item };
   }
 
   private async load(
@@ -423,6 +425,7 @@ export class UnifiedProductAdsService {
       },
       intelligence: {
         contributionAfterAds: currentContributionAfterAds,
+        unknownReasons: afterAdsReasons(currentCommerce),
         inventoryPressure:
           currentAdvertising.spend !== null && currentAdvertising.spend > 0
             ? inventoryView.state
@@ -447,7 +450,7 @@ export class UnifiedProductAdsService {
       commerce: comparisonCommerce,
       advertising: comparisonAdvertising,
       storefront: comparisonPixel,
-      intelligence: { contributionAfterAds: comparisonContributionAfterAds },
+      intelligence: { contributionAfterAds: comparisonContributionAfterAds, unknownReasons: afterAdsReasons(comparisonCommerce) },
     };
 
     return {

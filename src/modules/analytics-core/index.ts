@@ -8,8 +8,8 @@ export type { CreativeVideoRetention } from './creative-retention/meta-creative-
 export { METRIC_STATES, alignSeries, dayKeys, dailyMetricSeries, buildMetric, changeTone, metricChange } from './metrics/metric-shape.js';
 export type { Metric, MetricChange, MetricGoodWhen, MetricInput, MetricSeries, MetricSeriesPoint, MetricState } from './metrics/metric-shape.js';
 export { REQUIRED_COST_COVERAGE, costCoverageIsComplete, productEconomics, productMarginPct, withMargin } from './metrics/product-contribution.js';
-export type { ProductEconomicsAggregate } from './metrics/product-contribution.js';
-export { aggregateMeta, aggregateOrders, aggregateProducts, commerceRowDate, emptyMetaMetrics, emptyProductMetrics, metricChanges, numeric, orderDate, percentChange, totalProductMetrics } from './metrics/analytics.metrics.js';
+export type { ProductEconomicsAggregate, UnknownReason, UnknownReasons } from './metrics/product-contribution.js';
+export { aggregateMeta, aggregateOrders, aggregateProducts, commerceRowDate, compareKnownFirst, emptyMetaMetrics, emptyProductMetrics, metricChanges, numeric, orderDate, percentChange, totalProductMetrics } from './metrics/analytics.metrics.js';
 export type { MetaMetricRow, MetaMetrics, ProductMetrics } from './metrics/analytics.metrics.js';
 export { inRange, pagination, splitCommerce, splitMeta, windowResponse } from './metrics/analytics.shared.js';
 export type { AnalyticsWindows } from './metrics/analytics.shared.js';

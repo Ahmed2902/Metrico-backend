@@ -1,5 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { orderDiscountNetSql } from '../../feature-flags/index.js';
+import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 
 export interface IntelligenceCommerceEvidenceRow {
   productId: string;
@@ -19,6 +21,8 @@ export interface IntelligenceCommerceEvidenceRow {
   costRelevantUnits: number;
   factRevenueNet: number;
   revenueUnknownLines: number;
+  /** Lines whose value or refund cannot be read; `revenue` and `refunds` are not totals when it is above 0. Always 0 with the store's switch off. */
+  unknownRevenueLines: number;
 }
 
 export interface IntelligenceInventoryEvidenceRow {
@@ -44,6 +48,7 @@ type RawIntelligenceCommerceEvidenceRow = {
   cost_relevant_units: bigint | number | null;
   fact_revenue_net: Prisma.Decimal | string | number | null;
   revenue_unknown_lines: bigint | number | null;
+  unknown_revenue_lines: bigint | number | null;
 };
 
 type RawIntelligenceInventoryEvidenceRow = {
@@ -76,6 +81,7 @@ export class IntelligenceCommerceReadRepository {
       WITH scoped_orders AS (
         SELECT
           o."id",
+          o."currencyCode",
           COALESCE(o."processedAt", o."shopifyCreatedAt") AS order_at,
           o."shopifyCreatedAt" AS created_at
         FROM "Order" o
@@ -98,7 +104,8 @@ export class IntelligenceCommerceReadRepository {
           li."productId",
           li."variantId",
           li."quantity",
-          COALESCE(li."discountedTotal", 0) AS revenue,
+          li."currentQuantity",
+          ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`li`, currencyCode: Prisma.sql`scoped."currencyCode"`, before: Prisma.sql`COALESCE(li."discountedTotal", 0)` })} AS revenue,
           scoped.order_at,
           scoped.created_at,
           product."shopifyProductId" AS shopify_product_id,
@@ -113,7 +120,8 @@ export class IntelligenceCommerceReadRepository {
           refund_line."orderLineItemId" AS order_line_item_id,
           COALESCE(SUM(refund_line."quantity"), 0) AS refunded_units,
           COALESCE(SUM(refund_line."quantity") FILTER (WHERE refund_line."restocked" = TRUE), 0) AS restocked_units,
-          COALESCE(SUM(refund_line."subtotal"), 0) AS refunds
+          COALESCE(SUM(refund_line."subtotal"), 0) AS refunds,
+          ${refundReadabilitySql(Prisma.sql`refund_line`)}
         FROM "RefundLineItem" refund_line
         INNER JOIN scoped_lines scoped ON scoped."id" = refund_line."orderLineItemId"
         GROUP BY refund_line."orderLineItemId"
@@ -123,7 +131,11 @@ export class IntelligenceCommerceReadRepository {
           scoped.*,
           COALESCE(refunds.refunded_units, 0) AS refunded_units,
           COALESCE(refunds.restocked_units, 0) AS restocked_units,
-          COALESCE(refunds.refunds, 0) AS refunds,
+          ${lineRefundSql({
+            storeId: input.storeId, value: Prisma.sql`scoped.revenue`, quantity: Prisma.sql`scoped."quantity"`, currentQuantity: Prisma.sql`scoped."currentQuantity"`,
+            refundedUnits: Prisma.sql`refunds.refunded_units`, refundedValue: Prisma.sql`refunds.refunds`, refunds: Prisma.sql`refunds`,
+            before: Prisma.sql`COALESCE(refunds.refunds, 0)`,
+          })} AS refunds,
           GREATEST(scoped."quantity" - COALESCE(refunds.refunded_units, 0), 0) AS net_units,
           GREATEST(scoped."quantity" - COALESCE(refunds.restocked_units, 0), 0) AS cogs_units,
           fact.id IS NOT NULL AS has_fact,
@@ -134,6 +146,7 @@ export class IntelligenceCommerceReadRepository {
         LEFT JOIN "ProductEconomicsState" state ON state."storeId" = ${input.storeId}::uuid
         LEFT JOIN "OrderLineEconomics" fact
           ON fact."orderLineItemId" = scoped."id"
+          AND fact."discountNet" = ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)}
           AND fact."computedAt" >= CASE
             WHEN scoped.created_at >= COALESCE(state."costsAffectedFrom", TIMESTAMP 'infinity') THEN state."costsChangedAt"
             ELSE TIMESTAMP 'epoch'
@@ -155,7 +168,8 @@ export class IntelligenceCommerceReadRepository {
         COALESCE(SUM(enriched."quantity") FILTER (WHERE enriched.has_fact AND enriched.fact_cogs_net IS NOT NULL), 0) AS cost_covered_units,
         COALESCE(SUM(enriched."quantity"), 0) AS cost_relevant_units,
         COALESCE(SUM(enriched.fact_revenue_net) FILTER (WHERE enriched.has_fact AND enriched.fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
-        COUNT(*) FILTER (WHERE NOT enriched.has_fact OR enriched.fact_revenue_net IS NULL) AS revenue_unknown_lines
+        COUNT(*) FILTER (WHERE NOT enriched.has_fact OR enriched.fact_revenue_net IS NULL) AS revenue_unknown_lines,
+        COUNT(*) FILTER (WHERE enriched.revenue IS NULL OR enriched.refunds IS NULL) AS unknown_revenue_lines
       FROM enriched_lines enriched
       GROUP BY enriched."productId", enriched.shopify_product_id, enriched."title"
       ORDER BY enriched."productId"
@@ -178,6 +192,7 @@ export class IntelligenceCommerceReadRepository {
       costRelevantUnits: numeric(row.cost_relevant_units),
       factRevenueNet: numeric(row.fact_revenue_net),
       revenueUnknownLines: numeric(row.revenue_unknown_lines),
+      unknownRevenueLines: numeric(row.unknown_revenue_lines),
     }));
   }
 

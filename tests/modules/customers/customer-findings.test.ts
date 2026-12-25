@@ -12,7 +12,7 @@ const period = (over: Partial<PeriodMetrics> = {}, from = '2026-04-01', to = '20
 });
 const month = (k: number, retention: number | null, complete = true): CohortMonth => ({ month: k, reached: retention !== null, complete, retention, revenuePerCustomer: null, contributionPerCustomer: null, revenue: null, contribution: null });
 const cohort = (name: string, customers: number, retention: Array<number | null>): Cohort => ({ cohort: name, customers, months: [month(0, 1), ...retention.map((r, i) => month(i + 1, r, r !== null))] });
-const group = (key: string, customers: number, revenuePerCustomer: number | null): BreakdownGroup => ({ key, label: key, customers, repeatRate: 0.3, revenuePerCustomer, contributionPerCustomer: null, revenue: sum, contribution: sum });
+const group = (key: string, customers: number, revenuePerCustomer: number | null): BreakdownGroup => ({ key, label: key, reason: null, customers, repeatRate: 0.3, revenuePerCustomer, contributionPerCustomer: null, revenue: sum, contribution: sum });
 
 const input = (over: Partial<CustomerFindingInput> = {}): CustomerFindingInput => ({
   currency: 'EGP',

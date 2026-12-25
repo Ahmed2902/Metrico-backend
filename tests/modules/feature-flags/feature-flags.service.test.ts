@@ -45,4 +45,12 @@ describe('FeatureFlagService', () => {
     await service.set('s1', 'inventory-read', true, 'u1');
     expect(repository.set).toHaveBeenCalledWith('s1', 'inventory-read', true, 'u1');
   });
+
+  it('refuses to switch on a key that is not ready, for an owner too, and always lets it be switched off', async () => {
+    const { service, repository } = setup();
+    await expect(service.set('s1', 'order-discount-net', true, 'owner')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_NOT_READY' });
+    expect(repository.set).not.toHaveBeenCalled();
+    await service.set('s1', 'order-discount-net', false, 'owner');
+    expect(repository.set).toHaveBeenCalledWith('s1', 'order-discount-net', false, 'owner');
+  });
 });

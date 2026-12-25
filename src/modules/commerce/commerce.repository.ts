@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetEnabled } from '../feature-flags/index.js';
 
 const variantSelect = {
   id: true,
@@ -80,6 +81,11 @@ export class CommerceRepository {
     });
   }
 
+  /** Which line rule the evaluation uses (docs/ORDER_DISCOUNTS.md), read once so every page of orders follows the same one. */
+  discountNet(storeId: string) {
+    return orderDiscountNetEnabled(storeId);
+  }
+
   findOrderBatch(input: {
     storeId: string;
     currencyCode: string;
@@ -110,6 +116,7 @@ export class CommerceRepository {
         id: true,
         processedAt: true,
         shopifyCreatedAt: true,
+        currencyCode: true,
         displayFinancialStatus: true,
         lineItems: {
           select: {
@@ -120,6 +127,7 @@ export class CommerceRepository {
             currentQuantity: true,
             originalTotal: true,
             originalUnitPrice: true,
+            discountedTotal: true,
             totalDiscount: true,
             discountAllocations: true,
             refundLines: {
