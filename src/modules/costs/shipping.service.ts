@@ -104,12 +104,12 @@ export class ShippingCostService {
   async rangeRows(storeId: string, from: string, to: string) {
     const store = await this.store(storeId);
     const window = dateWindow(from, to, store.ianaTimezone);
-    const settings = await this.repository.settings(storeId);
+    const [settings, rule] = await Promise.all([this.repository.settings(storeId), this.repository.lineRule(storeId)]);
     const rows: Array<ResolvedShipping & { orderDate: string; orderCurrency: string }> = [];
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
       if (page.length === 0) break;
       // A store on courier fees reads the shipments behind each order. Without them every such order would be Unknown, as it was before this was found on the courier demo.
       const needsCourier = page.some((o) => settingAt(settings, o.shopifyCreatedAt)?.source === 'COURIER');
@@ -137,13 +137,13 @@ export class ShippingCostService {
     const from = range.from ?? addDateDays(today, -(range.days - 1));
     const to = range.to ?? today;
     const window = dateWindow(from, to, store.ianaTimezone);
-    const settings = await this.repository.settings(storeId);
+    const [settings, rule] = await Promise.all([this.repository.settings(storeId), this.repository.lineRule(storeId)]);
 
     const resolved: ResolvedShipping[] = [];
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
       if (page.length === 0) break;
       // The courier's shipments are read only when some order's source is COURIER (the store switched to it in this period).
       const needsCourier = page.some((o) => settingAt(settings, o.shopifyCreatedAt)?.source === 'COURIER');

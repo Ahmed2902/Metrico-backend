@@ -187,3 +187,7 @@ describe('return loss per product (AHM-266)', () => {
 it('the cost ratio is Partial when the revenue under it leaves out unreadable lines (docs/ORDER_DISCOUNTS.md)', () => {
   expect(variableCostRatio(statement(), { unreadableLines: true })).toMatchObject({ ratio: 0.11, state: 'PARTIAL', missing: [{ code: 'UNREADABLE_LINES' }] });
 });
+
+it('says the tax is not read, not that lines cannot be read, when that is why the ratio is an estimate (docs/SALES_WITHOUT_TAX.md)', () => {
+  expect(variableCostRatio(statement(), { unreadableLines: true, taxNotRead: true })).toMatchObject({ state: 'PARTIAL', missing: [{ code: 'TAX_NOT_READ' }] });
+});

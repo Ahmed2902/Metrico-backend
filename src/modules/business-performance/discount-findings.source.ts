@@ -2,7 +2,7 @@ import { dateWindow } from '../../lib/store-dates.js';
 import { orderDiscountNetEnabled } from '../feature-flags/index.js';
 import type { FindingDraftSource } from '../intelligence/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
-import { variableCostRatio } from './break-even.js';
+import { taxNotReadIn, variableCostRatio } from './break-even.js';
 import { DiscountEconomicsRepository } from './discount-economics.repository.js';
 import { DISCOUNT_FINDINGS_DAYS, discountFindingDrafts } from './discount-findings.js';
 import { moneyQuerySchema, moneyService, type MoneyService } from './money.service.js';
@@ -33,8 +33,10 @@ export function createDiscountFindingSource(
     // The costs of an unreadable line are in the statement and its revenue is not, so a ratio over the rest is too high: a
     // group that earns money would be said to lose it. Without the ratio a group is judged on its product cost alone.
     const unreadableLines = statement.total.revenue.netRevenue.state !== 'KNOWN' && (await discountNet(storeId));
-    const variable = variableCostRatio(statement.total, { unreadableLines });
-    const ratio = unreadableLines ? null : variable.ratio;
+    // The same for shipping the customer paid whose tax is not read: left out, it makes every order look dearer than it was.
+    const taxNotRead = taxNotReadIn(statement);
+    const variable = variableCostRatio(statement.total, { unreadableLines, taxNotRead });
+    const ratio = unreadableLines || taxNotRead ? null : variable.ratio;
     const adSpend = statement.total.adSpend;
     const orders = statement.total.orders;
     return discountFindingDrafts({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { taxNotReadIn } from './break-even.js';
 import { orderDiscountNetEnabled } from '../feature-flags/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import type { Statement } from './money-statement.js';
@@ -69,7 +70,7 @@ export class WhatIfService {
   /** Several scenarios against one baseline: the store is read once, each scenario only overrides what it types. */
   async readScenarios(storeId: string, query: { from?: string; to?: string; days: number }, scenarios: Array<{ label: string; overrides: Partial<Record<WhatIfInput, number>>; adTarget?: { kind: AdTargetKind; value: number } }>) {
     const { statement, rate, courierConnected } = await this.load(storeId, query);
-    const baseline = baselineFromStatement(statement.total, { rate, courierConnected }, { unreadableLines: await this.unreadableLines(storeId, statement.total) });
+    const baseline = baselineFromStatement(statement.total, { rate, courierConnected }, { unreadableLines: await this.unreadableLines(storeId, statement.total), taxNotRead: taxNotReadIn(statement) });
     return {
       range: statement.range,
       currency: statement.currency,
@@ -118,7 +119,7 @@ export class WhatIfService {
       range: statement.range,
       currency: statement.currency,
       courierConnected,
-      ...buildWhatIf(baselineFromStatement(statement.total, { rate, courierConnected }, { unreadableLines: await this.unreadableLines(storeId, statement.total) }), overrides),
+      ...buildWhatIf(baselineFromStatement(statement.total, { rate, courierConnected }, { unreadableLines: await this.unreadableLines(storeId, statement.total), taxNotRead: taxNotReadIn(statement) }), overrides),
     };
   }
 }

@@ -148,13 +148,16 @@ export interface McpAccess {
 }
 const FULL_ACCESS: McpAccess = { canViewMoney: true };
 const MONEY_REFUSAL = 'Your role in this store cannot read money figures (revenue, profit, costs, fees, ad spend). Ask an owner or admin.';
-/** Tools whose whole answer is money. The other tools answer for a Viewer with every money field removed. */
 /** A product list sorted by profit or margin: the order itself is money information. */
 const isMoneySort = (args: unknown): boolean => {
   const sort = typeof args === 'object' && args !== null ? (args as Record<string, unknown>).sort : undefined;
   return typeof sort === 'string' && sort !== 'REVENUE';
 };
 
+/**
+ * Tools whose whole answer is money. The other tools answer for a Viewer with every money field removed. A tool that reads the
+ * business-performance module belongs here: its screens refuse a Viewer too, and its figures sit in fields no name gives away.
+ */
 export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'metrico_get_money_summary',
   'metrico_get_cost_breakdown',
@@ -165,6 +168,11 @@ export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'metrico_get_cash_forecast',
   'metrico_get_expenses',
   'metrico_get_price_changes',
+  'metrico_explain_metric',
+  'metrico_what_if',
+  'metrico_get_health_score',
+  'metrico_get_guardrails',
+  'metrico_get_month_pace',
   'metrico_get_ads',
   'metrico_get_top_creatives',
   'metrico_get_creative_analysis',

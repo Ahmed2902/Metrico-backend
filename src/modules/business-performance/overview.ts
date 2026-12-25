@@ -114,12 +114,19 @@ export interface ProviderClaim {
   claimedValue: number | null;
 }
 
+/** Store sales on the basis the platforms report on: with the VAT inside prices. Unknown when the sales or their VAT are. */
+export function salesWithVat(statement: Statement): number | null {
+  const { netRevenue, taxInPrices } = statement.revenue;
+  if (!taxInPrices) return netRevenue.amount;
+  return netRevenue.amount === null || taxInPrices.amount === null ? null : round(netRevenue.amount + taxInPrices.amount);
+}
+
 /**
  * What the ad platforms claim against what the store sold. Claims overlap (a sale can be claimed by Meta and Google), so
  * they are shown per platform and as a share of store sales, not as extra revenue. Only platforms reporting in the store
  * currency count; the rest are listed as unavailable, never converted.
  */
-export function platformClaim(input: { storeCurrency: string; storeSales: number | null; providers: ProviderClaim[] }) {
+export function platformClaim(input: { storeCurrency: string; storeSales: number | null; providers: ProviderClaim[]; vatAddedBack?: boolean }) {
   const usable = input.providers.filter((p) => p.currency === input.storeCurrency && p.claimedValue !== null);
   const unavailable = input.providers.filter((p) => !(p.currency === input.storeCurrency && p.claimedValue !== null)).map((p) => p.provider);
   const claimed = usable.length > 0 ? round(usable.reduce((s, p) => s + (p.claimedValue ?? 0), 0)) : null;
@@ -131,6 +138,6 @@ export function platformClaim(input: { storeCurrency: string; storeSales: number
     overClaim: percentOfStoreSales !== null && percentOfStoreSales > 100,
     byPlatform: usable.map((p) => ({ provider: p.provider, claimedValue: p.claimedValue })),
     unavailable,
-    note: 'Platforms each claim a sale in their own attribution window, so claims overlap and can add up to more than the store sold.',
+    note: 'Platforms each claim a sale in their own attribution window, so claims overlap and can add up to more than the store sold.' + (input.vatAddedBack ? ' Platforms count VAT, so the VAT in your prices is added back to store sales here.' : ''),
   };
 }

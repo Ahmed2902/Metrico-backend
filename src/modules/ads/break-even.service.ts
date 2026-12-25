@@ -5,6 +5,7 @@ import {
   moneyService,
   productContribution,
   rollUpBreakEven,
+  taxNotReadIn,
   variableCostRatio,
   type BreakEven,
   type MoneyService,
@@ -127,6 +128,7 @@ export class BreakEvenService {
     const perProduct = recorded > 0;
     const variable = variableCostRatio(statement.total, {
       returnLossPerProduct: perProduct,
+      taxNotRead: taxNotReadIn(statement),
       unreadableLines: rule.discountNet && statement.total.revenue.netRevenue.state !== 'KNOWN',
     });
     // Return loss is shared over all the products together, so one product that waits for its rows makes every product wait.

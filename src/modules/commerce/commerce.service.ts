@@ -130,7 +130,8 @@ export class CommerceService {
     let cursor: string | undefined;
     let invalidLines = 0;
     let unreadableLines = 0;
-    const { discountNet, withoutTax } = await this.repository.lineRule(storeId);
+    const rule = await this.repository.lineRule(storeId);
+    const { discountNet, withoutTax } = rule;
     while (orders.length <= ORDER_LIMIT) {
       const batch = await this.repository.findOrderBatch({
         storeId,
@@ -138,6 +139,7 @@ export class CommerceService {
         from,
         cursor,
         take: BATCH,
+        rule,
       });
       for (const order of batch)
         orders.push({
@@ -214,7 +216,7 @@ export class CommerceService {
     }
     if (unreadableLines) {
       complete = false;
-      reason = `${unreadableLines} order lines could not be read after their discounts and refunds, so they are left out of the amounts.`;
+      reason = `${unreadableLines} order lines could not be read after their discounts and refunds${withoutTax ? ', or have tax that is not read from Shopify yet' : ''}, so they are left out of the amounts.`;
     }
     const variants: CommerceVariant[] = [];
     cursor = undefined;

@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { lineRuleOf } from '../feature-flags/index.js';
+import { lineTaxSelect, orderTaxSelect } from '../shopify/index.js';
+import { lineRuleOf, type LineRule } from '../feature-flags/index.js';
 
 const variantSelect = {
   id: true,
@@ -92,6 +93,7 @@ export class CommerceRepository {
     from: Date;
     cursor?: string;
     take: number;
+    rule: LineRule;
   }) {
     return prisma.order.findMany({
       where: {
@@ -118,9 +120,7 @@ export class CommerceRepository {
         shopifyCreatedAt: true,
         currencyCode: true,
         displayFinancialStatus: true,
-        taxesIncluded: true,
-        currentTotalTaxAmount: true,
-        _count: { select: { refunds: true } },
+        ...orderTaxSelect(input.rule),
         lineItems: {
           select: {
             productId: true,
@@ -133,13 +133,12 @@ export class CommerceRepository {
             discountedTotal: true,
             totalDiscount: true,
             discountAllocations: true,
-            taxLines: true,
-            priceAfterDiscountsBeforeTax: true,
+            ...lineTaxSelect(input.rule),
             refundLines: {
               select: {
                 quantity: true,
                 subtotal: true,
-                tax: true,
+                tax: input.rule.withoutTax,
                 refund: {
                   select: { processedAt: true, shopifyCreatedAt: true, currencyCode: true },
                 },

@@ -76,6 +76,8 @@ export const LINE_TAX_CASES: LineTaxCase[] = [
   line({ name: 'refund without a value', currentQuantity: 1, refunds: [{ quantity: 1, subtotal: null, tax: '0.00' }], refunded: null, taxInPrice: null, reason: 'UNREADABLE_LINES' }),
   line({ name: 'discounts missing', discountAllocations: null, net: null, refunded: null, taxInPrice: null, reason: 'UNREADABLE_LINES' }),
 
+  line({ name: 'discounts missing and the tax not read either', discountAllocations: null, taxLines: null, ...notRead }),
+
   // Shopify's own figures against ours.
   // The refund says 90.00, which is the unit without tax, and still reports 12.60: the assumption is wrong, so nothing is guessed.
   line({ name: 'the refund does not hold its tax', currentQuantity: 1, refunds: [{ quantity: 1, subtotal: '90.00', tax: '12.60' }], ...notRead }),

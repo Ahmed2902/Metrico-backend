@@ -5,7 +5,7 @@ import { lineWorth, type LineWorth, type OrderTaxInput } from '../shopify/index.
 type StoredLine = Pick<
   Prisma.OrderLineItemGetPayload<object>,
   'quantity' | 'currentQuantity' | 'originalTotal' | 'discountedTotal' | 'totalDiscount' | 'discountAllocations' | 'taxLines' | 'priceAfterDiscountsBeforeTax'
-> & { refundLines: Array<{ quantity: number; subtotal: Prisma.Decimal | null; tax: Prisma.Decimal | null }> };
+> & { /** Absent where only the value before refunds is asked for. */ refundLines?: Array<{ quantity: number; subtotal: Prisma.Decimal | null; tax: Prisma.Decimal | null }> };
 type StoredOrder = OrderTaxInput & { lineItems: StoredLine[] };
 
 /**
@@ -20,14 +20,15 @@ export function withNetTotals<T extends StoredOrder>(order: T, rule: LineRule) {
     ...(rest as Omit<T, 'lineItems'>),
     ...rule,
     lineItems: lineItems.map((line: T['lineItems'][number]) => {
-      const worth: LineWorth | null = rule.discountNet ? lineWorth({ ...line, order }, rule.withoutTax) : null;
+      const worth: LineWorth | null = rule.discountNet ? lineWorth({ ...line, refundLines: line.refundLines ?? [], order }, rule.withoutTax) : null;
       return { ...line, ...rule, worth, netTotal: worth ? worth.net : line.discountedTotal };
     }),
   };
 }
 
-/** Reads the switches beside the orders. A caller that reads several pages passes the rule it started with, so one answer never uses two. */
-export async function readWithNetTotals<T extends StoredOrder>(storeId: string, read: PromiseLike<T[]>, known?: LineRule) {
-  const [rule, orders] = await Promise.all([known ?? lineRuleOf(storeId), read]);
+/** Reads the switches, then the orders with what that rule needs. A caller that reads several pages passes the rule it started with, so one answer never uses two. */
+export async function readWithNetTotals<T extends StoredOrder>(storeId: string, read: (rule: LineRule) => PromiseLike<T[]>, known?: LineRule) {
+  const rule = known ?? (await lineRuleOf(storeId));
+  const orders = await read(rule);
   return orders.map((order) => withNetTotals(order, rule));
 }
