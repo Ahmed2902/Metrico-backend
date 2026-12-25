@@ -4,6 +4,7 @@ import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { unsupportedMetrics } from '../advertising-store/index.js';
 import {
+  adFreshnessNotes,
   unifiedAdvertisingScopeService,
   unifiedAdvertisingService,
   unifiedPaidEntityService,
@@ -13,7 +14,7 @@ import {
   type UnifiedPaidEntityKind,
   type UnifiedPaidEntityService,
 } from '../advertising/index.js';
-import { adFreshnessNotes, adSpendDays, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
+import { adSpendDays, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { compareKnownFirst, deliveredRoasDrivers, roasDrivers } from '../analytics-core/index.js';
 import { EGYPT_GOVERNORATES, UNKNOWN_REGION } from '../regions/index.js';

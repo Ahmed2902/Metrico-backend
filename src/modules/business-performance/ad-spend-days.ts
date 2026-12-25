@@ -1,7 +1,6 @@
 import { addDateDays } from '../../lib/store-dates.js';
-import type { UnifiedAdvertisingService } from '../advertising/index.js';
+import { readAdSpend, type UnifiedAdvertisingService } from '../advertising/index.js';
 import type { featureFlagService } from '../feature-flags/index.js';
-import { adChannelFreshness, withUnreadDays } from './ad-spend-freshness.js';
 import { AD_PROVIDERS, type DayMoney } from './money-statement.js';
 
 /**
@@ -15,23 +14,20 @@ export async function adSpendDays(
   storeId: string,
   range: { from: string; to: string; today: string; timeZone: string },
 ) {
-  const checkFreshness = await deps.flags.isEnabled(storeId, 'ad-spend-freshness');
-  const read = await deps.advertising.dailySpend(storeId, range.from, range.to, { includeDisconnected: checkFreshness });
-  const channels = checkFreshness && !read.blocked ? adChannelFreshness(read.channels, range.today, range.timeZone) : null;
-
+  const read = await readAdSpend(deps, storeId, range);
+  const channels = read.freshness;
   const byDate = new Map<string, DayMoney['adSpend']>();
   for (const { date, provider, amount, unavailable } of read.days) byDate.set(date, [...(byDate.get(date) ?? []), { provider, amount, unavailable }]);
-  let days: Array<{ date: string; adSpend: DayMoney['adSpend'] }> = [];
+  const days = new Map<string, DayMoney['adSpend']>();
   for (let date = range.from; date <= range.to; date = addDateDays(date, 1)) {
-    days.push({ date, adSpend: read.blocked ? AD_PROVIDERS.map((provider) => ({ provider, amount: 0, unavailable: 1 })) : (byDate.get(date) ?? []) });
+    days.set(date, read.blocked ? AD_PROVIDERS.map((provider) => ({ provider, amount: 0, unavailable: 1 })) : (byDate.get(date) ?? []));
   }
-  if (channels) days = withUnreadDays(days, channels, range.today);
 
   return {
     read,
     /** How far each channel is known. Null with the flag off, and when spend is blocked. */
     channels,
-    byDate: new Map(days.map((d) => [d.date, d.adSpend])),
+    byDate: days,
     /** Nothing was ever spent on ads as far as Metrico can know: a known 0. */
     noAdChannels: read.connectedProviders.length === 0 && !read.blocked && !channels?.length,
     connectedChannels: read.blocked ? null : read.connectedProviders,
