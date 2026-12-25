@@ -20,7 +20,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # On main the full suite, the container build and its smoke tests take 10 to 15 minutes, by how fast the runner is.
+    # The container build and its smoke tests take most of this job on main. The tests run beside it, in `tests` below.
     timeout-minutes: 30
     env:
       NODE_ENV: test
@@ -107,7 +107,7 @@ jobs:
         run: npm run prisma:migrate:check
 
       # Pull requests run the checks and only the tests that depend on what they changed; the full suite runs on
-      # every push to main, which is what gates publication. The production build above already ran the same
+      # every push to main in the `tests` job below; publication needs both jobs. The production build above already ran the same
       # `tsc -p tsconfig.json` as `npm run typecheck`, so the type check is not repeated.
       - name: Detect what this pull request changes
         id: changes
@@ -136,9 +136,14 @@ jobs:
           npm run smoke:v1-release:check
           npm run perf:pool-budget:check
 
-      - name: "Verify (main, full suite)"
+      # The rest of `npm run ci`: the type check is the production build above, the tests are the `tests` job.
+      - name: "Verify (main, without the tests)"
         if: github.event_name == 'push'
-        run: npm run ci
+        run: |
+          npm run prisma:validate
+          npm run lint
+          npm run smoke:v1-release:check
+          npm run perf:pool-budget:check
 
       # The Azure smoke test runs on a pull request only when it changes something the container depends on, and
       # always on main before publication. Main still rechecks every test, so nothing is published unsmoked.
@@ -173,3 +178,66 @@ jobs:
           docker compose --env-file deploy/release.env.example -f deploy/compose.public.yaml config --quiet
           docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           docker run --rm -v "$PWD/deploy/Caddyfile.public:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  # The full suite on main, in four parts at the same time. Files run one after another inside a part because the database
+  # tests share its PostgreSQL, so every part has its own. Publication waits for the whole workflow: one failed part stops it.
+  tests:
+    if: github.event_name == 'push' || github.head_ref == 'claude/awesome-lamport-2coeho'
+    name: tests (${{ matrix.part }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shopify_intelligence_test
+      CORS_ORIGIN: http://localhost:3000
+      LOG_LEVEL: silent
+      RUN_DB_TESTS: 'true'
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shopify_intelligence_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d shopify_intelligence_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # The same start as in `verify`: built code and a database with the browser roles.
+      - name: Production build
+        run: npm run build
+
+      - name: Add Supabase browser roles for access-control verification
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d shopify_intelligence_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          SQL
+
+      - name: Apply database migrations
+        run: npm run prisma:migrate:deploy
+
+      - name: Run this part of the tests
+        run: npm run test -- --shard=${{ matrix.part }}/4
