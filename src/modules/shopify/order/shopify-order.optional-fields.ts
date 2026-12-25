@@ -1,4 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
+import { logger } from '../../../lib/logger.js';
 import { withoutOrderCustomerFields } from './shopify-order.customer-fields.js';
 import { withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
 import { withoutOrderRegionFields } from './shopify-order.region-fields.js';
@@ -22,7 +23,12 @@ const TOO_EXPENSIVE = /exceeds the single query max cost limit/i;
 
 /** The query without every optional field Shopify's message says is denied or unknown. The same query when it names none. */
 export function queryWithoutDeniedFields(query: string, message: string): string {
-  if (TOO_EXPENSIVE.test(message)) return withoutOrderTaxFields(query);
+  if (TOO_EXPENSIVE.test(message)) {
+    const smaller = withoutOrderTaxFields(query);
+    // Said out loud: these orders are stored with their tax as "not read".
+    if (smaller !== query) logger.warn('Shopify finds the order query too expensive; reading orders without their tax');
+    return smaller;
+  }
   return OPTIONAL_PARTS.reduce(
     (current, part) => (new RegExp(`Access denied for (?:${part.fields}) field|Field '(?:${part.fields})' doesn't exist`, 'i').test(message) ? part.without(current) : current),
     query,

@@ -1,6 +1,6 @@
 # Sales and profit without tax
 
-Contract v1.0, accepted by the orchestrator on 25 December 2026. Nothing here is built. Decision by Ahmed: leave VAT out of sales and profit.
+Contract v1.0, accepted by the orchestrator on 25 December 2026. The first part, reading and storing the tax ("Data"), is built. The rule, the switch and the readers are not: no number uses these fields yet. Decision by Ahmed: leave VAT out of sales and profit.
 
 ## Why
 Many shops in Egypt show prices with VAT in them. Shopify then sends line prices, refunds and shipping with the tax inside (`Order.taxesIncluded` = true). Metrico does not read that field, takes the whole price as sales and calls it "ex-tax". Sales, profit, margin and break-even are too high by the VAT: 14 of every 114. When a shop adds tax on top, or charges none, today's numbers are right.
@@ -66,6 +66,8 @@ With a unit cost of 60.00 and the returned unit back in stock, case 3 has a prof
 
 ## Data
 - `Order.taxesIncluded` (null: not read), `OrderLineItem.taxLines` and `priceAfterDiscountsBeforeTax`, `Order.currentShippingTaxAmount` (null: not read). Additive, all nullable.
+- An import that does not get a field leaves what is stored alone. Shopify may refuse a field, or find the query too expensive: the order is then imported without it, and its tax stays "not read".
+- The shipping tax of an order with refunds is stored only after all its refunds are read. More than 10 shipping lines on one order or one refund: not read.
 - The order import asks for `taxesIncluded`, line `taxLines`, `priceAfterAllDiscountsBeforeTaxesSet` (API 2026-07 and later; an older connection leaves it out and the check is skipped), shipping lines with `taxLines`, and refunded shipping. No new permission from Shopify is needed.
 
 ## The switch

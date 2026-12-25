@@ -173,7 +173,7 @@ export const ORDER_DETAILS_QUERY = `#graphql
         }
         pageInfo { hasNextPage endCursor }
       }
-      shippingLines(first: 50) {
+      shippingLines(first: 10) {
         nodes {
           id
           isRemoved
@@ -215,7 +215,7 @@ export const REFUND_DETAILS_QUERY = `#graphql
         }
         pageInfo { hasNextPage endCursor }
       }
-      refundShippingLines(first: 50) {
+      refundShippingLines(first: 10) {
         nodes {
           shippingLine { id }
           taxAmountSet { ...MoneyBagFields }
