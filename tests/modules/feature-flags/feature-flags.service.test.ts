@@ -55,6 +55,7 @@ describe('FeatureFlagService', () => {
     const { service, repository } = setup();
     await service.set('s1', 'inventory-read', true, 'u1');
     expect(repository.set).toHaveBeenCalledWith('s1', 'inventory-read', true, 'u1');
+    expect(await service.set('s1', 'inventory-read', true, 'u1')).toEqual({ previous: null, next: true });
   });
 
   it.each(['order-discount-net', 'sales-without-tax'])('refuses to switch on %s, which is not ready, for an owner too, and always lets it be switched off', async (key) => {
@@ -89,7 +90,7 @@ describe('FeatureFlagService', () => {
       await expect(many.service.set('s1', 'sales-without-tax', true, 'u')).rejects.toMatchObject({ code: 'ROLLOUT_NOT_READY', details: { orders: 1000, unreadOrders: 11, days: 400 } });
       expect(many.repository.set).not.toHaveBeenCalled();
       const few = ready([discounts]);
-      await few.service.set('s1', 'sales-without-tax', true, 'u');
+      expect(await few.service.set('s1', 'sales-without-tax', true, 'u')).toMatchObject({ next: true, details: { orders: 1000, unreadOrders: 10, days: 400 } });
       // 400 days before 5 February 2027.
       expect(few.ordersWithUnreadTax).toHaveBeenCalledWith('s1', new Date('2026-01-01T00:00:00Z'));
       expect(few.repository.set).toHaveBeenCalledWith('s1', 'sales-without-tax', true, 'u');

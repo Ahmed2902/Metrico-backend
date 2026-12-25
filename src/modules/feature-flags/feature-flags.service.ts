@@ -46,14 +46,16 @@ export class FeatureFlagService {
 
   async set(storeId: string, key: string, enabled: boolean, actorUserId: string | null) {
     if (!isRolloutKey(key)) throw new AppError('Unknown rollout key', 400, 'UNKNOWN_ROLLOUT_KEY');
-    // The count is in every refusal, so it can be seen whether the order history still has to be read again.
+    // The count is in every answer: a refusal shows whether the order history has to be read again, and after a yes the orders that are
+    // left still make the sales of their period Unknown.
     const tax = enabled && key === SALES_WITHOUT_TAX ? await this.unreadTax(storeId) : undefined;
     const notReady = this.notReadyKeys[key];
     if (enabled && notReady) throw new AppError(notReady, 409, 'ROLLOUT_NOT_READY', tax);
     if (tax) await this.checkTaxCanBeRead(storeId, tax);
     if (!enabled && key === ORDER_DISCOUNT_NET && (await this.isEnabledOrThrow(storeId, SALES_WITHOUT_TAX)))
       throw new AppError('Sales without tax are worked out from the price after all discounts. Switch off sales without tax first.', 409, 'ROLLOUT_IN_USE');
-    return this.repository.set(storeId, key, enabled, actorUserId);
+    const change = await this.repository.set(storeId, key, enabled, actorUserId);
+    return tax ? { ...change, details: tax } : change;
   }
 
   private async unreadTax(storeId: string) {

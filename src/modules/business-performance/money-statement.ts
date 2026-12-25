@@ -114,7 +114,7 @@ function derive(parts: Array<{ line: Line; sign: 1 | -1 }>, sources: string[] = 
 
 export interface Statement {
   orders: number;
-  /** All tax customers paid, on products and shipping, inside prices or on top, less what refunds gave back. Beside the statement: no other line uses it. */
+  /** "All VAT customers paid, shipping included": on products and shipping, inside prices or on top, less what refunds gave back. Beside the statement: no other line uses it. */
   taxCollected?: Line;
   revenue: {
     grossSales: Line;

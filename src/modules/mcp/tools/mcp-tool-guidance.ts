@@ -118,7 +118,7 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
   },
   metrico_get_money_summary: {
     answers: 'Money in and out for a period: revenue, costs and profit, with what each figure is built from.',
-    states: 'Profit is Unknown (null) until every cost source it needs is known; each figure says whether it is Known, Partial, Estimated or Unknown. When `revenue.taxInPrices` is there, sales and shipping are without VAT and that line shows what was taken out; `taxCollected` is information, never subtract it. Without it, sales include VAT when the store’s prices do.',
+    states: 'Profit is Unknown (null) until every cost source it needs is known; each figure says whether it is Known, Partial, Estimated or Unknown. When `revenue.taxInPrices` is there, sales and shipping are without VAT and that line, "VAT collected from customers", shows what was taken out of sales; `taxCollected`, "All VAT customers paid, shipping included", is another figure and information only: never subtract it and never show both under one name. Without it, sales include VAT when the store’s prices do.',
     courier: SHIPPING_COST,
   },
   metrico_get_cost_breakdown: {

@@ -52,7 +52,8 @@ Gross sales, discounts and refunds stay as the customer saw them, with a new lin
 
 product sales − discounts − refunds − **VAT in prices** = net sales
 
-- Name in the app: "VAT collected from customers". Not "VAT you owe": what is owed also depends on VAT paid on purchases, which Metrico does not know.
+- Name in the app: "VAT collected from customers" (`revenue.taxInPrices`). Not "VAT you owe": what is owed also depends on VAT paid on purchases, which Metrico does not know.
+- A second figure, `taxCollected`, is named "All VAT customers paid, shipping included". It also holds the VAT in shipping and VAT added on top of prices, so it is another amount. It is information, never subtracted, and a screen never shows the two under one name.
 - Shipping charged is shown without tax.
 - Payment fees are still worked out on what the customer paid, tax included: that is what the provider charges on.
 - The cash forecast keeps the tax in money coming in, with today's note that paying it on is not in it.
@@ -81,7 +82,7 @@ With a unit cost of 60.00 and the returned unit back in stock, case 3 has a prof
 - The order import asks for `taxesIncluded`, line `taxLines`, `priceAfterAllDiscountsBeforeTaxesSet` (API 2026-07 and later; an older connection leaves it out and the check is skipped), shipping lines with `taxLines`, and refunded shipping. No new permission from Shopify is needed.
 
 ## The switch
-Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. The API refuses to switch it on (409 `ROLLOUT_NOT_READY`) until the assumption is proven, and for a store while more than 1% of its orders of the last 400 days have unread tax. Every refusal gives the number (`details.unreadOrders` of `details.orders`), so it also shows whether orders are still imported without their tax. `order-discount-net` cannot be switched off while this one is on (409 `ROLLOUT_IN_USE`). Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
+Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. The API refuses to switch it on (409 `ROLLOUT_NOT_READY`) until the assumption is proven, and for a store while more than 1% of its orders of the last 400 days have unread tax. Every refusal gives the number (`details.unreadOrders` of `details.orders`), so it also shows whether orders are still imported without their tax. A yes gives the same numbers: even one unread order makes sales and net profit of its period Unknown, and the screen says so before the switch. `order-discount-net` cannot be switched off while this one is on (409 `ROLLOUT_IN_USE`). Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
 
 The screen says before the switch: sales and profit become lower by the VAT, and goals and month targets stay as they were typed. Nothing is recalculated for the merchant: a target of 100,000 typed against sales with VAT is harder to reach afterwards.
 
