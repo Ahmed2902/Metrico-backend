@@ -22,6 +22,7 @@ import { costService } from './cost.service.js';
 import { courierFeeCheckService } from './courier-fee-check.service.js';
 import { courierOverchargesQuerySchema, courierRateCardInputSchema } from './courier-rate-card.schema.js';
 import { courierRateCardService } from './courier-rate-card.service.js';
+import { expenseRouter } from './expense.routes.js';
 import { shippingSettingInputSchema } from './shipping.schema.js';
 import { shippingCostService } from './shipping.service.js';
 import { feeRuleEndSchema, feeRuleInputSchema, gatewayKeyParamsSchema } from './payment-fee.schema.js';
@@ -195,3 +196,6 @@ costRouter.delete('/one-offs/:id', requireCapability('editCosts'), async (req, r
 costRouter.get('/operating', async (req, res) => {
   res.json(await operatingCostService.operating(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
 });
+
+// Every payment the business makes, once or repeating (AHM-324). Answers 404 while the store flag `expenses` is off.
+costRouter.use(expenseRouter);

@@ -1,8 +1,9 @@
 import { AppError } from '../../errors/app-error.js';
 import { storeDate } from '../../lib/store-dates.js';
 import { reportService } from '../reports/index.js';
+import { expenseListQuerySchema, expenseService, type ExpenseAnswer } from '../costs/index.js';
 import { shopifyOrdersQuerySchema, shopifyProductsQuerySchema, shopifyReadService } from '../shopify/index.js';
-import { LOST_STUCK_COLUMNS, ORDER_COLUMNS, PRODUCT_COLUMNS, type LostStuckExportRow, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
+import { EXPENSE_COLUMNS, LOST_STUCK_COLUMNS, ORDER_COLUMNS, PRODUCT_COLUMNS, type LostStuckExportRow, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
 import { lostStuckService } from '../shipments/index.js';
 import { ExportRepository } from './export.repository.js';
 import { renderReportPdf, type ReportForPdf } from './report-pdf.js';
@@ -53,7 +54,18 @@ function datasets(): Record<string, Dataset<never>> {
       return { items: read.items as LostStuckExportRow[], total: read.total, hasMore: read.hasMore };
     },
   };
-  return { orders: orders as never, products: products as never, 'lost-stuck': lostStuck as never };
+  const expenses: Dataset<ExpenseAnswer> = {
+    key: 'expenses',
+    title: 'Expenses',
+    columns: EXPENSE_COLUMNS,
+    parse: (q) => expenseListQuerySchema.parse(withPaging(q, 1)),
+    page: async (storeId, filters, page) => {
+      await expenseService.requireEnabled(storeId);
+      const { items, pagination } = await expenseService.list(storeId, { ...(filters as object), page, limit: PAGE_SIZE });
+      return { items, total: pagination.total, hasMore: page < pagination.pages };
+    },
+  };
+  return { orders: orders as never, products: products as never, 'lost-stuck': lostStuck as never, expenses: expenses as never };
 }
 export const EXPORT_DATASETS = Object.keys(datasets());
 

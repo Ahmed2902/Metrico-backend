@@ -70,3 +70,19 @@ describe('FxService.nextRefreshAt', () => {
     expect((await service.nextRefreshAt()).toISOString()).toBe('2026-12-03T01:00:00.000Z');
   });
 });
+
+describe('FxService.convertBetween', () => {
+  it('gives the same as convert, and reads the rates of a pair once', async () => {
+    const { service, repository } = setup();
+    const all = ['2026-01-05', '2026-01-06', '2026-01-20', '2026-02-02'].map((rateDate, i) => ({ base: 'USD', quote: 'EGP', rateDate, rate: String(48 + i), version: 1, fetchedAt: new Date('2026-02-03'), publishedAt: null }));
+    vi.mocked(repository.observationsFor).mockImplementation(async (_b, _q, from, to) => all.filter((o) => o.rateDate >= from && o.rateDate <= to) as never);
+    const days = ['2026-01-01', '2026-01-06', '2026-01-10', '2026-01-19', '2026-01-20', '2026-02-01', '2026-02-04'];
+    const one = [];
+    for (const day of days) one.push(await service.convert('100', 'USD', 'EGP', day));
+    vi.mocked(repository.observationsFor).mockClear();
+    const convert = service.convertBetween(days[0]!, days.at(-1)!);
+    expect(await Promise.all(days.map((day) => convert('100', 'USD', 'EGP', day)))).toEqual(one);
+    expect(repository.observationsFor).toHaveBeenCalledTimes(1);
+    expect(one.some((r) => r.status === 'AVAILABLE') && one.some((r) => r.status === 'UNAVAILABLE')).toBe(true);
+  });
+});

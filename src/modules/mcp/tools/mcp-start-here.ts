@@ -12,9 +12,10 @@ const step = (tool: string, when: string): NextStep => ({ tool, question: TOOL_G
 
 /**
  * Which tools to call next (AHM-222, 10.1). Pure: the courier mode goes in, an ordered list comes out. Courier-only questions
- * are never offered as if they could be answered without a courier; the one courier tool says what connecting adds.
+ * are never offered as if they could be answered without a courier; the one courier tool says what connecting adds. A tool for a part
+ * of Metrico the store has not switched on is not offered.
  */
-export function nextSteps(courierMode: StartHereCourierMode): NextStep[] {
+export function nextSteps(courierMode: StartHereCourierMode, on: { expenses: boolean } = { expenses: false }): NextStep[] {
   const steps: NextStep[] = [
     { tool: 'metrico_get_daily_brief', question: 'The one-page start of the day: headline numbers, what needs attention, top recommendations, month pace, health and decisions due.', when: 'First, for “how are we doing?” or “what should I do today?”.' },
     { tool: 'metrico_get_action_queue', question: 'One ranked to-do list: recommendations, operational problems, restocks and decisions due for a result check.', when: 'For “what should I do next?”.' },
@@ -33,6 +34,7 @@ export function nextSteps(courierMode: StartHereCourierMode): NextStep[] {
     step('metrico_get_attribution', 'For where tracked visits and orders came from; keep it separate from provider-reported conversions.'),
     step('metrico_get_product_ads', 'For how a product performs against the ads that promote it.'),
     step('metrico_get_cash_forecast', 'For “will I run out of cash?” and “can I afford to restock and still run my ads?”, week by week.'),
+    ...(on.expenses ? [step('metrico_get_expenses', 'For “what do we pay for salaries and rent?” and “what is still to pay this month?”. Totals per group and department only.')] : []),
     step('metrico_get_buying_plan', 'For “what should I order, from whom, by when and what will it cost?” and what is owed to suppliers soon.'),
     step('metrico_get_report', 'For a retrospective comparison with the previous period.'),
     step('metrico_search', 'To turn a name into an id before a detail call.'),

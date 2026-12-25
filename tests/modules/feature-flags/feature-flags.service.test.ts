@@ -32,6 +32,14 @@ describe('FeatureFlagService', () => {
     expect(await service.isEnabled('s1', 'inventory-read')).toBe(false);
   });
 
+  it('the strict check throws when the state cannot be read, and otherwise answers the same', async () => {
+    const { service, repository } = setup([{ key: 'expenses', enabled: true }]);
+    expect(await service.isEnabledOrThrow('s1', 'expenses')).toBe(true);
+    expect(await service.isEnabledOrThrow('s1', 'inventory-read')).toBe(false);
+    (repository.list as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db'));
+    await expect(service.isEnabledOrThrow('s1', 'expenses')).rejects.toThrow('db');
+  });
+
   it('rejects writes for unregistered keys without touching storage', async () => {
     const { service, repository } = setup();
     await expect(service.set('s1', 'made-up', true, 'u1')).rejects.toMatchObject({

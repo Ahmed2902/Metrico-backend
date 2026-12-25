@@ -24,7 +24,9 @@ The funnel chain (AHM-260) reads each campaign's visits. The demo seeds 15 paid 
 
 The stock buying plan has one supplier, Nile Textiles (30% deposit, the rest on arrival), set on products 1 and 3. Product 1 has an order on its way whose balance is due in five days, which raises `purchase_payment_due`; product 3 has a purchase that is only planned (`src/modules/demo/demo.purchases.ts`). Product 2 has neither, because its thin stock is what holds the best-sellers campaign.
 
-The cash forecast has a balance from today and one from last week, payout delays of 7 days (cash on delivery) and 3 days (card), and a lowest level (`src/modules/demo/demo.cash.ts`). The balance stays above the level, so `cash_runs_low` is not raised. No fixed cost is seeded, and the forecast says so.
+The cash forecast has a balance from today and one from last week, payout delays of 7 days (cash on delivery) and 3 days (card), and a lowest level (`src/modules/demo/demo.cash.ts`). The balance stays above the level, so `cash_runs_low` is not raised. No old monthly cost is seeded.
+
+Expenses (`src/modules/demo/demo.expenses.ts`) are on in the demo, whatever the store's own flag says: the pay of two departments on day 28, rent on day 1, software once a year, a loan that is cash only, and an electricity bill three days late, which raises `expense_payment_late`. They are read only: `POST /costs/expenses/preview` is the one call besides the reads that is allowed, because it saves nothing.
 
 ### Two scenarios: without and with a courier
 

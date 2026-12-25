@@ -61,7 +61,11 @@ export class CashPlanMcpToolExecutor {
   }
 
   async call(storeId: string, name: string, raw: unknown) {
-    if (name === 'metrico_get_cash_forecast') return this.forecast.read(storeId, forecastSchema.parse(raw ?? {}));
+    if (name === 'metrico_get_cash_forecast') {
+      const forecast = await this.forecast.read(storeId, forecastSchema.parse(raw ?? {}));
+      // A single expense can be one person's salary: the AI gets the lines per week, not the payments behind them.
+      return { ...forecast, weeks: forecast.weeks?.map(({ expensePayments: _single, ...week }) => week) };
+    }
     if (name !== 'metrico_get_buying_plan') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     const { coverDays, limit } = inputSchema.parse(raw ?? {});
     const plan = await this.plan.read(storeId, { coverDays });

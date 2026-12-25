@@ -1,3 +1,4 @@
+import type { ExpenseAnswer } from '../costs/index.js';
 import type { Column } from './table.js';
 
 /**
@@ -119,4 +120,25 @@ export const LOST_STUCK_COLUMNS: ReadonlyArray<Column<LostStuckExportRow>> = [
   { header: 'Product cost', kind: 'number', value: (r) => r.productCost },
   { header: 'Amount at stake', kind: 'number', value: (r) => r.amountAtStake },
   { header: 'Last courier event', value: (r) => (r.lastEvent ? `${r.lastEvent.occurredAt.slice(0, 16).replace('T', ' ')} UTC ${r.lastEvent.label}` : null), width: 34 },
+];
+
+const REPEAT_TEXT: Record<ExpenseAnswer['repeat'], string> = { ONCE: 'Once', WEEKLY: 'Every week', BIWEEKLY: 'Every 2 weeks', MONTHLY: 'Every month', QUARTERLY: 'Every 3 months', YEARLY: 'Every year' };
+/** Expenses as the merchant entered them (AHM-324). Notes and who is paid stay out of the file. */
+export const EXPENSE_COLUMNS: ReadonlyArray<Column<ExpenseAnswer>> = [
+  { header: 'Expense', value: (r) => r.name, width: 30 },
+  { header: 'In profit', value: (r) => r.kind === 'EXPENSE' },
+  { header: 'Group', value: (r) => r.groupName, blank: '', width: 18 },
+  { header: 'Category', value: (r) => r.category, blank: '' },
+  { header: 'Department', value: (r) => r.departmentName, blank: '', width: 18 },
+  { header: 'Amount per payment', kind: 'number', value: (r) => r.amount },
+  { header: 'Currency', value: (r) => r.currencyCode },
+  { header: 'Repeats', value: (r) => REPEAT_TEXT[r.repeat], width: 16 },
+  { header: 'Payment day', kind: 'number', value: (r) => r.payDay, blank: '' },
+  { header: 'Covers the month before', value: (r) => r.coversMonth === 'BEFORE' },
+  { header: 'Start', value: (r) => r.startDate, width: 12 },
+  { header: 'End', value: (r) => r.endDate, blank: '', width: 12 },
+  { header: 'State', value: (r) => r.state },
+  { header: 'Marked paid by hand', value: (r) => r.trackPayments },
+  { header: 'Next payment', value: (r) => r.nextPayment?.date ?? null, blank: '', width: 12 },
+  { header: 'Next payment status', value: (r) => r.nextPayment?.status ?? null, blank: '', width: 16 },
 ];

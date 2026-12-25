@@ -32,7 +32,7 @@ describe('metrico_start_here', () => {
   it('returns the store, the courier mode, the rules and the next steps for the token’s store only', async () => {
     const reads = { context: vi.fn(async () => ({ store: { id: 's1', name: 'Shop' }, integrations: { shopify: { status: 'ACTIVE' } }, knowledge: { huge: true } })) };
     const courierMode = { get: vi.fn(async () => 'bosta' as const) };
-    const executor = new McpToolExecutor(reads as never, {} as never, {} as never, courierMode);
+    const executor = new McpToolExecutor(reads as never, {} as never, {} as never, courierMode, { isEnabled: async () => false });
     const result = (await executor.call('s1', 'metrico_start_here', {})) as Record<string, any>;
     expect(reads.context).toHaveBeenCalledWith('s1');
     expect(courierMode.get).toHaveBeenCalledWith('s1');
@@ -41,6 +41,8 @@ describe('metrico_start_here', () => {
     expect(result.knowledge).toBeUndefined();
     expect(result.rules.length).toBeGreaterThan(2);
     expect(result.nextSteps[0].tool).toBe('metrico_get_daily_brief');
+    expect(result.nextSteps.some((s: { tool: string }) => s.tool === 'metrico_get_expenses')).toBe(false);
+    expect(nextSteps('none', { expenses: true }).some((s) => s.tool === 'metrico_get_expenses')).toBe(true);
   });
 
   it('rejects arguments, like every other tool without inputs', async () => {

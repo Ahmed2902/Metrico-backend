@@ -28,7 +28,7 @@ export class CashForecastService {
     private readonly store: Pick<BusinessPerformanceRepository, 'storeSettings' | 'courierConnection'> = new BusinessPerformanceRepository(),
     private readonly settings: Pick<CashSettingsService, 'settings' | 'current'> = cashSettingsService,
     private readonly money: Pick<MoneyService, 'cashInputs'> = moneyService,
-    private readonly operating: Pick<OperatingCostService, 'operating'> = operatingCostService,
+    private readonly operating: Pick<OperatingCostService, 'cashCosts'> = operatingCostService,
     private readonly purchases: Pick<StockPurchaseService, 'outstanding' | 'hasAny' | 'paidSince'> = stockPurchaseService,
     private readonly plan: Pick<BuyingPlanService, 'read'> = buyingPlanService,
     private readonly convert: PurchaseConverter = convertPurchaseAmount,
@@ -53,18 +53,21 @@ export class CashForecastService {
     const paceWindow = dateWindow(paceFrom, addDateDays(today, -1), timeZone);
     const end = addDateDays(startOfReportingWeek(today), 7 * query.weeks - 1);
 
-    const [firstOrderAt, stored, paidThroughGateway, refunds, inputs, booked, outstanding, hasPurchases, paid, plan] = await Promise.all([
+    const [firstOrderAt, stored, paidThroughGateway, refunds, inputs, costs, outstanding, hasPurchases, paid, plan] = await Promise.all([
       this.repository.firstOrderAt(storeId),
       this.repository.orders(storeId, currency, orderWindow.instantFrom, orderWindow.instantTo),
       this.repository.paidThroughGateway(storeId, orderWindow.instantFrom),
       this.repository.refunds(storeId, currency, paceWindow.instantFrom, paceWindow.instantTo),
       this.money.cashInputs(storeId, { ordersFrom, adsFrom: paceFrom, to: today }, currency),
-      this.operating.operating(storeId, { from: today, to: end, days: 1 }),
+      this.operating.cashCosts(storeId, { from: today, to: end, balanceDate: balance?.asOfDate ?? null }),
       this.purchases.outstanding(storeId),
       this.purchases.hasAny(storeId),
       balance === null ? [] : this.purchases.paidSince(storeId, addDateDays(balance.asOfDate, -1), today),
       query.includeSuggested ? this.plan.read(storeId, { listDays: daysBetween(today, end) }) : null,
     ]);
+
+    // Costs without a payment day are spread over their days; expenses are paid whole on theirs. A cost is only in one of the two.
+    const { spread: booked, payments: expenses } = costs;
 
     // --- orders ---
     const context = { currency, timeZone, connectedSince, paidThroughGateway };
@@ -93,13 +96,14 @@ export class CashForecastService {
 
     // --- balance and stock ---
     const moved = balance === null || balance.amount === null ? null : await balanceToday({ amount: balance.amount, asOfDate: balance.asOfDate }, paid, today, currency, this.convert);
+    const opening = moved === null || moved.amount === null || !expenses ? (moved?.amount ?? null) : expenses.since.amount === null ? null : moved.amount - expenses.since.amount;
     const owed = await purchaseCash(outstanding, today, currency, this.convert);
     const suggested = plan === null ? null : suggestedCash(plan, today);
 
     const forecast = cashForecast({
       today,
       weeks: query.weeks,
-      opening: moved?.amount ?? null,
+      opening,
       lowCashLevel: settings.lowCashLevel,
       delays: { cod: settings.codPayoutDelayDays, card: settings.cardPayoutDelayDays },
       collection,
@@ -113,6 +117,7 @@ export class CashForecastService {
       fixedCostsOn: (date) => (noRateMonths.has(date.slice(0, 7)) ? null : (bookedByDay.get(date)?.fixed ?? 0)),
       oneOffsOn: (date) => (noRateDays.has(date) ? null : (bookedByDay.get(date)?.oneOff ?? 0)),
       stock: [...owed.payments, ...(suggested?.payments ?? [])],
+      expenses: expenses?.due,
     });
 
     const texts: CashTextsInput = {
@@ -134,6 +139,7 @@ export class CashForecastService {
       },
       suggested: plan && suggested ? { orders: suggested.payments.length, truncated: plan.truncated } : null,
       bookedCosts: { notConverted: new Set(booked.unavailable.map((u) => u.id)).size, anyFixed: booked.totals.fixed !== 0 || noRateMonths.size > 0 },
+      expenses: expenses && { ...expenses, notConverted: new Set(expenses.due.filter((p) => p.amount === null).map((p) => p.expenseId)).size, anyRepeating: expenses.due.some((p) => p.kind === 'EXPENSE' && !p.once) },
       ordersInOtherCurrency: inputs.otherCurrency,
     };
     return {

@@ -49,6 +49,11 @@ const COMPARED: Array<[string, (s: Statement) => Line]> = [
   ['netProfit', (s) => s.netProfit],
 ];
 
+type ExpenseGroups = NonNullable<Awaited<ReturnType<OperatingCostService['operating']>>['expenses']>;
+/** `expenses`: fixed and one-off costs of the range per group and per department (AHM-324). Only with the store flag `expenses`. */
+type StatementWithExpenses = Statement & { expenses?: ExpenseGroups };
+const withExpenses = (total: Statement, expenses: ExpenseGroups | undefined): StatementWithExpenses => (expenses ? { ...total, expenses } : total);
+
 export class MoneyService {
   constructor(
     private readonly repository = new BusinessPerformanceRepository(),
@@ -176,8 +181,16 @@ export class MoneyService {
     const operatingByDate = new Map(operating.days.map((d) => [d.date, d]));
     const unavailableFixed = new Map<string, number>();
     const unavailableOneOff = new Map<string, number>();
+    const expensesUnavailable = new Map<string, { fixed: string[]; oneOff: string[] }>();
     for (const u of operating.unavailable) {
-      if (u.kind === 'FIXED') {
+      if (u.covers) {
+        // A payment of an expense: every day it covers has a part of the cost that is not known.
+        for (let day = u.covers.from < from ? from : u.covers.from; day <= u.covers.to && day <= to; day = addDateDays(day, 1)) {
+          const on = expensesUnavailable.get(day) ?? { fixed: [], oneOff: [] };
+          on[u.kind === 'FIXED' ? 'fixed' : 'oneOff'].push(`${u.id}:${u.covers.from}`);
+          expensesUnavailable.set(day, on);
+        }
+      } else if (u.kind === 'FIXED') {
         const day = `${u.when}-01` < from ? from : `${u.when}-01`;
         unavailableFixed.set(day, (unavailableFixed.get(day) ?? 0) + 1);
       } else unavailableOneOff.set(u.when, (unavailableOneOff.get(u.when) ?? 0) + 1);
@@ -192,6 +205,7 @@ export class MoneyService {
       fixedUnavailable: unavailableFixed.get(date) ?? 0,
       oneOffUnavailable: unavailableOneOff.get(date) ?? 0,
       returnLossUnknown: returnLossUnknownByDate.get(date) ?? 0,
+      ...(expensesUnavailable.has(date) ? { expensesUnavailable: expensesUnavailable.get(date)! } : {}),
     }));
 
     if (adChannels) quality.push(...adFreshnessNotes(adChannels, to));
@@ -200,7 +214,7 @@ export class MoneyService {
     if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, pendingReturnLoss: returnLoss.pending, delivered };
+    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses };
   }
 
   /** The store-local date range of a query, and the store's currency and timezone. */
@@ -232,7 +246,7 @@ export class MoneyService {
     let previousForMetrics: { total: Statement; days: Array<{ from: string; statement: Statement }>; hasData: boolean } | null = null;
     let previousCourier: ReturnType<typeof courierCash> | null = null;
 
-    let comparison: { range: { from: string; to: string }; total: Statement; changes: Record<string, { absolute: number; percent: number | null } | null> } | null = null;
+    let comparison: { range: { from: string; to: string }; total: StatementWithExpenses; changes: Record<string, { absolute: number; percent: number | null } | null> } | null = null;
     if (query.compare) {
       const prevTo = addDateDays(from, -1);
       const prevFrom = addDateDays(prevTo, -(length - 1));
@@ -246,7 +260,7 @@ export class MoneyService {
       previousForMetrics = { total: prevTotal, days: prevBuilt.buckets.map((b) => ({ from: b.from, statement: b.statement })), hasData: previous.moneyOrders.length > 0 };
       comparison = {
         range: { from: prevFrom, to: prevTo },
-        total: prevTotal,
+        total: withExpenses(prevTotal, previous.expenses),
         changes: Object.fromEntries(COMPARED.map(([key, pick]) => [key, lineChange(pick(total), pick(prevTotal))])),
       };
     }
@@ -316,7 +330,7 @@ export class MoneyService {
       moneyFlow,
       /** Each period with its own total costs, so no screen adds the parts up again. Null when a part is Unknown. */
       buckets: buckets.map((bucket) => ({ ...bucket, totalCosts: totalCostsOf(bucket.statement) })),
-      total,
+      total: withExpenses(total, current.expenses),
       comparison,
       /** Every line in the shared metric shape (AHM-315): previous period, change, goodWhen, daily series and share. */
       metrics: {

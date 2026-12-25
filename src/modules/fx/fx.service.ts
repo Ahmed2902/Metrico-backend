@@ -107,6 +107,22 @@ export class FxService {
     );
     return convertAmount(amount, from, to, date, observations, options);
   }
+
+  /** The same as `convert` for many amounts on days of one range: the rates of a currency pair are read once. */
+  convertBetween(firstDate: string, lastDate: string) {
+    const pairs = new Map<string, Promise<FxObservation[]>>();
+    return async (amount: string | null, from: string, to: string, date: string): Promise<FxConversion> => {
+      if (date < firstDate || date > lastDate) return this.convert(amount, from, to, date);
+      const pair = `${from}:${to}`.toUpperCase();
+      let read = pairs.get(pair);
+      if (!read) {
+        read = this.repository.observationsFor(from.toUpperCase(), to.toUpperCase(), addDateDays(firstDate, -10), lastDate);
+        pairs.set(pair, read);
+      }
+      const since = addDateDays(date, -10);
+      return convertAmount(amount, from, to, date, (await read).filter((o) => o.rateDate >= since && o.rateDate <= date));
+    };
+  }
 }
 
 export const fxService = new FxService(new FxRepository());

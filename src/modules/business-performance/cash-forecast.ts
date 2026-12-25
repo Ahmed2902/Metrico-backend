@@ -51,6 +51,18 @@ export interface CashStockPayment {
   suggested: boolean;
 }
 
+/** One payment of an expense that is still to be made (AHM-324). `once` and `kind` decide its line. */
+export interface CashExpense {
+  expenseId: string;
+  name: string;
+  kind: 'EXPENSE' | 'CASH_ONLY';
+  once: boolean;
+  dueDate: string;
+  /** Null: in a currency that could not be converted. */
+  amount: number | null;
+  status: string;
+}
+
 type ByDate = (date: string) => number | null;
 
 export interface CashForecastInput {
@@ -77,9 +89,11 @@ export interface CashForecastInput {
   fixedCostsOn: ByDate;
   oneOffsOn: ByDate;
   stock: readonly CashStockPayment[];
+  /** Payments of expenses, whole on their day. Left out: expenses are switched off, and the answer has no field for them. */
+  expenses?: readonly CashExpense[] | undefined;
 }
 
-const LINES = ['cod', 'card', 'adSpend', 'stock', 'shippingAndFees', 'refunds', 'fixedCosts', 'oneOffs'] as const;
+const LINES = ['cod', 'card', 'adSpend', 'stock', 'shippingAndFees', 'refunds', 'fixedCosts', 'oneOffs', 'cashOnly'] as const;
 type CashLine = (typeof LINES)[number];
 
 /** `|| 0` turns -0 into 0. */
@@ -252,12 +266,20 @@ export function cashForecast(input: CashForecastInput) {
     else payments[weekOf.get(date)!]!.push({ ...payment, amount: round(payment.amount) });
   }
 
+  const expensePayments = spans.map(() => [] as Array<Omit<CashExpense, 'once'>>);
+  for (const { once, ...payment } of input.expenses ?? []) {
+    const date = later(today, payment.dueDate);
+    if (date > end) continue;
+    add(payment.kind === 'CASH_ONLY' ? 'cashOnly' : once ? 'oneOffs' : 'fixedCosts', date, payment.amount);
+    expensePayments[weekOf.get(date)!]!.push({ ...payment, amount: out(payment.amount) });
+  }
+
   // --- week by week ---
   let balance = input.opening;
   const weeks = spans.map((span, i) => {
     const cell = cells[i]!;
     const totalIn = plus([cell.cod, cell.card]);
-    const totalOut = plus([cell.adSpend, cell.stock, cell.shippingAndFees, cell.refunds, cell.fixedCosts, cell.oneOffs]);
+    const totalOut = plus([cell.adSpend, cell.stock, cell.shippingAndFees, cell.refunds, cell.fixedCosts, cell.oneOffs, cell.cashOnly]);
     const net = totalIn === null || totalOut === null ? null : totalIn - totalOut;
     const opening = balance;
     balance = plus([opening, net]);
@@ -267,9 +289,10 @@ export function cashForecast(input: CashForecastInput) {
       opening: out(opening),
       closing: out(balance),
       in: { cod: out(cell.cod), card: out(cell.card), total: out(totalIn) },
-      out: { adSpend: out(cell.adSpend), stock: out(cell.stock), shippingAndFees: out(cell.shippingAndFees), refunds: out(cell.refunds), fixedCosts: out(cell.fixedCosts), oneOffs: out(cell.oneOffs), total: out(totalOut) },
+      out: { adSpend: out(cell.adSpend), stock: out(cell.stock), shippingAndFees: out(cell.shippingAndFees), refunds: out(cell.refunds), fixedCosts: out(cell.fixedCosts), oneOffs: out(cell.oneOffs), ...(input.expenses ? { cashOnly: out(cell.cashOnly) } : {}), total: out(totalOut) },
       net: out(net),
       stockPayments: payments[i]!.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || b.amount - a.amount),
+      ...(input.expenses ? { expensePayments: expensePayments[i]!.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name)) } : {}),
     };
   });
   return { weeks, end, ...judge(weeks, input.lowCashLevel), gaps, beyond, notConverted, paceDays: dates.length, paceKnown: historyKnown, used };
