@@ -6,7 +6,7 @@ import { FeatureFlagRepository } from './feature-flags.repository.js';
 export class FeatureFlagService {
   constructor(private readonly repository: FeatureFlagRepository) {}
 
-  /** Every registered key with its effective state; unset keys are disabled. */
+  /** Every registered key with its effective state; an unset key has its default. */
   async list(storeId: string): Promise<Record<RolloutKey, boolean>> {
     const rows = await this.repository.list(storeId);
     return Object.fromEntries(
@@ -15,7 +15,7 @@ export class FeatureFlagService {
   }
 
   /**
-   * Server-side check for owning services. Fails closed to the current behavior if the state
+   * Server-side check for owning services. Falls back to the default of the key if the state
    * cannot be read. It does not replace role or plan checks.
    */
   async isEnabled(storeId: string, key: string): Promise<boolean> {
@@ -23,8 +23,8 @@ export class FeatureFlagService {
     try {
       return isRolloutEnabled(await this.repository.list(storeId), key);
     } catch (err) {
-      logger.warn({ err, key }, 'Feature flag read failed; using the current behavior');
-      return false;
+      logger.warn({ err, key }, 'Feature flag read failed; using the default');
+      return isRolloutEnabled(null, key);
     }
   }
 
