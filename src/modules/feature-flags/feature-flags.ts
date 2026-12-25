@@ -6,6 +6,7 @@ export const ROLLOUT_KEYS = [
   'order-discount-net',
   'ad-spend-freshness',
   'expenses',
+  'cash-forecast',
 ] as const;
 
 /** Line value after all discounts (docs/ORDER_DISCOUNTS.md). Every reader of that value follows this one key. */

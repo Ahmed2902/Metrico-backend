@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { cashForecastQuerySchema, cashForecastService, type CashForecastService } from '../../business-performance/index.js';
+import { CASH_FORECAST_FLAG, cashForecastQuerySchema, cashForecastService, requireCashForecast, type CashForecastService } from '../../business-performance/index.js';
 import { buyingPlanQuerySchema, buyingPlanService, type BuyingPlanService } from '../../inventory/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
@@ -44,6 +44,9 @@ export const CASH_PLAN_MCP_TOOLS: readonly McpToolDefinition[] = [
   },
 ] as const;
 
+/** Tools of a part of Metrico that is hidden unless its store flag is on, and the flag. They are not in the list then. */
+export const HIDDEN_TOOLS = { metrico_get_cash_forecast: CASH_FORECAST_FLAG } as const;
+
 const names = new Set(CASH_PLAN_MCP_TOOLS.map((t) => t.name));
 const forecastSchema = z
   .object({ weeks: cashForecastQuerySchema.shape.weeks, includeSuggested: z.boolean().default(false), adSpendChangePercent: cashForecastQuerySchema.shape.adSpendChangePercent })
@@ -54,6 +57,7 @@ export class CashPlanMcpToolExecutor {
   constructor(
     private readonly plan: Pick<BuyingPlanService, 'read'> = buyingPlanService,
     private readonly forecast: Pick<CashForecastService, 'read'> = cashForecastService,
+    private readonly requireForecast: (storeId: string) => Promise<void> = requireCashForecast,
   ) {}
 
   has(name: string) {
@@ -62,6 +66,7 @@ export class CashPlanMcpToolExecutor {
 
   async call(storeId: string, name: string, raw: unknown) {
     if (name === 'metrico_get_cash_forecast') {
+      await this.requireForecast(storeId);
       const forecast = await this.forecast.read(storeId, forecastSchema.parse(raw ?? {}));
       // A single expense can be one person's salary: the AI gets the lines per week, not the payments behind them.
       return { ...forecast, weeks: forecast.weeks?.map(({ expensePayments: _single, ...week }) => week) };
