@@ -301,7 +301,7 @@ const ofMeasure = (m: Measure) => ({ amount: m.known === m.total ? m.amount : nu
 /** What a line of the orders, ads or returns is made of. Null: the line has no such detail (a total, or an expense group). */
 export function profitAndLossDetail(key: string, input: { total: Statement; days: BucketStatement[]; orders: OrderMoney[] }): { by: string; rows: PnlDetailRow[] } | null {
   const provider = AD_PROVIDERS.find((p) => key === `ads:${p}`);
-  const daily: ((s: Statement) => Line | undefined) | undefined = provider ? (s) => s.adSpend.byChannel[provider as AdProvider] : DAY_LINES[key];
+  const daily: ((s: Statement) => Line | undefined) | undefined = provider ? (s) => s.adSpend.byChannel[provider as AdProvider] : Object.hasOwn(DAY_LINES, key) ? DAY_LINES[key] : undefined;
   if (daily) {
     const rows = input.days.flatMap((bucket) => {
       const line = daily(bucket.statement);

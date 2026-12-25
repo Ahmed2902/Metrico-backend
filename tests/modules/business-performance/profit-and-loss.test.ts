@@ -224,6 +224,10 @@ describe('the detail of a line, the hard cases', () => {
     ]);
   });
 
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('has no detail for the key %s', (key) => {
+    expect(profitAndLossDetail(key, { total: total([order()]), days: [{ from: '2026-03-01', statement: total([order()]) } as never], orders: [order()] })).toBeNull();
+  });
+
   it('names the Shopify shipping charge', () => {
     const orders = [order({ shippingSource: 'SHOPIFY_SHIPPING_CHARGE' })];
     expect(profitAndLossDetail('shippingCost', { total: total(orders), days: [], orders })!.rows[0]!.label).toBe('Shopify shipping charge');
