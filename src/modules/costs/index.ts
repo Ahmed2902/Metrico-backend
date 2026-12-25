@@ -14,6 +14,7 @@ export { paymentFeeService, SHOPIFY_PAYMENTS_SCOPE } from './payment-fee.service
 export { gatewayKeyOf, resolveOrderPaymentFees, summarisePaymentFees } from './payment-fee-resolver.js';
 export type { FeeLine, ResolvedPaymentFees } from './payment-fee-resolver.js';
 export { operatingCostService } from './operating-cost.service.js';
+export { minorDigits } from './operating-costs.js';
 export { allocateEvenly, spreadCharges } from './operating-costs.js';
 export type { OperatingCostService } from './operating-cost.service.js';
 export type { PaymentFeeService } from './payment-fee.service.js';

@@ -183,6 +183,18 @@ export class OperatingCostService {
   }
 
   /**
+   * The costs of a period per group, old costs under their category, whether or not the store uses expenses (AHM-325). The same
+   * charges `operating` spreads, so the groups add up to its totals.
+   */
+  async groups(storeId: string, range: { from: string; to: string }) {
+    const { store, today, from, to } = await this.window(storeId, { from: range.from, to: range.to, days: 1 });
+    const currency = store.currencyCode;
+    const added = await this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) });
+    const charges = [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? [])];
+    return chargeGroups(charges, from, to, currency).byGroup;
+  }
+
+  /**
    * What the cash forecast needs. `spread`: the costs without a payment day, over the days of their month. `payments`: expenses,
    * each payment whole and in one place; null while they are switched off. A cost is in one of the two, never in both.
    */

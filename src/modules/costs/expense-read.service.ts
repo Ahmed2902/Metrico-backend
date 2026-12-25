@@ -91,6 +91,27 @@ export class ExpenseReadService {
     return { charges: await this.profitCharges(expenses, range, context, names), moved };
   }
 
+  /**
+   * Money paid out in a period that is not a cost, such as a loan repayment (AHM-325). Null while the flag is off. `amount` is null
+   * when a payment cannot be converted; `knownAmount` is what could be.
+   */
+  async cashOnly(storeId: string, range: { from: string; to: string }, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<{ amount: number | null; knownAmount: number } | null> {
+    if (!(await this.enabled(storeId))) return null;
+    const expenses = await this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from));
+    const payments = expenses
+      .filter((expense) => expense.kind === 'CASH_ONLY')
+      .flatMap((expense) => paymentsUntil(expense, range.to, range.from).filter((payment) => payment.date >= range.from && payment.date <= range.to).map((payment) => ({ expense, payment })));
+    let minor = 0;
+    let unknown = false;
+    for (const paid of await this.value(payments, context)) {
+      if (paid.status === 'SKIPPED') continue;
+      const amount = (paid.paid ?? paid.planned).storeAmount;
+      if (amount === null) unknown = true;
+      else minor += Math.round(amount * context.unit);
+    }
+    return { amount: unknown ? null : minor / context.unit, knownAmount: minor / context.unit };
+  }
+
   /** The payments of expenses for the cash forecast, each in one place. Null while the flag is off. */
   async cash(storeId: string, range: { today: string; end: string; balanceDate: string | null }, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<{ view: CashExpenses; moved: Map<string, string> } | null> {
     if (!(await this.enabled(storeId))) return null;

@@ -1,6 +1,6 @@
 # Monthly profit and loss
 
-Contract v1.0 for AHM-325, accepted on 25 December 2026. Nothing here is built yet; it follows the tax work.
+Contract v1.0 for AHM-325, accepted on 25 December 2026. Built: the statement (first call below). Not yet: the detail of a line, the export, the connected AI and the report; `hasDetail` is false until then.
 
 One month on one page, from gross sales down to net profit, the way an accountant reads it. It is another view of the Money statement (`docs/MONEY_IN_OUT.md`). There is no second calculation: the lines come from the same statement builder and the same expense reads, and a test proves that every line Money also shows is equal to Money for the same days.
 
@@ -39,7 +39,7 @@ A month before the store's first order or after the current one: 400 `PROFIT_AND
 | | **`profitAfterAds`** | total |
 | Expenses | `expense:<group>`, one line for each group with a cost in the month, the largest first | - |
 | | **`netProfit`** | total |
-| Outside the profit | `taxCollected`: "VAT collected from customers", only with the tax rule on | not counted |
+| Outside the profit | `taxCollected`: "All VAT customers paid, shipping included", only with the tax rule on | not counted |
 | | `cashOnly`: loan repayments, money the owner took out | not counted |
 
 `profitBeforeAds`, `profitAfterAds` and `netProfit` are Money's `contributionBeforeAds`, `contributionAfterAds` and `netProfit`. `grossProfit` is new: `netSales - productCosts`, from those two lines.
@@ -107,6 +107,8 @@ A total is null when one of its parts is not fully known. Its `missing` is the l
 | `RETURN_NOT_CHECKED` | returned orders nobody said anything about, see below | null until there is a screen |
 | `REFUND_WITHOUT_PRODUCT` | money given back that belongs to no line | `/app/orders` |
 | `LINE_NOT_READABLE`, `TAX_NOT_READ` | `docs/ORDER_DISCOUNTS.md`, `docs/SALES_WITHOUT_TAX.md` | `/app/integrations#shopify-integration` |
+| `SHIPPING_CHARGE` | Shopify gave no shipping amount for an order | `/app/integrations#shopify-integration` |
+| `OTHER_COST` | an extra order cost that cannot be worked out | `/app/finance?tab=costs` |
 | `EXCHANGE_RATE` | an expense that cannot be converted | `/app/finance?tab=entries&month=YYYY-MM` |
 | `ADS_STOPPED`, `ADS_OTHER_CURRENCY` | a channel not read for too long; an ad account in another currency | `/app/integrations#meta-integration`, `#tiktok-integration` or `#google-ads-integration` |
 | `ADS_NOT_AVAILABLE` | the plan needs a channel chosen first | `/app/settings?tab=billing` |

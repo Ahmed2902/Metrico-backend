@@ -8,6 +8,7 @@ export const ROLLOUT_KEYS = [
   'expenses',
   'cash-forecast',
   'sales-without-tax',
+  'profit-and-loss',
 ] as const;
 
 /** Line value after all discounts (docs/ORDER_DISCOUNTS.md). Every reader of that value follows this one key. */

@@ -17,6 +17,7 @@ import { explainQuerySchema, metricExplainService } from './metric-explain.servi
 import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
+import { profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
 import { priceChangesQuerySchema, priceChangesService } from './price-changes.service.js';
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
@@ -31,6 +32,11 @@ businessPerformanceRouter.get('/', async (req, res) => {
 // Money in & out (04.6): gross sales to net profit, grouped by day, week or month, with a comparison period.
 businessPerformanceRouter.get('/money', async (req, res) => {
   res.json(await moneyService.read(req.context.storeId!, moneyQuerySchema.parse(req.query)));
+});
+
+// One month from gross sales to net profit (AHM-325). Behind the store flag `profit-and-loss`.
+businessPerformanceRouter.get('/profit-and-loss', async (req, res) => {
+  res.json(await profitAndLossService.read(req.context.storeId!, profitAndLossQuerySchema.parse(req.query)));
 });
 
 // Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).
