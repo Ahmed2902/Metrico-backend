@@ -319,6 +319,19 @@ describe('two changes that meet', () => {
     expect(rows(change(raiseOn(5), '2026-04-02', { payDay: 28 }), '2026-04-01', '2026-06-30')).toEqual([['2026-04-28', 5000, 'EGP'], ['2026-05-28', 6000, 'EGP'], ['2026-06-28', 6000, 'EGP']]);
   });
 
+  it('what is entered now wins over a planned change that takes the same payment', () => {
+    // Quarterly, day 29. December stays on the 29th, because the 11th is over; it carries the new amount, not the planned one.
+    const quarterly = change(plan({ repeat: 'QUARTERLY', payDay: 29, startDate: '2026-06-07', amount: 5 }), '2026-06-10', { fromDate: '2026-12-19', amount: 715976 });
+    const q = change(quarterly, '2026-12-12', { fromDate: '2026-12-09', amount: 756914, payDay: 11 });
+    expect(rows(q, '2026-12-01', '2027-04-30')).toEqual([['2026-12-29', 756914, 'EGP'], ['2027-03-11', 756914, 'EGP']]);
+    // Monthly, day 1, planned from 9 June (so from July). On day 20 the plan would start in June, the payment this change starts with.
+    const monthly = change(plan({ payDay: 1, startDate: '2027-01-01', amount: 5 }), '2027-05-06', { fromDate: '2027-06-09', amount: 656744 });
+    const m = change(monthly, '2027-05-06', { fromDate: '2027-05-25', amount: 228603, payDay: 20 });
+    expect(rows(m, '2027-05-01', '2027-07-31')).toEqual([['2027-05-01', 5, 'EGP'], ['2027-06-20', 228603, 'EGP'], ['2027-07-20', 228603, 'EGP']]);
+    // Only a new day entered: the planned amount stays.
+    expect(rows(change(monthly, '2027-05-06', { fromDate: '2027-05-25', payDay: 20 }), '2027-06-01', '2027-07-31')).toEqual([['2027-06-20', 656744, 'EGP'], ['2027-07-20', 656744, 'EGP']]);
+  });
+
   it('a payment still ahead does not become paid by a new day that is over', () => {
     const p = change(plan({ trackPayments: true } as never), '2026-03-20', { fromDate: '2026-03-01', payDay: 5 });
     const tracked = { ...p, trackPaymentsFrom: '2026-03-10' };
@@ -331,13 +344,13 @@ describe('two changes that meet', () => {
     let seed = 7;
     const int = (a: number, b: number) => ((seed = (seed * 48271) % 2147483647), a + (seed % (b - a + 1)));
     const day = (offset: number) => new Date(Date.UTC(2026, 0, 1) + offset * 86_400_000).toISOString().slice(0, 10);
-    for (let run = 0; run < 1500; run += 1) {
+    for (let run = 0; run < 3000; run += 1) {
       let p = plan({ repeat: (['MONTHLY', 'QUARTERLY', 'YEARLY'] as const)[int(0, 2)]!, payDay: int(1, 31), startDate: day(int(0, 60)) });
       let now = int(0, 90);
       for (let step = 0; step < 5; step += 1) {
         const today = day((now += int(0, 60)));
         const fromDate = day(now + int(0, 400));
-        const asked = { fromDate, ...(int(0, 1) ? { amount: int(1, 9000) } : {}), ...(int(0, 1) ? { payDay: int(1, 31) } : {}) };
+        const asked = { fromDate, ...(int(0, 1) ? { amount: int(1, 9000) } : {}), ...(int(0, 1) ? { payDay: int(1, 31) } : {}), ...(int(0, 3) === 0 ? { groupId: `g${int(1, 4)}` } : {}), ...(int(0, 5) === 0 ? { currencyCode: ['EGP', 'USD'][int(0, 1)]! } : {}), ...(int(0, 3) === 0 ? { departmentId: int(0, 1) ? 'd1' : null } : {}) };
         const result = applyChange(p, asked, today);
         if ('error' in result) continue;
         const next = { ...p, versions: result.versions };
@@ -347,6 +360,9 @@ describe('two changes that meet', () => {
         const [before, after] = [p, next].map((x) => paymentsUntil(x, day(now + 900)));
         expect(after!.map((x) => x.periodStart).slice(0, before!.length - 3)).toEqual(before!.map((x) => x.periodStart).slice(0, before!.length - 3));
         expect(after!.find((x) => x.periodStart === result.fromPeriodStart)!.date >= fromDate).toBe(true);
+        // The payment of the change carries everything that was entered.
+        const first = after!.find((x) => x.periodStart === result.fromPeriodStart)!.version;
+        for (const [field, value] of Object.entries(asked)) if (field !== 'fromDate') expect([field, first[field as 'amount']]).toEqual([field, value]);
         // Nothing before the change moves.
         const earlier = (list: typeof before) => list!.filter((x) => x.periodStart < result.fromPeriodStart).map((x) => [x.date, x.planned]);
         expect(earlier(after)).toEqual(earlier(before));

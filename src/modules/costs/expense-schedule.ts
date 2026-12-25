@@ -262,22 +262,33 @@ export function applyChange(plan: ExpensePlan, change: PlanChange, today: string
   };
   if (newDay) next.firstDate = keptDay(plan, next, target.date, today);
 
-  // What a later change did not set itself follows this one, up to the first change that did set it.
+  // A later change keeps what it set itself, seen against the version it came after. The rest follows what now comes before it.
   const versions = [...plan.versions.filter((v) => v.fromPeriodStart < periodStart), next];
-  const follows = { money: true, payDay: true, groupId: true, departmentId: true };
-  for (const planned_ of plan.versions.filter((v) => v.fromPeriodStart > periodStart || (stays && v.fromPeriodStart === periodStart))) {
-    const version = { ...planned_ };
-    if ((follows.money &&= version.amount === base.amount && version.currencyCode === base.currencyCode)) Object.assign(version, { amount: next.amount, currencyCode: next.currencyCode });
-    if ((follows.groupId &&= version.groupId === base.groupId)) version.groupId = next.groupId;
-    if ((follows.departmentId &&= version.departmentId === base.departmentId)) version.departmentId = next.departmentId;
-    if ((follows.payDay &&= version.payDay === base.payDay)) version.payDay = next.payDay;
+  let cameAfter = base;
+  for (const planned of plan.versions.filter((v) => v.fromPeriodStart > periodStart || (stays && v.fromPeriodStart === periodStart))) {
+    const before = versions.at(-1)!;
+    const version = { ...planned };
+    if (planned.amount === cameAfter.amount && planned.currencyCode === cameAfter.currencyCode) Object.assign(version, { amount: before.amount, currencyCode: before.currencyCode });
+    if (planned.payDay === cameAfter.payDay) version.payDay = before.payDay;
+    if (planned.groupId === cameAfter.groupId) version.groupId = before.groupId;
+    if (planned.departmentId === cameAfter.departmentId) version.departmentId = before.departmentId;
     if (newDay && plan.coversMonth === 'SAME') {
       const starts = changedPayment({ ...plan, endDate: null, versions }, version.fromDate)!;
       version.fromPeriodStart = starts.periodStart;
+      if (before.fromPeriodStart === version.fromPeriodStart) {
+        versions.pop();
+        // It lands on the payment this change starts with: what was entered now wins, as for any second change of one payment.
+        if (before.fromPeriodStart === periodStart) {
+          if (change.amount !== undefined || change.currencyCode !== undefined) Object.assign(version, { amount: next.amount, currencyCode: next.currencyCode });
+          if (change.payDay !== undefined) version.payDay = next.payDay;
+          if (change.groupId !== undefined) version.groupId = next.groupId;
+          if (change.departmentId !== undefined) version.departmentId = next.departmentId;
+        }
+      }
       version.firstDate = keptDay(plan, version, starts.date, today);
-      if (versions.at(-1)!.fromPeriodStart === version.fromPeriodStart) versions.pop();
     }
     versions.push(version);
+    cameAfter = planned;
   }
 
   const after: ExpensePlan = { ...plan, versions };
