@@ -20,7 +20,7 @@ const CHANGE_ERRORS: Record<ChangeError, [string, number]> = {
   EXPENSE_CHANGE_AFTER_END: ['With that payment day a payment falls after the end of the expense. Move the end first', 409],
   EXPENSE_NO_PAYMENT_LEFT: ['There is no payment on or after that day', 409],
   EXPENSE_PAYMENT_PAID: ['A payment that is marked paid would change. Undo "paid" first, or let the change start later', 409],
-  EXPENSE_PAYMENT_CHANGED: ['One payment has its own amount in the old currency. Reset that payment first', 409],
+  EXPENSE_PAYMENT_CHANGED: ['One payment has its own amount in the old currency. Set that payment back to the plan first', 409],
 };
 const notFound = () => new AppError('Expense not found', 404, 'EXPENSE_NOT_FOUND');
 const paymentNotFound = () => new AppError('That expense has no payment for that period', 404, 'EXPENSE_PAYMENT_NOT_FOUND');
@@ -249,7 +249,7 @@ export class ExpenseService {
       const kept = { periodStart, plannedAmount: payment.stored?.plannedAmount ?? null, skipped: payment.stored?.skipped ?? false };
       if (input.paidDate === null) return { ...kept, paidDate: null, paidAmount: null };
       if (payment.stored?.paidDate) throw markedPaid();
-      if (kept.skipped) throw new AppError('That payment is skipped. Reset it first', 409, 'EXPENSE_PAYMENT_SKIPPED');
+      if (kept.skipped) throw new AppError('That payment is skipped. Choose "Do not skip" first', 409, 'EXPENSE_PAYMENT_SKIPPED');
       const amount = input.amount ?? payment.planned;
       this.checkAmount({ amount, currencyCode: payment.version.currencyCode });
       return { ...kept, paidDate: input.paidDate, paidAmount: amount };
