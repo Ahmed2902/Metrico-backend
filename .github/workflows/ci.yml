@@ -182,7 +182,7 @@ jobs:
   # The full suite on main, in four parts at the same time. Files run one after another inside a part because the database
   # tests share its PostgreSQL, so every part has its own. Publication waits for the whole workflow: one failed part stops it.
   tests:
-    if: github.event_name == 'push' || github.head_ref == 'claude/awesome-lamport-2coeho'
+    if: github.event_name == 'push'
     name: tests (${{ matrix.part }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
