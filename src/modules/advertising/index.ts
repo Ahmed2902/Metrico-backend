@@ -5,6 +5,7 @@ export { AdvertisingIntelligenceReadRepository } from './read/advertising-intell
 export { AdvertisingReadRepository } from './read/advertising-read.repository.js';
 export { unifiedAdvertisingIntelligenceService } from './read/advertising-intelligence.service.js';
 export type { UnifiedAdvertisingIntelligenceService } from './read/advertising-intelligence.service.js';
+export type { AdChannelRead } from './read/advertising.service.js';
 export { UnifiedAdvertisingRepository } from './read/advertising.repository.js';
 export type { UnifiedAdvertisingAccountRow, UnifiedAdvertisingMetricRow, UnifiedAdvertisingPeriod, UnifiedAdvertisingProvider } from './read/advertising.repository.js';
 export { unifiedAdvertisingDailyQuerySchema, unifiedAdvertisingListQuerySchema, unifiedAdvertisingRangeQuerySchema } from './read/advertising.schema.js';

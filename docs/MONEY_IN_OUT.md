@@ -37,6 +37,13 @@ Every line is `{ amount, knownAmount, state, coverage, sources, notes }`:
   provider, so the totals match. An account in another currency is counted as unknown for that channel, not summed. With no
   ad channel connected, ad spend is a known zero with the note `NO_AD_CHANNEL_CONNECTED`. If the plan needs an ad channel
   chosen first, ad spend is Unknown (`AD_SPEND_UNAVAILABLE`).
+  With the store flag `ad-spend-freshness` (off by default) a day an ad account was not read for is not a day without spend:
+  - Read at most 3 full days late: the numbers stay, and `dataQuality` says up to which day spend is known (`AD_SPEND_NOT_READ_YET`, with `provider` and `date`). Show that beside net profit.
+  - Later than that, or never: that channel's days since are Unknown, so ad spend is `PARTIAL` and net profit Unknown (`AD_SPEND_STOPPED`).
+  - Disconnected: the spend it had stays counted, and nothing more is expected (`AD_CHANNEL_DISCONNECTED`, with the last day read; the day of disconnecting is not stored).
+  - A period that ends before the last read never changes. No channel ever connected is a known 0.
+  - `adChannels` gives `{ provider, state, knownThrough }` per channel, null with the flag off. Month pace expects the full days not read yet at the pace and says so in `adSpendKnownThrough`.
+  - The last read is the start of the last succeeded insights run for Meta and TikTok, and the last fully succeeded sync for Google Ads, which writes the daily spend in the same run.
 - **Fixed costs and one-offs** use the operating-cost spread (whole cents, exact over a month). A charge that could not be
   converted to the store currency makes the line `PARTIAL`.
 - **Recompute respects effective dates.** Every resolver picks the cost version in force on the order date, so a change today
