@@ -55,7 +55,10 @@ export class ProfitAndLossService {
     let detail = profitAndLossDetail(key, { total: period.total, days, orders: period.moneyOrders });
     if (key.startsWith('expense:')) {
       const items = await this.operating.groupItems(storeId, range, key.slice('expense:'.length));
-      if (items.length > 0) detail = { by: 'expense', rows: items.map((item) => ({ id: item.id, label: item.name, amount: item.amount, state: item.amount === null ? 'UNKNOWN' : 'KNOWN', days: item.days })) };
+      if (items.length > 0) detail = { by: 'expense', rows: items.map((item) => ({ id: item.id, label: item.name, amount: item.amount, days: item.days,
+        // A cost of which only some payments could be converted keeps what is known, as its line does.
+        ...(item.amount !== null ? { state: 'KNOWN' as const } : item.knownAmount === 0 ? { state: 'UNKNOWN' as const } : { state: 'PARTIAL' as const, knownAmount: item.knownAmount }),
+      })) };
     }
     if (!detail) throw new AppError('This line has no detail', 404, 'PROFIT_AND_LOSS_NO_DETAIL');
     // Ads and expenses are not read from the orders, so too many orders does not cut them.
