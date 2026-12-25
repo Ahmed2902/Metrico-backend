@@ -86,4 +86,14 @@ describeDatabase('DiscountEconomicsRepository (AHM-255)', () => {
     await many(6, shirt.id, ['A'], { revenueNet: 100, cogsNet: null, discount: 20 });
     expect((await read(store.id))[0]).toMatchObject({ orders: 12, knownLines: 6, unknownLines: 6, revenue: 600, cogs: 360, discount: 120 });
   });
+
+  it('leaves a code out while one of its lines waits to be rebuilt, not a part of it', async () => {
+    const { store, product, many } = await fixture();
+    await many(MIN_DISCOUNT_ORDERS + 1, (await product('Linen shirt')).id, ['A'], { revenueNet: 100, cogsNet: 60 });
+    const row = await prisma.orderLineEconomics.findFirstOrThrow({ where: { storeId: store.id } });
+    await prisma.orderLineEconomics.update({ where: { id: row.id }, data: { discountNet: true } });
+    expect(await read(store.id)).toEqual([]);
+    await prisma.orderLineEconomics.update({ where: { id: row.id }, data: { discountNet: false } });
+    expect(await read(store.id)).toHaveLength(1);
+  });
 });

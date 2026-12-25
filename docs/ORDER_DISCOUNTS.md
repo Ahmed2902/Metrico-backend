@@ -46,9 +46,10 @@ Only these change. With the flag off the values are the same as before; the new 
 - **Customers by first product**: customers whose first product cannot be decided are one group with `key: null`, `label: "First product not known"` and `reason: "UNREADABLE_LINES"`, so nobody disappears. Every other group has `reason: null`. Findings never recommend this group.
 - **Product sales read**: `grossSales` and `netSales` can be null.
 - **Commerce evaluation** (Advisor): its amounts cannot be null. With an unreadable line they are the known part, `readiness.complete` is false with a reason, and no finding is given.
+- **Discount findings, what-if and unit margins**: a cost ratio, price per order or ROAS is never worked out from the readable part of the revenue. While rows wait, a variant or a discount code with a waiting line gives nothing.
 - **Money in & out**: same shape, `PARTIAL` with `knownAmount`.
 
 ## Not changed
 - Purchase events sent to ad platforms, and Shopify's own order totals.
 - Tax: whether revenue includes VAT is an open question.
-- Units removed from an order without a refund: Money keeps their revenue, Products leaves them out. Its own item.
+- Units removed from an order without a refund: Money keeps their revenue. The products list, leaderboard and product detail follow Money once the stored rows are there, and leave the units out before that; collections, the overview and the product sales read always leave them out. So for such an order revenue can move after a rebuild and differ between these screens, and a row's `refunds` then does not explain its net. It was so before this rule and is its own item.

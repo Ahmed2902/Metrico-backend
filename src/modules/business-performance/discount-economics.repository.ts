@@ -35,6 +35,8 @@ const num = (v: Prisma.Decimal | string | number | bigint | null | undefined) =>
 export class DiscountEconomicsRepository {
   async groups(storeId: string, currency: string, from: Date, to: Date): Promise<DiscountGroup[]> {
     const switchedOn = orderDiscountNetSql(Prisma.sql`${storeId}::uuid`);
+    // A group with a line that waits to be rebuilt after a switch of the line rule is left out: the lines that are done are only a part of it.
+    const waiting = Prisma.sql`f."discountNet" <> ${switchedOn}`;
     // A line counts when its revenue and its cost are both known. The discount is what the line's own net value leaves off the price, so revenue plus discount is the list price again.
     const known = Prisma.sql`f."cogsNet" IS NOT NULL AND f."revenueNet" IS NOT NULL`;
     const discount = Prisma.sql`CASE WHEN ${switchedOn} THEN li."originalTotal" - ${lineNetTotalSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`)} ELSE COALESCE(li."totalDiscount", 0) END`;
@@ -60,14 +62,13 @@ export class DiscountEconomicsRepository {
       WHERE f."storeId" = ${storeId}::uuid
         AND f."productId" IS NOT NULL
         AND f."currency" = ${currency}
-        AND (f."revenueNet" IS NOT NULL OR ${switchedOn})
         AND f."orderedAt" BETWEEN ${from} AND ${to}
         AND cardinality(o."discountCodes") = 1 AND o."discountCodes"[1] <> ''
         AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
-        AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)}
-        AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END
+        AND (${waiting} OR ((f."revenueNet" IS NOT NULL OR ${switchedOn})
+          AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END))
       GROUP BY o."discountCodes"[1], f."productId"
-      HAVING COUNT(DISTINCT o."id") >= ${MIN_DISCOUNT_ORDERS}
+      HAVING COUNT(DISTINCT o."id") >= ${MIN_DISCOUNT_ORDERS} AND COUNT(*) FILTER (WHERE ${waiting}) = 0
       ORDER BY COUNT(DISTINCT o."id") DESC
       LIMIT 200`);
     return rows.map((r) => ({

@@ -128,3 +128,23 @@ it('does not ask for a cost when the lines behind a code cannot be read', () => 
   expect(discountFindingDrafts(input([group({ knownLines: 5, unknownLines: 15, unreadableLines: 15 })]))).toEqual([]);
   expect(discountFindingDrafts(input([group({ knownLines: 5, unknownLines: 15, unreadableLines: 3 })])).map((d) => d.ruleId)).toEqual(['margin_discount_costs_unknown']);
 });
+
+describe('with lines that cannot be read (docs/ORDER_DISCOUNTS.md)', () => {
+  // By hand: revenue is really 20,000, half of it unreadable. Costs of 3,000 are 15% of it, and 30% of the readable half.
+  // A group with 1,000 of revenue and 750 of cost earns 1,000 - 150 - 750 = +100. At 30% it would seem to lose 50.
+  const line = (amount: number | null, knownAmount = amount ?? 0) => ({ amount, knownAmount, state: amount === null ? ('PARTIAL' as const) : ('KNOWN' as const), coverage: null, sources: [], notes: [] });
+  const source = (discountNet: boolean) =>
+    createDiscountFindingSource({
+      money: { read: async () => ({ currency: 'EGP', range: { from: '2026-11-11', to: '2026-12-08', timezone: 'Africa/Cairo' }, total: { orders: 100, adSpend: line(0), revenue: { netRevenue: line(null, 10_000), shippingCharged: line(0) }, costs: { shippingCost: line(3000), paymentFees: line(0), returnLoss: line(0), otherCosts: line(0) } } }) } as never,
+      discounts: { groups: async () => [group({ revenue: 1000, cogs: 750, discount: 250 })] } as never,
+      stores: { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }) } as never,
+      discountNet: async () => discountNet,
+    })('store-1', new Date('2026-12-09T03:00:00Z'));
+
+  it('does not say that a code loses money because of a ratio over the readable half', async () => {
+    expect(await source(true)).toEqual([]);
+    // Switch off: as before.
+    const [before] = await source(false);
+    expect(before).toMatchObject({ ruleId: 'margin_discount_below_break_even', summary: expect.stringMatching(/loses 3 EGP/) });
+  });
+});

@@ -101,9 +101,11 @@ export class BreakEvenRepository {
    * line rule are shared over; while others wait to be rebuilt the service uses none of this.
    */
   async productReturnLoss(storeId: string, from: Date, to: Date): Promise<Map<string, number>> {
+    // With the switch on a line can end a cent below 0 (a partial refund within rounding). Such a line carries no share, or the shares of a tiny order would explode.
+    const net = Prisma.sql`CASE WHEN ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)} THEN GREATEST(f."revenueNet", 0) ELSE f."revenueNet" END`;
     const rows = await prisma.$queryRaw<Array<{ productId: string; returnLoss: Prisma.Decimal | null }>>(Prisma.sql`
       SELECT f."productId",
-             SUM(c."total" * f."revenueNet" / NULLIF(r."revenue", 0)) AS "returnLoss"
+             SUM(c."total" * (${net}) / NULLIF(r."revenue", 0)) AS "returnLoss"
       FROM "OrderLineEconomics" f
       JOIN "Order" o ON o."id" = f."orderId"
       JOIN (
@@ -113,7 +115,7 @@ export class BreakEvenRepository {
         GROUP BY "orderId", "currencyCode"
       ) c ON c."orderId" = f."orderId" AND c."currencyCode" = f."currency"
       JOIN (
-        SELECT "orderId", SUM("revenueNet") AS "revenue" FROM "OrderLineEconomics" f WHERE f."storeId" = ${storeId}::uuid AND f."revenueNet" IS NOT NULL AND ${currentRule(storeId)} GROUP BY f."orderId"
+        SELECT "orderId", SUM(${net}) AS "revenue" FROM "OrderLineEconomics" f WHERE f."storeId" = ${storeId}::uuid AND f."revenueNet" IS NOT NULL AND ${currentRule(storeId)} GROUP BY f."orderId"
       ) r ON r."orderId" = f."orderId"
       WHERE f."storeId" = ${storeId}::uuid
         AND f."productId" IS NOT NULL AND f."revenueNet" IS NOT NULL
@@ -178,7 +180,7 @@ export class BreakEvenRepository {
              -- A row of the other line rule is being rebuilt. With the switch on, so is an order with no rows, and a null row is a line that cannot be read.
              (SELECT CASE WHEN COUNT(*) FILTER (WHERE NOT (${currentRule(storeId)})) > 0 THEN 'RECALCULATING'
                           WHEN NOT ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)} THEN NULL
-                          WHEN COUNT(*) = 0 THEN 'RECALCULATING'
+                          WHEN COUNT(*) = 0 AND EXISTS (SELECT 1 FROM "OrderLineItem" li WHERE li."orderId" = o."id") THEN 'RECALCULATING'
                           WHEN COUNT(*) FILTER (WHERE f."revenueNet" IS NULL) > 0 THEN 'UNREADABLE_LINES' END
                 FROM "OrderLineEconomics" f WHERE f."orderId" = o."id" AND f."storeId" = ${storeId}::uuid) AS "unknownRevenue",
              (SELECT COALESCE(json_agg(json_build_object('kind', s."kind"::text, 'status', s."status"::text, 'successor', s."successorShipmentId")), '[]'::json)

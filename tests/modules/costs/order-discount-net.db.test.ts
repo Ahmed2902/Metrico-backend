@@ -19,9 +19,11 @@ import { OrderLineEconomicsService } from '../../../src/modules/costs/order-line
 import { PaymentFeeService } from '../../../src/modules/costs/payment-fee.service.js';
 import { ReturnsService } from '../../../src/modules/costs/returns.service.js';
 import { ShippingCostService } from '../../../src/modules/costs/shipping.service.js';
-import { featureFlagService } from '../../../src/modules/feature-flags/index.js';
+import { FeatureFlagRepository } from '../../../src/modules/feature-flags/feature-flags.repository.js';
 import { IntelligenceCommerceReadRepository } from '../../../src/modules/intelligence/read/intelligence-commerce.read.repository.js';
 import { ShopifyMetricsRepository } from '../../../src/modules/shopify/read/shopify-metrics.repository.js';
+import { InventoryMarginRepository } from '../../../src/modules/inventory/inventory-margin.repository.js';
+import { allocation } from '../shopify/order/line-value.cases.js';
 import { LINES, type Line } from './order-discount-net.fixture.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
@@ -77,7 +79,8 @@ afterEach(async () => {
 });
 
 const economics = new OrderLineEconomicsService();
-const flip = (storeId: string, on: boolean) => featureFlagService.set(storeId, 'order-discount-net', on, null);
+// Past the API, which refuses this key until the refund rule is proven.
+const flip = (storeId: string, on: boolean) => new FeatureFlagRepository().set(storeId, 'order-discount-net', on, null);
 const revision = async (storeId: string) => (await prisma.storeDataRevision.findUnique({ where: { storeId } }))?.revision ?? 0n;
 
 async function readers(storeId: string, productId: string) {
@@ -198,6 +201,32 @@ describeDatabase('order-discount-net with a real database', () => {
     expect(await read()).toMatchObject({ sales: [{ sales: 81 }], credited: [{ netRevenue: 81, unknownRevenue: null }] });
     await flip(s.storeId, true);
     expect(await read()).toMatchObject({ sales: [{ sales: null, recalculatingLines: 1 }], credited: [{ netRevenue: null, unknownRevenue: 'RECALCULATING', orders: 1 }] });
+    await prisma.orderAttributionEvidence.deleteMany({ where: { storeId: s.storeId } });
+  });
+
+  it('a unit margin waits for every line of the variant', async () => {
+    // Two orders of 5 x 100 with 50 off each: (900 - 10 x 10) / 10 = 80 a unit. With the switch off 1,000 - 100: 90.
+    const five: Line = { original: '500.00', discounted: '500.00', total: '0.00', allocations: [allocation('50.00')], quantity: 5, current: 5, refunds: [] };
+    const s = await setup([five, five]);
+    const margins = async () => (await new InventoryMarginRepository().unitContribution(s.storeId, 'EGP', windows.current.instantFrom, windows.current.instantTo)).map((m) => [m.amount, m.netUnits]);
+    await economics.rebuildOrders(s.storeId, s.orderIds);
+    expect(await margins()).toEqual([[90, 10]]);
+    await flip(s.storeId, true);
+    expect(await margins()).toEqual([]);
+    await economics.rebuildOrders(s.storeId, [s.orderIds[0]!]);
+    expect(await margins()).toEqual([]);
+    await economics.rebuildOrders(s.storeId, s.orderIds);
+    expect(await margins()).toEqual([[80, 10]]);
+  });
+
+  it('an attributed order without lines does not wait for ever', async () => {
+    const s = await setup([]);
+    const order = await prisma.order.create({ data: { storeId: s.storeId, shopifyOrderId: randomUUID(), name: '#x', shopifyCreatedAt: AT, currencyCode: 'EGP' } });
+    await prisma.orderAttributionEvidence.create({
+      data: { storeId: s.storeId, orderId: order.id, version: 1, model: 'LAST_NON_DIRECT', modelVersion: 1, lookbackDays: 7, reason: 'INITIAL', orderPlacedAt: AT, state: 'ATTRIBUTED', channel: 'PAID_SOCIAL', provider: 'META', paid: true, basis: 'CLICK_ID', touchCount: 1, winningIndex: 0, touches: [{ campaignExternalId: 'c' }], inputHash: `${randomUUID()}${randomUUID()}`.replaceAll('-', '') },
+    });
+    await flip(s.storeId, true);
+    expect(await new BreakEvenRepository().attributedResults(s.storeId, windows.current.instantFrom, windows.current.instantTo, 'EGP')).toMatchObject([{ netRevenue: null, unknownRevenue: null, orders: 1 }]);
     await prisma.orderAttributionEvidence.deleteMany({ where: { storeId: s.storeId } });
   });
 });
