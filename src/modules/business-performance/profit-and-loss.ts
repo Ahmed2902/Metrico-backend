@@ -21,6 +21,7 @@ export interface PnlNote {
   code: string;
   amount?: number;
   date?: string;
+  count?: number;
 }
 
 /** One line of one month, before it is compared with another. */
@@ -83,6 +84,8 @@ export interface PnlInput {
   adsBlocked: boolean;
   adChannels: PnlAdChannel[] | null;
   pendingReturnLoss: number;
+  /** Returned orders that count as back in stock only because of the store's setting (AHM-328). */
+  returnsBySetting?: number;
 }
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -158,7 +161,7 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
     order('shippingCharged', 'Shipping charged', 1, revenue.shippingCharged, gaps.ordersTaxNotRead > 0 ? gap('TAX_NOT_READ', gaps.ordersTaxNotRead, INTEGRATIONS) : gap('SHIPPING_CHARGE', null, INTEGRATIONS)),
     order('shippingCost', 'Shipping cost', -1, costs.shippingCost, gap('SHIPPING_COST', gaps.ordersWithoutShippingCost || null, '/app/settings?tab=shipping')),
     order('paymentFees', 'Payment fees', -1, costs.paymentFees, gap('PAYMENT_FEE', gaps.ordersWithoutFee || null, '/app/finance?tab=costs')),
-    order('returnLosses', 'Return losses', -1, costs.returnLoss, gap('RETURN_NOT_CHECKED', gaps.returnedOrdersNotChecked || null, `/app/finance?tab=returns&month=${input.month}`), pending),
+    order('returnLosses', 'Return losses', -1, costs.returnLoss, gap('RETURN_NOT_CHECKED', gaps.returnedOrdersNotChecked || null, `/app/finance?tab=returns&month=${input.month}`), [...pending, ...(input.returnsBySetting ? [{ code: 'RETURNS_BY_SETTING', count: input.returnsBySetting }] : [])]),
     order('otherOrderCosts', 'Other order costs', -1, costs.otherCosts, gap('OTHER_COST', null, '/app/finance?tab=costs')),
   ];
   const beforeAds = totalOf('profitBeforeAds', 'Profit before ads', 'ORDERS', total.contributionBeforeAds, [grossProfit, ...orderLines]);

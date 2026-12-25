@@ -110,6 +110,10 @@ describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
     expect(compareProfitAndLoss(now, before).map((l) => l.key).filter((k) => k.startsWith('ads:'))).toEqual(['ads:META', 'ads:TIKTOK']);
   });
 
+  it('says on the return line how many orders count as back in stock by the setting', () => {
+    expect(byKey(input({ returnsBySetting: 3 })).get('returnLosses')!.notes).toEqual([{ code: 'RETURNS_BY_SETTING', count: 3 }]);
+  });
+
   it('more orders than one read allows: every line made of orders is Unknown, not a part', () => {
     const lines = byKey(input({ truncated: true }));
     for (const key of ['grossSales', 'netSales', 'productCosts', 'netProfit']) expect(lines.get(key)).toMatchObject({ amount: null, state: 'UNKNOWN', missing: [{ code: 'TOO_MANY_ORDERS' }] });

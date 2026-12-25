@@ -126,6 +126,7 @@ Without a courier, sales are **Assumed** at order creation: `revenue.assumed` is
 | `RETURNS_NOT_CONFIRMED`, with `amount` | `returnLosses`, `netProfit` | return costs that are recorded and not confirmed. Not counted, as in Money |
 | `ADS_KNOWN_UP_TO`, with `date` | its ad line, `profitAfterAds`, `netProfit` | the last days of ad spend are not read yet, at most 3 |
 | `ADS_DISCONNECTED`, with `date` | its ad line | spend after that day is not counted |
+| `RETURNS_BY_SETTING`, with `count` | `returnLosses` | returned orders that count as back in stock by the store's setting, not because anyone checked (`docs/RETURN_DEFAULT.md`) |
 
 ### Returned orders
 Money knows two cases, and this page follows both exactly.

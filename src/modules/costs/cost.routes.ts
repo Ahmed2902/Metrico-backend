@@ -27,7 +27,7 @@ import { shippingSettingInputSchema } from './shipping.schema.js';
 import { shippingCostService } from './shipping.service.js';
 import { feeRuleEndSchema, feeRuleInputSchema, gatewayKeyParamsSchema } from './payment-fee.schema.js';
 import { paymentFeeService } from './payment-fee.service.js';
-import { inspectionInputSchema, openReturnsQuerySchema, orderIdParamsSchema, returnCostInputSchema } from './returns.schema.js';
+import { inspectionInputSchema, openReturnsQuerySchema, orderIdParamsSchema, returnCostInputSchema, returnSettingSchema } from './returns.schema.js';
 import { returnsService } from './returns.service.js';
 import {
   costKeyParamsSchema,
@@ -98,6 +98,13 @@ costRouter.get('/orders/:orderId', async (req, res) => {
 // Net revenue, COGS reversals and return loss (04.5). Members read; only owners and admins record an inspection or a cost.
 costRouter.get('/returns/products', async (req, res) => {
   res.json(await returnsService.productSummary(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
+});
+costRouter.get('/returns/setting', async (req, res) => {
+  res.json(await returnsService.returnSetting(req.context.storeId!));
+});
+costRouter.put('/returns/setting', requireCapability('editCosts'), async (req, res) => {
+  const { backInStockUnlessLost } = returnSettingSchema.parse(req.body);
+  res.json(await returnsService.setReturnSetting(req.context.storeId!, req.context.userId ?? null, backInStockUnlessLost));
 });
 costRouter.get('/returns/open', async (req, res) => {
   res.json(await returnsService.openReturns(req.context.storeId!, openReturnsQuerySchema.parse(req.query)));

@@ -145,6 +145,7 @@ export class ProfitAndLossService {
       adsBlocked: period.ads.blocked !== null,
       adChannels: period.adChannels,
       pendingReturnLoss: period.pendingReturnLoss,
+      returnsBySetting: period.returnsBySetting,
     });
     return { lines, counts: period.counts, quality: period.quality, courierConnected: period.shipping.courierConnected };
   }

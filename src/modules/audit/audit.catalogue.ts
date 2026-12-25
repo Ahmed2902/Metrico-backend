@@ -105,6 +105,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/expense-departments$/, summary: () => 'Added a department' },
   { action: 'cost.expense_changed', method: 'PATCH', pattern: /^\/costs\/expense-departments\/(?<id>[^/]+)$/, target: { type: 'expense_department', group: 'id' }, summary: () => 'Changed a department' },
   { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/fixed\/(?<costKey>[^/]+)\/payment-day$/, target: { type: 'fixed_cost', group: 'costKey' }, summary: () => 'Gave a fixed cost a payment day' },
+  { action: 'cost.return_changed', method: 'PUT', pattern: /^\/costs\/returns\/setting$/, pick: ['backInStockUnlessLost'], summary: (c) => (String(c.body.backInStockUnlessLost) === 'true' ? 'Set returned items to count as back in stock unless marked as lost' : 'Stopped counting unchecked returned items as back in stock') },
   { action: 'cost.return_changed', method: 'PUT', pattern: /^\/costs\/returns\/orders\/(?<orderId>[^/]+)\/inspection$/, target: { type: 'order', group: 'orderId' }, summary: () => 'Recorded a return inspection' },
   { action: 'cost.return_changed', method: 'POST', pattern: /^\/costs\/returns\/orders\/(?<orderId>[^/]+)\/costs$/, target: { type: 'order', group: 'orderId' }, summary: () => 'Recorded a return cost' },
 

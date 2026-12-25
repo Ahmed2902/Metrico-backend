@@ -262,6 +262,7 @@ model Store {
   costItems                       CostItem[]
   returnInspections               ReturnInspection[]
   returnLossCosts                 ReturnLossCost[]
+  returnSetting                   ReturnSetting?
   shippingCostSettings            ShippingCostSetting[]
   courierRateCards                CourierRateCard[]
   paymentGatewayConnections       PaymentGatewayConnection[]

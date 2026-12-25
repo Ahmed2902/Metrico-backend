@@ -84,7 +84,7 @@ interface StoreInputs {
  * and what Metrico can credit to the ad itself. Advice only; nothing here acts on an ad platform.
  */
 export class BreakEvenService {
-  private readonly cache = new Map<string, { at: number; rule: LineRule; value: Promise<StoreInputs> }>();
+  private readonly cache = new Map<string, { at: number; rule: LineRule; revision: string; value: Promise<StoreInputs> }>();
 
   constructor(
     private readonly repository: BreakEvenRepository = new BreakEvenRepository(),
@@ -97,14 +97,14 @@ export class BreakEvenService {
   private async storeInputs(storeId: string): Promise<StoreInputs> {
     // A demo store reads its own throwaway database, and the same store id can be shown with different data (the courier and
     // no-courier scenarios), so its inputs are never kept.
-    const rule = await this.repository.lineRule(storeId);
+    const [rule, revision] = await Promise.all([this.repository.lineRule(storeId), this.repository.returnSettingStamp(storeId)]);
     if (isDemoData()) return this.loadStoreInputs(storeId, rule);
     const cached = this.cache.get(storeId);
     const at = this.now().getTime();
     // Never the inputs of the other line rule after a switch, and never a "being recalculated" answer once it is done.
-    if (cached && cached.rule.discountNet === rule.discountNet && cached.rule.withoutTax === rule.withoutTax && at - cached.at < CACHE_MS) return cached.value;
+    if (cached && cached.rule.discountNet === rule.discountNet && cached.rule.withoutTax === rule.withoutTax && cached.revision === revision && at - cached.at < CACHE_MS) return cached.value;
     const value = this.loadStoreInputs(storeId, rule);
-    this.cache.set(storeId, { at, rule, value });
+    this.cache.set(storeId, { at, rule, revision, value });
     value.then((inputs) => {
       if (inputs.recalculating) this.cache.delete(storeId);
     }, () => this.cache.delete(storeId));

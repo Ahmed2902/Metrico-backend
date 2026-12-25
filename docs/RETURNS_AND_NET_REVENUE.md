@@ -50,7 +50,8 @@ loads rows and calls them. Fixtures FXT-REV-003 (30 cases) and FXT-CST-001 run t
 | `GET /returns/orders/:orderId` | member | Line economics, return loss, inspection and cost history for one order |
 | `PUT /returns/orders/:orderId/inspection` | owner/admin | `{ condition: RECOVERABLE \| LOST, note? }` |
 | `POST /returns/orders/:orderId/costs` | owner/admin | Merchant cost. `reference` required. 201 new, 200 replay. Negative amount needs `reverses` |
-| `GET /returns/open?from&to&page&limit` | member who may see money | Returned orders nobody checked yet: the orders that keep "Return loss" and net profit Unknown on the Money screen. Newest order first, 50 a page (at most 100). Without `from` and `to`: every open return. With them: orders placed in that range. An inspection or a recorded cost takes the order off the list |
+| `GET /returns/open?from&to&page&limit` | member who may see money | Returned orders nobody checked yet: the orders that keep "Return loss" and net profit Unknown on the Money screen. Newest order first (with the return setting on: the orders that still need an answer, then those that count by the setting, each newest first), 50 a page (at most 100). Without `from` and `to`: every open return. With them: orders placed in that range. An inspection or a recorded cost takes the order off the list |
+| `GET`/`PUT /returns/setting` | member who may see money reads, who may edit costs changes | `{ backInStockUnlessLost }`: unchecked returns count as back in stock ([RETURN_DEFAULT.md](RETURN_DEFAULT.md)) |
 | `GET /returns/products?from&to&days` | member | Net revenue and COGS per product with `unknownRevenueLines` and `unknownReasons`, `totals` over every product, and return-loss totals for the range |
 
 Courier charges are written by the courier sync through `returnsService.recordCourierCharge` (source `BOSTA_CHARGE`,

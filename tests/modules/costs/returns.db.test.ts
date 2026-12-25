@@ -42,6 +42,8 @@ async function setup() {
 afterEach(async () => {
   for (const storeId of storeIds.splice(0)) {
     await prisma.returnLossCost.deleteMany({ where: { storeId } });
+    await prisma.courierShipment.deleteMany({ where: { storeId } });
+    await prisma.courierConnection.deleteMany({ where: { storeId } });
     await prisma.returnInspection.deleteMany({ where: { storeId } });
     await prisma.refundLineItem.deleteMany({ where: { orderLineItem: { order: { storeId } } } });
     await prisma.refund.deleteMany({ where: { order: { storeId } } });
@@ -135,6 +137,7 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
     expect(list.orders).toEqual([
       {
         orderId: s.order.id,
+        state: 'NOT_CHECKED',
         name: '#1001',
         orderDate: '2026-03-05',
         lastRefundDate: '2026-03-07',
@@ -162,5 +165,32 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
     await svc.addCost(other.storeId, null, other.order.id, { component: 'RETURN_SHIPPING', amount: 40, reference: 'INV-1', confirmed: true });
     expect((await svc.openReturns(other.storeId, page)).total).toBe(0);
     expect((await svc.orderReturn(other.storeId, other.order.id)).returnLoss?.returnLoss.status).toBe('KNOWN');
+  });
+
+  it('with the store default on, unchecked returns count as known; an open courier fee does not, and off brings Unknown back', async () => {
+    const s = await setup();
+    const svc = service();
+    const page = { page: 1, limit: 50 };
+    const status = async () => (await svc.orderReturn(s.storeId, s.order.id)).returnLoss?.returnLoss.status;
+    expect(await svc.returnSetting(s.storeId)).toEqual({ backInStockUnlessLost: false, updatedAt: null });
+    expect(await svc.openReturns(s.storeId, page)).toMatchObject({ total: 1, counts: { unknown: 1, bySetting: 0 }, orders: [{ state: 'NOT_CHECKED' }] });
+
+    expect(await svc.setReturnSetting(s.storeId, null, true)).toMatchObject({ backInStockUnlessLost: true });
+    expect(await status()).toBe('NONE_RECORDED');
+    expect(await svc.openReturns(s.storeId, page)).toMatchObject({ total: 1, counts: { unknown: 0, bySetting: 1 }, orders: [{ state: 'BY_SETTING' }] });
+    // Nothing was written on the order.
+    expect(await prisma.returnInspection.count({ where: { storeId: s.storeId } })).toBe(0);
+
+    // A parcel on its way back with no fee yet: the setting does not stand in for it.
+    const connection = await prisma.courierConnection.create({ data: { storeId: s.storeId, provider: 'BOSTA', credentialCiphertext: 'test-ciphertext', status: 'ACTIVE' } });
+    const leg = await prisma.courierShipment.create({ data: { storeId: s.storeId, courierConnectionId: connection.id, provider: 'BOSTA', providerShipmentId: randomUUID(), kind: 'RETURN_TO_SENDER', status: 'RETURNED', linkedOrderId: s.order.id } });
+    expect(await status()).toBe('UNKNOWN');
+    expect(await svc.openReturns(s.storeId, page)).toMatchObject({ counts: { unknown: 1, bySetting: 0 }, orders: [{ state: 'COURIER_FEE_NOT_KNOWN' }] });
+    // A fee of exactly 0 is known.
+    await prisma.courierShipment.update({ where: { id: leg.id }, data: { shippingFeeAmount: 0, currencyCode: 'EGP' } });
+    expect(await status()).toBe('NONE_RECORDED');
+
+    await svc.setReturnSetting(s.storeId, null, false);
+    expect(await status()).toBe('UNKNOWN');
   });
 });

@@ -19,6 +19,7 @@ const credited = (over: Partial<AttributedResultRow> = {}): AttributedResultRow 
 function setup(rows: ProductEconomics[], result: AttributedResultRow[] = [credited()]) {
   const repository = {
     lineRule: vi.fn().mockResolvedValue({ discountNet: false, withoutTax: false }),
+    returnSettingStamp: vi.fn().mockResolvedValue('off'),
     productEconomics: vi.fn().mockResolvedValue(rows),
     productReturnLoss: vi.fn().mockResolvedValue(new Map()),
     entityAdLinks: vi.fn().mockResolvedValue([{ entityId: 'c', adId: 'a', spend: 100, hasSpendRows: true, productId: 'p' }]),

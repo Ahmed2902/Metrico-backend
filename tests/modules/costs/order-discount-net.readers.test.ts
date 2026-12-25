@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
   productEconomicsState: { findUnique: vi.fn() },
   orderLineEconomics: { findMany: vi.fn() },
   returnInspection: { findMany: vi.fn() },
+  returnSetting: { findUnique: vi.fn() },
   returnLossCost: { findMany: vi.fn() },
 }));
 vi.mock('../../../src/lib/prisma.js', () => ({ prisma: db }));

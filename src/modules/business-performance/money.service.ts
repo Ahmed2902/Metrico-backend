@@ -82,7 +82,7 @@ export class MoneyService {
     ]);
     const shippingByOrder = new Map(shipping.rows.map((r) => [r.orderId, r]));
     const feesByOrder = new Map(fees.rows.map((r) => [r.orderId, r]));
-    const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean; returnLossRecognised: number; returnShipping: number | null | undefined; gaps: OrderGaps }> = [];
+    const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean; returnLossRecognised: number; returnShipping: number | null | undefined; gaps: OrderGaps; bySetting?: true }> = [];
     let cancelled = 0;
     let otherCurrency = 0;
     let taxNotRead = 0;
@@ -112,6 +112,7 @@ export class MoneyService {
         }),
         returnLossRecognised: loss ? loss.returnLoss.recognisedTotal : 0,
         returnShipping: recordedReturnShipping(row.view.costs, currency),
+        ...(row.view.bySetting ? { bySetting: true as const } : {}),
         gaps: {
           unitsWithoutCost: row.view.economics.lines.reduce((sum, line) => sum + (line.cogs.status === 'KNOWN' ? 0 : line.units.sold), 0),
           unreadableLines: row.view.economics.lines.filter((line) => line.revenue.status !== 'KNOWN' && line.revenue.reason !== 'TAX_NOT_READ').length,
@@ -168,7 +169,7 @@ export class MoneyService {
     const result = applyDeliveredBasis(basisOrders, { from, to });
     // Each row keeps its own return-loss flags, with the day its money now counts.
     const original = new Map(level.rows.map((r) => [r.orderId, r]));
-    const rows = result.orders.map(({ orderId, money }) => ({ orderId, date: money.date, money, gaps: original.get(orderId)!.gaps, returnShipping: original.get(orderId)?.returnShipping, returnLossUnknown: original.get(orderId)?.returnLossUnknown ?? false, returnLossRecognised: original.get(orderId)?.returnLossRecognised ?? 0 }));
+    const rows = result.orders.map(({ orderId, money }) => ({ orderId, date: money.date, money, gaps: original.get(orderId)!.gaps, returnShipping: original.get(orderId)?.returnShipping, returnLossUnknown: original.get(orderId)?.returnLossUnknown ?? false, returnLossRecognised: original.get(orderId)?.returnLossRecognised ?? 0, ...(original.get(orderId)?.bySetting ? { bySetting: true as const } : {}) }));
     return { level: { ...level, rows, truncated: level.truncated || outcomes.truncated }, delivered: { ...result, courierConnected: connectedSince !== null } };
   }
 
@@ -227,10 +228,13 @@ export class MoneyService {
     if (cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out of every line.', count: cancelled });
     if (otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out of every amount.', count: otherCurrency });
     if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });
+    // Said wherever the number is shown: it is the store's own statement, not something anyone checked.
+    const returnsBySetting = level.rows.filter((r) => 'bySetting' in r && r.bySetting).length;
+    if (returnsBySetting > 0) quality.push({ code: 'RETURNS_BY_SETTING', severity: 'INFO', message: `${returnsBySetting} returned ${returnsBySetting === 1 ? 'order counts' : 'orders count'} as back in stock by your setting.`, count: returnsBySetting });
     if (level.taxNotRead > 0) quality.push({ code: 'TAX_NOT_READ', severity: 'WARNING', message: 'The tax in the prices of these orders is not read from Shopify yet, so their sales or shipping without tax are Unknown. Reading the order history again fixes it.', count: level.taxNotRead });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses, rows: level.rows, truncated: level.truncated, taxNotRead: level.taxNotRead };
+    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, returnsBySetting, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses, rows: level.rows, truncated: level.truncated, taxNotRead: level.taxNotRead };
   }
 
   /**
@@ -265,6 +269,7 @@ export class MoneyService {
     const { noAdChannels, connectedChannels } = current;
     const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax });
     total.costs.returnLoss.pendingAmount = current.pendingReturnLoss;
+    total.costs.returnLoss.notes.push(...current.quality.filter((item) => item.code === 'RETURNS_BY_SETTING').map((item) => item.message));
     const dayBuckets =
       query.groupBy === 'day'
         ? buckets
