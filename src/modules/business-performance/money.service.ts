@@ -78,6 +78,7 @@ export class MoneyService {
     const rows: Array<{ orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean; returnLossRecognised: number; returnShipping: number | null | undefined }> = [];
     let cancelled = 0;
     let otherCurrency = 0;
+    let taxNotRead = 0;
     for (const row of orders.rows) {
       if (row.cancelled) {
         cancelled += 1;
@@ -87,6 +88,8 @@ export class MoneyService {
         otherCurrency += 1;
         continue;
       }
+      const shippingUnread = orders.withoutTax && shippingByOrder.get(row.view.orderId)?.charged === null;
+      if (shippingUnread || row.view.economics.lines.some((line) => line.revenue.reason === 'TAX_NOT_READ')) taxNotRead += 1;
       const loss = row.view.returnLoss;
       rows.push({
         orderId: row.view.orderId,
@@ -95,6 +98,7 @@ export class MoneyService {
           date: row.orderDate,
           lines: row.view.economics.lines,
           unallocatedRefunds: row.view.economics.unallocatedRefunds.length,
+          ...(orders.withoutTax ? { taxCollected: row.taxCollected ?? null } : {}),
           costs: row.resolvedCosts,
           shipping: shippingByOrder.get(row.view.orderId) ?? null,
           fees: feesByOrder.get(row.view.orderId) ?? null,
@@ -104,7 +108,7 @@ export class MoneyService {
         returnLossUnknown: Boolean(loss && row.view.returnedUnits > 0 && (loss.returnLoss.status === 'UNKNOWN' || loss.returnLoss.status === 'INCOMPLETE')),
       });
     }
-    return { rows, shipping, counts: { total: orders.rows.length, cancelled, otherCurrency, counted: rows.length }, truncated: orders.truncated || shipping.truncated || fees.truncated };
+    return { rows, shipping, counts: { total: orders.rows.length, cancelled, otherCurrency, counted: rows.length }, withoutTax: orders.withoutTax === true, taxNotRead, truncated: orders.truncated || shipping.truncated || fees.truncated };
   }
 
   /**
@@ -211,9 +215,10 @@ export class MoneyService {
     if (cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out of every line.', count: cancelled });
     if (otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out of every amount.', count: otherCurrency });
     if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });
+    if (level.taxNotRead > 0) quality.push({ code: 'TAX_NOT_READ', severity: 'WARNING', message: 'The tax in the prices of these orders is not read from Shopify yet, so their sales or shipping without tax are Unknown. Reading the order history again fixes it.', count: level.taxNotRead });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses };
+    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses };
   }
 
   /** The store-local date range of a query, and the store's currency and timezone. */
@@ -236,12 +241,12 @@ export class MoneyService {
 
     const current = await this.gather(storeId, from, to, store, basis);
     const { noAdChannels, connectedChannels } = current;
-    const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels });
+    const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax });
     total.costs.returnLoss.pendingAmount = current.pendingReturnLoss;
     const dayBuckets =
       query.groupBy === 'day'
         ? buckets
-        : buildMoneyStatement({ from, to, groupBy: 'day', orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels }).buckets;
+        : buildMoneyStatement({ from, to, groupBy: 'day', orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax }).buckets;
     let previousForMetrics: { total: Statement; days: Array<{ from: string; statement: Statement }>; hasData: boolean } | null = null;
     let previousCourier: ReturnType<typeof courierCash> | null = null;
 
@@ -250,7 +255,7 @@ export class MoneyService {
       const prevTo = addDateDays(from, -1);
       const prevFrom = addDateDays(prevTo, -(length - 1));
       const previous = await this.gather(storeId, prevFrom, prevTo, store, basis);
-      const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: previous.noAdChannels });
+      const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: previous.noAdChannels, withoutTax: previous.withoutTax });
       const prevTotal = prevBuilt.total;
       if (current.shipping.courierConnected) {
         const prevWindow = dateWindow(prevFrom, prevTo, store.ianaTimezone);
@@ -305,7 +310,9 @@ export class MoneyService {
         orderDate: onDelivered
           ? `Revenue and the costs of an order are dated by the day it was delivered (courier-confirmed), or by the day it was placed when no courier covers it (Assumed). Orders placed up to ${DELIVERED_LOOKBACK_DAYS} days earlier are counted when delivered in the range. Ad spend stays on the day it was spent.`
           : 'Orders are dated by the day they were created in the store timezone. A refund reduces the day the order was placed.',
-        revenue: 'DISCOUNTED_TOTAL_EX_TAX, product lines only. Customer-paid shipping is its own line. Tax is not revenue.',
+        revenue: current.withoutTax
+          ? 'Product lines after discounts and refunds, without the VAT inside prices, which is the line "VAT collected from customers". Customer-paid shipping is its own line, also without its VAT.'
+          : 'Product lines after discounts and refunds, at your Shopify prices: VAT is included when your prices include it. Customer-paid shipping is its own line.',
         returnLoss: 'Dated by the day each cost was confirmed. Unconfirmed costs are pending and not in net profit.',
         derived: 'netProfit = netRevenue + shippingCharged - cogs - shippingCost - paymentFees - returnLoss - otherCosts - adSpend - fixedCosts - oneOffExpenses',
         unknown: 'A missing input is Unknown: the line has amount null and a state of PARTIAL or UNKNOWN. knownAmount adds only what is known.',

@@ -93,6 +93,7 @@ interface ProductAccumulator {
   factRevenueNet: number;
   revenueUnknownLines: number;
   unknownRevenueLines: number;
+  taxNotReadLines: number;
   recalculatingLines: number;
 }
 
@@ -330,6 +331,7 @@ export function aggregateProducts(
       factRevenueNet: 0,
       revenueUnknownLines: 0,
       unknownRevenueLines: 0,
+      taxNotReadLines: 0,
       recalculatingLines: 0,
     };
     const sales = lineSales(row);
@@ -346,6 +348,7 @@ export function aggregateProducts(
     // row counts as not covered and as unknown revenue, so a missing row can never make a product look profitable.
     const fact = facts.get(row.id);
     value.costRelevantUnits += row.quantity;
+    if (sales.reason === 'TAX_NOT_READ' || fact?.taxNotRead) value.taxNotReadLines += 1;
     if (!fact) value.recalculatingLines += 1;
     if (fact && fact.cogsNet !== null) {
       value.cogs += fact.cogsNet;
@@ -369,6 +372,7 @@ export function aggregateProducts(
         factRevenueNet: value.factRevenueNet,
         revenueUnknownLines: value.revenueUnknownLines,
         unknownRevenueLines: value.unknownRevenueLines,
+        taxNotReadLines: value.taxNotReadLines,
         recalculatingLines: value.recalculatingLines,
       });
       return [
@@ -437,6 +441,7 @@ export function totalProductMetrics(products: Iterable<ProductMetrics>, options:
   let hasCogs = true;
   let unknownRevenueLines = 0;
   let unreadable = false;
+  let taxNotRead = false;
   let profitUnknown = false;
   let recalculating = false;
 
@@ -446,6 +451,7 @@ export function totalProductMetrics(products: Iterable<ProductMetrics>, options:
     refundedUnits += product.refundedUnits;
     unknownRevenueLines += product.unknownRevenueLines;
     recalculating ||= product.recalculating;
+    taxNotRead ||= Object.values(product.unknownReasons).includes('TAX_NOT_READ');
     if (product.contributionBeforeAds === null) profitUnknown = true;
     coveredUnits += product.soldUnits * product.costCoverage;
     if (product.productRevenue === null || product.refunds === null || product.netProductRevenue === null) unreadable = true;
@@ -478,6 +484,6 @@ export function totalProductMetrics(products: Iterable<ProductMetrics>, options:
     contributionBeforeAds,
     unknownRevenueLines,
     recalculating,
-    unknownReasons: unknownReasonsOf({ ...amounts, cogs: usableCogs, contributionBeforeAds, sold: soldUnits > 0, recalculating, unreadable }),
+    unknownReasons: unknownReasonsOf({ ...amounts, cogs: usableCogs, contributionBeforeAds, sold: soldUnits > 0, recalculating, unreadable, taxNotRead }),
   };
 }

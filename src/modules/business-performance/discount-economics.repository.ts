@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetSql } from '../feature-flags/index.js';
+import { currentLineRuleSql, orderDiscountNetSql } from '../feature-flags/index.js';
 import { lineNetTotalSql } from '../shopify/index.js';
 
 /** Orders a code must have on one product before it is judged. */
@@ -36,7 +36,7 @@ export class DiscountEconomicsRepository {
   async groups(storeId: string, currency: string, from: Date, to: Date): Promise<DiscountGroup[]> {
     const switchedOn = orderDiscountNetSql(Prisma.sql`${storeId}::uuid`);
     // A group with a line that waits to be rebuilt after a switch of the line rule is left out: the lines that are done are only a part of it.
-    const waiting = Prisma.sql`f."discountNet" <> ${switchedOn}`;
+    const waiting = Prisma.sql`NOT ${currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${storeId}::uuid`)}`;
     // A line counts when its revenue and its cost are both known. The discount is what the line's own net value leaves off the price, so revenue plus discount is the list price again.
     const known = Prisma.sql`f."cogsNet" IS NOT NULL AND f."revenueNet" IS NOT NULL`;
     const discount = Prisma.sql`CASE WHEN ${switchedOn} THEN li."originalTotal" - ${lineNetTotalSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`)} ELSE COALESCE(li."totalDiscount", 0) END`;

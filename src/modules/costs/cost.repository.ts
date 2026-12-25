@@ -44,8 +44,14 @@ const orderLinesSelect = {
   id: true,
   shopifyCreatedAt: true,
   currencyCode: true,
+  taxesIncluded: true,
+  currentTotalTaxAmount: true,
+  _count: { select: { refunds: true } },
   lineItems: {
-    select: { id: true, variantId: true, productId: true, quantity: true, currentQuantity: true, discountedTotal: true, originalTotal: true, totalDiscount: true, discountAllocations: true },
+    select: {
+      id: true, variantId: true, productId: true, quantity: true, currentQuantity: true, discountedTotal: true, originalTotal: true, totalDiscount: true, discountAllocations: true,
+      taxLines: true, priceAfterDiscountsBeforeTax: true, refundLines: { select: { quantity: true, subtotal: true, tax: true } },
+    },
   },
 } as const;
 

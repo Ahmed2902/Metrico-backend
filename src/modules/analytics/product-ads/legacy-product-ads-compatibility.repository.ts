@@ -67,7 +67,7 @@ export class LegacyProductAdsCompatibilityRepository {
           scoped.line_item_id,
           COALESCE(SUM(refund_line."subtotal"), 0) AS refunds,
           COALESCE(SUM(refund_line."quantity"), 0) AS refunded_units,
-          ${refundReadabilitySql(Prisma.sql`refund_line`)}
+          ${refundReadabilitySql(input.storeId, Prisma.sql`refund_line`)}
         FROM scoped_lines scoped
         INNER JOIN "RefundLineItem" refund_line
           ON refund_line."orderLineItemId" = scoped.line_item_id

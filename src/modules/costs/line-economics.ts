@@ -4,6 +4,8 @@
  * Rules, by id:
  *  - REV-07: product revenue is the line after discounts, without customer-paid shipping. Shopify's discounted line total
  *    excludes tax and the line's tax is not stored, so `tax` is Unknown here (not zero) and revenue is labelled ex-tax.
+ *    A store that counts sales without tax (docs/SALES_WITHOUT_TAX.md) gets the line's value, refunds and tax ready from
+ *    that rule in `worth`; its tax is then known.
  *    The line after discounts comes from the one shared rule (docs/ORDER_DISCOUNTS.md); this module never works it out.
  *  - REV-08: a return adjusts product revenue only by exact, confirmed quantities and values (a refund line with a
  *    quantity and a subtotal). A refund line with no subtotal leaves the line's net revenue Unknown.
@@ -21,7 +23,7 @@
  */
 
 import { Prisma } from '../../generated/prisma/client.js';
-import { lineRefund } from '../shopify/index.js';
+import { lineRefund, type LineWorth } from '../shopify/index.js';
 
 export interface RefundLineInput {
   refundId: string;
@@ -46,6 +48,8 @@ export interface LineInput {
   originalTotal: number | null;
   /** The line after discounts, without tax, as the repository read it (docs/ORDER_DISCOUNTS.md). Null when it cannot be read. */
   netTotal: number | null;
+  /** The whole answer of the line rule, for a store that counts sales without tax. It then decides the line's revenue. */
+  worth?: LineWorth;
   unitCost: number | null;
   costSource: string | null;
   costVersionId: string | null;
@@ -77,11 +81,24 @@ export interface OrderEconomicsInput {
   fulfillmentStatus: string | null;
   /** The store's `order-discount-net` switch: refunds follow the shared line rule. Absent or false keeps the earlier subtraction. */
   discountNet?: boolean;
+  /** The store counts sales without the tax inside prices: revenue comes from each line's `worth`. */
+  withoutTax?: boolean;
   lines: LineInput[];
   /** Refunds that carry money but no refund line rows. */
   refundsWithoutLines: Array<{ refundId: string; amount: number | null }>;
   exchanges?: ExchangeInput[];
   courierReturns?: CourierReturnInput[];
+}
+
+/** The revenue of a line without its tax: the customer's amounts beside the net, exact to the cent. */
+function revenueWithoutTax(worth: LineWorth, gross: number | null, cancelled: boolean): LineEconomics['revenue'] {
+  const paid = worth.paid?.toNumber() ?? null;
+  const line = { basis: 'DISCOUNTED_TOTAL_WITHOUT_TAX' as const, gross, discounts: gross !== null && paid !== null ? round(gross - paid) : null, afterDiscounts: paid };
+  if (cancelled) return { ...line, status: 'KNOWN', refunded: null, net: 0, tax: null, reason: 'ORDER_CANCELLED' };
+  if (worth.paid === null || worth.net === null || worth.refunded === null || worth.taxInPrice === null)
+    return { ...line, status: 'UNKNOWN', refunded: null, net: null, tax: null, reason: worth.reason ?? 'UNREADABLE_LINES' };
+  const net = worth.net.minus(worth.refunded);
+  return { ...line, status: 'KNOWN', refunded: worth.paid.minus(worth.taxInPrice).minus(net).toNumber(), net: net.toNumber(), tax: worth.taxInPrice.toNumber() };
 }
 
 const RESTOCK_TYPES_THAT_RESTOCK = new Set(['RETURN', 'CANCEL', 'LEGACY_RESTOCK']);
@@ -96,15 +113,19 @@ export interface LineEconomics {
   units: { sold: number; refunded: number; restocked: number; cancelledBeforeFulfilment: number; courierReturned: number; net: number };
   revenue: {
     status: 'KNOWN' | 'UNKNOWN';
-    basis: 'DISCOUNTED_TOTAL_EX_TAX';
+    basis: 'DISCOUNTED_TOTAL_EX_TAX' | 'DISCOUNTED_TOTAL_WITHOUT_TAX';
     gross: number | null;
     discounts: number | null;
     afterDiscounts: number | null;
     refunded: number | null;
     net: number | null;
-    /** Not stored per line: Unknown, not zero (REV-07). */
-    tax: null;
-    reason?: 'NO_LINE_TOTAL' | 'REFUND_VALUE_UNKNOWN' | 'ORDER_CANCELLED' | 'UNREADABLE_LINES';
+    /**
+     * The tax taken out of `net`: what is inside the prices, less what refunds gave back. `gross`, `afterDiscounts` and `refunded`
+     * stay as the customer paid them, so afterDiscounts - refunded - tax = net. Null (not zero) unless the store counts sales
+     * without tax (REV-07).
+     */
+    tax: number | null;
+    reason?: 'NO_LINE_TOTAL' | 'REFUND_VALUE_UNKNOWN' | 'ORDER_CANCELLED' | 'UNREADABLE_LINES' | 'TAX_NOT_READ';
   };
   cogs: {
     status: 'KNOWN' | 'UNKNOWN';
@@ -169,7 +190,9 @@ export function resolveLineEconomics(order: OrderEconomicsInput): {
     const after = line.netTotal;
     const discounts = gross !== null && after !== null ? round(gross - after) : null;
     const refundValueUnknown = line.refunds.some((r) => r.subtotal === null);
-    if (order.cancelledAt) {
+    if (order.withoutTax && line.worth) {
+      revenue = revenueWithoutTax(line.worth, gross, order.cancelledAt !== null);
+    } else if (order.cancelledAt) {
       revenue = { status: 'KNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded: null, net: 0, tax: null, reason: 'ORDER_CANCELLED' };
     } else if (after === null) {
       revenue = { status: 'UNKNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: null, refunded: null, net: null, tax: null, reason: order.discountNet ? 'UNREADABLE_LINES' : 'NO_LINE_TOTAL' };

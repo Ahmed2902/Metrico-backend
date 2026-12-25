@@ -56,11 +56,47 @@ describe('FeatureFlagService', () => {
     expect(repository.set).toHaveBeenCalledWith('s1', 'inventory-read', true, 'u1');
   });
 
-  it.each(['order-discount-net'])('refuses to switch on %s, which is not ready, for an owner too, and always lets it be switched off', async (key) => {
+  it.each(['order-discount-net', 'sales-without-tax'])('refuses to switch on %s, which is not ready, for an owner too, and always lets it be switched off', async (key) => {
     const { service, repository } = setup();
     await expect(service.set('s1', key, true, 'owner')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_NOT_READY' });
     expect(repository.set).not.toHaveBeenCalled();
     await service.set('s1', key, false, 'owner');
     expect(repository.set).toHaveBeenCalledWith('s1', key, false, 'owner');
+  });
+
+  describe('sales without tax, once it is ready', () => {
+    const discounts = { key: 'order-discount-net', enabled: true };
+    const ready = (rows: Array<{ key: string; enabled: boolean }>, count = { orders: 1000, unread: 10 }) => {
+      const { repository } = setup(rows);
+      const ordersWithUnreadTax = vi.fn().mockResolvedValue(count);
+      Object.assign(repository, { ordersWithUnreadTax });
+      return { service: new FeatureFlagService(repository, {}, () => new Date('2027-02-05T00:00:00Z')), repository, ordersWithUnreadTax };
+    };
+
+    it('needs the discount rule', async () => {
+      const { service, repository } = ready([]);
+      await expect(service.set('s1', 'sales-without-tax', true, 'u')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_NOT_READY' });
+      expect(repository.set).not.toHaveBeenCalled();
+    });
+
+    it('is refused above 1% of orders with unread tax, with the numbers, and allowed at 1%', async () => {
+      const many = ready([discounts], { orders: 1000, unread: 11 });
+      await expect(many.service.set('s1', 'sales-without-tax', true, 'u')).rejects.toMatchObject({ code: 'ROLLOUT_NOT_READY', details: { orders: 1000, unreadOrders: 11, days: 400 } });
+      expect(many.repository.set).not.toHaveBeenCalled();
+      const few = ready([discounts]);
+      await few.service.set('s1', 'sales-without-tax', true, 'u');
+      // 400 days before 5 February 2027.
+      expect(few.ordersWithUnreadTax).toHaveBeenCalledWith('s1', new Date('2026-01-01T00:00:00Z'));
+      expect(few.repository.set).toHaveBeenCalledWith('s1', 'sales-without-tax', true, 'u');
+    });
+
+    it('keeps the discount rule on while it is on, and can itself always be switched off', async () => {
+      const { service, repository, ordersWithUnreadTax } = ready([discounts, { key: 'sales-without-tax', enabled: true }]);
+      await expect(service.set('s1', 'order-discount-net', false, 'u')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_IN_USE' });
+      expect(repository.set).not.toHaveBeenCalled();
+      await service.set('s1', 'sales-without-tax', false, 'u');
+      expect(repository.set).toHaveBeenCalledWith('s1', 'sales-without-tax', false, 'u');
+      expect(ordersWithUnreadTax).not.toHaveBeenCalled();
+    });
   });
 });

@@ -2,7 +2,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { ShipmentKind, ShipmentStatus } from '../../generated/prisma/client.js';
 import type { ProductEconomics } from '../business-performance/index.js';
-import { orderDiscountNetEnabled, orderDiscountNetSql } from '../feature-flags/index.js';
+import { currentLineRuleSql, lineRuleOf, orderDiscountNetSql, type LineRule } from '../feature-flags/index.js';
 import { deriveOrderOutcome } from '../shipments/index.js';
 
 const num = (v: Prisma.Decimal | string | number | bigint | null | undefined) => (v === null || v === undefined ? 0 : Number(v));
@@ -48,18 +48,21 @@ export interface AttributedResultRow {
   /** Sum of product net revenue over orders whose every line has it. Null when no order has it. */
   netRevenue: number | null;
   ordersWithNetRevenue: number;
-  /** Why `netRevenue` may not be used at all: an order's rows are being rebuilt after a switch of the line rule, or a line cannot be read (docs/ORDER_DISCOUNTS.md). */
-  unknownRevenue?: 'RECALCULATING' | 'UNREADABLE_LINES' | null;
+  /** Why `netRevenue` may not be used at all: an order's rows are being rebuilt after a switch of the line rule, or a line cannot be read (docs/ORDER_DISCOUNTS.md, docs/SALES_WITHOUT_TAX.md). */
+  unknownRevenue?: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null;
 }
 
+/** The reason that is given when several apply. */
+export const REASON_ORDER = ['RECALCULATING', 'TAX_NOT_READ', 'UNREADABLE_LINES'] as const;
+
 /** True for a stored row worked out with the rule the store's switch asks for now. `f` is "OrderLineEconomics". */
-const currentRule = (storeId: string) => Prisma.sql`f."discountNet" = ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)}`;
+const currentRule = (storeId: string) => Prisma.sql`${currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${storeId}::uuid`)}`;
 
 /** Read-only queries behind break-even for the Ads screen and the ad rules (AHM-249). Genuine orders only: no test, no cancelled. */
 export class BreakEvenRepository {
   /** The store's line rule, so that inputs kept for a minute are never used after a switch. */
-  discountNet(storeId: string): Promise<boolean> {
-    return orderDiscountNetEnabled(storeId);
+  lineRule(storeId: string): Promise<LineRule> {
+    return lineRuleOf(storeId);
   }
 
   /**
@@ -71,7 +74,7 @@ export class BreakEvenRepository {
   async productEconomics(storeId: string, from: Date, to: Date): Promise<ProductEconomics[]> {
     const current = currentRule(storeId);
     const rows = await prisma.$queryRaw<
-      Array<{ productId: string; lines: bigint; knownLines: bigint; revenue: Prisma.Decimal | null; cogs: Prisma.Decimal | null; weightRevenue: Prisma.Decimal | null; recalculatingLines: bigint; unreadableLines: bigint }>
+      Array<{ productId: string; lines: bigint; knownLines: bigint; revenue: Prisma.Decimal | null; cogs: Prisma.Decimal | null; weightRevenue: Prisma.Decimal | null; recalculatingLines: bigint; unreadableLines: bigint; taxNotReadLines: bigint }>
     >(Prisma.sql`
       SELECT f."productId",
              COUNT(*) AS "lines",
@@ -80,7 +83,8 @@ export class BreakEvenRepository {
              SUM(f."cogsNet") FILTER (WHERE ${current} AND f."revenueNet" IS NOT NULL AND f."cogsNet" IS NOT NULL) AS "cogs",
              SUM(f."revenueNet") FILTER (WHERE ${current} AND f."revenueNet" IS NOT NULL) AS "weightRevenue",
              COUNT(*) FILTER (WHERE NOT (${current})) AS "recalculatingLines",
-             COUNT(*) FILTER (WHERE ${current} AND f."discountNet" AND f."revenueNet" IS NULL) AS "unreadableLines"
+             COUNT(*) FILTER (WHERE ${current} AND f."discountNet" AND f."revenueNet" IS NULL) AS "unreadableLines",
+             COUNT(*) FILTER (WHERE ${current} AND f."taxNotRead") AS "taxNotReadLines"
       FROM "OrderLineEconomics" f
       JOIN "Order" o ON o."id" = f."orderId"
       LEFT JOIN "ProductEconomicsState" st ON st."storeId" = f."storeId"
@@ -90,7 +94,7 @@ export class BreakEvenRepository {
         AND o."isTest" = FALSE AND o."cancelledAt" IS NULL
         AND (NOT (${current}) OR f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END)
       GROUP BY f."productId"`);
-    return rows.map((r) => ({ productId: r.productId, lines: num(r.lines), knownLines: num(r.knownLines), revenue: num(r.revenue), cogs: num(r.cogs), weightRevenue: num(r.weightRevenue), recalculatingLines: num(r.recalculatingLines), unreadableLines: num(r.unreadableLines) }));
+    return rows.map((r) => ({ productId: r.productId, lines: num(r.lines), knownLines: num(r.knownLines), revenue: num(r.revenue), cogs: num(r.cogs), weightRevenue: num(r.weightRevenue), recalculatingLines: num(r.recalculatingLines), unreadableLines: num(r.unreadableLines), ...(num(r.taxNotReadLines) > 0 ? { taxNotReadLines: num(r.taxNotReadLines) } : {}) }));
   }
 
   /**
@@ -166,7 +170,7 @@ export class BreakEvenRepository {
         adExternalId: string | null;
         orderValue: Prisma.Decimal | null;
         netRevenue: Prisma.Decimal | null;
-        unknownRevenue: 'RECALCULATING' | 'UNREADABLE_LINES' | null;
+        unknownRevenue: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null;
         shipments: Array<{ kind: string; status: string; successor: string | null }>;
       }>
     >(Prisma.sql`
@@ -181,6 +185,7 @@ export class BreakEvenRepository {
              (SELECT CASE WHEN COUNT(*) FILTER (WHERE NOT (${currentRule(storeId)})) > 0 THEN 'RECALCULATING'
                           WHEN NOT ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)} THEN NULL
                           WHEN COUNT(*) = 0 AND EXISTS (SELECT 1 FROM "OrderLineItem" li WHERE li."orderId" = o."id") THEN 'RECALCULATING'
+                          WHEN COUNT(*) FILTER (WHERE f."taxNotRead") > 0 THEN 'TAX_NOT_READ'
                           WHEN COUNT(*) FILTER (WHERE f."revenueNet" IS NULL) > 0 THEN 'UNREADABLE_LINES' END
                 FROM "OrderLineEconomics" f WHERE f."orderId" = o."id" AND f."storeId" = ${storeId}::uuid) AS "unknownRevenue",
              (SELECT COALESCE(json_agg(json_build_object('kind', s."kind"::text, 'status', s."status"::text, 'successor', s."successorShipmentId")), '[]'::json)
@@ -208,7 +213,7 @@ export class BreakEvenRepository {
       }
       group.orders += 1;
       if (outcome === 'IN_PROGRESS' || outcome === 'FAILED') group.movingOrders += 1;
-      if (row.unknownRevenue && group.unknownRevenue !== 'RECALCULATING') group.unknownRevenue = row.unknownRevenue;
+      group.unknownRevenue = REASON_ORDER.find((reason) => reason === row.unknownRevenue || reason === group.unknownRevenue) ?? null;
       if (row.netRevenue !== null) {
         group.ordersWithNetRevenue += 1;
         group.netRevenue = (group.netRevenue ?? 0) + num(row.netRevenue);

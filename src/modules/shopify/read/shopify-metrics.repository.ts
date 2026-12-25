@@ -1,6 +1,6 @@
 import { prisma } from '../../../lib/prisma.js';
-import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
-import { lineSales } from '../order/line-value.js';
+import { lineRuleOf } from '../../feature-flags/index.js';
+import { lineSales, lineTaxSelect, orderTaxSelect } from '../order/line-value.js';
 import type {
   ShopifyProductSalesQuery,
   ShopifySummaryQuery,
@@ -193,7 +193,7 @@ export class ShopifyMetricsRepository {
     });
     if (!product) return null;
 
-    const discountNet = await orderDiscountNetEnabled(storeId);
+    const rule = await lineRuleOf(storeId);
     const rows = await prisma.orderLineItem.findMany({
       where: {
         productId,
@@ -211,8 +211,9 @@ export class ShopifyMetricsRepository {
         originalTotal: true,
         discountedTotal: true,
         // Only read by the rule behind the switch.
-        totalDiscount: discountNet,
-        discountAllocations: discountNet,
+        totalDiscount: rule.discountNet,
+        discountAllocations: rule.discountNet,
+        ...lineTaxSelect(rule),
         variantId: true,
         variantTitle: true,
         sku: true,
@@ -224,10 +225,11 @@ export class ShopifyMetricsRepository {
             shopifyCreatedAt: true,
             cancelledAt: true,
             currencyCode: true,
+            ...orderTaxSelect(rule),
           },
         },
         refundLines: {
-          select: { quantity: true, subtotal: true },
+          select: { quantity: true, subtotal: true, tax: rule.withoutTax },
         },
       },
     });
@@ -255,7 +257,7 @@ export class ShopifyMetricsRepository {
 
     for (const row of rows) {
       const variantKey = row.variantId ?? `${row.sku ?? ''}:${row.variantTitle ?? ''}`;
-      const sales = lineSales({ ...row, discountNet });
+      const sales = lineSales({ ...row, ...rule });
       const refundedUnits = sales.units;
       const unread = sales.productRevenue === null || sales.refunds === null ? 1 : 0;
       const grossSales = unread ? 0 : sales.productRevenue!;

@@ -1,7 +1,7 @@
 import { logger } from '../../../lib/logger.js';
 import { addDateDays, storeDate } from '../../../lib/store-dates.js';
 import type { FindingDecision } from './decision.types.js';
-import { isOutcomeAction, judgeOutcome, outcomeWindows, type OutcomeAction, type OutcomeMeasurer, type OutcomeSnapshot, type OutcomeTarget } from './outcome.js';
+import { isOutcomeAction, judgeOutcome, outcomeWindows, taxRuleChanged, type OutcomeAction, type OutcomeMeasurer, type OutcomeSnapshot, type OutcomeTarget } from './outcome.js';
 import { FindingOutcomeRepository, type OutcomeRecord } from './outcome.repository.js';
 
 /** A waiting outcome that cannot be read for this long after its review day is closed as inconclusive instead of retried for ever. */
@@ -18,6 +18,8 @@ export interface FindingOutcomeView {
   measuredAt: string | null;
   before: { window: OutcomeSnapshot['window']; values: OutcomeSnapshot['values']; currency: string | null };
   after: { window: OutcomeSnapshot['window']; values: OutcomeSnapshot['values']; currency: string | null } | null;
+  /** Set when the two sides count sales differently: no change may be worked out between them. */
+  changeUnknownReason?: 'TAX_RULE_CHANGED';
 }
 
 export function outcomeView(record: OutcomeRecord): FindingOutcomeView {
@@ -31,6 +33,7 @@ export function outcomeView(record: OutcomeRecord): FindingOutcomeView {
     measuredAt: record.measuredAt ? record.measuredAt.toISOString() : null,
     before: side(record.baseline),
     after: record.result ? side(record.result) : null,
+    ...(record.result && record.action !== 'RESTOCK' && taxRuleChanged(record.baseline, record.result) ? { changeUnknownReason: 'TAX_RULE_CHANGED' as const } : {}),
   };
 }
 

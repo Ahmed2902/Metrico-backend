@@ -1,6 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { orderDiscountNetSql } from '../../feature-flags/index.js';
+import { currentLineRuleSql, orderDiscountNetSql } from '../../feature-flags/index.js';
 import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 
 export type CommerceOrderPeriod = 'CURRENT' | 'COMPARISON';
@@ -34,6 +34,8 @@ export interface CommerceProductEconomicsAggregateRow {
   revenueUnknownLines: number;
   /** Lines whose value or refund cannot be read. Always 0 with the store's switch off. */
   unknownRevenueLines: number;
+  /** Lines unknown only because their tax is not read (docs/SALES_WITHOUT_TAX.md). Absent means none. */
+  taxNotReadLines?: number;
   /** Lines with no current canonical row. */
   recalculatingLines: number;
   /** The store's `order-discount-net` switch, as this query read it. */
@@ -65,6 +67,7 @@ type RawCommerceProductEconomicsAggregateRow = {
   revenue_unknown_lines: bigint | number | null;
   unknown_revenue_lines: bigint | number | null;
   recalculating_lines: bigint | number | null;
+  tax_not_read_lines: bigint | number | null;
   discount_net: boolean;
 };
 
@@ -237,7 +240,7 @@ export class CommerceAnalyticsReadRepository {
           COALESCE(SUM(rli."quantity"), 0) AS refunded_units,
           COALESCE(SUM(rli."subtotal"), 0) AS refunds,
           COALESCE(SUM(rli."quantity") FILTER (WHERE rli."restocked" = TRUE), 0) AS restocked_units,
-          ${refundReadabilitySql(Prisma.sql`rli`)}
+          ${refundReadabilitySql(input.storeId, Prisma.sql`rli`)}
         FROM "RefundLineItem" rli
         INNER JOIN scoped_lines scoped ON scoped."id" = rli."orderLineItemId"
         GROUP BY rli."orderLineItemId"
@@ -256,13 +259,14 @@ export class CommerceAnalyticsReadRepository {
           -- that reaches it, and was worked out with the line rule the store's switch asks for.
           fact.id IS NOT NULL AS has_fact,
           fact."revenueNet" AS fact_revenue_net,
-          fact."cogsNet" AS fact_cogs_net
+          fact."cogsNet" AS fact_cogs_net,
+          fact."taxNotRead" AS fact_tax_not_read
         FROM scoped_lines scoped
         LEFT JOIN refund_line_totals refunds ON refunds."orderLineItemId" = scoped."id"
         LEFT JOIN "ProductEconomicsState" state ON state."storeId" = ${input.storeId}::uuid
         LEFT JOIN "OrderLineEconomics" fact
           ON fact."orderLineItemId" = scoped."id"
-          AND fact."discountNet" = ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)}
+          AND ${currentLineRuleSql(Prisma.sql`fact`, Prisma.sql`${input.storeId}::uuid`)}
           AND fact."computedAt" >= CASE
             WHEN scoped.created_at >= COALESCE(state."costsAffectedFrom", TIMESTAMP 'infinity') THEN state."costsChangedAt"
             ELSE TIMESTAMP 'epoch'
@@ -282,6 +286,7 @@ export class CommerceAnalyticsReadRepository {
         COALESCE(SUM(fact_revenue_net) FILTER (WHERE has_fact AND fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
         COUNT(*) FILTER (WHERE NOT has_fact OR fact_revenue_net IS NULL) AS revenue_unknown_lines,
         COUNT(*) FILTER (WHERE product_revenue IS NULL OR refunds IS NULL) AS unknown_revenue_lines,
+        COUNT(*) FILTER (WHERE fact_tax_not_read) AS tax_not_read_lines,
         COUNT(*) FILTER (WHERE NOT has_fact) AS recalculating_lines,
         ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)} AS discount_net
       FROM enriched_lines
@@ -304,6 +309,7 @@ export class CommerceAnalyticsReadRepository {
       factRevenueNet: numeric(row.fact_revenue_net),
       revenueUnknownLines: numeric(row.revenue_unknown_lines),
       unknownRevenueLines: numeric(row.unknown_revenue_lines),
+      taxNotReadLines: numeric(row.tax_not_read_lines),
       recalculatingLines: numeric(row.recalculating_lines),
       discountNet: row.discount_net,
     }));

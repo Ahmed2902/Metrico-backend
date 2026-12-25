@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetSql } from '../feature-flags/index.js';
+import { currentLineRuleSql } from '../feature-flags/index.js';
 import { lineValueSql } from '../shopify/index.js';
 import { PARCEL_CAME_BACK } from '../inventory/index.js';
 import type { OrderOutcomeDay, OrderPriceDay, PriceChange, VariantDay } from './price-changes.js';
@@ -139,7 +139,7 @@ export class PriceChangesRepository {
                ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`li`, currencyCode: Prisma.sql`o."currencyCode"`, before: Prisma.sql`li."discountedTotal"` })} AS net_total,
                f."revenueNet", f."cogsNet", f."currency",
                (f."id" IS NOT NULL
-                 AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)}
+                 AND ${currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${input.storeId}::uuid`)}
                  AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END
                  AND f."computedAt" >= COALESCE(refund.updated, TIMESTAMP 'epoch')) AS ready,
                COALESCE(refund.unplaced, FALSE) AS refund_unplaced

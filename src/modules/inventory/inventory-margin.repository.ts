@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetSql } from '../feature-flags/index.js';
+import { currentLineRuleSql } from '../feature-flags/index.js';
 
 /** The costs behind a unit margin are read over this window: long enough to be steady, short enough to follow price and cost changes. */
 export const UNIT_MARGIN_DAYS = 90;
@@ -19,7 +19,7 @@ const num = (v: Prisma.Decimal | string | number | bigint | null | undefined) =>
 /** Read-only: what one unit of each variant leaves after its product cost (AHM-253). A variant with no costed sales is simply absent, and so is one with a line that waits to be rebuilt after a switch of the line rule: a margin over the lines that are done would be a part. */
 export class InventoryMarginRepository {
   async unitContribution(storeId: string, currency: string, from: Date, to: Date): Promise<VariantUnitContribution[]> {
-    const waiting = Prisma.sql`f."discountNet" <> ${orderDiscountNetSql(Prisma.sql`${storeId}::uuid`)}`;
+    const waiting = Prisma.sql`NOT ${currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${storeId}::uuid`)}`;
     const rows = await prisma.$queryRaw<Array<{ variantId: string; contribution: Prisma.Decimal; netUnits: bigint }>>(Prisma.sql`
       SELECT f."variantId",
              SUM(f."revenueNet" - f."cogsNet") AS "contribution",

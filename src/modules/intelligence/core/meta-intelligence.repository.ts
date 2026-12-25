@@ -1,6 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
+import { lineRuleOf } from '../../feature-flags/index.js';
+import { lineTaxSelect, orderTaxSelect } from '../../shopify/index.js';
 import { connectionFor } from '../../ad-connections/index.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
@@ -437,7 +438,7 @@ export class IntelligenceRepository {
   }
 
   async getCommerceRows(storeId: string, from: Date, to: Date) {
-    const discountNet = await orderDiscountNetEnabled(storeId);
+    const rule = await lineRuleOf(storeId);
     const rows = await prisma.orderLineItem.findMany({
       where: {
         order: {
@@ -457,16 +458,17 @@ export class IntelligenceRepository {
         originalTotal: true,
         discountedTotal: true,
         // Only read by the rule behind the switch.
-        totalDiscount: discountNet,
-        discountAllocations: discountNet,
+        totalDiscount: rule.discountNet,
+        discountAllocations: rule.discountNet,
+        ...lineTaxSelect(rule),
         order: {
-          select: { shopifyCreatedAt: true, processedAt: true, currencyCode: true },
+          select: { shopifyCreatedAt: true, processedAt: true, currencyCode: true, ...orderTaxSelect(rule) },
         },
         product: {
           select: { id: true, shopifyProductId: true, title: true },
         },
         refundLines: {
-          select: { quantity: true, subtotal: true, restocked: true },
+          select: { quantity: true, subtotal: true, tax: rule.withoutTax, restocked: true },
         },
       },
       orderBy: [
@@ -474,7 +476,7 @@ export class IntelligenceRepository {
         { order: { shopifyCreatedAt: 'asc' } },
       ],
     });
-    return rows.map((row) => ({ ...row, discountNet }));
+    return rows.map((row) => ({ ...row, ...rule }));
   }
 
   getActiveProductMappings(storeId: string, selectedAccountIds: string[]) {

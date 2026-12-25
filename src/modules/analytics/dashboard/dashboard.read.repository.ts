@@ -103,7 +103,7 @@ export class DashboardReadRepository {
             BETWEEN ${current.instantFrom} AND ${current.instantTo}
       ), refunds AS (
         SELECT r."orderLineItemId", SUM(r."quantity") AS units, SUM(r."subtotal") AS value,
-          ${refundReadabilitySql(Prisma.sql`r`)}
+          ${refundReadabilitySql(input.storeId, Prisma.sql`r`)}
         FROM "RefundLineItem" r INNER JOIN lines ON lines."id" = r."orderLineItemId"
         GROUP BY r."orderLineItemId"
       ), adjusted AS (

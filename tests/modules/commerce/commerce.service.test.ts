@@ -3,7 +3,7 @@ const db = vi.hoisted(() => ({
   store: { findUnique: vi.fn() },
   syncRun: { findFirst: vi.fn() },
   order: { findMany: vi.fn() },
-  storeFeatureFlag: { findUnique: vi.fn() },
+  storeFeatureFlag: { findMany: vi.fn() },
   productVariant: { findMany: vi.fn() },
   commerceEvaluation: { findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
 }));
@@ -28,7 +28,7 @@ beforeEach(() => {
   });
   db.syncRun.findFirst.mockResolvedValue({ status: 'SUCCEEDED' });
   db.order.findMany.mockResolvedValue([]);
-  db.storeFeatureFlag.findUnique.mockResolvedValue(null);
+  db.storeFeatureFlag.findMany.mockResolvedValue([]);
   db.productVariant.findMany.mockResolvedValue([]);
   db.commerceEvaluation.findUnique.mockResolvedValue(null);
   db.commerceEvaluation.upsert.mockResolvedValue({ generation: 0 });
@@ -78,10 +78,10 @@ describe('commerce persistence and normalization', () => {
   });
   describe('with the order-discount-net switch on', () => {
     const allocated = (amount: string) => ({ allocatedAmountSet: { shopMoney: { amount, currencyCode: 'EGP' } } });
-    const evaluate = (line: Record<string, unknown>) => {
-      db.storeFeatureFlag.findUnique.mockResolvedValue({ enabled: true });
+    const evaluate = (line: Record<string, unknown>, tax?: { taxesIncluded: boolean }) => {
+      db.storeFeatureFlag.findMany.mockResolvedValue([{ key: 'order-discount-net' }, ...(tax ? [{ key: 'sales-without-tax' }] : [])]);
       db.order.findMany.mockResolvedValue([
-        { id: 'order', processedAt: sale, shopifyCreatedAt: sale, currencyCode: 'EGP', displayFinancialStatus: 'PAID', lineItems: [{ productId: 'p', variantId: 'v', title: 'Product', quantity: 2, currentQuantity: 2, originalTotal: '200', originalUnitPrice: '100', discountedTotal: '200', totalDiscount: '0', discountAllocations: [allocated('40')], refundLines: [], ...line }] },
+        { id: 'order', processedAt: sale, shopifyCreatedAt: sale, currencyCode: 'EGP', displayFinancialStatus: 'PAID', ...tax, lineItems: [{ productId: 'p', variantId: 'v', title: 'Product', quantity: 2, currentQuantity: 2, originalTotal: '200', originalUnitPrice: '100', discountedTotal: '200', totalDiscount: '0', discountAllocations: [allocated('40')], refundLines: [], ...line }] },
       ]);
       return new CommerceService().evaluate(store, 7, now);
     };
@@ -90,6 +90,14 @@ describe('commerce persistence and normalization', () => {
     it('takes the whole-order discount off, and a cent of rounding on a full refund', async () => {
       expect((await evaluate({})).current).toMatchObject({ gross: 200, discounts: 40, net: 160 });
       expect((await evaluate({ currentQuantity: 0, refundLines: [back(1, '80'), back(1, '79.99')] })).current).toMatchObject({ refunds: 160, net: 0 });
+    });
+    it('without the tax in prices: the net of Money, and the same discount rate', async () => {
+      // 228.00 - 22.80 = 205.20, 25.20 of it tax: 180. Without tax the price is 200 and the discount 20, still 10%. One unit back: 90.
+      const taxed = { originalTotal: '228', discountedTotal: '228', discountAllocations: [allocated('22.80')], taxLines: [{ priceSet: { shopMoney: { amount: '25.20', currencyCode: 'EGP' } } }], currentQuantity: 1, refundLines: [{ ...back(1, '102.60'), tax: '12.60' }] };
+      expect((await evaluate(taxed, { taxesIncluded: true })).current).toMatchObject({ gross: 200, discounts: 20, refunds: 90, net: 90 });
+      expect((await evaluate({ ...taxed, taxLines: null }, { taxesIncluded: true })).readiness).toMatchObject({ complete: false });
+      // The switch off: 228 - 22.80 - 102.60.
+      expect((await evaluate(taxed)).current).toMatchObject({ gross: 228, discounts: 22.8, net: 102.6 });
     });
     it('leaves a line it cannot read out of the amounts and says the evaluation is incomplete', async () => {
       const result = await evaluate({ discountAllocations: null });
