@@ -7,7 +7,7 @@ import { BusinessPerformanceRepository } from './business-performance.repository
 import { onRoadCash } from './health-score.service.js';
 import { monthPaceService, type MonthPaceService } from './month-pace.service.js';
 import { moneyService, type MoneyService } from './money.service.js';
-import { cumulative, marginWarning, platformClaim, profitBreakdown, roasSeries, type RtoCash } from './overview.js';
+import { cumulative, marginWarning, platformClaim, profitBreakdown, roasSeries, salesWithVat, type RtoCash } from './overview.js';
 
 export const overviewQuerySchema = analyticsRangeQuerySchema;
 const RTO_CITIES = 5;
@@ -90,7 +90,7 @@ export class BusinessOverviewService {
         ? { state: 'AVAILABLE' as const, from: monthStart, to: today, pace, cumulative: cumulative(monthStatement.buckets.map((b) => ({ from: b.from, statement: b.statement }))) }
         : { state: 'UNAVAILABLE' as const },
       platformClaim: claims
-        ? { state: 'AVAILABLE' as const, ...platformClaim({ storeCurrency: statement.currency, storeSales: statement.total.revenue.netRevenue.amount, providers }) }
+        ? { state: 'AVAILABLE' as const, ...platformClaim({ storeCurrency: statement.currency, storeSales: salesWithVat(statement.total), providers, vatAddedBack: statement.total.revenue.taxInPrices !== undefined }) }
         : { state: 'UNAVAILABLE' as const },
     };
   }

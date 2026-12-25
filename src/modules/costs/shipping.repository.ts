@@ -1,5 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
-import { lineRuleOf } from '../feature-flags/index.js';
+import { lineRuleOf, type LineRule } from '../feature-flags/index.js';
 import { orderTaxSelect, shippingWithoutTax } from '../shopify/index.js';
 import type { ShippingSettingRow } from './shipping-resolver.js';
 
@@ -77,14 +77,18 @@ export class ShippingCostRepository {
     });
   }
 
+  /** Read once for a report of several pages. */
+  lineRule(storeId: string) {
+    return lineRuleOf(storeId);
+  }
+
   async order(storeId: string, orderId: string) {
     const rule = await lineRuleOf(storeId);
     const order = await prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderSelect(rule) });
     return order && rule.withoutTax ? { ...order, currentShippingAmount: shippingWithoutTax(order) } : order;
   }
 
-  async orders(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
-    const rule = await lineRuleOf(storeId);
+  async orders(storeId: string, from: Date, to: Date, take: number, afterId: string | undefined, rule: LineRule) {
     const orders = await prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
       orderBy: { id: 'asc' },

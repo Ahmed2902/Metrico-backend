@@ -172,14 +172,14 @@ function contradicted(line: TaxedLineInput, net: Decimal, tax: Decimal, refunds:
 /** One line under the rule. The SQL side is `lineNetWithoutTaxSql` and `lineRefundSql`; the shared cases hold the two together. */
 export function lineWorth(line: TaxedLineInput, withoutTax: boolean): LineWorth {
   const paid = lineNetTotal(line, line.order.currencyCode);
-  if (paid === null) return { paid, net: null, refunded: null, taxInPrice: null, reason: 'UNREADABLE_LINES' };
+  const tax = withoutTax ? taxInside(line) : ZERO;
+  if (paid === null) return { paid, net: null, refunded: null, taxInPrice: null, reason: tax === null ? 'TAX_NOT_READ' : 'UNREADABLE_LINES' };
   if (!withoutTax) {
     const refunded = lineRefund({ net: paid, quantity: line.quantity, refunds: line.refundLines });
     return { paid, net: paid, refunded, taxInPrice: ZERO, reason: refunded === null ? 'UNREADABLE_LINES' : null };
   }
 
   const unread: LineWorth = { paid, net: null, refunded: null, taxInPrice: null, reason: 'TAX_NOT_READ' };
-  const tax = taxInside(line);
   if (tax === null || tax.gt(paid)) return unread;
   const net = paid.minus(tax);
 

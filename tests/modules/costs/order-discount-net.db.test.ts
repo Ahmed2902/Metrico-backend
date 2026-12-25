@@ -11,6 +11,7 @@ import { CollectionAnalyticsReadService } from '../../../src/modules/analytics/c
 import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard/dashboard.read.repository.js';
 import { LegacyProductAdsCompatibilityRepository } from '../../../src/modules/analytics/product-ads/legacy-product-ads-compatibility.repository.js';
 import { ProductLeaderboardService } from '../../../src/modules/analytics/product-leaderboard/product-leaderboard.service.js';
+import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
 import { BusinessPerformanceRepository } from '../../../src/modules/business-performance/business-performance.repository.js';
 import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
 import { CostService } from '../../../src/modules/costs/cost.service.js';
@@ -241,6 +242,13 @@ describeDatabase('order-discount-net with a real database', () => {
     const before = await revision(s.storeId);
     await withoutTax(s.storeId, true);
     expect(await revision(s.storeId)).toBeGreaterThan(before);
+    // Before the rebuild an unread line already says why: the tax, read live.
+    await prisma.order.update({ where: { id: s.orderIds[1]! }, data: { taxesIncluded: null } });
+    expect((await readers(s.storeId, s.productId)).leaderboard.items[0]!.current).toMatchObject({ netProductRevenue: null, unknownReasons: { netProductRevenue: 'TAX_NOT_READ' } });
+    await prisma.order.update({ where: { id: s.orderIds[1]! }, data: { taxesIncluded: true } });
+    // The price-change report's discount holds VAT like the listed price: 22.80 off the first order, nothing more.
+    const discountTotal = [...(await new PriceChangesRepository().variantDays({ storeId: s.storeId, timezone: 'UTC', currency: 'EGP', variantIds: [(await prisma.productVariant.findFirstOrThrow({ where: { storeId: s.storeId } })).id], from: windows.current.instantFrom, to: windows.current.instantTo })).values()][0]!;
+    expect([...discountTotal.values()][0]).toMatchObject({ listTotal: 549, discountTotal: 22.8 });
     // The rows of the discount rule are hidden at once: revenue is read live, profit waits.
     expect((await readers(s.storeId, s.productId)).leaderboard.items[0]!.current).toMatchObject({ contributionBeforeAds: null, recalculating: true, unknownReasons: { contributionBeforeAds: 'RECALCULATING' } });
     await economics.rebuildOrders(s.storeId, s.orderIds);

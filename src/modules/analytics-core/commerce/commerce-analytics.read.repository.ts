@@ -1,7 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { currentLineRuleSql, orderDiscountNetSql } from '../../feature-flags/index.js';
-import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
+import { currentLineRuleSql, orderDiscountNetSql, salesWithoutTaxSql } from '../../feature-flags/index.js';
+import { lineNetTotalSql, lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 
 export type CommerceOrderPeriod = 'CURRENT' | 'COMPARISON';
 export type CommerceCustomerSegment = 'NEW' | 'RETURNING' | 'UNKNOWN';
@@ -201,6 +201,8 @@ export class CommerceAnalyticsReadRepository {
           li."quantity",
           li."currentQuantity",
           ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`li`, currencyCode: Prisma.sql`o."currencyCode"`, before: Prisma.sql`COALESCE(li."discountedTotal", 0)` })} AS product_revenue,
+          -- Readable with its tax: when the line is still unknown, the tax is why. For the reason only.
+          CASE WHEN ${salesWithoutTaxSql(Prisma.sql`${input.storeId}::uuid`)} THEN ${lineNetTotalSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`)} IS NOT NULL ELSE FALSE END AS readable_with_tax,
           o."shopifyCreatedAt" AS created_at,
           COALESCE(o."processedAt", o."shopifyCreatedAt") AS order_at,
           CASE
@@ -286,7 +288,7 @@ export class CommerceAnalyticsReadRepository {
         COALESCE(SUM(fact_revenue_net) FILTER (WHERE has_fact AND fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
         COUNT(*) FILTER (WHERE NOT has_fact OR fact_revenue_net IS NULL) AS revenue_unknown_lines,
         COUNT(*) FILTER (WHERE product_revenue IS NULL OR refunds IS NULL) AS unknown_revenue_lines,
-        COUNT(*) FILTER (WHERE fact_tax_not_read) AS tax_not_read_lines,
+        COUNT(*) FILTER (WHERE fact_tax_not_read OR (readable_with_tax AND product_revenue IS NULL)) AS tax_not_read_lines,
         COUNT(*) FILTER (WHERE NOT has_fact) AS recalculating_lines,
         ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)} AS discount_net
       FROM enriched_lines

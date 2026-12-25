@@ -61,9 +61,10 @@ function lineParts(statement: Statement) {
 /**
  * The store-wide variable cost ratio from the Money statement of a window. With `returnLossPerProduct` the return-loss
  * amount is left out of the ratio (each product carries its own), but its Known / Partial state still counts. With
- * `unreadableLines` the statement's revenue leaves out lines that cannot be read, so the ratio is Partial at best.
+ * `unreadableLines` the statement's revenue leaves out lines that cannot be read, so the ratio is Partial at best. `taxNotRead`
+ * says the same for orders whose tax is missing (`taxNotReadIn`), and is the reason given when both apply.
  */
-export function variableCostRatio(statement: Statement, options: { returnLossPerProduct?: boolean; unreadableLines?: boolean } = {}): StoreVariableCosts {
+export function variableCostRatio(statement: Statement, options: { returnLossPerProduct?: boolean; unreadableLines?: boolean; taxNotRead?: boolean } = {}): StoreVariableCosts {
   const returnLossPerProduct = options.returnLossPerProduct === true;
   const netRevenue = statement.revenue.netRevenue.knownAmount;
   const orders = statement.orders;
@@ -79,7 +80,10 @@ export function variableCostRatio(statement: Statement, options: { returnLossPer
   }
   if (statement.revenue.shippingCharged.state !== 'KNOWN') states.push(statement.revenue.shippingCharged.state);
   // The costs of an order whose revenue cannot be read are in the ratio and its revenue is not, so the ratio is an estimate.
-  if (options.unreadableLines) {
+  if (options.taxNotRead) {
+    states.push('PARTIAL');
+    missing.push({ code: 'TAX_NOT_READ', message: 'The tax in the prices or the shipping of some orders is not read from Shopify yet, so the cost ratio is an estimate.' });
+  } else if (options.unreadableLines) {
     states.push('PARTIAL');
     missing.push({ code: 'UNREADABLE_LINES', message: 'Some order lines cannot be read after their discounts and refunds, so the cost ratio is an estimate.' });
   }
@@ -102,6 +106,9 @@ export function variableCostRatio(statement: Statement, options: { returnLossPer
     averageOrderRevenue: round(netRevenue / orders, 2),
   };
 }
+
+/** Whether a Money answer has orders whose tax, on lines or shipping, is not read (docs/SALES_WITHOUT_TAX.md). */
+export const taxNotReadIn = (statement: { dataQuality?: ReadonlyArray<{ code: string }> }) => statement.dataQuality?.some((item) => item.code === 'TAX_NOT_READ') === true;
 
 /** One product's sums over a window, from the canonical per-line economics. Sums count only lines with revenue AND cost known. */
 export interface ProductEconomics {
