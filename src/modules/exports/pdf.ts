@@ -126,6 +126,30 @@ export class PdfDocument {
     });
   }
 
+  /** A label on the left and right-aligned cells. A long label wraps; the cells stay on its first line. */
+  row(label: string, cells: string[], options: { bold?: boolean; color?: RGB; size?: number } = {}) {
+    const size = options.size ?? 9.5;
+    const lineHeight = size * 1.5;
+    const widths = cells.map((_, i) => [105, 90, 130][i] ?? 90);
+    const labelWidth = this.contentWidth - widths.reduce((a, b) => a + b, 0);
+    const font = options.bold ? 'F2' : 'F1';
+    const put = (x: number, value: string) => this.op(`BT /${font} ${size} Tf ${color(options.color ?? INK)} rg ${fixed(x)} ${fixed(this.y)} Td (${escapePdf(value)}) Tj ET`);
+    const lines = label ? wrap(label, labelWidth - 6, size, options.bold) : [''];
+    this.ensure(lineHeight * lines.length);
+    lines.forEach((line, n) => {
+      this.y -= lineHeight;
+      put(PAGE.margin, line);
+      if (n > 0) return;
+      let right = PAGE.margin + labelWidth;
+      cells.forEach((cell, i) => {
+        right += widths[i]!;
+        const value = pdfText(cell);
+        // Digits and signs are as wide in bold as in regular, so a bold total lines up with the lines above it.
+        put(right - textWidth(value, size, options.bold && /[A-Za-z]/.test(value)), value);
+      });
+    });
+  }
+
   rule(c: RGB = [0.88, 0.89, 0.92]) {
     this.ensure(8);
     this.y -= 4;

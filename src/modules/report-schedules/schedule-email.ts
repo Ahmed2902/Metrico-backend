@@ -3,6 +3,8 @@
  * A partial report is sent, and says what is missing in the first lines, never further down. A missing figure reads "Unknown".
  */
 import { escapeHtml } from '../auth/index.js';
+import { isProfitAndLossSnapshot } from '../reports/index.js';
+import { buildProfitAndLossEmail } from './profit-and-loss-email.js';
 import { buildReviewEmail, isReviewSnapshot } from './review-email.js';
 
 export interface EmailSnapshot {
@@ -21,7 +23,7 @@ export interface Figure {
 
 const SKIP_KEYS = new Set(['links', 'fix', 'path', 'id', 'ids', 'sources', 'sample', 'withoutDates']);
 const MAX_PER_SECTION = 8;
-const SECTION_TITLES: Record<string, string> = { commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality' };
+const SECTION_TITLES: Record<string, string> = { commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss' };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function words(key: string): string {
@@ -75,6 +77,7 @@ export function missingLines(snapshot: EmailSnapshot): string[] {
 
 export function buildReportEmail(input: EmailInput) {
   if (isReviewSnapshot(input.snapshot.content)) return buildReviewEmail(input);
+  if (isProfitAndLossSnapshot(input.snapshot.content)) return buildProfitAndLossEmail(input);
   const { snapshot } = input;
   const partial = snapshot.completeness !== 'COMPLETE';
   const missing = missingLines(snapshot);

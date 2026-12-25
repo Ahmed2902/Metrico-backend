@@ -6,6 +6,7 @@
  * Section content has a different shape per report type, so it is written generically: names in words, a missing value as
  * "Unknown", lists capped with a note saying how many were left out. Nothing is rounded or re-derived here.
  */
+import { isProfitAndLossSnapshot, PROFIT_AND_LOSS_COLUMNS, profitAndLossView } from '../reports/index.js';
 import { ACCENT, BAD, GOOD, MUTED, PdfDocument, WARN, type RGB } from './pdf.js';
 
 export interface ReportForPdf {
@@ -28,7 +29,7 @@ export interface ReportForPdf {
 const MAX_LIST = 25;
 const MAX_DEPTH = 6;
 const STATUS_COLOR: Record<string, RGB> = { COMPLETE: GOOD, PARTIAL: WARN, BLOCKED: BAD };
-const SECTION_TITLES: Record<string, string> = { review: 'Review', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality' };
+const SECTION_TITLES: Record<string, string> = { review: 'Review', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss' };
 
 /** `averageDeliveryDays` becomes "Average delivery days". */
 export function words(key: string): string {
@@ -119,6 +120,25 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
   }
 }
 
+/** The monthly profit and loss as a statement: the lines in the server's order, beside the month before. */
+function writeProfitAndLoss(doc: PdfDocument, section: Record<string, unknown>) {
+  const view = profitAndLossView(section);
+  doc.text(`Amounts in ${view.currency}`, { size: 9, color: MUTED, gapAfter: 4 });
+  doc.row('', [...PROFIT_AND_LOSS_COLUMNS], { color: MUTED, size: 8.5 });
+  for (const part of view.sections) {
+    doc.space(6);
+    doc.text(part.title, { size: 9, bold: true, color: ACCENT });
+    for (const row of part.rows) {
+      doc.row(row.label, [row.value, row.previous, row.change], { bold: row.total });
+      for (const remark of row.remarks) doc.text(remark, { size: 8, indent: 8, color: MUTED });
+    }
+  }
+  if (view.assumed) {
+    doc.space(8);
+    doc.text(view.assumed, { size: 8.5, color: MUTED });
+  }
+}
+
 export function renderReportPdf(report: ReportForPdf): Buffer {
   const created = new Date(report.createdAt);
   const doc = new PdfDocument(`${report.title} ${report.period.from} to ${report.period.to}  |  Metrico`);
@@ -146,7 +166,9 @@ export function renderReportPdf(report: ReportForPdf): Buffer {
 
   const missing = Array.isArray(report.missing) ? report.missing : [];
   doc.text('What is missing', { size: 13, bold: true, gapAfter: 3 });
-  if (missing.length === 0) doc.text('Nothing. Every section was produced from sources that were ready.', { size: 9.5, color: MUTED });
+  const unknownTotals = isProfitAndLossSnapshot(report.content) ? profitAndLossView((report.content as Record<string, unknown>).profitAndLoss).unknownTotals : [];
+  if (unknownTotals.length > 0) doc.text(`Unknown this month: ${unknownTotals.join(', ')}. The statement says what is missing on each line.`, { size: 9.5, bold: true });
+  else if (missing.length === 0) doc.text('Nothing. Every section was produced from sources that were ready.', { size: 9.5, color: MUTED });
   for (const m of missing) {
     const row = isRecord(m) ? m : {};
     doc.text(`${SECTION_TITLES[String(row.section)] ?? words(String(row.section ?? 'Section'))}: ${row.severity === 'WITHHELD' ? 'withheld' : 'disclosed'}`, { size: 9.5, bold: true });
@@ -159,6 +181,7 @@ export function renderReportPdf(report: ReportForPdf): Buffer {
     doc.text(SECTION_TITLES[section] ?? words(section), { size: 16, bold: true, gapAfter: 4 });
     doc.rule();
     if (section === 'review' && isRecord(value)) writeReview(doc, value);
+    else if (section === 'profitAndLoss' && isProfitAndLossSnapshot(content) && isRecord(value)) writeProfitAndLoss(doc, value);
     else writeValue(doc, '', value, 0, 0);
   }
   return doc.build();

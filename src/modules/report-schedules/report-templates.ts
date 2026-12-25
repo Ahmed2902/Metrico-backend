@@ -82,8 +82,8 @@ export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
   {
     key: 'MONTHLY_PROFIT_AND_LOSS',
     title: 'Monthly profit and loss',
-    description: 'On the 1st: last month’s money statement as a PDF.',
-    reportType: 'MONEY_SUMMARY',
+    description: 'On the 1st: last month from sales down to net profit, against the month before, as a PDF.',
+    reportType: 'PROFIT_AND_LOSS',
     frequency: 'MONTHLY',
     weekday: null,
     dayOfMonth: 1,
