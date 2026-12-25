@@ -42,7 +42,7 @@ const build = (parts: { repository?: ReturnType<typeof repo>; spendRead?: Return
     read: vi.fn().mockResolvedValue(parts.read ?? evidence()),
   };
   const entities = parts.entities ?? { list: vi.fn() };
-  return { service: new AdsService(( parts.repository ?? repo()) as never, advertising as never, entities as never, { resolve: vi.fn() } as never, () => NOW), advertising, entities: entities as { list: ReturnType<typeof vi.fn> } };
+  return { service: new AdsService(( parts.repository ?? repo()) as never, advertising as never, entities as never, { resolve: vi.fn() } as never, () => NOW, undefined, { isEnabled: async () => false }), advertising, entities: entities as { list: ReturnType<typeof vi.fn> } };
 };
 const range = { from: '2026-03-01', to: '2026-03-03', days: 30 };
 

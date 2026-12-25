@@ -147,6 +147,13 @@ function confidence(
   return 'HIGH';
 }
 
+/** One ad channel and when its daily spend was last read. Null: never. */
+export interface AdChannelRead {
+  provider: UnifiedAdvertisingProvider;
+  connected: boolean;
+  readAt: Date | null;
+}
+
 export class UnifiedAdvertisingService {
   private readonly commerce: CommerceAnalyticsService;
 
@@ -269,23 +276,34 @@ export class UnifiedAdvertisingService {
    * facts as `read`, so the totals match the Ads API for the same period. `blocked` is set when the plan needs the merchant
    * to pick an ad channel first; spend is then Unknown rather than zero. `syncedAt` is when the spend of every channel was last read, the oldest one:
    * a day after it has no row because it was not read yet, not because nothing was spent. Null when one was never read.
+   * `channels` says it per channel. With `includeDisconnected` a channel that was disconnected keeps the spend it had.
    */
-  async dailySpend(storeId: string, from: string, to: string) {
+  async dailySpend(storeId: string, from: string, to: string, options: { includeDisconnected?: boolean } = {}) {
     const store = await this.analyticsRepository.getStoreContext(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     let scoped;
     try {
       scoped = await this.scope.resolve({ storeId, provider: 'ALL' });
     } catch (error) {
-      if (error instanceof AppError) return { connectedProviders: [] as UnifiedAdvertisingProvider[], accountCount: 0, days: [], syncedAt: null, blocked: error.code ?? 'ADVERTISING_BLOCKED' };
+      if (error instanceof AppError) return { connectedProviders: [] as UnifiedAdvertisingProvider[], accountCount: 0, days: [], syncedAt: null, channels: [] as AdChannelRead[], blocked: error.code ?? 'ADVERTISING_BLOCKED' };
       throw error;
     }
-    const days = await this.repository.dailySpend(scoped.accounts, new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), store.currencyCode);
+    const disconnected = options.includeDisconnected
+      ? (await Promise.all(scoped.states.filter((s) => s.status === 'DISCONNECTED' && !scoped.accounts.some((a) => a.provider === s.provider)).map((s) => this.repository.accountsWithSpend(storeId, s.provider)))).flat()
+      : [];
+    const days = await this.repository.dailySpend([...scoped.accounts, ...disconnected], new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), store.currencyCode);
     const connectedProviders = [...new Set(scoped.accounts.map((a) => a.provider))];
     const read = await this.repository.spendReadAt(storeId, connectedProviders);
+    const gone = [...new Set(disconnected.map((a) => a.provider))];
+    const goneRead = gone.length === 0 ? [] : await this.repository.spendReadAt(storeId, gone);
+    const channels: AdChannelRead[] = [
+      ...connectedProviders.map((provider, i) => ({ provider, connected: true, readAt: read[i] ?? null })),
+      ...gone.map((provider, i) => ({ provider, connected: false, readAt: goneRead[i] ?? null })),
+    ];
     return {
       connectedProviders,
       accountCount: scoped.accounts.length,
+      channels,
       days,
       syncedAt: read.length === 0 || read.some((at) => at === null) ? null : new Date(Math.min(...read.map((at) => at!.getTime()))),
       blocked: null as string | null,

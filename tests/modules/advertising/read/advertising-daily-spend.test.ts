@@ -35,6 +35,8 @@ describeDatabase('the last read of the spend itself, with a real database', () =
   const storeIds: string[] = [];
   afterEach(async () => {
     for (const storeId of storeIds.splice(0)) {
+      await prisma.advertisingDailyMetric.deleteMany({ where: { account: { storeId } } });
+      await prisma.advertisingAccount.deleteMany({ where: { storeId } });
       await prisma.syncRun.deleteMany({ where: { adConnection: { is: { storeId } } } });
       await prisma.adConnection.deleteMany({ where: { storeId } });
       await prisma.store.delete({ where: { id: storeId } });
@@ -66,5 +68,15 @@ describeDatabase('the last read of the spend itself, with a real database', () =
     await run(tiktok.id, 'TIKTOK', 'AdsHierarchy', 'SUCCEEDED', old);
     await run(tiktok.id, 'TIKTOK', 'AdInsightsDaily', 'SUCCEEDED', recent);
     expect(await repository.spendReadAt(storeId, ['META', 'TIKTOK', 'GOOGLE_ADS'])).toEqual([old, recent, recent]);
+  });
+
+  it('finds the accounts of a channel that have spend, for this store and channel only', async () => {
+    const [storeId, other] = [await store(), await store()];
+    const account = (id: string, provider: 'META' | 'GOOGLE_ADS') => prisma.advertisingAccount.create({ data: { storeId: id, provider, providerEntityId: randomUUID(), name: 'Account', currency: 'EGP' } });
+    const spend = (accountId: string) => prisma.advertisingDailyMetric.create({ data: { metricKey: `m-${randomUUID()}`, accountId, level: 'ACCOUNT', date: new Date('2026-03-01T00:00:00Z'), currency: 'EGP', spend: 20 } });
+    const google = await account(storeId, 'GOOGLE_ADS');
+    await account(storeId, 'GOOGLE_ADS');
+    for (const a of [google, await account(storeId, 'META'), await account(other, 'GOOGLE_ADS')]) await spend(a.id);
+    expect((await new UnifiedAdvertisingRepository().accountsWithSpend(storeId, 'GOOGLE_ADS')).map((a) => a.id)).toEqual([google.id]);
   });
 });
