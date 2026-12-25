@@ -6,7 +6,9 @@ import { unifiedAdvertisingService, type UnifiedAdvertisingService } from '../ad
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
 import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
+import { featureFlagService } from '../feature-flags/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
+import { adChannelFreshness, adFreshnessNotes, withUnreadDays } from './ad-spend-freshness.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { orderCashCosts, orderMoney, recordedReturnShipping, unknownCashCosts } from './money-inputs.js';
 import { buildMoneyFlow, courierCash } from './money-flow.js';
@@ -31,7 +33,7 @@ export type MoneyQuery = z.infer<typeof moneyQuerySchema>;
 /** A query as callers build it: the basis is optional and means ORDER_PLACED. */
 export type MoneyReadQuery = Omit<MoneyQuery, 'basis'> & { basis?: RevenueBasis };
 
-type DataQualityItem = { code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number };
+type DataQualityItem = { code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number; /** The ad channel and the last day its spend is known for. */ provider?: string; date?: string | null };
 
 /** Lines that can be compared with the previous period. */
 const COMPARED: Array<[string, (s: Statement) => Line]> = [
@@ -56,6 +58,7 @@ export class MoneyService {
     private readonly advertising: UnifiedAdvertisingService = unifiedAdvertisingService,
     private readonly now: () => Date = () => new Date(),
     private readonly outcomes: Pick<CourierOutcomesService, 'orderOutcomes'> = courierOutcomesService,
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
   ) {}
 
   /** Per-order money for one store-local date range: every counted order with its own figures. Cancelled, test-currency and foreign-currency orders are counted, not included. */
@@ -150,10 +153,10 @@ export class MoneyService {
 
   /** Everything the statement needs for one store-local date range. */
   private async gather(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string }, basis: RevenueBasis = 'ORDER_PLACED') {
-    const { level, delivered } = await this.basisLevel(storeId, from, to, store, basis);
+    const [{ level, delivered }, checkFreshness] = await Promise.all([this.basisLevel(storeId, from, to, store, basis), this.flags.isEnabled(storeId, 'ad-spend-freshness')]);
     const [operating, ads, returnLoss] = await Promise.all([
       this.operating.operating(storeId, { from, to, days: 1 }),
-      this.advertising.dailySpend(storeId, from, to),
+      this.advertising.dailySpend(storeId, from, to, { includeDisconnected: checkFreshness }),
       this.returns.returnLossByDay(storeId, from, to),
     ]);
     const { shipping, counts } = level;
@@ -178,7 +181,7 @@ export class MoneyService {
     }
     const adsByDate = new Map<string, DayMoney['adSpend']>();
     for (const a of ads.days) adsByDate.set(a.date, [...(adsByDate.get(a.date) ?? []), { provider: a.provider, amount: a.amount, unavailable: a.unavailable }]);
-    const days: DayMoney[] = dates.map((date) => ({
+    let days: DayMoney[] = dates.map((date) => ({
       date,
       adSpend: adsByDate.get(date) ?? [],
       fixed: operatingByDate.get(date)?.fixed ?? 0,
@@ -193,12 +196,19 @@ export class MoneyService {
     // An ad channel the plan will not let us read leaves ad spend Unknown on every day, not zero.
     if (ads.blocked) for (const d of days) d.adSpend = AD_PROVIDERS.map((provider) => ({ provider, amount: 0, unavailable: 1 }));
 
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const adChannels = checkFreshness && !ads.blocked ? adChannelFreshness(ads.channels, today, store.ianaTimezone) : null;
+    if (adChannels) {
+      days = withUnreadDays(days, adChannels, today);
+      quality.push(...adFreshnessNotes(adChannels, to));
+    }
+
     if (cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out of every line.', count: cancelled });
     if (otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out of every amount.', count: otherCurrency });
     if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, shipping, quality, counts, pendingReturnLoss: returnLoss.pending, delivered };
+    return { moneyOrders, days, ads, adChannels, shipping, quality, counts, pendingReturnLoss: returnLoss.pending, delivered };
   }
 
   /** The store-local date range of a query, and the store's currency and timezone. */
@@ -220,7 +230,7 @@ export class MoneyService {
     const { store, from, to, length } = await this.resolveRange(storeId, query);
 
     const current = await this.gather(storeId, from, to, store, basis);
-    const noAdChannels = current.ads.connectedProviders.length === 0 && !current.ads.blocked;
+    const noAdChannels = current.ads.connectedProviders.length === 0 && !current.ads.blocked && !current.adChannels?.length;
     const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels: current.ads.blocked ? null : current.ads.connectedProviders });
     total.costs.returnLoss.pendingAmount = current.pendingReturnLoss;
     const dayBuckets =
@@ -235,7 +245,7 @@ export class MoneyService {
       const prevTo = addDateDays(from, -1);
       const prevFrom = addDateDays(prevTo, -(length - 1));
       const previous = await this.gather(storeId, prevFrom, prevTo, store, basis);
-      const prevNoAds = previous.ads.connectedProviders.length === 0 && !previous.ads.blocked;
+      const prevNoAds = previous.ads.connectedProviders.length === 0 && !previous.ads.blocked && !previous.adChannels?.length;
       const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: prevNoAds });
       const prevTotal = prevBuilt.total;
       if (current.shipping.courierConnected) {
@@ -310,6 +320,8 @@ export class MoneyService {
         },
       },
       orders: current.counts,
+      /** Per ad channel, the last day whose spend is known. A day after it in the daily list is not a day without spend. Null while the store's `ad-spend-freshness` flag is off. */
+      adChannels: current.adChannels,
       moneyFlow,
       /** Each period with its own total costs, so no screen adds the parts up again. Null when a part is Unknown. */
       buckets: buckets.map((bucket) => ({ ...bucket, totalCosts: totalCostsOf(bucket.statement) })),

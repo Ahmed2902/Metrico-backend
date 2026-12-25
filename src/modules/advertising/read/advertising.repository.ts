@@ -110,6 +110,15 @@ export class UnifiedAdvertisingRepository {
     );
   }
 
+  /** The accounts of a disconnected channel that have spend on record. Disconnecting clears the selection, not what was spent. */
+  accountsWithSpend(storeId: string, provider: UnifiedAdvertisingProvider): Promise<UnifiedAdvertisingAccountRow[]> {
+    return prisma.advertisingAccount.findMany({
+      where: { storeId, provider, metrics: { some: {} } },
+      select: { id: true, provider: true, providerEntityId: true, name: true, status: true, currency: true, timezone: true, lastSyncedAt: true },
+      orderBy: { id: 'asc' },
+    }) as Promise<UnifiedAdvertisingAccountRow[]>;
+  }
+
   async selectedAccounts(
     storeId: string,
     states: UnifiedProviderConnectionState[],
