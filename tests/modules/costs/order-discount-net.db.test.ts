@@ -100,7 +100,7 @@ async function readers(storeId: string, productId: string) {
     top: (await new DashboardReadRepository().getTopProducts({ storeId, ...range, now: NOW }))[0]!,
     advisor: (await new IntelligenceCommerceReadRepository().getProductEvidenceAggregates({ storeId, currency: 'EGP', from: aggregate.currentFrom, to: aggregate.currentTo }))[0]!,
     legacy: (await new LegacyProductAdsCompatibilityRepository().netProductRevenueTotals(aggregate)).CURRENT,
-    sales: (await new ShopifyMetricsRepository().getProductSales(storeId, productId, range as never))!.summary,
+    sales: (await new ShopifyMetricsRepository().getProductSales(storeId, productId, { from: windows.current.instantFrom, to: windows.current.instantTo } as never))!.summary,
   };
 }
 
