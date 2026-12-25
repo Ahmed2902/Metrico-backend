@@ -15,7 +15,7 @@ import { pixelService } from './modules/pixel/pixel.service.js';
 import { pixelRollupStateRepair } from './modules/pixel/rollup/pixel-rollup-state-repair.js';
 import { runAsWebhookReconciliation } from './modules/usage-budget/usage-budget.service.js';
 import { fxService } from './modules/fx/fx.service.js';
-import { courierReturnChargeService, orderLineEconomicsService } from './modules/costs/index.js';
+import { courierReturnChargeService, orderLineEconomicsService, vatSwitchService } from './modules/costs/index.js';
 import './outcome-measurers.js';
 import './finding-sources.js';
 import { findingOutcomeService, findingsService } from './modules/intelligence/index.js';
@@ -95,6 +95,10 @@ const workers = new WorkSignals(
       await prisma.$executeRaw`SELECT metrico_schedule_work('urgentAlerts', ${next}::timestamptz)`;
       await urgentAlertsService.processHourly();
     },
+    // Takes VAT out of sales and profit, store by store, once a store's orders and refunds allow it. Daily, and after an order history was read.
+    vatSwitch: async () => {
+      await vatSwitchService.processAll();
+    },
     retention: async () => {
       // Bosta deliveries are applied when they arrive; this sweep retries any that failed (no worker signal exists for them).
       await bostaWebhookService.processDue(100);
@@ -125,7 +129,7 @@ const workers = new WorkSignals(
       logger.debug('Completed daily retention maintenance');
     },
   },
-  ['billing', 'reconciliation', 'advertising', 'retention', 'findings'],
+  ['billing', 'reconciliation', 'advertising', 'retention', 'findings', 'vatSwitch'],
 );
 
 export function startWorkers(): void {

@@ -1,5 +1,6 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
+import { logger } from '../../../lib/logger.js';
 import type { ShopifyBulkService } from '../bulk/shopify-bulk.service.js';
 import type { ShopifyApiService } from '../shared/shopify-api.service.js';
 import type { ShopifyRequestContext, ShopifySyncContext } from '../shopify.types.js';
@@ -86,6 +87,8 @@ export class ShopifyOrderService {
       const result = operation.url
         ? await this.importBulkResult(input, operation.url)
         : this.emptyResult();
+      // Only a wake-up call: the daily pass finds the store too, so it never fails an import that succeeded.
+      await this.repository.announceHistoryRead().catch((err: unknown) => logger.warn({ err, storeId: input.storeId }, 'The VAT check was not woken; the daily pass covers it'));
       return {
         state: 'COMPLETED',
         providerStatus: 'COMPLETED',

@@ -1,6 +1,6 @@
 # Sales and profit without tax
 
-Contract v1.0, accepted by the orchestrator on 25 December 2026. Built: reading and storing the tax ("Data"), the rule, the switch and the readers. The switch is off for every store, so no number has changed. Decision by Ahmed: leave VAT out of sales and profit.
+Contract v1.0, accepted by the orchestrator on 25 December 2026. Built: reading and storing the tax ("Data"), the rule, the switch and the readers. Metrico switches it on by itself, store by store ("The switch"). Decision by Ahmed: leave VAT out of sales and profit, always where an order has it, and work out an order without VAT as it is.
 
 ## Why
 Many shops in Egypt show prices with VAT in them. Shopify then sends line prices, refunds and shipping with the tax inside (`Order.taxesIncluded` = true). Metrico does not read that field, takes the whole price as sales and calls it "ex-tax". Sales, profit, margin and break-even are too high by the VAT: 14 of every 114. When a shop adds tax on top, or charges none, today's numbers are right.
@@ -84,9 +84,18 @@ With a unit cost of 60.00 and the returned unit back in stock, case 3 has a prof
 - The order import asks for `taxesIncluded`, line `taxLines`, `priceAfterAllDiscountsBeforeTaxesSet` (API 2026-07 and later; an older connection leaves it out and the check is skipped), shipping lines with `taxLines`, and refunded shipping. No new permission from Shopify is needed.
 
 ## The switch
-Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. It cannot be switched on through the API: Metrico sets it itself, together with `order-discount-net`, once that flow is built. Before a store is moved over, two things are checked over its orders of the last 400 days: no more than 1% have unread tax, and no refunded line fails to hold its tax. Cancelled and test orders are left out of both. Even one unread order makes sales and net profit of its period Unknown. `order-discount-net` cannot be switched off while this one is on (409 `ROLLOUT_IN_USE`). Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
+Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. It cannot be switched on through the API: Metrico sets it itself, together with `order-discount-net` (`vatSwitchService`, below). Before a store is moved over, two things are checked over its orders of the last 400 days: no more than 1% have unread tax, and no refunded line fails to hold its tax. Cancelled and test orders are left out of both. Even one unread order makes sales and net profit of its period Unknown. `order-discount-net` cannot be switched off while this one is on (409 `ROLLOUT_IN_USE`). Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
 
-The screen says before the switch: sales and profit become lower by the VAT, and goals and month targets stay as they were typed. Nothing is recalculated for the merchant: a target of 100,000 typed against sales with VAT is harder to reach afterwards.
+### How a store is moved
+The worker task `vatSwitch` runs once a day, and a minute after a full order history was read. For every store with a working Shopify connection that is not decided yet:
+1. **Its orders were never read, or are being read:** wait.
+2. **More than 1% have unread tax:** a store imported before 26 December 2026 reads its order history once more, now with the tax; a failed read is tried again the next day. If the tax is still missing after that, nothing changes and the log says `TAX_NOT_READ` with the counts. A store that lets Metrico read only 60 days of orders stays there until its older orders are out of the 400 days.
+3. **A refunded line does not hold its tax:** nothing changes, `REFUNDS_DISAGREE` in the log.
+4. Otherwise both switches go on together, with audit entries that name no person.
+
+A row for `sales-without-tax`, on or off, or `order-discount-net` switched off by hand, is a decision: the job never touches that store again. So switching off keeps it off. A new store is moved right after its first import.
+
+The screen says: sales and profit become lower by the VAT, and goals and month targets stay as they were typed. Nothing is recalculated for the merchant: a target of 100,000 typed against sales with VAT is harder to reach afterwards.
 
 - **Reports that are stored or sent never change.** They keep the numbers and the words they had.
 - **A comparison never mixes the two.** Both periods are worked out with the rule in force now. Against a stored figure from before the switch (a saved baseline, a past report, a recommendation's result check) the change is null with reason `TAX_RULE_CHANGED`.
