@@ -9,6 +9,7 @@ import {
   type AnalyticsListQuery,
   type AnalyticsRangeQuery,
 } from '../../analytics-core/index.js';
+import { currentAdSpendState, type ReadAdSpendState } from './ad-spend-state.js';
 import { analyticsWorkspace, type AnalyticsWorkspace } from './analytics.workspace.js';
 import { productAdsWorkspace, type ProductAdsWorkspace } from '../product-ads/product-ads.workspace.js';
 
@@ -45,6 +46,7 @@ export class AnalyticsController {
   constructor(
     private readonly workspace: AnalyticsWorkspace,
     private readonly productAdsWorkspace: ProductAdsWorkspace,
+    private readonly adState: ReadAdSpendState = currentAdSpendState,
   ) {}
 
   private cached<T>(
@@ -62,7 +64,7 @@ export class AnalyticsController {
     const { fresh } = analyticsReadControlSchema.parse(req.query);
     const payload = await this.cached(
       storeId,
-      analyticsCacheKey(storeId, 'overview', query),
+      [analyticsCacheKey(storeId, 'overview', query), await this.adState(storeId)].filter(Boolean).join(':'),
       fresh,
       async () => toJsonSafe(await this.workspace.overview(storeId, query)),
     );

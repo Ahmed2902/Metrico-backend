@@ -31,9 +31,9 @@ function request(input: { query?: Record<string, string>; params?: Record<string
   } as unknown as Request;
 }
 
-function controller() {
+function controller(adState = '') {
   const workspace = {
-    overview: vi.fn(),
+    overview: vi.fn().mockResolvedValue({}),
     products: vi.fn().mockResolvedValue({ items: [{ id: 'product-1' }] }),
     product: vi.fn(),
     collections: vi.fn(),
@@ -56,7 +56,7 @@ function controller() {
   return {
     workspace,
     productAds,
-    value: new AnalyticsController(workspace as never, productAds as never),
+    value: new AnalyticsController(workspace as never, productAds as never, async () => adState),
   };
 }
 
@@ -86,6 +86,13 @@ describe('AnalyticsController cached read surface', () => {
       limit: 25,
     });
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('keeps the overview key as it was, and adds which ad channels stopped when that is asked for', async () => {
+    for (const [state, key] of [['', `${storeId}:overview:::30:::`], ['ads:META=STOPPED@never', `${storeId}:overview:::30::::ads:META=STOPPED@never`]] as const) {
+      await controller(state).value.overview(request(), response());
+      expect(analyticsCache.run).toHaveBeenLastCalledWith(key, expect.any(Function), { fresh: false, versionScope: storeId });
+    }
   });
 
   it('propagates explicit fresh reads to the generation-aware cache', async () => {

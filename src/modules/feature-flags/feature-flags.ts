@@ -13,12 +13,10 @@ export const ORDER_DISCOUNT_NET = 'order-discount-net' satisfies (typeof ROLLOUT
 
 /**
  * Keys nobody can switch on through the API yet, with the reason. Switching off always works. The entry of
- * `order-discount-net` goes away when a real discounted and partly refunded order has proven the refund assumption,
- * the one of `ad-spend-freshness` when the analytics overview counts unread ad days as the money statement does.
+ * `order-discount-net` goes away when a real discounted and partly refunded order has proven the refund assumption.
  */
 export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> = {
   [ORDER_DISCOUNT_NET]: 'How Shopify reports refunds on discounted orders is not proven yet, so this cannot be switched on.',
-  'ad-spend-freshness': 'The analytics overview still counts ad days that were not read as days without spend, so this cannot be switched on yet.',
 };
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];

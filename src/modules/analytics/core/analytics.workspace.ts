@@ -3,7 +3,7 @@ import { memoizeRequestRead } from '../../../lib/request-read-cache.js';
 import { AdvertisingAnalyticsReadRepository } from '../advertising-analytics/advertising-analytics.read.repository.js';
 import type { AdvertisingAnalyticsRepository } from '../advertising-analytics/advertising-analytics.repository.js';
 import { AdvertisingAnalyticsService } from '../advertising-analytics/advertising-analytics.service.js';
-import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
+import { resolveAnalyticsWindows, storeDate } from '../../../lib/store-dates.js';
 import { metricChanges, percentChange } from '../../analytics-core/index.js';
 import { AnalyticsRepository } from '../../analytics-core/index.js';
 import type { AnalyticsListQuery, AnalyticsRangeQuery } from '../../analytics-core/index.js';
@@ -13,7 +13,8 @@ import { collectionAnalyticsReadService } from '../collections/collection-analyt
 import type { CollectionAnalyticsReadService } from '../collections/collection-analytics.read.service.js';
 import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { CommerceAnalyticsService, type FreshenEconomics } from '../../analytics-core/index.js';
-import { unifiedAdvertisingService } from '../../advertising/index.js';
+import { readAdSpend, unifiedAdvertisingService } from '../../advertising/index.js';
+import { featureFlagService } from '../../feature-flags/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
 import { overviewAdSpend, type ReadDailyAdSpend } from './overview-ad-spend.js';
 import { buildOverviewMetrics } from './overview-metrics.js';
@@ -69,7 +70,7 @@ export class AnalyticsWorkspace {
           : memoizeRequestRead(`analytics:order-history:${storeId}`, () =>
               this.repository.getLatestSuccessfulOrderHistorySync(storeId),
             ),
-        this.readDailyAdSpend?.(storeId, windows.comparison.fromDate, windows.current.toDate),
+        this.readDailyAdSpend?.(storeId, { from: windows.comparison.fromDate, to: windows.current.toDate, today: storeDate(now, store.ianaTimezone), timeZone: store.ianaTimezone }),
       ]);
     const allAds = dailyAdSpend ? overviewAdSpend(dailyAdSpend, windows) : null;
 
@@ -378,5 +379,6 @@ export const analyticsWorkspace = new AnalyticsWorkspace(
   // A report brings its window's line rows up to date (bounded), so a new order or a cost edit shows without waiting for the sweep.
   (storeId, from, to) => orderLineEconomicsService.ensureWindow(storeId, from, to),
   // A failed read fails the overview: answers are stored until source data changes, so an Unknown from a passing error would stick.
-  (storeId, from, to) => unifiedAdvertisingService.dailySpend(storeId, from, to),
+  // The same step as Money, so a day no ad account was read for is Unknown here too.
+  (storeId, range) => readAdSpend({ advertising: unifiedAdvertisingService, flags: featureFlagService }, storeId, range),
 );

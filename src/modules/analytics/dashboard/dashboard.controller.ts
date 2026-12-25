@@ -6,6 +6,7 @@ import {
   analyticsReadControlSchema,
   type AnalyticsRangeQuery,
 } from '../../analytics-core/index.js';
+import { currentAdSpendState, type ReadAdSpendState } from '../core/ad-spend-state.js';
 import { dashboardWorkspace, type DashboardWorkspace } from './dashboard.workspace.js';
 
 export function dashboardCacheKey(storeId: string, query: AnalyticsRangeQuery): string {
@@ -19,14 +20,17 @@ export function dashboardCacheKey(storeId: string, query: AnalyticsRangeQuery): 
 }
 
 export class DashboardController {
-  constructor(private readonly workspace: DashboardWorkspace) {}
+  constructor(
+    private readonly workspace: DashboardWorkspace,
+    private readonly adState: ReadAdSpendState = currentAdSpendState,
+  ) {}
 
   read = async (req: Request, res: Response) => {
     const storeId = req.context.storeId!;
     const query = analyticsRangeQuerySchema.parse(req.query);
     const { fresh } = analyticsReadControlSchema.parse(req.query);
     const payload = await dashboardCachedReads.run(
-      dashboardCacheKey(storeId, query),
+      [dashboardCacheKey(storeId, query), await this.adState(storeId)].filter(Boolean).join(':'),
       async () => toJsonSafe(await this.workspace.read(storeId, query, new Date(), { fresh })),
       {
         fresh,

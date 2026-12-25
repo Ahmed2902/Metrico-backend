@@ -6,8 +6,11 @@ export interface DailyAdSpend {
   days: Array<{ date: string; provider: string; amount: number; unavailable: number }>;
   /** Set when the plan needs an ad channel chosen first: spend is then Unknown, not 0. */
   blocked: string | null;
+  /** The channels whose spend counts, a disconnected one too. Null: only the connected ones. */
+  freshness?: Array<{ provider: string }> | null;
 }
-export type ReadDailyAdSpend = (storeId: string, from: string, to: string) => Promise<DailyAdSpend>;
+/** `today` and `timeZone`: the store's, to tell a day that was not read from a day without spend. */
+export type ReadDailyAdSpend = (storeId: string, range: { from: string; to: string; today: string; timeZone: string }) => Promise<DailyAdSpend>;
 
 export interface OverviewAdEvidence {
   /** The whole spend of the period is known. False with no rows, and when an account bills in another currency. */
@@ -30,5 +33,5 @@ export function overviewAdSpend(read: DailyAdSpend, windows: AnalyticsWindows) {
     const before = byDay.has(d.date) ? byDay.get(d.date)! : 0;
     byDay.set(d.date, before === null || d.unavailable > 0 ? null : before + d.amount);
   }
-  return { current: period(windows.current), comparison: period(windows.comparison), byDay, sources: read.connectedProviders };
+  return { current: period(windows.current), comparison: period(windows.comparison), byDay, sources: read.freshness?.map((c) => c.provider) ?? read.connectedProviders };
 }
