@@ -7,26 +7,12 @@ import { FeatureFlagRepository } from './feature-flags.repository.js';
 const TAX_CHECK_DAYS = 400;
 const MAX_UNREAD_TAX_SHARE = 0.01;
 
-/**
- * How many refunded lines of the store since a day could show whether Shopify's refund value holds the tax, and how many show
- * that it does not. It reads order lines, so the orders module provides it (`useRefundTaxCheck`).
- */
-export type RefundTaxCheck = (storeId: string, since: Date) => Promise<{ checked: number; contradicting: number }>;
-
-// Without the check nothing is switched on.
-const noRefundTaxCheck: RefundTaxCheck = () => Promise.reject(new Error('The refund tax check is not connected'));
-
 export class FeatureFlagService {
   constructor(
     private readonly repository: FeatureFlagRepository,
     private readonly notReadyKeys: typeof NOT_READY = NOT_READY,
     private readonly now: () => Date = () => new Date(),
-    private refundTaxCheck: RefundTaxCheck = noRefundTaxCheck,
   ) {}
-
-  useRefundTaxCheck(check: RefundTaxCheck) {
-    this.refundTaxCheck = check;
-  }
 
   /** Every registered key with its effective state; an unset key has its default. */
   async list(storeId: string): Promise<Record<RolloutKey, boolean>> {
@@ -79,23 +65,17 @@ export class FeatureFlagService {
   }
 
   private async unreadTax(storeId: string) {
-    const since = new Date(this.now().getTime() - TAX_CHECK_DAYS * 86_400_000);
-    const [{ orders, unread }, refunds] = await Promise.all([this.repository.ordersWithUnreadTax(storeId, since), this.refundTaxCheck(storeId, since)]);
-    return { orders, unreadOrders: unread, days: TAX_CHECK_DAYS, refundsChecked: refunds.checked, refundsContradicting: refunds.contradicting };
+    const { orders, unread } = await this.repository.ordersWithUnreadTax(storeId, new Date(this.now().getTime() - TAX_CHECK_DAYS * 86_400_000));
+    return { orders, unreadOrders: unread, days: TAX_CHECK_DAYS };
   }
 
   /** Sales without tax need the discount rule, and orders whose tax was read: every other order would turn a report Unknown. */
-  private async checkTaxCanBeRead(storeId: string, tax: { orders: number; unreadOrders: number; days: number; refundsContradicting: number }) {
+  private async checkTaxCanBeRead(storeId: string, tax: { orders: number; unreadOrders: number; days: number }) {
     if (!(await this.isEnabledOrThrow(storeId, ORDER_DISCOUNT_NET)))
       throw new AppError('Sales without tax are worked out from the price after all discounts. Switch that on first.', 409, 'ROLLOUT_NOT_READY', tax);
     if (tax.unreadOrders > tax.orders * MAX_UNREAD_TAX_SHARE)
       throw new AppError(
         `The tax of ${tax.unreadOrders} of ${tax.orders} orders from the last ${tax.days} days is not read from Shopify yet. Read the order history again first.`,
-        409, 'ROLLOUT_NOT_READY', tax,
-      );
-    if (tax.refundsContradicting > 0)
-      throw new AppError(
-        'Refunds on this store do not hold their tax the way Metrico reads it, so sales without tax would be wrong. Ask support to check this store.',
         409, 'ROLLOUT_NOT_READY', tax,
       );
   }

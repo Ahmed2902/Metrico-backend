@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { NOT_READY, ROLLOUT_KEYS } from '../../../src/modules/feature-flags/feature-flags.js';
+import { ROLLOUT_KEYS } from '../../../src/modules/feature-flags/feature-flags.js';
 import type { FeatureFlagRepository } from '../../../src/modules/feature-flags/feature-flags.repository.js';
 import { FeatureFlagService } from '../../../src/modules/feature-flags/feature-flags.service.js';
 
@@ -58,37 +58,25 @@ describe('FeatureFlagService', () => {
     expect(await service.set('s1', 'inventory-read', true, 'u1')).toEqual({ previous: null, next: true });
   });
 
-  it('has no key that is not ready any more, and switches the discount rule on by itself', async () => {
-    expect(NOT_READY).toEqual({});
+  it.each(['order-discount-net', 'sales-without-tax'])('refuses to switch on %s, which is not ready, for an owner too, and always lets it be switched off', async (key) => {
     const { service, repository } = setup();
-    await service.set('s1', 'order-discount-net', true, 'owner');
-    expect(repository.set).toHaveBeenCalledWith('s1', 'order-discount-net', true, 'owner');
+    await expect(service.set('s1', key, true, 'owner')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_NOT_READY' });
+    expect(repository.set).not.toHaveBeenCalled();
+    await service.set('s1', key, false, 'owner');
+    expect(repository.set).toHaveBeenCalledWith('s1', key, false, 'owner');
   });
 
-  it('refuses a key that is not ready, for an owner too, and always lets it be switched off', async () => {
-    const { repository } = setup();
-    const service = new FeatureFlagService(repository, { expenses: 'Not ready.' });
-    await expect(service.set('s1', 'expenses', true, 'owner')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_NOT_READY' });
-    expect(repository.set).not.toHaveBeenCalled();
-    await service.set('s1', 'expenses', false, 'owner');
-    expect(repository.set).toHaveBeenCalledWith('s1', 'expenses', false, 'owner');
-  });
-
-  it('switches nothing on without the refund check', async () => {
-    const { repository } = setup([{ key: 'order-discount-net', enabled: true }]);
-    Object.assign(repository, { ordersWithUnreadTax: vi.fn().mockResolvedValue({ orders: 1, unread: 0 }) });
-    await expect(new FeatureFlagService(repository).set('s1', 'sales-without-tax', true, 'u')).rejects.toThrow('not connected');
-    expect(repository.set).not.toHaveBeenCalled();
+  it('says how many orders have unread tax, also while nobody can switch it on', async () => {
+    await expect(setup().service.set('s1', 'sales-without-tax', true, 'owner')).rejects.toMatchObject({ code: 'ROLLOUT_NOT_READY', details: { orders: 200, unreadOrders: 57, days: 400 } });
   });
 
   describe('sales without tax, once it is ready', () => {
     const discounts = { key: 'order-discount-net', enabled: true };
-    const ready = (rows: Array<{ key: string; enabled: boolean }>, count = { orders: 1000, unread: 10 }, refunds = { checked: 4, contradicting: 0 }) => {
+    const ready = (rows: Array<{ key: string; enabled: boolean }>, count = { orders: 1000, unread: 10 }) => {
       const { repository } = setup(rows);
       const ordersWithUnreadTax = vi.fn().mockResolvedValue(count);
       Object.assign(repository, { ordersWithUnreadTax });
-      const refundCheck = vi.fn().mockResolvedValue(refunds);
-      return { service: new FeatureFlagService(repository, {}, () => new Date('2027-02-05T00:00:00Z'), refundCheck), repository, ordersWithUnreadTax, refundCheck };
+      return { service: new FeatureFlagService(repository, {}, () => new Date('2027-02-05T00:00:00Z')), repository, ordersWithUnreadTax };
     };
 
     it('needs the discount rule', async () => {
@@ -106,18 +94,6 @@ describe('FeatureFlagService', () => {
       // 400 days before 5 February 2027.
       expect(few.ordersWithUnreadTax).toHaveBeenCalledWith('s1', new Date('2026-01-01T00:00:00Z'));
       expect(few.repository.set).toHaveBeenCalledWith('s1', 'sales-without-tax', true, 'u');
-    });
-
-    it('is refused when one refund of the store does not hold its tax, and says how many were checked', async () => {
-      const { service, repository, refundCheck } = ready([discounts], { orders: 1000, unread: 0 }, { checked: 3, contradicting: 1 });
-      await expect(service.set('s1', 'sales-without-tax', true, 'u')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_NOT_READY', details: { refundsChecked: 3, refundsContradicting: 1 } });
-      expect(repository.set).not.toHaveBeenCalled();
-      expect(refundCheck).toHaveBeenCalledWith('s1', new Date('2026-01-01T00:00:00Z'));
-    });
-
-    it.each([4, 0])('is allowed when %i refunds were checked and none disagrees', async (checked) => {
-      const { service } = ready([discounts], { orders: 1000, unread: 0 }, { checked, contradicting: 0 });
-      expect(await service.set('s1', 'sales-without-tax', true, 'u')).toMatchObject({ details: { refundsChecked: checked, refundsContradicting: 0 } });
     });
 
     it('does not let the discount rule come on under it either: that would start it without a count', async () => {

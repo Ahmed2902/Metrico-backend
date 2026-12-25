@@ -50,9 +50,7 @@ import { brainCoverageRouter } from './modules/inventory/brain-coverage.routes.j
 import { creativesRouter } from './modules/creatives/creatives.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
 import { urgentAlertsRouter } from './modules/business-alerts/urgent-alerts.routes.js';
-import { featureFlagService } from './modules/feature-flags/index.js';
 import { featureFlagRouter } from './modules/feature-flags/feature-flags.routes.js';
-import { refundTaxCheck } from './modules/shopify/index.js';
 import { syncHealthRouter } from './modules/sync-health/sync-health.routes.js';
 import { storeRouter } from './modules/stores/store.routes.js';
 import { healthRouter } from './routes/health.routes.js';
@@ -125,8 +123,6 @@ router.use('/v1/stores/:storeId/advertising/reconciliation', advertisingReconcil
 router.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
 router.use('/v1/stores/:storeId/conversion-delivery', conversionDeliveryRouter);
 router.use('/v1/stores/:storeId/attribution', conversionDeliveryRouter);
-// The orders module checks a store's refunds before sales are counted without tax.
-featureFlagService.useRefundTaxCheck(refundTaxCheck);
 router.use('/v1/stores/:storeId/feature-flags', featureFlagRouter);
 router.use('/v1/stores/:storeId/urgent-alerts', urgentAlertsRouter);
 router.use('/v1/stores/:storeId/business-performance', businessPerformanceRouter);

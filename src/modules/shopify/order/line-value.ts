@@ -163,7 +163,7 @@ function taxInside(line: TaxedLineInput): Decimal | null {
  *     within two smallest units of the currency per refund row, the two shares cannot be told apart and only rounding is at stake.
  *  3. The units that are left are worth something else than Shopify says. Skipped where the two do not speak of the same units:
  *     Shopify counts more units left than were sold less refunded.
- * A refund whose amount was changed by hand is not a contradiction: its money is what it is.
+ * Shopify works out a refund line's value itself; an amount typed by hand goes to the money transaction, not to the line.
  */
 function contradicted(line: TaxedLineInput, net: Decimal, tax: Decimal, refunds: { rows: number; units: number; subtotal: Decimal; tax: Decimal }): boolean {
   const { quantity, currentQuantity } = line;

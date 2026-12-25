@@ -18,10 +18,13 @@ export const ORDER_DISCOUNT_NET = 'order-discount-net' satisfies (typeof ROLLOUT
 export const SALES_WITHOUT_TAX = 'sales-without-tax' satisfies (typeof ROLLOUT_KEYS)[number];
 
 /**
- * Keys nobody can switch on through the API yet, with the reason. Switching off always works. Empty since the discount rule was
- * confirmed against Shopify's refund calculation and sales without tax got a check of the store's own refunds.
+ * Keys nobody can switch on through the API, with the reason. Switching off always works. The two VAT keys are set by Metrico
+ * itself, per store and together, once the server has read the store's order history and checked it.
  */
-export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> = {};
+export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> = {
+  [ORDER_DISCOUNT_NET]: 'Metrico sets this itself. It cannot be switched on here.',
+  [SALES_WITHOUT_TAX]: 'Metrico sets this itself. It cannot be switched on here.',
+};
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 

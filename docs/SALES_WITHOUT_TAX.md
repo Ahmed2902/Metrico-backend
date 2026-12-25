@@ -31,14 +31,14 @@ The check is skipped, and the line stays known, when:
 - Shopify did not send the value (an API version before 2026-07, or a read without it)
 - Shopify counts more units left than were sold less refunded: the two do not speak of the same units.
 
-Refund amounts have their own checks, because a merchant may change a refund by hand and that money is real:
+Refund amounts have their own checks. A refund line's value is worked out by Shopify (its refund input takes no amount for a line):
 - more tax went back than the line had: Unknown
 - the refund is at least as close to its units' share **without** tax as to their share with it, and still reports tax: then `subtotal` does not hold the tax, the assumption below is wrong, and the line is Unknown. There is no tolerance, so no rounding of a currency or of a split discount hides it.
 
 Where the tax of the refunded units, or the tax the refund reports, is not above two of the currency's smallest units per refund row, the two shares cannot be told apart. Such a line stays known; only that much is at stake.
 
 ## An assumption to prove
-Shopify does not say whether a refund line's `subtotal` holds the tax when prices include it. We assume it does. No order with tax in its prices has shown it. So it is checked on each store's own refunds when the switch is turned on, and on every line afterwards.
+Shopify does not say whether a refund line's `subtotal` holds the tax when prices include it. We assume it does. No order with tax in its prices has shown it. So it is checked on each store's own refunds before the store is moved over, and on every line afterwards.
 
 ## Orders already stored
 Shopify sends order totals as they are now, after returns. An old order is known without reading it again only when:
@@ -84,7 +84,7 @@ With a unit cost of 60.00 and the returned unit back in stock, case 3 has a prof
 - The order import asks for `taxesIncluded`, line `taxLines`, `priceAfterAllDiscountsBeforeTaxesSet` (API 2026-07 and later; an older connection leaves it out and the check is skipped), shipping lines with `taxLines`, and refunded shipping. No new permission from Shopify is needed.
 
 ## The switch
-Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. The API refuses to switch it on (409 `ROLLOUT_NOT_READY`) for a store while more than 1% of its orders of the last 400 days have unread tax, or when one refunded line of those days does not hold its tax. Every answer, yes or no, gives `details: { orders, unreadOrders, days, refundsChecked, refundsContradicting }`. `refundsChecked` counts the refunded lines that could show it; at 0 the assumption was not checked on this store, and the screen says so. A yes gives the same numbers: even one unread order makes sales and net profit of its period Unknown, and the screen says so before the switch. `order-discount-net` cannot be switched off while this one is on (409 `ROLLOUT_IN_USE`). Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
+Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. It cannot be switched on through the API: Metrico sets it itself, together with `order-discount-net`, once that flow is built. Before a store is moved over, two things are checked over its orders of the last 400 days: no more than 1% have unread tax, and no refunded line fails to hold its tax. Cancelled and test orders are left out of both. Even one unread order makes sales and net profit of its period Unknown. `order-discount-net` cannot be switched off while this one is on (409 `ROLLOUT_IN_USE`). Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
 
 The screen says before the switch: sales and profit become lower by the VAT, and goals and month targets stay as they were typed. Nothing is recalculated for the merchant: a target of 100,000 typed against sales with VAT is harder to reach afterwards.
 

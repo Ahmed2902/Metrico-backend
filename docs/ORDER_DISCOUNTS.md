@@ -31,7 +31,7 @@ Possible follow-up, not built: Shopify's `priceAfterAllDiscountsBeforeTaxesSet` 
 - A refund above the net value by more than that, for all units or for some: unknown (`UNREADABLE_LINES`), and counted in `unknownRevenueLines`. It is not capped: this is the very case that would prove the assumption wrong, so it must stay visible.
 
 ## The switch
-Store flag `order-discount-net`, off by default. Off: every number is what it was. On: every reader below uses the rule. A half-switched store would show two different revenues, so no reader has its own switch.
+Store flag `order-discount-net`, off by default. It cannot be switched on through the API: Metrico sets it itself (docs/SALES_WITHOUT_TAX.md). Off: every number is what it was. On: every reader below uses the rule. A half-switched store would show two different revenues, so no reader has its own switch.
 
 After a switch, on or off, the stored profit rows of that store are rebuilt in the background right away. Until a row is rebuilt its profit is unknown with reason `RECALCULATING`, never the old number. Break-even and the ads advice say unknown too and never mix old and new rows: one waiting row makes break-even unknown for the whole store, because return losses are shared over all products. Orders older than 400 days are rebuilt when a report reads them, not in the background.
 

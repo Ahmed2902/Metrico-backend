@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => {
   const names = <T extends string>(...keys: T[]) => Object.fromEntries(keys.map((k) => [k, vi.fn()])) as Record<T, ReturnType<typeof vi.fn>>;
   return {
     requireActive: vi.fn(),
-    flags: names('isEnabled', 'isEnabledOrThrow', 'useRefundTaxCheck'),
+    flags: names('isEnabled', 'isEnabledOrThrow'),
     service: names('list', 'read', 'preview', 'payments', 'month', 'create', 'patch', 'changePlan', 'endCheck', 'end', 'removal', 'remove', 'changePayment', 'markPaid', 'setPaymentDay'),
     groups: names('groups', 'departments', 'createGroup', 'createDepartment', 'changeGroup', 'changeDepartment', 'all'),
   };
