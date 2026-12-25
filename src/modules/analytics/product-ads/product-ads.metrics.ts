@@ -41,7 +41,7 @@ export interface ProductAdsPeriodProduct {
   advertising: MetaMetrics;
   derived: {
     contributionAfterAds: number | null;
-    revenueShare: number;
+    revenueShare: number | null;
     mappedSpendShare: number;
   };
   mapping: {
@@ -55,7 +55,7 @@ export interface ProductAdsPeriodProduct {
 export interface ProductAdsPeriodResult {
   products: Map<string, ProductAdsPeriodProduct>;
   totals: {
-    netProductRevenue: number;
+    netProductRevenue: number | null;
     metaSpend: number;
     exactMappedSpend: number;
     unmappedSpend: number;
@@ -180,8 +180,8 @@ export function buildProductAdsPeriod(input: {
     );
   }
 
-  const totalNetProductRevenue = [...commerceByProduct.values()].reduce(
-    (sum, product) => sum + product.netProductRevenue,
+  const totalNetProductRevenue = [...commerceByProduct.values()].reduce<number | null>(
+    (sum, product) => (sum === null || product.netProductRevenue === null ? null : sum + product.netProductRevenue),
     0,
   );
   const mappingCoverage = totalMetaSpend > 0 ? exactMappedSpend / totalMetaSpend : 0;
@@ -226,7 +226,11 @@ export function buildProductAdsPeriod(input: {
             ? null
             : commerce.contributionBeforeAds - advertising.spend,
         revenueShare:
-          totalNetProductRevenue > 0 ? commerce.netProductRevenue / totalNetProductRevenue : 0,
+          totalNetProductRevenue === null || commerce.netProductRevenue === null
+            ? null
+            : totalNetProductRevenue > 0
+              ? commerce.netProductRevenue / totalNetProductRevenue
+              : 0,
         mappedSpendShare: totalMetaSpend > 0 ? advertising.spend / totalMetaSpend : 0,
       },
       mapping: {

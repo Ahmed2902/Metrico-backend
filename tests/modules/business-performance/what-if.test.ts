@@ -99,6 +99,22 @@ describe('what-if scenarios (batch)', () => {
   });
 });
 
+describe('what-if with lines that cannot be read (docs/ORDER_DISCOUNTS.md)', () => {
+  it('has no price per order and no ROAS from the readable part, only when the switch is on', () => {
+    // 100 orders of 200 = 20,000, half unreadable: 10,000 over 100 orders would be 100 each, and the ROAS would be halved.
+    const half = statement();
+    half.revenue.netRevenue = line(null, 'PARTIAL', 10_000);
+    const off = baselineFromStatement(half, { rate: null, courierConnected: false });
+    expect([off.inputs.price, off.currentRoas]).toEqual([100, 5]);
+    const on = baselineFromStatement(half, { rate: null, courierConnected: false }, { unreadableLines: true });
+    expect([on.inputs.price, on.currentRoas, on.state]).toEqual([null, null, 'PARTIAL']);
+    expect(on.missing.map((m) => m.code)).toContain('UNREADABLE_LINES');
+    expect(evaluate(on).breakEvenRoas).toBeNull();
+    // What the merchant types is still used.
+    expect(evaluate(on, { price: 200 }).price).toBe(200);
+  });
+});
+
 describe('ad plan', () => {
   it('derives the other three from the one typed; Unknown fixed costs make net profit Unknown', async () => {
     const { adPlan } = await import('../../../src/modules/business-performance/what-if.js');

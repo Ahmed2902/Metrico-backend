@@ -13,7 +13,7 @@ const line = (over: Partial<LineInput> = {}): LineInput => ({
   quantity: 2,
   currentQuantity: 2,
   originalTotal: 400,
-  discountedTotal: 360,
+  netTotal: 360,
   unitCost: 70,
   costSource: 'SHOPIFY',
   costVersionId: 'cv1',
@@ -52,10 +52,37 @@ describe('product net revenue and COGS reversals (AHM-183)', () => {
       expect(l.revenue).toMatchObject({ status: 'UNKNOWN', net: null, reason: 'REFUND_VALUE_UNKNOWN' });
     });
     it('is Unknown without a line total', () => {
-      expect(one(order({ lines: [line({ discountedTotal: null })] })).revenue).toMatchObject({ status: 'UNKNOWN', reason: 'NO_LINE_TOTAL' });
+      expect(one(order({ lines: [line({ netTotal: null })] })).revenue).toMatchObject({ status: 'UNKNOWN', reason: 'NO_LINE_TOTAL' });
     });
     it('a cancelled order has no product revenue', () => {
       expect(one(order({ cancelledAt: new Date(), fulfillmentStatus: 'UNFULFILLED' })).revenue).toMatchObject({ net: 0, reason: 'ORDER_CANCELLED' });
+    });
+  });
+
+  describe('with the order-discount-net switch on (docs/ORDER_DISCOUNTS.md)', () => {
+    const on = (over: Partial<LineInput>) => one(order({ discountNet: true, lines: [line({ netTotal: 160, originalTotal: 200, ...over })] })).revenue;
+    it('gross less discounts less refunds is the net', () => {
+      // 200 - 40 = 160, one of two units back for 80.
+      expect(on({ currentQuantity: 1, refunds: [refund({ subtotal: 80 })] })).toMatchObject({ gross: 200, discounts: 40, afterDiscounts: 160, refunded: 80, net: 80 });
+    });
+    it('a full refund within a cent a row comes to exactly 0, over or under', () => {
+      for (const subtotal of [159.99, 160, 160.01]) expect(on({ currentQuantity: 0, refunds: [refund({ quantity: 2, subtotal })] })).toMatchObject({ status: 'KNOWN', refunded: 160, net: 0 });
+    });
+    it('a refund above the net is unknown, not capped, for all units or some', () => {
+      expect(on({ currentQuantity: 0, refunds: [refund({ quantity: 2, subtotal: 200 })] })).toMatchObject({ status: 'UNKNOWN', refunded: null, net: null, reason: 'UNREADABLE_LINES' });
+      expect(on({ currentQuantity: 1, refunds: [refund({ subtotal: 170 })] })).toMatchObject({ status: 'UNKNOWN', net: null, reason: 'UNREADABLE_LINES' });
+    });
+    it('an unreadable line is unknown; a cancelled order still has no revenue', () => {
+      expect(on({ netTotal: null })).toMatchObject({ status: 'UNKNOWN', net: null, reason: 'UNREADABLE_LINES' });
+      expect(one(order({ discountNet: true, cancelledAt: new Date(), lines: [line({ netTotal: null })] })).revenue).toMatchObject({ net: 0, reason: 'ORDER_CANCELLED' });
+    });
+    it('switched off, the refund is subtracted as it is', () => {
+      expect(one(order({ lines: [line({ netTotal: 160, currentQuantity: 0, refunds: [refund({ quantity: 2, subtotal: 200 })] })] })).revenue).toMatchObject({ status: 'KNOWN', refunded: 200, net: -40 });
+    });
+    it('keeps the revenue of units removed without a refund and only flags them (today\'s behaviour, its own issue)', () => {
+      const l = one(order({ discountNet: true, lines: [line({ netTotal: 160, originalTotal: 200, currentQuantity: 1 })] }));
+      expect(l.revenue.net).toBe(160);
+      expect(l.flags).toContain('CURRENT_QUANTITY_MISMATCH');
     });
   });
 
@@ -132,7 +159,7 @@ describe('product net revenue and COGS reversals (AHM-183)', () => {
       // Sold 1 unit (cost 300), the customer returns it (restocked), and gets a replacement (cost 320) with a 50 top-up.
       const r = resolveLineEconomics(
         order({
-          lines: [line({ quantity: 1, currentQuantity: 0, originalTotal: 500, discountedTotal: 500, unitCost: 300, refunds: [refund({ quantity: 1, subtotal: 0, tax: 0 })] })],
+          lines: [line({ quantity: 1, currentQuantity: 0, originalTotal: 500, netTotal: 500, unitCost: 300, refunds: [refund({ quantity: 1, subtotal: 0, tax: 0 })] })],
           exchanges: [{ returnedLineId: 'l1', replacementVariantId: 'v2', title: 'Tee L', quantity: 1, unitCost: 320, replacementValue: 50, valueSource: 'SHOPIFY_TRANSACTION' }],
         }),
       );
@@ -190,7 +217,7 @@ describe('FXT-CST-001 return and cancellation COGS cases agree with the engine (
           quantity: facts.quantity,
           currentQuantity: returned ? 0 : facts.quantity,
           originalTotal: null,
-          discountedTotal: null,
+          netTotal: null,
           unitCost: facts.unitCost,
           costSource: 'SHOPIFY',
           costVersionId: null,

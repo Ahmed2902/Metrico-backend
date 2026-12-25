@@ -13,9 +13,11 @@ type CollectionMetrics = {
   soldUnits: number;
   refundedUnits: number;
   netUnits: number;
-  productRevenue: number;
-  refunds: number;
-  netProductRevenue: number;
+  /** The three amounts are null together when `unknownRevenueLines` is above 0. */
+  productRevenue: number | null;
+  refunds: number | null;
+  netProductRevenue: number | null;
+  unknownRevenueLines: number;
 };
 
 function numeric(value: Prisma.Decimal | string | number | bigint | null): number {
@@ -29,14 +31,17 @@ function metrics(row: RawCollectionMetricRow | undefined): CollectionMetrics {
   const refundedUnits = numeric(row?.refunded_units ?? null);
   const productRevenue = numeric(row?.product_revenue ?? null);
   const refunds = numeric(row?.refunds ?? null);
+  const unknownRevenueLines = numeric(row?.unknown_revenue_lines ?? null);
+  const readable = unknownRevenueLines === 0;
   return {
     orderCount: numeric(row?.order_count ?? null),
     soldUnits,
     refundedUnits,
     netUnits: Math.max(0, soldUnits - refundedUnits),
-    productRevenue,
-    refunds,
-    netProductRevenue: Math.max(0, productRevenue - refunds),
+    productRevenue: readable ? productRevenue : null,
+    refunds: readable ? refunds : null,
+    netProductRevenue: readable ? Math.max(0, productRevenue - refunds) : null,
+    unknownRevenueLines,
   };
 }
 

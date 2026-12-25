@@ -354,7 +354,7 @@ export class ShopifyOrderRepository {
         lineItem.discountedUnitPriceAfterAllDiscountsSet,
       ),
       totalDiscount: moneyAmount(lineItem.totalDiscountSet),
-      discountAllocations: asJson(lineItem.discountAllocations),
+      discountAllocations: lineItem.discountAllocations ? asJson(lineItem.discountAllocations) : Prisma.DbNull,
       requiresShipping: lineItem.requiresShipping,
       restockable: lineItem.restockable,
       rawJson: asJson(lineItem),

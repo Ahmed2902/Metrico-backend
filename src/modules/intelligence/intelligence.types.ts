@@ -42,10 +42,12 @@ export interface ProductEvidence {
   externalEntityId: string;
   name: string;
   currency: string;
-  revenue: number;
-  netRevenue: number;
+  /** Null when a line of the product cannot be read (docs/ORDER_DISCOUNTS.md). */
+  revenue: number | null;
+  netRevenue: number | null;
   units: number;
-  revenueShare: number;
+  /** Null when the product's revenue or the total it is a share of is unknown: no rule may compare it then. */
+  revenueShare: number | null;
   mappedMetaSpend: number;
   mappedImpressions: number;
   mappedSpendShare: number;

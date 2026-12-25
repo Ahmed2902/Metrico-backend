@@ -46,7 +46,7 @@ describeDatabase('DiscountEconomicsRepository (AHM-255)', () => {
     await many(MIN_DISCOUNT_ORDERS, scarf.id, ['WELCOME25'], { revenueNet: 90, cogsNet: 50, discount: 10 });
     const rows = await read(store.id);
     expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.productName === 'Linen shirt')).toEqual({ code: 'WELCOME25', productId: shirt.id, productName: 'Linen shirt', orders: 10, units: 20, revenue: 3000, cogs: 2600, discount: 1000, knownLines: 10, unknownLines: 0 });
+    expect(rows.find((r) => r.productName === 'Linen shirt')).toEqual({ code: 'WELCOME25', productId: shirt.id, productName: 'Linen shirt', orders: 10, units: 20, revenue: 3000, cogs: 2600, discount: 1000, knownLines: 10, unknownLines: 0, unreadableLines: 0 });
     expect(rows.find((r) => r.productName === 'Wool scarf')).toMatchObject({ orders: 10, units: 10, revenue: 900, cogs: 500, discount: 100 });
   });
 
@@ -85,5 +85,15 @@ describeDatabase('DiscountEconomicsRepository (AHM-255)', () => {
     await many(6, shirt.id, ['A'], { revenueNet: 100, cogsNet: 60, discount: 20 });
     await many(6, shirt.id, ['A'], { revenueNet: 100, cogsNet: null, discount: 20 });
     expect((await read(store.id))[0]).toMatchObject({ orders: 12, knownLines: 6, unknownLines: 6, revenue: 600, cogs: 360, discount: 120 });
+  });
+
+  it('leaves a code out while one of its lines waits to be rebuilt, not a part of it', async () => {
+    const { store, product, many } = await fixture();
+    await many(MIN_DISCOUNT_ORDERS + 1, (await product('Linen shirt')).id, ['A'], { revenueNet: 100, cogsNet: 60 });
+    const row = await prisma.orderLineEconomics.findFirstOrThrow({ where: { storeId: store.id } });
+    await prisma.orderLineEconomics.update({ where: { id: row.id }, data: { discountNet: true } });
+    expect(await read(store.id)).toEqual([]);
+    await prisma.orderLineEconomics.update({ where: { id: row.id }, data: { discountNet: false } });
+    expect(await read(store.id)).toHaveLength(1);
   });
 });

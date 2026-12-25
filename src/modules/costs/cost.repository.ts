@@ -1,5 +1,6 @@
 import type { CostScopeType, Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { readWithNetTotals } from './net-totals.repository.js';
 import type { CostLine, ItemRow, OverrideRow, ShopifyCostRow } from './cost-resolver.js';
 import { orderLineEconomicsRepository } from './order-line-economics.repository.js';
 import { BULK_NOTE_PREFIX, bulkNote, parseBulkNote } from './bulk-cost.js';
@@ -44,7 +45,7 @@ const orderLinesSelect = {
   shopifyCreatedAt: true,
   currencyCode: true,
   lineItems: {
-    select: { id: true, variantId: true, productId: true, quantity: true, currentQuantity: true, discountedTotal: true, originalTotal: true },
+    select: { id: true, variantId: true, productId: true, quantity: true, currentQuantity: true, discountedTotal: true, originalTotal: true, totalDiscount: true, discountAllocations: true },
   },
 } as const;
 
@@ -147,22 +148,22 @@ export class CostRepository {
 
   // --- resolver inputs --------------------------------------------------------------------------------------------
 
-  orderWithLines(storeId: string, orderId: string) {
-    return prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderLinesSelect });
+  async orderWithLines(storeId: string, orderId: string) {
+    return (await readWithNetTotals(storeId, prisma.order.findMany({ where: { id: orderId, storeId }, select: orderLinesSelect, take: 1 })))[0] ?? null;
   }
 
   ordersWithLinesByIds(storeId: string, ids: string[]) {
-    return prisma.order.findMany({ where: { storeId, id: { in: ids } }, select: orderLinesSelect });
+    return readWithNetTotals(storeId, prisma.order.findMany({ where: { storeId, id: { in: ids } }, select: orderLinesSelect }));
   }
 
   async ordersWithLines(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
-    return prisma.order.findMany({
+    return readWithNetTotals(storeId, prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
       orderBy: { id: 'asc' },
       take,
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
       select: orderLinesSelect,
-    });
+    }));
   }
 
   async collectionsByProduct(productIds: string[]): Promise<Map<string, string[]>> {
@@ -318,7 +319,8 @@ export class CostRepository {
 
 export type OrderLineRow = Awaited<ReturnType<CostRepository['ordersWithLines']>>[number]['lineItems'][number];
 export function toCostLine(row: OrderLineRow, collections: Map<string, string[]>): CostLine {
-  const revenue = row.discountedTotal ?? row.originalTotal;
+  // An unreadable line has no revenue to take a percentage of: the cost is Unknown (NO_REVENUE), never a share of the full price.
+  const revenue = row.discountNet ? row.netTotal : (row.discountedTotal ?? row.originalTotal);
   return {
     lineId: row.id,
     variantId: row.variantId,

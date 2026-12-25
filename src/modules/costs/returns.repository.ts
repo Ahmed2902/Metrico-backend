@@ -1,5 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetEnabled } from '../feature-flags/index.js';
+import { readWithNetTotals, type withNetTotals } from './net-totals.repository.js';
 import type { ReturnLossEntry } from './return-loss.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
@@ -22,34 +24,42 @@ const orderSelect = {
       currentQuantity: true,
       discountedTotal: true,
       originalTotal: true,
+      totalDiscount: true,
+      discountAllocations: true,
       refundLines: { select: { quantity: true, subtotal: true, tax: true, restocked: true, restockType: true, refund: { select: { id: true } } } },
     },
   },
   refunds: { select: { id: true, totalRefunded: true, _count: { select: { lineItems: true } } } },
 } as const;
-export type ReturnsOrderRow = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
+type StoredOrder = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
+export type ReturnsOrderRow = ReturnType<typeof withNetTotals<StoredOrder>>;
 
 export class ReturnsRepository {
   storeInfo(storeId: string) {
     return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
   }
 
-  order(storeId: string, orderId: string) {
-    return prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderSelect });
+  /** The line rule of a report that reads several pages (docs/ORDER_DISCOUNTS.md). */
+  discountNet(storeId: string) {
+    return orderDiscountNetEnabled(storeId);
   }
 
-  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
-    return prisma.order.findMany({
+  async order(storeId: string, orderId: string): Promise<ReturnsOrderRow | null> {
+    return (await readWithNetTotals(storeId, prisma.order.findMany({ where: { id: orderId, storeId }, select: orderSelect, take: 1 })))[0] ?? null;
+  }
+
+  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string, discountNet?: boolean): Promise<ReturnsOrderRow[]> {
+    return readWithNetTotals(storeId, prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true } },
       orderBy: { id: 'asc' },
       take,
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
       select: orderSelect,
-    });
+    }), discountNet);
   }
 
-  ordersByIds(storeId: string, ids: string[]) {
-    return prisma.order.findMany({ where: { storeId, id: { in: ids }, isTest: false }, select: orderSelect });
+  ordersByIds(storeId: string, ids: string[]): Promise<ReturnsOrderRow[]> {
+    return readWithNetTotals(storeId, prisma.order.findMany({ where: { storeId, id: { in: ids }, isTest: false }, select: orderSelect }));
   }
 
   async inspections(orderIds: string[]) {

@@ -1,6 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
-import { isRolloutEnabled, isRolloutKey, ROLLOUT_KEYS, type RolloutKey } from './feature-flags.js';
+import { isRolloutEnabled, isRolloutKey, NOT_READY, ROLLOUT_KEYS, type RolloutKey } from './feature-flags.js';
 import { FeatureFlagRepository } from './feature-flags.repository.js';
 
 export class FeatureFlagService {
@@ -38,6 +38,8 @@ export class FeatureFlagService {
 
   async set(storeId: string, key: string, enabled: boolean, actorUserId: string | null) {
     if (!isRolloutKey(key)) throw new AppError('Unknown rollout key', 400, 'UNKNOWN_ROLLOUT_KEY');
+    const notReady = NOT_READY[key];
+    if (enabled && notReady) throw new AppError(notReady, 409, 'ROLLOUT_NOT_READY');
     return this.repository.set(storeId, key, enabled, actorUserId);
   }
 }

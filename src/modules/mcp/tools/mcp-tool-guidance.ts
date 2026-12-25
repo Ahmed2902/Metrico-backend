@@ -64,7 +64,7 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
   },
   metrico_get_product_ads: {
     answers: 'How each product performs against the ads that promote it.',
-    states: `${GENERAL_STATES} Shared or unmapped spend is labelled, never divided across products.`,
+    states: `${GENERAL_STATES} Shared or unmapped spend is labelled, never divided across products. A null product amount has its reason in unknownReasons: missing cost, unreadable order lines, or being recalculated.`,
     courier: NO_COURIER_USE,
   },
   metrico_get_delivery: {

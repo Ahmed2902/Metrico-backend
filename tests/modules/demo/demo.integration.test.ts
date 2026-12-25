@@ -207,6 +207,7 @@ describe('isolated demo through production repositories and rules', () => {
             orderCount: 1,
             netUnits: 1,
             netRevenue: 50,
+            unknownRevenueLines: 0,
           },
         ]);
         expect(

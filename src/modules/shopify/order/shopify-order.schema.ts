@@ -38,7 +38,8 @@ export const shopifyOrderLineItemSchema = z.object({
   discountedTotalSet: shopifyMoneyBagSchema,
   discountedUnitPriceAfterAllDiscountsSet: shopifyMoneyBagSchema,
   totalDiscountSet: shopifyMoneyBagSchema,
-  discountAllocations: z.array(discountAllocationSchema).default([]),
+  // Missing stays missing (stored as null): an empty list would claim that Shopify gave the line no discount.
+  discountAllocations: z.array(discountAllocationSchema).optional(),
 });
 
 export const shopifyOrderLineItemConnectionSchema = z.object({

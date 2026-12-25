@@ -1,6 +1,6 @@
 import { type UnifiedAdvertisingAccountRow, type UnifiedAdvertisingProvider } from '../../advertising/index.js';
 import type { IntelligenceStorefrontReadRepository } from '../read/intelligence-storefront.read.repository.js';
-import { REQUIRED_COST_COVERAGE, productEconomics, type CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
+import { REQUIRED_COST_COVERAGE, productEconomics, type UnknownReason, type UnknownReasons, type CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { type UnifiedMappingResolutionRow, type UnifiedProductAdMetricRow } from './product-ads.repository.js';
 
 
@@ -22,6 +22,12 @@ export type ProductCommerce = {
   cogs: number | null;
   costCoverage: number | null;
   contributionBeforeAds: number | null;
+  /** Lines whose value or refund cannot be read (docs/ORDER_DISCOUNTS.md). */
+  unknownRevenueLines: number;
+  /** The profit waits for its stored rows. */
+  recalculating: boolean;
+  /** Why a null amount is null. Without commerce evidence `evidenceAvailable` says it, and this is empty. */
+  unknownReasons: UnknownReasons;
 };
 
 export type ProductAdvertising = {
@@ -55,6 +61,9 @@ export function emptyCommerce(available: boolean): ProductCommerce {
         cogs: null,
         costCoverage: 0,
         contributionBeforeAds: null,
+        unknownRevenueLines: 0,
+        recalculating: false,
+        unknownReasons: {},
       }
     : {
         evidenceAvailable: false,
@@ -68,6 +77,9 @@ export function emptyCommerce(available: boolean): ProductCommerce {
         cogs: null,
         costCoverage: null,
         contributionBeforeAds: null,
+        unknownRevenueLines: 0,
+        recalculating: false,
+        unknownReasons: {},
       };
 }
 
@@ -81,7 +93,6 @@ export function commerceFromAggregate(
 ): ProductCommerce {
   if (!historyComplete) return emptyCommerce(false);
   if (!row) return emptyCommerce(true);
-  const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics(row);
   return {
     evidenceAvailable: true,
     orderCount: row.orderCount,
@@ -90,12 +101,13 @@ export function commerceFromAggregate(
     netUnits: Math.max(0, row.soldUnits - row.refundedUnits),
     productRevenue: row.productRevenue,
     refunds: row.refunds,
-    netProductRevenue,
-    cogs,
-    costCoverage,
-    contributionBeforeAds,
+    ...productEconomics(row),
   };
 }
+
+/** The profit after ads is unknown for the reason the profit before ads is. When only the ad evidence is missing, the limitations say so. */
+export const afterAdsReasons = (commerce: ProductCommerce): { contributionAfterAds?: UnknownReason } =>
+  commerce.unknownReasons.contributionBeforeAds ? { contributionAfterAds: commerce.unknownReasons.contributionBeforeAds } : {};
 
 export function aggregateAdRows(
   rows: UnifiedProductAdMetricRow[],

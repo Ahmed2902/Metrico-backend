@@ -63,6 +63,8 @@ export function discountFindingDrafts(input: DiscountFindingInput): Recommendati
     const lines = group.knownLines + group.unknownLines;
     if (lines === 0) continue;
     if (group.knownLines / lines < MIN_KNOWN_LINE_SHARE || group.units <= 0 || group.revenue <= 0) {
+      // Lines that cannot be read are not a missing cost: filling in costs would not help, so that is not asked for.
+      if (group.unreadableLines > 0 && group.unreadableLines === group.unknownLines) continue;
       const entry = costsUnknown.get(group.code) ?? { orders: 0, products: new Set<string>() };
       entry.orders += group.orders;
       entry.products.add(group.productName);

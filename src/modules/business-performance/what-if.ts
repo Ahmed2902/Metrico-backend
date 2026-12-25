@@ -42,11 +42,14 @@ export interface WhatIfBaseline {
   missing: BreakEvenMissing[];
 }
 
-/** Today's per-order numbers from a statement. A line that is not fully known is Unknown for the order, not a partial sum. */
-export function baselineFromStatement(statement: Statement, delivery: { rate: number | null; courierConnected: boolean }): WhatIfBaseline {
+/**
+ * Today's per-order numbers from a statement. A line that is not fully known is Unknown for the order, not a partial sum. With
+ * `unreadableLines` the revenue is such a line: the readable part over all orders would be too low a price.
+ */
+export function baselineFromStatement(statement: Statement, delivery: { rate: number | null; courierConnected: boolean }, options: { unreadableLines?: boolean } = {}): WhatIfBaseline {
   const orders = statement.orders;
-  const net = statement.revenue.netRevenue.knownAmount;
-  const variable = variableCostRatio(statement);
+  const net = options.unreadableLines ? 0 : statement.revenue.netRevenue.knownAmount;
+  const variable = variableCostRatio(statement, { unreadableLines: options.unreadableLines === true });
   const perOrder = (amount: number | null) => (orders > 0 && amount !== null ? round(amount / orders) : null);
   const cogs = statement.costs.cogs;
   const spend = statement.adSpend;
