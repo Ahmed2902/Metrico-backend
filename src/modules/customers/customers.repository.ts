@@ -65,7 +65,7 @@ export class CustomersRepository {
           currencyCode: true,
           lineItems: {
             where: { productId: { not: null } },
-            select: { productId: true, title: true, originalTotal: true, discountedTotal: true, totalDiscount: true, discountAllocations: true },
+            select: { productId: true, title: true, originalTotal: true, discountedTotal: true, totalDiscount: discountNet, discountAllocations: discountNet },
             orderBy: [{ discountedTotal: 'desc' }, ...(discountNet ? [{ id: 'asc' as const }] : [])],
             ...(discountNet ? {} : { take: 1 }),
           },

@@ -210,8 +210,9 @@ export class ShopifyMetricsRepository {
         currentQuantity: true,
         originalTotal: true,
         discountedTotal: true,
-        totalDiscount: true,
-        discountAllocations: true,
+        // Only read by the rule behind the switch.
+        totalDiscount: discountNet,
+        discountAllocations: discountNet,
         variantId: true,
         variantTitle: true,
         sku: true,

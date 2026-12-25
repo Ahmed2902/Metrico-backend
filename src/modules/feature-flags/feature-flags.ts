@@ -9,6 +9,14 @@ export const ROLLOUT_KEYS = [
 /** Line value after all discounts (docs/ORDER_DISCOUNTS.md). Every reader of that value follows this one key. */
 export const ORDER_DISCOUNT_NET = 'order-discount-net' satisfies (typeof ROLLOUT_KEYS)[number];
 
+/**
+ * Keys nobody can switch on through the API yet, with the reason. Switching off always works. The entry of
+ * `order-discount-net` goes away when a real discounted and partly refunded order has proven the refund assumption.
+ */
+export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> = {
+  [ORDER_DISCOUNT_NET]: 'How Shopify reports refunds on discounted orders is not proven yet, so this cannot be switched on.',
+};
+
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 
 export function isRolloutKey(key: string): key is RolloutKey {

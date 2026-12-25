@@ -456,8 +456,9 @@ export class IntelligenceRepository {
         currentQuantity: true,
         originalTotal: true,
         discountedTotal: true,
-        totalDiscount: true,
-        discountAllocations: true,
+        // Only read by the rule behind the switch.
+        totalDiscount: discountNet,
+        discountAllocations: discountNet,
         order: {
           select: { shopifyCreatedAt: true, processedAt: true, currencyCode: true },
         },

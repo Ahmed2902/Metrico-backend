@@ -6,7 +6,8 @@ ALTER TABLE "OrderLineEconomics" ADD COLUMN "discountNet" BOOLEAN NOT NULL DEFAU
 -- What must happen with the switch itself, whoever flips it (the API or SQL): cached answers and the commerce evaluation of
 -- that store are dropped, and the rebuild of its profit rows is due now. The rows themselves are not touched: a row whose
 -- "discountNet" differs from the switch is not current, so it is hidden from the same moment and the sweep rebuilds it.
-CREATE FUNCTION order_discount_net_switched() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION order_discount_net_switched() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE target_store UUID := CASE WHEN TG_OP = 'DELETE' THEN OLD."storeId" ELSE NEW."storeId" END;
   was BOOLEAN := FALSE; is_now BOOLEAN := FALSE;
 BEGIN
@@ -23,5 +24,6 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+REVOKE ALL ON FUNCTION order_discount_net_switched() FROM PUBLIC;
 CREATE TRIGGER order_discount_net_switched AFTER INSERT OR UPDATE OR DELETE ON "StoreFeatureFlag"
   FOR EACH ROW EXECUTE FUNCTION order_discount_net_switched();
