@@ -8,6 +8,7 @@ function setup(rows = [] as Array<{ key: string; enabled: boolean }>) {
   const repository = {
     list: vi.fn().mockResolvedValue(rows),
     set: vi.fn().mockResolvedValue({ previous: null, next: true }),
+    ordersWithUnreadTax: vi.fn().mockResolvedValue({ orders: 200, unread: 57 }),
   } as unknown as FeatureFlagRepository;
   return { service: new FeatureFlagService(repository), repository };
 }
@@ -62,6 +63,10 @@ describe('FeatureFlagService', () => {
     expect(repository.set).not.toHaveBeenCalled();
     await service.set('s1', key, false, 'owner');
     expect(repository.set).toHaveBeenCalledWith('s1', key, false, 'owner');
+  });
+
+  it('says how many orders have unread tax, also while nobody can switch it on', async () => {
+    await expect(setup().service.set('s1', 'sales-without-tax', true, 'owner')).rejects.toMatchObject({ code: 'ROLLOUT_NOT_READY', details: { orders: 200, unreadOrders: 57, days: 400 } });
   });
 
   describe('sales without tax, once it is ready', () => {
