@@ -66,7 +66,7 @@ With a unit cost of 60.00 and the returned unit back in stock, case 3 has a prof
 
 ## Data
 - `Order.taxesIncluded` (null: not read), `OrderLineItem.taxLines` and `priceAfterDiscountsBeforeTax`, `Order.currentShippingTaxAmount` (null: not read). Additive, all nullable.
-- An import that does not get a field leaves what is stored alone. Shopify may refuse a field, or find the query too expensive: the order is then imported without it, and its tax stays "not read".
+- An amount of tax always belongs to the prices of the same read. A read without a tax field sets it back to "not read", so an old tax never stands beside a new price, quantity or shipping charge. Only `taxesIncluded` stays, because it never changes for an order. Shopify may refuse a field, or find the query too expensive: the order is then imported without it, and its tax stays "not read".
 - The shipping tax of an order with refunds is stored only after all its refunds are read. More than 10 shipping lines on one order or one refund: not read.
 - The order import asks for `taxesIncluded`, line `taxLines`, `priceAfterAllDiscountsBeforeTaxesSet` (API 2026-07 and later; an older connection leaves it out and the check is skipped), shipping lines with `taxLines`, and refunded shipping. No new permission from Shopify is needed.
 

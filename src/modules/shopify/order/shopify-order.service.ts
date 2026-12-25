@@ -46,7 +46,8 @@ const regionQuery = (query: string, withoutAddress = false) => {
   return env.SHOPIFY_ORDER_CUSTOMER_SYNC ? withOrderCustomerFields(withRegion) : withRegion;
 };
 
-const DETAIL_PAGE_SIZE = 250;
+/** Shopify accepts the order query with its tax fields at this size. A larger one could be too expensive, and the tax would never be read. */
+const DETAIL_PAGE_SIZE = 100;
 const UPDATED_ORDER_PAGE_SIZE = 100;
 const RECONCILIATION_OVERLAP_MS = 5 * 60_000;
 

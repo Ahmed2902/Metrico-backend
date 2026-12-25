@@ -18,7 +18,7 @@ export interface ShopifyUpdatedOrdersQueryData {
 
 export type ShopifyImportedOrder = ShopifyOrderHeader & {
   lineItems: ShopifyOrderLineItem[];
-  /** Every shipping line, or null when Shopify sent only a part of them. Absent: not asked for, so what is stored stays. */
+  /** Every shipping line, or null when Shopify sent only a part of them. Absent: not asked for or not sent. Both leave the shipping tax not read. */
   shippingLines?: ShopifyShippingLine[] | null;
 };
 

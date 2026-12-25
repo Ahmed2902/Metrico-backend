@@ -1,3 +1,4 @@
+import { Prisma } from '../../../../src/generated/prisma/client.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => {
@@ -159,11 +160,25 @@ describe('importing one order', () => {
     expect(db.written.shippingTax).toEqual([]);
   });
 
-  it('touches none of the tax columns when the fields did not come', async () => {
+  it('sets the tax back to "not read" when a later read comes without it, so it never stands beside newer prices', async () => {
     const { service } = build([page(header(), [line()])]);
     await service.reconcileOrder(context, 'gid://shopify/Order/1');
-    for (const key of ['taxesIncluded', 'currentShippingTaxAmount']) expect(db.written.order[0]).not.toHaveProperty(key);
-    for (const key of ['taxLines', 'priceAfterDiscountsBeforeTax']) expect(db.written.line[0]).not.toHaveProperty(key);
+    expect(db.written.order[0]).toMatchObject({ currentShippingTaxAmount: null });
+    expect(db.written.line[0]).toMatchObject({ taxLines: Prisma.DbNull, priceAfterDiscountsBeforeTax: null });
+    // This one never changes for an order.
+    expect(db.written.order[0]).not.toHaveProperty('taxesIncluded');
+  });
+
+  it('reads an order of 150 lines in two pages of at most 100, with the tax of every line', async () => {
+    const lines = Array.from({ length: 150 }, (_, i) => line({ id: `gid://shopify/LineItem/${i + 1}`, taxLines: tax(`${i + 1}.00`), priceAfterAllDiscountsBeforeTaxesSet: bag('200.00') }));
+    const { service, request } = build([
+      page(header({ taxesIncluded: true }), lines.slice(0, 100), connection(shippingLine()), 'c1'),
+      page(header({ taxesIncluded: true }), lines.slice(100), connection(shippingLine())),
+    ]);
+    await service.reconcileOrder(context, 'gid://shopify/Order/1');
+    expect(request.mock.calls.map(([call]) => (call as { variables: object }).variables)).toEqual([{ id: 'gid://shopify/Order/1', first: 100, after: null }, { id: 'gid://shopify/Order/1', first: 100, after: 'c1' }]);
+    expect(db.written.line).toHaveLength(150);
+    expect(db.written.line.map((row) => (row as { taxLines: unknown }).taxLines)).toEqual(lines.map((l) => (l as { taxLines?: unknown }).taxLines));
   });
 
   it('keeps importing without a field Shopify rejects', async () => {
@@ -174,7 +189,7 @@ describe('importing one order', () => {
     await expect(service.reconcileOrder(context, 'gid://shopify/Order/1')).resolves.toMatchObject({ found: true });
     expect(query(request, 1)).not.toContain('priceAfterAllDiscountsBeforeTaxesSet');
     expect(db.written.order[0]).toMatchObject({ taxesIncluded: false });
-    expect(db.written.line[0]).not.toHaveProperty('priceAfterDiscountsBeforeTax');
+    expect(db.written.line[0]).toMatchObject({ taxLines: tax('28.00'), priceAfterDiscountsBeforeTax: null });
   });
 
   it('is unknown when there are more shipping lines than one page', async () => {
@@ -219,9 +234,9 @@ describe('importing the order history file', () => {
     await expect(run([header(), child(shippingLine(), 'gid://shopify/Order/9')])).rejects.toMatchObject({ code: 'SHOPIFY_ORDER_INCONSISTENT' });
   });
 
-  it('knows there is no tax without a shipping charge, and does not touch the column when a charge has no rows', async () => {
+  it('knows there is no tax without a shipping charge, and nothing about the tax of a charge without rows', async () => {
     await run([header({ currentShippingPriceSet: bag('0.00') }), child(line()), header({ id: 'gid://shopify/Order/2' })]);
     expect(db.written.order[0]).toMatchObject({ currentShippingTaxAmount: '0' });
-    expect(db.written.order[1]).not.toHaveProperty('currentShippingTaxAmount');
+    expect(db.written.order[1]).toMatchObject({ currentShippingTaxAmount: null });
   });
 });

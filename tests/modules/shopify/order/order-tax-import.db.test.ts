@@ -10,7 +10,7 @@ const money = (amount: string) => ({ shopMoney: { amount, currencyCode: 'EGP' },
 
 /** Only what needs a real database: the new columns, and that an import without the fields leaves them alone. */
 describeDatabase('the tax columns of an order', () => {
-  it('stores the fields, and keeps them when a later import does not have them', async () => {
+  it('stores the fields, and a later import without them takes the amounts back, not whether prices hold the tax', async () => {
     const storeId = randomUUID();
     await prisma.store.create({ data: { id: storeId, shopifyShopId: `tax-${storeId}`, name: 'Tax', myshopifyDomain: `tax-${storeId}.myshopify.com`, currencyCode: 'EGP', ianaTimezone: 'UTC' } });
     const line = {
@@ -31,10 +31,12 @@ describeDatabase('the tax columns of an order', () => {
         ...order, taxesIncluded: true, lineItems: [{ ...line, taxLines, priceAfterAllDiscountsBeforeTaxesSet: money('200.00') }],
         shippingLines: [{ id: 'gid://shopify/ShippingLine/1', isRemoved: false, taxLines: [{ priceSet: { shopMoney: { amount: '7.00', currencyCode: 'EGP' } } }] }],
       });
-      await repository.upsertOrderWithLineItems(storeId, order);
-      const after = await stored();
-      expect([after.taxesIncluded, Number(after.currentShippingTaxAmount), Number(after.lineItems[0]!.priceAfterDiscountsBeforeTax)]).toEqual([true, 7, 200]);
-      expect(after.lineItems[0]!.taxLines).toEqual(taxLines);
+      const read = await stored();
+      expect([read.taxesIncluded, Number(read.currentShippingTaxAmount), Number(read.lineItems[0]!.priceAfterDiscountsBeforeTax)]).toEqual([true, 7, 200]);
+      expect(read.lineItems[0]!.taxLines).toEqual(taxLines);
+      // Half of the shipping went back, and this read has no tax: 28.50 beside the old 7.00 would be 21.50 instead of 25.00.
+      await repository.upsertOrderWithLineItems(storeId, { ...order, currentShippingPriceSet: money('28.50') } as ShopifyImportedOrder);
+      expect(await stored()).toMatchObject({ taxesIncluded: true, currentShippingTaxAmount: null, lineItems: [{ taxLines: null, priceAfterDiscountsBeforeTax: null }] });
     } finally {
       await prisma.orderLineItem.deleteMany({ where: { order: { storeId } } });
       await prisma.order.deleteMany({ where: { storeId } });

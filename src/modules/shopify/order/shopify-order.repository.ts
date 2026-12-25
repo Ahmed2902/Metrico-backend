@@ -317,11 +317,12 @@ export class ShopifyOrderRepository {
       currentTotalDiscountsAmount: moneyAmount(order.currentTotalDiscountsSet),
       currentTotalTaxAmount: moneyAmount(order.currentTotalTaxSet),
       currentTotalAmount: moneyAmount(order.currentTotalPriceSet),
-      // The tax fields only when Shopify sent them: an import without them leaves what is stored alone.
+      // Whether prices hold the tax never changes for an order, so a read without the field leaves it alone. An amount of tax
+      // belongs to the prices of the same read: beside newer prices it would be wrong, so without it the tax is not read.
       ...(typeof order.taxesIncluded === 'boolean' ? { taxesIncluded: order.taxesIncluded } : {}),
-      ...(order.shippingLines !== undefined ? { currentShippingTaxAmount: order.refunds.length > 0 ? null : currentShippingTax({
+      currentShippingTaxAmount: !order.shippingLines || order.refunds.length > 0 ? null : currentShippingTax({
         currencyCode: order.currencyCode, taxesIncluded: order.taxesIncluded, shipping: order.currentShippingPriceSet.shopMoney, lines: order.shippingLines, refunds: [],
-      }) } : {}),
+      }),
       discountCodes: order.discountCodes,
       // Only when the sync asked for it: an order synced without the field leaves any earlier key alone. A guest order has null.
       ...(order.customer !== undefined ? { customerKey: order.customer ? customerProofHash(storeId, order.customer.id) : null } : {}),
@@ -366,8 +367,9 @@ export class ShopifyOrderRepository {
       ),
       totalDiscount: moneyAmount(lineItem.totalDiscountSet),
       discountAllocations: lineItem.discountAllocations ? asJson(lineItem.discountAllocations) : Prisma.DbNull,
-      ...(lineItem.taxLines ? { taxLines: asJson(lineItem.taxLines) } : {}),
-      ...(lineItem.priceAfterAllDiscountsBeforeTaxesSet ? { priceAfterDiscountsBeforeTax: moneyAmount(lineItem.priceAfterAllDiscountsBeforeTaxesSet) } : {}),
+      // Always of the same read as the price and the quantity.
+      taxLines: lineItem.taxLines ? asJson(lineItem.taxLines) : Prisma.DbNull,
+      priceAfterDiscountsBeforeTax: lineItem.priceAfterAllDiscountsBeforeTaxesSet ? moneyAmount(lineItem.priceAfterAllDiscountsBeforeTaxesSet) : null,
       requiresShipping: lineItem.requiresShipping,
       restockable: lineItem.restockable,
       rawJson: asJson(lineItem),
