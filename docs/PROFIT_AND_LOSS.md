@@ -1,6 +1,6 @@
 # Monthly profit and loss
 
-Contract v1.0 for AHM-325, accepted on 25 December 2026. Built: the statement (first call below). Not yet: the detail of a line, the export, the connected AI and the report; `hasDetail` is false until then.
+Contract v1.0 for AHM-325, accepted on 25 December 2026. Built: the three calls below and the connected AI. Not yet: the report template.
 
 One month on one page, from gross sales down to net profit, the way an accountant reads it. It is another view of the Money statement (`docs/MONEY_IN_OUT.md`). There is no second calculation: the lines come from the same statement builder and the same expense reads, and a test proves that every line Money also shows is equal to Money for the same days.
 

@@ -142,3 +142,21 @@ export const EXPENSE_COLUMNS: ReadonlyArray<Column<ExpenseAnswer>> = [
   { header: 'Next payment', value: (r) => r.nextPayment?.date ?? null, blank: '', width: 12 },
   { header: 'Next payment status', value: (r) => r.nextPayment?.status ?? null, blank: '', width: 16 },
 ];
+
+/** The lines of a month's profit and loss, in the page's order (docs/PROFIT_AND_LOSS.md). An unknown amount is an empty cell beside its state. */
+export interface ProfitAndLossExportRow {
+  key: string;
+  label: string;
+  amount: number | null;
+  state: string;
+  previous: number | null;
+  change: number | null;
+}
+export const PROFIT_AND_LOSS_COLUMNS: ReadonlyArray<Column<ProfitAndLossExportRow>> = [
+  { header: 'Key', value: (r) => r.key },
+  { header: 'Line', value: (r) => r.label, width: 40 },
+  { header: 'Amount', value: (r) => r.amount, kind: 'number', blank: '' },
+  { header: 'State', value: (r) => r.state },
+  { header: 'Month before', value: (r) => r.previous, kind: 'number', blank: '' },
+  { header: 'Change', value: (r) => r.change, kind: 'number', blank: '' },
+];

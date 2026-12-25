@@ -194,6 +194,28 @@ export class OperatingCostService {
     return chargeGroups(charges, from, to, currency).byGroup;
   }
 
+  /** The costs of one group of `groups` in a period, one row per cost, with the days of the period it covers (AHM-325). */
+  async groupItems(storeId: string, range: { from: string; to: string }, groupKey: string) {
+    const { store, today, from, to } = await this.window(storeId, { from: range.from, to: range.to, days: 1 });
+    const currency = store.currencyCode;
+    const added = await this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) });
+    const charges = [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? [])].filter(
+      (charge) => (charge.group?.id ?? `OLDER:${charge.category}`) === groupKey,
+    );
+    const rows = new Map<string, { id: string; name: string; amount: number; notConverted: number; days: Set<string> }>();
+    for (const charge of charges) {
+      const spread = spreadCharges([charge], from, to, currency);
+      const covered = spread.days.filter((day) => day.total !== 0).map((day) => day.date);
+      if (spread.complete && covered.length === 0) continue;
+      const row = rows.get(charge.id) ?? { id: charge.id, name: charge.name, amount: 0, notConverted: 0, days: new Set<string>() };
+      row.amount = Math.round((row.amount + spread.totals.total) * 1_000_000) / 1_000_000;
+      if (!spread.complete) row.notConverted += 1;
+      for (const day of covered) row.days.add(day);
+      rows.set(charge.id, row);
+    }
+    return [...rows.values()].map((row) => ({ id: row.id, name: row.name, amount: row.notConverted > 0 ? null : row.amount, knownAmount: row.amount, days: row.days.size }));
+  }
+
   /**
    * What the cash forecast needs. `spread`: the costs without a payment day, over the days of their month. `payments`: expenses,
    * each payment whole and in one place; null while they are switched off. A cost is in one of the two, never in both.

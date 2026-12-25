@@ -17,7 +17,7 @@ import { explainQuerySchema, metricExplainService } from './metric-explain.servi
 import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
-import { profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
+import { profitAndLossKeySchema, profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
 import { priceChangesQuerySchema, priceChangesService } from './price-changes.service.js';
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
@@ -37,6 +37,11 @@ businessPerformanceRouter.get('/money', async (req, res) => {
 // One month from gross sales to net profit (AHM-325). Behind the store flag `profit-and-loss`.
 businessPerformanceRouter.get('/profit-and-loss', async (req, res) => {
   res.json(await profitAndLossService.read(req.context.storeId!, profitAndLossQuerySchema.parse(req.query)));
+});
+
+businessPerformanceRouter.get('/profit-and-loss/lines/:key', async (req, res) => {
+  const { key } = profitAndLossKeySchema.parse(req.params);
+  res.json(await profitAndLossService.detail(req.context.storeId!, key, profitAndLossQuerySchema.parse(req.query)));
 });
 
 // Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).

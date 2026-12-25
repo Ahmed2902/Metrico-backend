@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (63)
+## Tools (64)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -45,6 +45,7 @@ Start with `metrico_start_here`.
 | `metrico_get_buying_plan` | What stock to order, how many units, from which supplier, by when and for how much, and what is owed to suppliers in the next 30 days. | `coverDays`, `limit` |
 | `metrico_get_cash_forecast` | Whether cash runs low in the coming weeks, when and by how much, and whether a restock or more ads can be afforded. Only with its store switch on. | `weeks`, `includeSuggested`, `adSpendChangePercent` |
 | `metrico_get_expenses` | What the business pays in a month for salaries, rent and other expenses, per group and per department, and what is still to pay. | `month` |
+| `metrico_get_profit_and_loss` | What the business made or lost in a month, from gross sales to net profit, beside the month before. Only with its store switch on. | `month` |
 | `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
 | `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
@@ -342,6 +343,16 @@ What the business pays in one month beside product, shipping, payment fees and a
 
 - **Value states:** A payment nobody marks by hand is taken as paid on its day. An amount without an exchange rate makes the total null with the known part next to it, never 0. Single expenses are not named: do not guess whose pay a total is.
 - **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** `month`
+
+### `metrico_get_profit_and_loss`
+
+One month from gross sales to net profit, line by line, beside the month before. A null amount is Unknown, never 0: `missing` says why and how many. Lines with sign 1 add and sign -1 take away; totals and the lines outside the profit have sign 0. Sales are assumed at order creation. Expenses are totals per group; single expenses are not named. Read-only. Value states: A null amount is Unknown, never 0, and a total with an Unknown part is null. Say what is missing instead of adding the known parts up. Courier: Sales are assumed at order creation; shipping cost is the courier’s fee where the store chose that.
+
+**Only listed and answered for a store with the switch `profit-and-loss` on.** It is off by default.
+
+- **Value states:** A null amount is Unknown, never 0, and a total with an Unknown part is null. Say what is missing instead of adding the known parts up.
+- **Courier mode:** Sales are assumed at order creation; shipping cost is the courier’s fee where the store chose that.
 - **Inputs:** `month`
 
 ### `metrico_explain_metric`

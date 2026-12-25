@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { buildMoneyStatement, type DayMoney, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
 import { ProfitAndLossService } from '../../../src/modules/business-performance/profit-and-loss.service.js';
-import { compareProfitAndLoss, monthRanges, profitAndLossFigures, type PnlExpenseGroup, type PnlInput } from '../../../src/modules/business-performance/profit-and-loss.js';
+import { capDetail, compareProfitAndLoss, monthRanges, profitAndLossDetail, profitAndLossFigures, type PnlExpenseGroup, type PnlInput } from '../../../src/modules/business-performance/profit-and-loss.js';
 
 const known = (amount: number) => ({ amount, known: 1, total: 1 });
 const nothing = { amount: 0, known: 0, total: 0 };
@@ -151,5 +151,33 @@ describe('the service', () => {
     expect(answer.lines[0]).toMatchObject({ previous: null, previousState: 'NONE' });
     for (const month of ['2026-01', '2026-04']) await expect(service.read('s', { month })).rejects.toMatchObject({ statusCode: 400, code: 'PROFIT_AND_LOSS_BAD_MONTH' });
     expect((await setup(true, null).service.read('s', {})).firstMonth).toBe('2026-03');
+  });
+});
+
+describe('the detail of a line', () => {
+  const orders = [
+    order({ date: '2026-03-02', shippingSource: 'COURIER', paymentFeesEstimated: known(10) }),
+    order({ date: '2026-03-09', cogsCustom: known(25), otherCosts: { PACKAGING: 20, HANDLING: 5 } }),
+  ];
+  const days = [day({ date: '2026-03-02' }), day({ date: '2026-03-09', returnLoss: 70 })];
+  const built = buildMoneyStatement({ from: '2026-03-01', to: '2026-03-31', groupBy: 'month', orders, days, noAdChannels: false, connectedChannels: ['META', 'TIKTOK'] });
+  const daily = buildMoneyStatement({ from: '2026-03-01', to: '2026-03-31', groupBy: 'day', orders, days, noAdChannels: false, connectedChannels: ['META', 'TIKTOK'] });
+  const detail = (key: string) => profitAndLossDetail(key, { total: built.total, days: daily.buckets, orders })!;
+
+  it('has rows that add up to the line, for every line that is not a total or an expense', () => {
+    const lines = byKey(input({ total: built.total }));
+    for (const key of ['grossSales', 'discounts', 'refunds', 'productCosts', 'shippingCharged', 'shippingCost', 'paymentFees', 'returnLosses', 'otherOrderCosts', 'ads:META', 'ads:TIKTOK'])
+      expect([key, detail(key).rows.reduce((sum, row) => sum + row.amount!, 0)]).toEqual([key, lines.get(key)!.amount]);
+    expect(detail('grossSales').rows.map((r) => r.id)).toEqual(['2026-03-02', '2026-03-09']);
+    expect(detail('shippingCost')).toMatchObject({ by: 'source', rows: [{ id: 'COURIER' }, { id: 'MERCHANT_RULE' }] });
+    expect(profitAndLossDetail('netProfit', { total: built.total, days: daily.buckets, orders })).toBeNull();
+  });
+
+  it('keeps at most 100 rows, the largest first, and the rest as Other', () => {
+    const rows = capDetail(Array.from({ length: 130 }, (_, i) => ({ id: `e${i}`, label: `e${i}`, amount: i + 1, state: 'KNOWN' as const })));
+    expect(rows).toHaveLength(100);
+    expect(rows[0]).toMatchObject({ id: 'e129', amount: 130 });
+    expect(rows[99]).toMatchObject({ id: 'other', amount: (31 * 32) / 2 });
+    expect(rows.reduce((sum, r) => sum + r.amount!, 0)).toBe((130 * 131) / 2);
   });
 });

@@ -4,7 +4,7 @@
  * gross profit, net sales less product costs.
  */
 import { addDateDays } from '../../lib/store-dates.js';
-import { AD_PROVIDERS, type Line, type Statement, type ValueState } from './money-statement.js';
+import { AD_PROVIDERS, type AdProvider, type BucketStatement, type Line, type Measure, type OrderMoney, type Statement, type ValueState } from './money-statement.js';
 
 export const PROFIT_AND_LOSS_CONTRACT_VERSION = 1;
 
@@ -228,7 +228,7 @@ export function compareProfitAndLoss(current: PnlFigure[], previous: PnlFigure[]
       previousState: previous === null ? ('NONE' as const) : (was?.state ?? 'KNOWN'),
       change,
       changePercent: change !== null && amount !== null && amount > 0 ? round((change / amount) * 100) : null,
-      hasDetail: false,
+      hasDetail: line.kind === 'LINE',
     };
   });
 }
@@ -253,4 +253,66 @@ export function monthRanges(month: string, today: string) {
     previousMonth,
     previousRange: { from: `${previousMonth}-01`, to: complete || sameDay > previousEnd ? previousEnd : sameDay },
   };
+}
+
+export const PNL_DETAIL_ROWS = 100;
+
+export interface PnlDetailRow {
+  id: string;
+  label: string;
+  amount: number | null;
+  state: ValueState;
+  days?: number;
+}
+
+const rowOf = (id: string, label: string, line: Pick<Line, 'amount' | 'state'>): PnlDetailRow => ({ id, label, amount: line.amount, state: line.state });
+const SHIPPING_SOURCE: Record<string, string> = { COURIER: 'Courier fees', MERCHANT_RULE: 'Your own rate', REGION_RATE: 'Your rate for the region', UNKNOWN: 'No source' };
+
+const DAY_LINES: Record<string, (s: Statement) => Line | undefined> = {
+  grossSales: (s) => s.revenue.grossSales,
+  discounts: (s) => s.revenue.discounts,
+  refunds: (s) => s.revenue.refunds,
+  taxInPrices: (s) => s.revenue.taxInPrices,
+  shippingCharged: (s) => s.revenue.shippingCharged,
+  returnLosses: (s) => s.costs.returnLoss,
+};
+
+const sum = (measures: Measure[]) => measures.reduce((a, b) => ({ amount: round(a.amount + b.amount), known: a.known + b.known, total: a.total + b.total }), { amount: 0, known: 0, total: 0 });
+const ofMeasure = (m: Measure) => ({ amount: m.known === m.total ? m.amount : null, state: (m.known === m.total ? 'KNOWN' : m.known === 0 ? 'UNKNOWN' : 'PARTIAL') as ValueState });
+
+/** What a line of the orders, ads or returns is made of. Null: the line has no such detail (a total, or an expense group). */
+export function profitAndLossDetail(key: string, input: { total: Statement; days: BucketStatement[]; orders: OrderMoney[] }): { by: string; rows: PnlDetailRow[] } | null {
+  const provider = AD_PROVIDERS.find((p) => key === `ads:${p}`);
+  const daily: ((s: Statement) => Line | undefined) | undefined = provider ? (s) => s.adSpend.byChannel[provider as AdProvider] : DAY_LINES[key];
+  if (daily) {
+    const rows = input.days.flatMap((bucket) => {
+      const line = daily(bucket.statement);
+      return !line || (line.state === 'KNOWN' && line.knownAmount === 0) ? [] : [rowOf(bucket.from, bucket.from, line)];
+    });
+    return { by: 'day', rows };
+  }
+  const { costs } = input.total;
+  if (key === 'productCosts') return { by: 'cost', rows: [rowOf('unit', 'Cost price', costs.cogs.components.unit), rowOf('custom', 'Extra costs', costs.cogs.components.custom)] };
+  if (key === 'paymentFees') {
+    const parts = [rowOf('actual', 'Real fees', costs.paymentFees.components.actual), rowOf('estimated', 'Estimated by your rules', costs.paymentFees.components.estimated)];
+    return { by: 'kind', rows: costs.paymentFees.state === 'KNOWN' ? parts : [...parts, { id: 'unknown', label: 'Not known', amount: null, state: 'UNKNOWN' }] };
+  }
+  if (key === 'shippingCost') {
+    const sources = [...new Set(input.orders.map((o) => o.shippingSource))];
+    return { by: 'source', rows: sources.map((source) => rowOf(source, SHIPPING_SOURCE[source] ?? source, ofMeasure(sum(input.orders.filter((o) => o.shippingSource === source).map((o) => o.shippingCost))))) };
+  }
+  if (key === 'otherOrderCosts') {
+    const rows: PnlDetailRow[] = Object.entries(costs.otherCosts.byCategory).map(([category, amount]) => ({ id: category, label: readable(category), amount, state: 'KNOWN' }));
+    return { by: 'category', rows: costs.otherCosts.state === 'KNOWN' ? rows : [...rows, { id: 'unknown', label: 'Not known', amount: null, state: 'UNKNOWN' }] };
+  }
+  return null;
+}
+
+/** The largest first, at most 100 rows; the rest are one row "Other", so the rows still add up to the line. */
+export function capDetail(rows: PnlDetailRow[]): PnlDetailRow[] {
+  const sorted = [...rows].sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity) || a.label.localeCompare(b.label));
+  if (sorted.length <= PNL_DETAIL_ROWS) return sorted;
+  const rest = sorted.slice(PNL_DETAIL_ROWS - 1);
+  const known = rest.every((row) => row.amount !== null);
+  return [...sorted.slice(0, PNL_DETAIL_ROWS - 1), { id: 'other', label: 'Other', amount: known ? round(rest.reduce((s, row) => s + row.amount!, 0)) : null, state: known ? 'KNOWN' : 'PARTIAL' }];
 }

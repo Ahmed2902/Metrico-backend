@@ -228,6 +228,22 @@ export class ReturnsService {
     };
   }
 
+  /** The same orders as `openReturns`, the longest waiting first, for the profit and loss page (at most `limit`). */
+  async oldestOpenReturns(storeId: string, range: { from: string; to: string }, limit: number) {
+    const store = await this.store(storeId);
+    const window = dateWindow(range.from, range.to, store.ianaTimezone);
+    const { total, rows } = await this.repository.openReturns(storeId, store.currencyCode, { from: window.instantFrom, to: window.instantTo }, 0, limit, true);
+    return {
+      openTotal: total,
+      open: rows.map((order) => ({
+        orderId: order.id,
+        orderName: order.name,
+        returnedUnits: order.lineItems.reduce((sum, line) => sum + line.refundLines.reduce((s, r) => s + r.quantity, 0), 0),
+        date: storeDate(order.shopifyCreatedAt, store.ianaTimezone),
+      })),
+    };
+  }
+
   async setInspection(storeId: string, userId: string | null, orderId: string, input: InspectionInput) {
     if (!(await this.repository.orderBelongsToStore(storeId, orderId))) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
     await this.repository.upsertInspection(storeId, orderId, userId, input.condition, input.note ?? null);

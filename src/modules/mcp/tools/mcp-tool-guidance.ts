@@ -201,6 +201,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'A payment nobody marks by hand is taken as paid on its day. An amount without an exchange rate makes the total null with the known part next to it, never 0. Single expenses are not named: do not guess whose pay a total is.',
     courier: NO_COURIER_USE,
   },
+  metrico_get_profit_and_loss: {
+    answers: 'What the business made or lost in a month, from gross sales to net profit, beside the month before.',
+    states: 'A null amount is Unknown, never 0, and a total with an Unknown part is null. Say what is missing instead of adding the known parts up.',
+    courier: 'Sales are assumed at order creation; shipping cost is the courier’s fee where the store chose that.',
+  },
   metrico_get_health_score: {
     answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
     states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',
