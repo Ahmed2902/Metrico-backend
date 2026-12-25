@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+
 const isoDate = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 const currency = z.string().regex(/^[A-Za-z]{3}$/, 'Use a three-letter currency code').transform((v) => v.toUpperCase());
 const component = z.enum(['OUTBOUND_SHIPPING_RETAINED', 'RETURN_SHIPPING', 'HANDLING', 'RESTOCKING', 'INSPECTION', 'PACKAGING']);
@@ -45,5 +47,11 @@ export interface CourierReturnChargeInput {
   reverses?: string;
   corrects?: string;
 }
+
+/** Without `from` and `to` the list holds every open return of the store, whenever the order was placed. */
+export const openReturnsQuerySchema = analyticsRangeQuerySchema.and(
+  z.object({ page: z.coerce.number().int().min(1).max(10_000).default(1), limit: z.coerce.number().int().min(1).max(100).default(50) }),
+);
+export type OpenReturnsQuery = Pick<z.infer<typeof openReturnsQuerySchema>, 'from' | 'to' | 'page' | 'limit'>;
 
 export const orderIdParamsSchema = z.object({ orderId: z.uuid() });

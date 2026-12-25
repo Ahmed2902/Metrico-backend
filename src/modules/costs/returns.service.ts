@@ -7,7 +7,7 @@ import { costService, type CostService } from './cost.service.js';
 import { resolveLineEconomics, type LineInput } from './line-economics.js';
 import { resolveReturnLoss, type ReturnCondition } from './return-loss.js';
 import { ReturnsRepository, type ReturnsOrderRow } from './returns.repository.js';
-import type { CourierReturnChargeInput, InspectionInput, ReturnCostInput } from './returns.schema.js';
+import type { CourierReturnChargeInput, InspectionInput, OpenReturnsQuery, ReturnCostInput } from './returns.schema.js';
 
 const PAGE = 500;
 const MAX_ORDERS = 20_000;
@@ -177,6 +177,53 @@ export class ReturnsService {
     if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
     const [result] = await this.assembled(storeId, store.currencyCode, [order]);
     return result!;
+  }
+
+  /**
+   * The returned orders nobody checked yet, newest order first. The same orders make "Return loss" Unknown on the Money screen:
+   * units came back, no inspection, no recorded cost, not cancelled, in the store currency. An inspection or a cost closes one.
+   */
+  async openReturns(storeId: string, query: OpenReturnsQuery) {
+    const store = await this.store(storeId);
+    const range = query.from && query.to ? dateWindow(query.from, query.to, store.ianaTimezone) : null;
+    const { total, rows } = await this.repository.openReturns(
+      storeId,
+      store.currencyCode,
+      range ? { from: range.instantFrom, to: range.instantTo } : null,
+      (query.page - 1) * query.limit,
+      query.limit,
+    );
+    const day = (at: Date) => storeDate(at, store.ianaTimezone);
+    return {
+      range: range ? { from: query.from!, to: query.to!, timezone: store.ianaTimezone } : null,
+      total,
+      page: query.page,
+      limit: query.limit,
+      hasMore: query.page * query.limit < total,
+      orders: rows.map((order) => {
+        const items = order.lineItems.map((line) => ({
+          title: line.title,
+          sku: line.sku,
+          returnedUnits: line.refundLines.reduce((s, r) => s + r.quantity, 0),
+          restockedUnits: line.refundLines.reduce((s, r) => s + (r.restocked ? r.quantity : 0), 0),
+        }));
+        const refundDays = order.refunds.flatMap((r) => (r.shopifyCreatedAt ? [r.shopifyCreatedAt.getTime()] : []));
+        const refunded = order.refunds.map((r) => toNum(r.totalRefunded));
+        return {
+          orderId: order.id,
+          name: order.name,
+          orderDate: day(order.shopifyCreatedAt),
+          /** The store day of the last refund. Null when Shopify gave no date. */
+          lastRefundDate: refundDays.length > 0 ? day(new Date(Math.max(...refundDays))) : null,
+          currency: order.currencyCode,
+          /** Money given back on the order. Null when one refund has no amount. */
+          refundedAmount: refunded.includes(null) ? null : round(refunded.reduce<number>((s, v) => s + (v ?? 0), 0)),
+          returnedUnits: items.reduce((s, i) => s + i.returnedUnits, 0),
+          restockedUnits: items.reduce((s, i) => s + i.restockedUnits, 0),
+          items,
+        };
+      }),
+    };
   }
 
   async setInspection(storeId: string, userId: string | null, orderId: string, input: InspectionInput) {

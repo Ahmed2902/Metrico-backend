@@ -124,4 +124,39 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
     const unknown = await svc.productSummary(s.storeId, { from: '2026-03-01', to: '2026-03-10', days: 10 });
     expect(unknown.products[0]).toMatchObject({ netCogs: null, cogsStatus: 'INCOMPLETE', netRevenue: 400 });
   });
+
+  it('lists the returned orders nobody checked, and only those, until an inspection or a cost closes them', async () => {
+    const s = await setup();
+    const other = await setup();
+    const svc = service();
+    const page = { page: 1, limit: 50 };
+    const list = await svc.openReturns(s.storeId, page);
+    expect(list).toMatchObject({ range: null, total: 1, hasMore: false });
+    expect(list.orders).toEqual([
+      {
+        orderId: s.order.id,
+        name: '#1001',
+        orderDate: '2026-03-05',
+        lastRefundDate: '2026-03-07',
+        currency: 'EGP',
+        refundedAmount: 200,
+        returnedUnits: 1,
+        restockedUnits: 1,
+        items: [{ title: 'Tee', sku: null, returnedUnits: 1, restockedUnits: 1 }],
+      },
+    ]);
+    // The same orders the per-product report counts as not inspected.
+    expect((await svc.productSummary(s.storeId, { from: '2026-03-01', to: '2026-03-10', days: 10 })).returnLoss.ordersNotInspected).toBe(list.total);
+    expect((await svc.openReturns(s.storeId, { ...page, from: '2026-03-06', to: '2026-03-10' })).total).toBe(0);
+    // Money leaves a cancelled order out, so the list does too.
+    await prisma.order.update({ where: { id: s.order.id }, data: { cancelledAt: d('2026-03-08') } });
+    expect((await svc.openReturns(s.storeId, page)).total).toBe(0);
+    await prisma.order.update({ where: { id: s.order.id }, data: { cancelledAt: null } });
+    await svc.setInspection(s.storeId, null, s.order.id, { condition: 'RECOVERABLE' });
+    expect((await svc.openReturns(s.storeId, page)).orders).toEqual([]);
+    // The other store's return is untouched, and a recorded cost closes it as well.
+    expect((await svc.openReturns(other.storeId, page)).total).toBe(1);
+    await svc.addCost(other.storeId, null, other.order.id, { component: 'RETURN_SHIPPING', amount: 40, reference: 'INV-1', confirmed: true });
+    expect((await svc.openReturns(other.storeId, page)).total).toBe(0);
+  });
 });
