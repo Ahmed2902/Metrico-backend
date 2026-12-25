@@ -140,7 +140,7 @@ How a merchant solves the second case: on the page `/app/finance?tab=returns` (`
 For a small form in the app, the detail of `returnLosses` lists the open ones: `open: [{ orderId, orderName, returnedUnits, date }]`, at most 100, the oldest first, with `openTotal`.
 
 ## Detail of one line
-`{ key, month, currency, by, rows: [{ id, label, amount, state, days? }], total }`, at most 100 rows, the largest first, with a last row "Other" for the rest, so the rows always add up to the line.
+`{ key, month, currency, by, rows: [{ id, label, amount, state, knownAmount?, days? }], total }`, at most 100 rows, the largest first, with a last row "Other" for the rest, so the rows always add up to the line. A row of an expense that could only partly be converted is `PARTIAL` with `amount: null` and `knownAmount`.
 
 | Line | `by` |
 | --- | --- |

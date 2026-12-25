@@ -184,6 +184,25 @@ describe('the service', () => {
   });
 });
 
+describe('the detail of a group', () => {
+  it('says what is known of a cost that could only partly be converted', async () => {
+    const period = vi.fn().mockResolvedValue({ total: statement([order()]), days: [day()], moneyOrders: [order()], truncated: false, noAdChannels: false, connectedChannels: [], withoutTax: false });
+    const item = (id: string, amount: number | null, knownAmount: number) => ({ id, name: id, amount, knownAmount, days: 31 });
+    const service = new ProfitAndLossService(
+      { period } as never,
+      { groups: async () => [], groupItems: async () => [item('a', null, 40), item('b', null, 0), item('c', 5, 5)] },
+      { cashOnly: async () => null },
+      { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), firstOrderAt: async () => null } as never,
+      { isEnabledOrThrow: async () => true },
+      async () => ({ discountNet: false, withoutTax: false }),
+      () => new Date('2026-03-15T12:00:00Z'),
+    );
+    const answer = await service.detail('s', 'expense:g', {});
+    expect(answer.total).toBeNull();
+    expect(Object.fromEntries(answer.rows.map((r) => [r.id, [r.amount, r.state, r.knownAmount]]))).toEqual({ a: [null, 'PARTIAL', 40], b: [null, 'UNKNOWN', undefined], c: [5, 'KNOWN', undefined] });
+  });
+});
+
 describe('the detail of a line', () => {
   const orders = [
     order({ date: '2026-03-02', shippingSource: 'COURIER', paymentFeesEstimated: known(10) }),

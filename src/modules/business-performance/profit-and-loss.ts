@@ -280,6 +280,8 @@ export interface PnlDetailRow {
   label: string;
   amount: number | null;
   state: ValueState;
+  /** On a PARTIAL row: the part that is known. */
+  knownAmount?: number;
   days?: number;
 }
 
