@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const db = vi.hoisted(() => ({ order: { findFirst: vi.fn() }, storeFeatureFlag: { findUnique: vi.fn() } }));
+const db = vi.hoisted(() => ({ order: { findFirst: vi.fn() }, storeFeatureFlag: { findMany: vi.fn() } }));
 vi.mock('../../../src/lib/prisma.js', () => ({ prisma: db }));
 
 import { Prisma } from '../../../src/generated/prisma/client.js';
@@ -89,7 +89,7 @@ it('Advisor evidence: one unreadable product leaves no product with a share of r
 describe('order detail', () => {
   const d = (value: string) => new Prisma.Decimal(value);
   const read = async (on: boolean, discountAllocations: unknown) => {
-    db.storeFeatureFlag.findUnique.mockResolvedValue({ enabled: on });
+    db.storeFeatureFlag.findMany.mockResolvedValue(on ? [{ key: 'order-discount-net' }] : []);
     db.order.findFirst.mockResolvedValue({ currencyCode: 'EGP', refunds: [], lineItems: [{ originalUnitPrice: d('100'), originalTotal: d('200'), discountedTotal: d('200'), discountedUnitPriceAfterAllDiscounts: d('80'), totalDiscount: d('0'), discountAllocations }] });
     return (await new ShopifyReadRepository().getOrder('s', 'o'))!.lineItems[0]!;
   };
@@ -97,5 +97,19 @@ describe('order detail', () => {
     expect(await read(false, [allocation('40.00')])).toMatchObject({ originalTotal: '200', discountedTotal: '200', totalDiscount: '0', netTotal: '200', netDiscount: '0' });
     expect(await read(true, [allocation('40.00')])).toMatchObject({ originalTotal: '200', discountedTotal: '200', totalDiscount: '0', netTotal: '160', netDiscount: '40' });
     expect(await read(true, null)).toMatchObject({ discountedTotal: '200', netTotal: null, netDiscount: null });
+    expect(await read(true, [allocation('40.00')])).not.toHaveProperty('netTax');
+  });
+  it('without the tax in prices: price - discount - tax = net, and nothing the rule alone reads is sent', async () => {
+    const order = (taxLines: unknown) => {
+      db.storeFeatureFlag.findMany.mockResolvedValue([{ key: 'order-discount-net' }, { key: 'sales-without-tax' }]);
+      db.order.findFirst.mockResolvedValue({ currencyCode: 'EGP', taxesIncluded: true, _count: { refunds: 0 }, refunds: [], lineItems: [{ id: 'l', quantity: 2, currentQuantity: 2, originalTotal: d('228'), discountedTotal: d('228'), totalDiscount: d('0'), discountAllocations: [allocation('22.80')], taxLines, priceAfterDiscountsBeforeTax: d('180') }] });
+      return new ShopifyReadRepository().getOrder('s', 'o');
+    };
+    const read = (await order([{ priceSet: { shopMoney: { amount: '25.20', currencyCode: 'EGP' } } }]))!;
+    // 228 - 22.80 - 25.20 = 180.
+    expect(read.lineItems[0]).toMatchObject({ originalTotal: '228', netDiscount: '22.8', netTax: '25.2', netTotal: '180' });
+    for (const key of ['taxLines', 'priceAfterDiscountsBeforeTax']) expect(read.lineItems[0]).not.toHaveProperty(key);
+    for (const key of ['taxesIncluded', '_count']) expect(read).not.toHaveProperty(key);
+    expect((await order(null))!.lineItems[0]).toMatchObject({ netDiscount: '22.8', netTax: null, netTotal: null });
   });
 });

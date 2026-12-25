@@ -129,7 +129,7 @@ export class UnifiedProductAdsRepository {
           refund_line."orderLineItemId" AS line_item_id,
           COALESCE(SUM(refund_line."subtotal"), 0) AS refunds,
           COALESCE(SUM(refund_line."quantity"), 0) AS refunded_units,
-          ${refundReadabilitySql(Prisma.sql`refund_line`)}
+          ${refundReadabilitySql(input.storeId, Prisma.sql`refund_line`)}
         FROM "RefundLineItem" refund_line
         INNER JOIN current_lines current_line ON current_line."id" = refund_line."orderLineItemId"
         GROUP BY refund_line."orderLineItemId"

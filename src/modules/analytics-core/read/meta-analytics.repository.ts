@@ -1,5 +1,6 @@
 import { prisma } from '../../../lib/prisma.js';
-import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
+import { lineRuleOf } from '../../feature-flags/index.js';
+import { lineTaxSelect, orderTaxSelect } from '../../shopify/index.js';
 import { connectionFor } from '../../ad-connections/index.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
@@ -124,7 +125,7 @@ export class AnalyticsRepository {
 
   /** Order lines with the store's line-rule switch on each, read once, so `lineSales` values them all the same way. */
   async getCommerceRows(storeId: string, from: Date, to: Date, productIds?: string[]) {
-    const discountNet = await orderDiscountNetEnabled(storeId);
+    const rule = await lineRuleOf(storeId);
     const rows = await prisma.orderLineItem.findMany({
       where: {
         ...(productIds ? { productId: { in: productIds } } : { productId: { not: null } }),
@@ -144,14 +145,16 @@ export class AnalyticsRepository {
         originalTotal: true,
         discountedTotal: true,
         // Only read by the rule behind the switch.
-        totalDiscount: discountNet,
-        discountAllocations: discountNet,
+        totalDiscount: rule.discountNet,
+        discountAllocations: rule.discountNet,
+        ...lineTaxSelect(rule),
         order: {
           select: {
             id: true,
             shopifyCreatedAt: true,
             processedAt: true,
             currencyCode: true,
+            ...orderTaxSelect(rule),
           },
         },
         product: {
@@ -176,12 +179,13 @@ export class AnalyticsRepository {
           select: {
             quantity: true,
             subtotal: true,
+            tax: rule.withoutTax,
             restocked: true,
           },
         },
       },
     });
-    return rows.map((row) => ({ ...row, discountNet }));
+    return rows.map((row) => ({ ...row, ...rule }));
   }
 
   async getProductsPage(

@@ -53,7 +53,7 @@ const ZERO: Measure = measure(0, 1, 1);
 
 /** The order with no revenue and no product cost: it never reached the customer. */
 function notDelivered(money: OrderMoney, date: string): OrderMoney {
-  return { ...money, date, grossSales: ZERO, discounts: ZERO, refunds: ZERO, shippingCharged: ZERO, cogsUnit: ZERO, cogsCustom: ZERO };
+  return { ...money, date, grossSales: ZERO, discounts: ZERO, refunds: ZERO, ...(money.taxInPrices ? { taxInPrices: ZERO, taxCollected: ZERO } : {}), shippingCharged: ZERO, cogsUnit: ZERO, cogsCustom: ZERO };
 }
 
 export function applyDeliveredBasis(orders: BasisOrder[], range: { from: string; to: string }): BasisResult {

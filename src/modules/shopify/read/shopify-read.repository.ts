@@ -1,7 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
-import { lineNetTotal, type LineValueInput } from '../order/line-value.js';
+import { lineRuleOf, type LineRule } from '../../feature-flags/index.js';
+import { lineWorth, type LineValueInput, type TaxedLineInput } from '../order/line-value.js';
 import type {
   ShopifyInventoryQuery,
   ShopifyOrdersQuery,
@@ -14,13 +14,19 @@ function decimal(value: { toString(): string } | null): string | null {
 
 /**
  * What the line is worth and what was taken off it, so price, discount and net add up on screen: after all discounts with the
- * store's switch on, Shopify's line total with it off. Null when it cannot be read (docs/ORDER_DISCOUNTS.md).
+ * store's switch on, Shopify's line total with it off. Null when it cannot be read (docs/ORDER_DISCOUNTS.md). A store that counts
+ * sales without tax also gets `netTax`, the tax inside the price: price - discount - tax = net (docs/SALES_WITHOUT_TAX.md).
  */
-function lineTotals(item: LineValueInput, currencyCode: string, discountNet: boolean) {
+function lineTotals(item: TaxedLineInput, rule: LineRule) {
   const of = (value: LineValueInput['originalTotal']) => (value === null || value === undefined ? null : new Prisma.Decimal(value.toString()));
-  const net = discountNet ? lineNetTotal(item, currencyCode) : of(item.discountedTotal);
+  const worth = rule.discountNet ? lineWorth(item, rule.withoutTax) : null;
+  const paid = worth ? worth.paid : of(item.discountedTotal);
   const original = of(item.originalTotal);
-  return { netTotal: decimal(net), netDiscount: net === null || original === null ? null : decimal(original.minus(net)) };
+  return {
+    netTotal: decimal(worth ? worth.net : paid),
+    netDiscount: paid === null || original === null ? null : decimal(original.minus(paid)),
+    ...(rule.withoutTax ? { netTax: worth?.paid && worth.net ? decimal(worth.paid.minus(worth.net)) : null } : {}),
+  };
 }
 
 function pageMeta(page: number, limit: number, total: number) {
@@ -533,9 +539,12 @@ export class ShopifyReadRepository {
   }
 
   async getOrder(storeId: string, orderId: string) {
-    const order = await prisma.order.findFirst({
+    const rule = await lineRuleOf(storeId);
+    const found = await prisma.order.findFirst({
       where: { id: orderId, storeId },
       select: {
+        taxesIncluded: true,
+        _count: { select: { refunds: true } },
         id: true,
         shopifyOrderId: true,
         name: true,
@@ -576,6 +585,8 @@ export class ShopifyReadRepository {
             discountedUnitPriceAfterAllDiscounts: true,
             totalDiscount: true,
             discountAllocations: true,
+            taxLines: true,
+            priceAfterDiscountsBeforeTax: true,
             requiresShipping: true,
             restockable: true,
             product: { select: { id: true, title: true } },
@@ -610,8 +621,11 @@ export class ShopifyReadRepository {
         },
       },
     });
-    if (!order) return null;
-    const discountNet = await orderDiscountNetEnabled(storeId);
+    if (!found) return null;
+    // What only the rule reads stays inside: the answer has the fields it always had.
+    const { taxesIncluded, _count, ...order } = found;
+    const taxOf = { currencyCode: order.currencyCode, taxesIncluded, _count, currentTotalTaxAmount: order.currentTotalTaxAmount };
+    const refundsOf = (lineId: string) => order.refunds.flatMap((refund) => refund.lineItems.filter((item) => item.orderLineItemId === lineId));
 
     return {
       ...order,
@@ -620,12 +634,12 @@ export class ShopifyReadRepository {
       currentTotalDiscountsAmount: decimal(order.currentTotalDiscountsAmount),
       currentTotalTaxAmount: decimal(order.currentTotalTaxAmount),
       currentTotalAmount: decimal(order.currentTotalAmount),
-      lineItems: order.lineItems.map((item) => ({
+      lineItems: order.lineItems.map(({ taxLines, priceAfterDiscountsBeforeTax, ...item }) => ({
         ...item,
         originalUnitPrice: decimal(item.originalUnitPrice),
         originalTotal: decimal(item.originalTotal),
         discountedTotal: decimal(item.discountedTotal),
-        ...lineTotals(item, order.currencyCode, discountNet),
+        ...lineTotals({ ...item, taxLines, priceAfterDiscountsBeforeTax, order: taxOf, refundLines: refundsOf(item.id) }, rule),
         discountedUnitPriceAfterAllDiscounts: decimal(
           item.discountedUnitPriceAfterAllDiscounts,
         ),

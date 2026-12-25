@@ -57,14 +57,16 @@ describe('the MCP catalogue (AHM-222)', () => {
     for (const resource of MCP_RESOURCES) expect(resource.uri.startsWith('metrico://')).toBe(true);
   });
 
-  it('tools/list publishes the same tools the catalogue lists', async () => {
-    const service = new McpProtocolService({} as never, { call: vi.fn() } as never);
+  it.each([true, false])('tools/list publishes the tools the catalogue lists, without a hidden part of Metrico (switched on: %s)', async (on) => {
+    const isEnabled = vi.fn(async (_store: string, _key: string) => on);
+    const service = new McpProtocolService({} as never, { call: vi.fn() } as never, undefined, undefined, { isEnabled });
     const { body } = await service.handle(
       'store',
       { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: meta } },
       modernHeaders('tools/list'),
     );
     const listed = ((body as { result: { tools: Array<{ name: string }> } }).result.tools).map((t) => t.name);
-    expect(listed).toEqual([...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name));
+    expect(isEnabled).toHaveBeenCalledWith('store', 'cash-forecast');
+    expect(listed).toEqual([...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name).filter((name) => on || name !== 'metrico_get_cash_forecast'));
   });
 });

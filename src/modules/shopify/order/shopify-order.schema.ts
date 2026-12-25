@@ -21,6 +21,12 @@ const discountAllocationSchema = z
   })
   .passthrough();
 
+/** Shopify's exact tax amounts, in shop money. Missing stays missing (stored as null): an empty list says "no tax". */
+const taxLinesSchema = z
+  .array(z.object({ priceSet: z.object({ shopMoney: shopifyMoneySchema }), channelLiable: z.boolean().nullable().optional() }))
+  .nullable()
+  .optional();
+
 export const shopifyOrderLineItemSchema = z.object({
   id: z.string().min(1),
   sku: z.string().nullable().optional(),
@@ -40,6 +46,8 @@ export const shopifyOrderLineItemSchema = z.object({
   totalDiscountSet: shopifyMoneyBagSchema,
   // Missing stays missing (stored as null): an empty list would claim that Shopify gave the line no discount.
   discountAllocations: z.array(discountAllocationSchema).optional(),
+  taxLines: taxLinesSchema,
+  priceAfterAllDiscountsBeforeTaxesSet: shopifyMoneyBagSchema.nullable().optional(),
 });
 
 export const shopifyOrderLineItemConnectionSchema = z.object({
@@ -50,6 +58,15 @@ export const shopifyOrderLineItemConnectionSchema = z.object({
 export const shopifyBulkOrderLineItemSchema = shopifyOrderLineItemSchema.extend({
   __parentId: z.string().min(1),
 });
+
+export const shopifyShippingLineSchema = z.object({
+  id: z.string().min(1).nullable().optional(),
+  isRemoved: z.boolean(),
+  taxLines: taxLinesSchema,
+});
+
+/** `isRemoved` is asked for on shipping lines only, so a line item can never pass as one, nor the other way round. */
+export const shopifyBulkShippingLineSchema = shopifyShippingLineSchema.extend({ __parentId: z.string().min(1) });
 
 export const shopifyRefundHeaderSchema = z.object({
   id: z.string().min(1),
@@ -100,6 +117,17 @@ export const shopifyRefundTransactionsQuerySchema = z.object({
 
 export const shopifyRefundSchema = shopifyRefundHeaderSchema.extend({
   refundLineItems: shopifyRefundLineItemConnectionSchema,
+  refundShippingLines: z
+    .object({
+      nodes: z.array(
+        z.object({
+          shippingLine: z.object({ id: z.string().min(1).nullable().optional() }).nullable().optional(),
+          taxAmountSet: shopifyMoneyBagSchema.nullable().optional(),
+        }),
+      ),
+      pageInfo: z.object({ hasNextPage: z.boolean() }),
+    })
+    .optional(),
   /** Loaded by a separate paginated query; absent on records stored before transactions existed. */
   transactions: z.array(shopifyRefundTransactionSchema).optional(),
 });
@@ -149,6 +177,7 @@ export const shopifyOrderHeaderSchema = z.object({
   test: z.boolean(),
   currencyCode: z.string().min(1),
   presentmentCurrencyCode: z.string().min(1).nullable().optional(),
+  taxesIncluded: z.boolean().nullable().optional(),
   displayFinancialStatus: z.string().nullable().optional(),
   displayFulfillmentStatus: z.string().nullable().optional(),
   /** Every gateway used for the order, as Shopify names it. Names only: Shopify gives no split here. */
@@ -169,6 +198,7 @@ export const shopifyOrderHeaderSchema = z.object({
 
 export const shopifyOrderDetailsSchema = shopifyOrderHeaderSchema.extend({
   lineItems: shopifyOrderLineItemConnectionSchema,
+  shippingLines: z.object({ nodes: z.array(shopifyShippingLineSchema), pageInfo: z.object({ hasNextPage: z.boolean() }) }).optional(),
 });
 
 export const shopifyUpdatedOrderConnectionSchema = z.object({
@@ -188,6 +218,7 @@ export const shopifyOrderBackfillParamsSchema = z.object({
 export type ShopifyOrderHeader = z.infer<typeof shopifyOrderHeaderSchema>;
 export type ShopifyOrderLineItem = z.infer<typeof shopifyOrderLineItemSchema>;
 export type ShopifyBulkOrderLineItem = z.infer<typeof shopifyBulkOrderLineItemSchema>;
+export type ShopifyShippingLine = z.infer<typeof shopifyShippingLineSchema>;
 export type ShopifyRefundHeader = z.infer<typeof shopifyRefundHeaderSchema>;
 export type ShopifyRefund = z.infer<typeof shopifyRefundSchema>;
 export type ShopifyRefundTransaction = z.infer<typeof shopifyRefundTransactionSchema>;

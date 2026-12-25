@@ -18,8 +18,10 @@ loads rows and calls them. Fixtures FXT-REV-003 (30 cases) and FXT-CST-001 run t
   refund follows the shared rule: a full refund within a cent per refund row comes to exactly 0, and a refund above the line's
   net is Unknown (`UNREADABLE_LINES`), never capped. The rule, and the unproven assumption about refund subtotals, are in
   [ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md).
-- **Product revenue** is the line after discounts, without customer-paid shipping. Shopify's discounted line total excludes
-  tax and the per-line tax is not stored, so `tax` is `null` (Unknown) and the basis is labelled `DISCOUNTED_TOTAL_EX_TAX`.
+- **Product revenue** is the line after discounts, without customer-paid shipping, at Shopify's prices: it includes VAT when the
+  store's prices do. `tax` is then `null` and the basis keeps its old label `DISCOUNTED_TOTAL_EX_TAX`. With the store switch
+  `sales-without-tax` the tax inside the price is taken out, `tax` says how much, and the basis is
+  `DISCOUNTED_TOTAL_WITHOUT_TAX` ([SALES_WITHOUT_TAX.md](SALES_WITHOUT_TAX.md)).
 - **A return adjusts revenue only by exact refund lines** (quantity and subtotal). A refund line with no subtotal makes that
   line's net revenue Unknown. A refund that carries money but no refund lines is listed under `unallocatedRefunds` and is
   never spread across products (REV-09).
@@ -62,9 +64,8 @@ deletes both explicitly.
 
 ## Open decisions
 
-1. **REV-07 and tax.** The spec's rule says revenue "includes tax"; the Linear text says it excludes tax. Shopify's discounted
-   line total excludes tax and the line tax is not stored, so this is built ex-tax and labelled so. Switching needs the line
-   tax stored first.
+1. **REV-07 and tax.** Decided by Ahmed on 25 December 2026: VAT is left out of sales and profit, behind a store switch
+   ([SALES_WITHOUT_TAX.md](SALES_WITHOUT_TAX.md)).
 2. **Exchange facts have no database source yet.** The engine takes exchanges as input; nothing in the service feeds it, so
    exchange handling is engine-tested only.
 3. **Courier returns need project 08.** The engine accepts `courierReturns`; the service does not pass any until the courier

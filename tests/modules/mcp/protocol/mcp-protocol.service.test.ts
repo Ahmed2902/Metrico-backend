@@ -25,7 +25,7 @@ function service() {
   const tools = {
     call: vi.fn().mockResolvedValue({ commerce: { netRevenue: 1000 } }),
   };
-  return { value: new McpProtocolService(reads as never, tools as never), reads, tools };
+  return { value: new McpProtocolService(reads as never, tools as never, undefined, undefined, { isEnabled: async () => true }), reads, tools };
 }
 
 function modernHeaders(method: string, name?: string) {
@@ -78,7 +78,7 @@ describe('McpProtocolService', () => {
     );
 
     expect(tools.body).toMatchObject({
-      result: { tools: [...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS], resultType: 'complete', ttlMs: 3_600_000, cacheScope: 'public' },
+      result: { tools: [...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS], resultType: 'complete', ttlMs: 3_600_000, cacheScope: 'private' },
     });
     expect(resources.body).toMatchObject({
       result: {

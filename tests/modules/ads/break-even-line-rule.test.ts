@@ -18,7 +18,7 @@ const credited = (over: Partial<AttributedResultRow> = {}): AttributedResultRow 
 
 function setup(rows: ProductEconomics[], result: AttributedResultRow[] = [credited()]) {
   const repository = {
-    discountNet: vi.fn().mockResolvedValue(false),
+    lineRule: vi.fn().mockResolvedValue({ discountNet: false, withoutTax: false }),
     productEconomics: vi.fn().mockResolvedValue(rows),
     productReturnLoss: vi.fn().mockResolvedValue(new Map()),
     entityAdLinks: vi.fn().mockResolvedValue([{ entityId: 'c', adId: 'a', spend: 100, hasSpendRows: true, productId: 'p' }]),
@@ -61,7 +61,7 @@ describe('break-even while the line rule is switched (docs/ORDER_DISCOUNTS.md)',
     await h.read();
     await h.read();
     expect(h.repository.productEconomics).toHaveBeenCalledTimes(1);
-    h.repository.discountNet.mockResolvedValue(true);
+    h.repository.lineRule.mockResolvedValue({ discountNet: true, withoutTax: false });
     h.repository.productEconomics.mockResolvedValue([economics({ recalculatingLines: 10, knownLines: 0 })]);
     expect((await h.read()).breakEven.state).toBe('UNKNOWN');
     // Rebuilt a moment later: the "being recalculated" answer was not kept either. (1000 - 300 less discount) = 700: 0.4286 - 0.1 = 0.3286.

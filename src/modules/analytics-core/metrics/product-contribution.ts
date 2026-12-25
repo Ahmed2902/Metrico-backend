@@ -10,8 +10,8 @@ export const REQUIRED_COST_COVERAGE = 1;
 /** True when the share of units with a known cost is high enough to show a profit. */
 export const costCoverageIsComplete = (coverage: number) => coverage >= REQUIRED_COST_COVERAGE;
 
-/** Why an amount is null. When more than one applies, the first in this order is the one given (docs/ORDER_DISCOUNTS.md). */
-export type UnknownReason = 'RECALCULATING' | 'UNREADABLE_LINES' | 'MISSING_COST';
+/** Why an amount is null. When more than one applies, the first in this order is the one given (docs/ORDER_DISCOUNTS.md, docs/SALES_WITHOUT_TAX.md). */
+export type UnknownReason = 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | 'MISSING_COST';
 export type UnknownReasons = Partial<Record<'productRevenue' | 'refunds' | 'netProductRevenue' | 'cogs' | 'contributionBeforeAds' | 'marginPct', UnknownReason>>;
 
 /** What a product-level aggregate needs for its profit: the display revenue and the sums from the canonical line rows. */
@@ -26,6 +26,8 @@ export interface ProductEconomicsAggregate {
   revenueUnknownLines: number;
   /** Lines whose value or refund cannot be read. Always 0 while the store's `order-discount-net` switch is off. */
   unknownRevenueLines?: number;
+  /** Of those, the lines that are only unknown because their tax is not read. Always 0 while the store counts sales with tax. */
+  taxNotReadLines?: number;
   /** Lines with no current canonical row: not built yet, or built before a cost change or a switch of the line rule. */
   recalculatingLines?: number;
 }
@@ -55,7 +57,7 @@ export function productEconomics(row: ProductEconomicsAggregate) {
     recalculating,
     unknownReasons: unknownReasonsOf({
       productRevenue: row.productRevenue, refunds: row.refunds, netProductRevenue, cogs, contributionBeforeAds,
-      sold: row.costRelevantUnits > 0, recalculating, unreadable: !readable || (!revenueKnown && !recalculating),
+      sold: row.costRelevantUnits > 0, recalculating, unreadable: !readable || (!revenueKnown && !recalculating), taxNotRead: (row.taxNotReadLines ?? 0) > 0,
     }),
   };
 }
@@ -66,14 +68,15 @@ export function productEconomics(row: ProductEconomicsAggregate) {
  */
 export function unknownReasonsOf(input: {
   productRevenue: number | null; refunds: number | null; netProductRevenue: number | null; cogs: number | null; contributionBeforeAds: number | null;
-  sold: boolean; recalculating: boolean; unreadable: boolean;
+  sold: boolean; recalculating: boolean; unreadable: boolean; taxNotRead?: boolean;
 }): UnknownReasons {
   if (!input.sold) return {};
-  const profit: UnknownReason = input.recalculating ? 'RECALCULATING' : input.unreadable ? 'UNREADABLE_LINES' : 'MISSING_COST';
+  const unread = input.taxNotRead ? ('TAX_NOT_READ' as const) : ('UNREADABLE_LINES' as const);
+  const profit: UnknownReason = input.recalculating ? 'RECALCULATING' : input.unreadable ? unread : 'MISSING_COST';
   return {
-    ...(input.productRevenue === null ? { productRevenue: 'UNREADABLE_LINES' as const } : {}),
-    ...(input.refunds === null ? { refunds: 'UNREADABLE_LINES' as const } : {}),
-    ...(input.netProductRevenue === null ? { netProductRevenue: 'UNREADABLE_LINES' as const } : {}),
+    ...(input.productRevenue === null ? { productRevenue: unread } : {}),
+    ...(input.refunds === null ? { refunds: unread } : {}),
+    ...(input.netProductRevenue === null ? { netProductRevenue: unread } : {}),
     ...(input.cogs === null ? { cogs: profit } : {}),
     ...(input.contributionBeforeAds === null ? { contributionBeforeAds: profit } : {}),
   };

@@ -30,6 +30,7 @@ export { guardrailsService, GuardrailsService, guardrailsQuerySchema } from './g
 export { evaluateGuardrails, CHANNEL_LIMITS, NO_LIMITS } from './guardrails.js';
 export type { Guardrail, GuardrailKey, Guardrails, GuardrailLimits } from './guardrails.js';
 export { cashFindingSource, createCashFindingSource } from './cash-findings.source.js';
+export { CASH_FORECAST_FLAG, requireCashForecast } from './cash-forecast-switch.js';
 export { cashForecastService, CashForecastService } from './cash-forecast.service.js';
 export type { CashForecast } from './cash-forecast.service.js';
 export { cashForecastQuerySchema } from './cash-settings.schema.js';

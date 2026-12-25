@@ -6,6 +6,7 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { normaliseRegion } from '../../regions/index.js';
 import { gatewayKeyOf } from '../../../lib/payment-gateway-key.js';
 import { prisma } from '../../../lib/prisma.js';
+import { currentShippingTax } from './shopify-order.tax-fields.js';
 import type {
   ShopifyOrderLineItem,
   ShopifyRefund,
@@ -157,6 +158,11 @@ export class ShopifyOrderRepository {
 
       return { id: savedOrder.id, lineItems: persistedLineItems };
     });
+  }
+
+  /** The shipping tax of an order with refunds, once all of them are read. */
+  async saveShippingTax(storeId: string, orderId: string, tax: string): Promise<void> {
+    await prisma.order.updateMany({ where: { id: orderId, storeId }, data: { currentShippingTaxAmount: tax } });
   }
 
   async upsertRefundWithLineItems(
@@ -311,6 +317,12 @@ export class ShopifyOrderRepository {
       currentTotalDiscountsAmount: moneyAmount(order.currentTotalDiscountsSet),
       currentTotalTaxAmount: moneyAmount(order.currentTotalTaxSet),
       currentTotalAmount: moneyAmount(order.currentTotalPriceSet),
+      // Whether prices hold the tax never changes for an order, so a read without the field leaves it alone. An amount of tax
+      // belongs to the prices of the same read: beside newer prices it would be wrong, so without it the tax is not read.
+      ...(typeof order.taxesIncluded === 'boolean' ? { taxesIncluded: order.taxesIncluded } : {}),
+      currentShippingTaxAmount: !order.shippingLines || order.refunds.length > 0 ? null : currentShippingTax({
+        currencyCode: order.currencyCode, taxesIncluded: order.taxesIncluded, shipping: order.currentShippingPriceSet.shopMoney, lines: order.shippingLines, refunds: [],
+      }),
       discountCodes: order.discountCodes,
       // Only when the sync asked for it: an order synced without the field leaves any earlier key alone. A guest order has null.
       ...(order.customer !== undefined ? { customerKey: order.customer ? customerProofHash(storeId, order.customer.id) : null } : {}),
@@ -355,6 +367,9 @@ export class ShopifyOrderRepository {
       ),
       totalDiscount: moneyAmount(lineItem.totalDiscountSet),
       discountAllocations: lineItem.discountAllocations ? asJson(lineItem.discountAllocations) : Prisma.DbNull,
+      // Always of the same read as the price and the quantity.
+      taxLines: lineItem.taxLines ? asJson(lineItem.taxLines) : Prisma.DbNull,
+      priceAfterDiscountsBeforeTax: lineItem.priceAfterAllDiscountsBeforeTaxesSet ? moneyAmount(lineItem.priceAfterAllDiscountsBeforeTaxesSet) : null,
       requiresShipping: lineItem.requiresShipping,
       restockable: lineItem.restockable,
       rawJson: asJson(lineItem),

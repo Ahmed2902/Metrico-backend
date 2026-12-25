@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { prisma } from '../../../src/lib/prisma.js';
+import { taxLine } from '../shopify/order/line-tax.cases.js';
+import { allocation } from '../shopify/order/line-value.cases.js';
 import { DiscountEconomicsRepository, MIN_DISCOUNT_ORDERS } from '../../../src/modules/business-performance/discount-economics.repository.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
@@ -85,6 +87,18 @@ describeDatabase('DiscountEconomicsRepository (AHM-255)', () => {
     await many(6, shirt.id, ['A'], { revenueNet: 100, cogsNet: 60, discount: 20 });
     await many(6, shirt.id, ['A'], { revenueNet: 100, cogsNet: null, discount: 20 });
     expect((await read(store.id))[0]).toMatchObject({ orders: 12, knownLines: 6, unknownLines: 6, revenue: 600, cogs: 360, discount: 120 });
+  });
+
+  it('without the tax in prices: the discount is without tax too, so its share of the price stays 10%', async () => {
+    const { store, product, many } = await fixture();
+    // 228.00 - 22.80 = 205.20 with 25.20 tax: 180 without, and a discount of 20 on a price of 200.
+    await many(MIN_DISCOUNT_ORDERS, (await product('Linen shirt')).id, ['A'], { units: 2, revenueNet: 180, cogsNet: 60 });
+    await prisma.storeFeatureFlag.createMany({ data: ['order-discount-net', 'sales-without-tax'].map((key) => ({ storeId: store.id, key, enabled: true })) });
+    await prisma.order.updateMany({ where: { storeId: store.id }, data: { taxesIncluded: true } });
+    await prisma.orderLineItem.updateMany({ where: { order: { storeId: store.id } }, data: { originalTotal: '228', discountedTotal: '228', discountAllocations: [allocation('22.80')], taxLines: [taxLine('25.20')] } });
+    await prisma.orderLineEconomics.updateMany({ where: { storeId: store.id }, data: { discountNet: true, withoutTax: true } });
+    expect((await read(store.id))[0]).toMatchObject({ orders: 10, revenue: 1800, discount: expect.closeTo(200, 6) });
+    await prisma.storeFeatureFlag.deleteMany({ where: { storeId: store.id } });
   });
 
   it('leaves a code out while one of its lines waits to be rebuilt, not a part of it', async () => {

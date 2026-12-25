@@ -2,6 +2,7 @@ import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type Unifi
 import type { OutcomeMeasurer, OutcomeSnapshot } from '../intelligence/index.js';
 import { addDateDays } from '../../lib/store-dates.js';
 import type { AdsProvider } from './ads-labels.js';
+import { lineRuleOf } from '../feature-flags/index.js';
 import { AdsRepository } from './ads.repository.js';
 import { breakEvenService, type BreakEvenService } from './break-even.service.js';
 
@@ -21,16 +22,18 @@ export function createAdsOutcomeMeasurer(
     entities?: Pick<UnifiedPaidEntityService, 'list'>;
     breakEven?: Pick<BreakEvenService, 'forEntities'>;
     stores?: Pick<AdsRepository, 'storeSettings'>;
+    lineRule?: typeof lineRuleOf;
   } = {},
 ): OutcomeMeasurer {
   const entities = deps.entities ?? unifiedPaidEntityService;
   const breakEven = deps.breakEven ?? breakEvenService;
   const stores = deps.stores ?? new AdsRepository();
+  const lineRule = deps.lineRule ?? lineRuleOf;
   return {
     actions: ['CUT', 'SCALE'],
     async snapshot({ storeId, target, window, doneOn }): Promise<OutcomeSnapshot> {
-      const store = await stores.storeSettings(storeId);
-      const empty = (caveat: string): OutcomeSnapshot => ({ window, currency: store?.currencyCode ?? null, values: {}, caveats: [caveat] });
+      const [store, { withoutTax }] = await Promise.all([stores.storeSettings(storeId), lineRule(storeId)]);
+      const empty = (caveat: string): OutcomeSnapshot => ({ window, currency: store?.currencyCode ?? null, values: {}, caveats: [caveat], ...(withoutTax ? { salesWithoutTax: true as const } : {}) });
       if (!store) return empty('The store could not be found.');
 
       const items: Awaited<ReturnType<UnifiedPaidEntityService['list']>>['items'] = [];
@@ -95,6 +98,7 @@ export function createAdsOutcomeMeasurer(
           blendedCoveredShare: totalSpend > 0 ? round(knownSpend / totalSpend, 3) : null,
         },
         caveats,
+        ...(withoutTax ? { salesWithoutTax: true as const } : {}),
       };
     },
   };

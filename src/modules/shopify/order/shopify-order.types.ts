@@ -1,6 +1,7 @@
 import type {
   ShopifyOrderHeader,
   ShopifyOrderLineItem,
+  ShopifyShippingLine,
 } from './shopify-order.schema.js';
 
 export interface ShopifyRefundQueryData {
@@ -17,6 +18,8 @@ export interface ShopifyUpdatedOrdersQueryData {
 
 export type ShopifyImportedOrder = ShopifyOrderHeader & {
   lineItems: ShopifyOrderLineItem[];
+  /** Every shipping line, or null when Shopify sent only a part of them. Absent: not asked for or not sent. Both leave the shipping tax not read. */
+  shippingLines?: ShopifyShippingLine[] | null;
 };
 
 export interface PersistedShopifyOrder {

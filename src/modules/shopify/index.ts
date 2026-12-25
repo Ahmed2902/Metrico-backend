@@ -1,7 +1,7 @@
 export { lineAdjustment } from './order/order-adjustments.js';
-export { lineNetTotal, lineRefund, lineSales, REFUND_ROUNDING_PER_ROW } from './order/line-value.js';
+export { lineNetTotal, lineRefund, lineSales, lineTaxSelect, lineWorth, orderTaxSelect, shippingWithoutTax, REFUND_ROUNDING_PER_ROW, type LineUnknown, type LineWorth, type OrderTaxInput, type TaxedLineInput } from './order/line-value.js';
 export type { LineRefundInput, LineSalesRow, LineValueInput } from './order/line-value.js';
-export { lineNetTotalSql, lineRefundSql, lineValueSql, refundReadabilitySql } from './order/line-value.sql.js';
+export { lineNetTotalSql, lineNetWithoutTaxSql, lineRefundSql, lineValueSql, refundReadabilitySql } from './order/line-value.sql.js';
 export { ShopifyApiService } from './shared/shopify-api.service.js';
 export { ShopifyAuthService } from './shared/shopify-auth.service.js';
 export { isShopifyDevelopmentStore, verifyShopifyDevelopmentStore } from './shared/shopify-development-store.js';
