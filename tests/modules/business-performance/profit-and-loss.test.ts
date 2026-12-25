@@ -1,0 +1,189 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { buildMoneyStatement, type DayMoney, type OrderMoney } from '../../../src/modules/business-performance/money-statement.js';
+import { ProfitAndLossService } from '../../../src/modules/business-performance/profit-and-loss.service.js';
+import { compareProfitAndLoss, monthRanges, profitAndLossFigures, type PnlExpenseGroup, type PnlInput } from '../../../src/modules/business-performance/profit-and-loss.js';
+
+const known = (amount: number) => ({ amount, known: 1, total: 1 });
+const nothing = { amount: 0, known: 0, total: 0 };
+const order = (over: Partial<OrderMoney> = {}): OrderMoney => ({
+  date: '2026-03-10', grossSales: known(100_000), discounts: known(8_000), refunds: known(6_000), shippingCharged: known(5_000), shippingCost: known(7_500), shippingSource: 'MERCHANT_RULE',
+  cogsUnit: known(34_000), cogsCustom: nothing, paymentFeesActual: known(1_200), paymentFeesEstimated: nothing, otherCosts: { PACKAGING: 500 }, otherCostsUnknown: 0, otherCostsTotal: 1, ...over,
+});
+const day = (over: Partial<DayMoney> = {}): DayMoney => ({
+  date: '2026-03-10', adSpend: [{ provider: 'META', amount: 15_000, unavailable: 0 }, { provider: 'TIKTOK', amount: 4_000, unavailable: 0 }], fixed: 16_000, oneOff: 0,
+  returnLoss: 800, returnLossPending: 0, fixedUnavailable: 0, oneOffUnavailable: 0, returnLossUnknown: 0, ...over,
+});
+const statement = (orders: OrderMoney[], days: DayMoney[] = [day()], withoutTax = false) =>
+  buildMoneyStatement({ from: '2026-03-01', to: '2026-03-31', groupBy: 'month', orders, days, noAdChannels: false, connectedChannels: ['META', 'TIKTOK'], withoutTax }).total;
+
+const group = (name: string, amount: number, category = 'OTHER', id: string | null = name): PnlExpenseGroup => ({ id, name, category, amount, knownAmount: amount, notConverted: 0 });
+const noGaps = { unitsWithoutCost: 0, ordersWithoutFee: 0, ordersWithoutShippingCost: 0, returnedOrdersNotChecked: 0, refundsWithoutProduct: 0, unreadableLines: 0, ordersTaxNotRead: 0 };
+const input = (over: Partial<PnlInput> = {}): PnlInput => ({
+  month: '2026-03', to: '2026-03-31', total: statement([order()]), groups: [group('Software', 1_000), group('Salaries', 10_000), group('Rent', 5_000)], cashOnly: null,
+  gaps: noGaps, truncated: false, adsBlocked: false, adChannels: null, pendingReturnLoss: 0, ...over,
+});
+const byKey = (i: PnlInput) => new Map(profitAndLossFigures(i).map((line) => [line.key, line]));
+const amounts = (i: PnlInput) => Object.fromEntries(profitAndLossFigures(i).map((line) => [line.key, line.amount]));
+
+describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
+  it('the worked example, in the order of the contract', () => {
+    expect(amounts(input())).toEqual({
+      grossSales: 100_000, discounts: 8_000, refunds: 6_000, netSales: 86_000, productCosts: 34_000, grossProfit: 52_000,
+      shippingCharged: 5_000, shippingCost: 7_500, paymentFees: 1_200, returnLosses: 800, otherOrderCosts: 500, profitBeforeAds: 47_000,
+      'ads:META': 15_000, 'ads:TIKTOK': 4_000, profitAfterAds: 28_000,
+      'expense:Salaries': 10_000, 'expense:Rent': 5_000, 'expense:Software': 1_000, netProfit: 12_000,
+    });
+    expect(Object.keys(amounts(input()))).toEqual(['grossSales', 'discounts', 'refunds', 'netSales', 'productCosts', 'grossProfit', 'shippingCharged', 'shippingCost', 'paymentFees', 'returnLosses', 'otherOrderCosts', 'profitBeforeAds', 'ads:META', 'ads:TIKTOK', 'profitAfterAds', 'expense:Salaries', 'expense:Rent', 'expense:Software', 'netProfit']);
+  });
+
+  it('a product without a cost: every profit below it is Unknown and says what is missing; sales stay', () => {
+    const total = statement([order({ cogsUnit: { amount: 33_400, known: 1, total: 2 } })]);
+    const lines = byKey(input({ total, gaps: { ...noGaps, unitsWithoutCost: 3 } }));
+    expect(lines.get('netSales')).toMatchObject({ amount: 86_000, state: 'KNOWN' });
+    expect(lines.get('productCosts')).toMatchObject({ amount: null, knownAmount: 33_400, state: 'PARTIAL' });
+    for (const key of ['grossProfit', 'profitBeforeAds', 'profitAfterAds', 'netProfit']) expect(lines.get(key)).toMatchObject({ amount: null, missing: [{ code: 'PRODUCT_COST', count: 3, fixPath: '/app/finance?tab=costs' }] });
+  });
+
+  it('every line Money shows is Money’s, and the lines add up, on 500 random months', () => {
+    let seed = 20261225;
+    const next = (max: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % max;
+    const some = () => known(next(1_000_000) / 100);
+    const maybe = () => (next(12) === 0 ? { amount: next(100_000) / 100, known: 1, total: 2 } : some());
+    for (let run = 0; run < 500; run += 1) {
+      const orders = Array.from({ length: next(4) }, () => order({ grossSales: maybe(), discounts: some(), refunds: some(), shippingCharged: maybe(), shippingCost: maybe(), cogsUnit: maybe(), paymentFeesActual: some(), otherCosts: { PACKAGING: next(100) } }));
+      const expense = [group('A', next(10_000) / 100), group('B', next(10_000) / 100, 'RENT', null)];
+      const fixed = Math.round((expense[0]!.amount! + expense[1]!.amount!) * 100) / 100;
+      const total = statement(orders, [day({ fixed, returnLoss: next(1000) / 100, returnLossUnknown: next(8) === 0 ? 1 : 0 })], next(2) === 0);
+      const lines = byKey(input({ total, groups: expense }));
+      const same: Array<[string, { amount: number | null; knownAmount: number }]> = [
+        ['grossSales', total.revenue.grossSales], ['discounts', total.revenue.discounts], ['refunds', total.revenue.refunds], ['netSales', total.revenue.netRevenue], ['productCosts', total.costs.cogs],
+        ['shippingCharged', total.revenue.shippingCharged], ['shippingCost', total.costs.shippingCost], ['paymentFees', total.costs.paymentFees], ['returnLosses', total.costs.returnLoss], ['otherOrderCosts', total.costs.otherCosts],
+        ['profitBeforeAds', total.contributionBeforeAds], ['profitAfterAds', total.contributionAfterAds], ['netProfit', total.netProfit],
+      ];
+      for (const [key, line] of same) expect([key, lines.get(key)!.amount, lines.get(key)!.knownAmount]).toEqual([key, line.amount, line.knownAmount]);
+      // Signed, the lines between two totals add up to the second one.
+      const signed = (...keys: string[]) => keys.reduce((sum, key) => sum + (lines.get(key)?.sign ?? 0) * (lines.get(key)?.knownAmount ?? 0), 0);
+      const taxLine = lines.has('taxInPrices') ? ['taxInPrices'] : [];
+      expect(signed('grossSales', 'discounts', 'refunds', ...taxLine)).toBeCloseTo(lines.get('netSales')!.knownAmount, 4);
+      expect(lines.get('netSales')!.knownAmount - lines.get('productCosts')!.knownAmount).toBeCloseTo(lines.get('grossProfit')!.knownAmount, 4);
+      expect(lines.get('grossProfit')!.knownAmount + signed('shippingCharged', 'shippingCost', 'paymentFees', 'returnLosses', 'otherOrderCosts')).toBeCloseTo(lines.get('profitBeforeAds')!.knownAmount, 4);
+      expect(lines.get('profitAfterAds')!.knownAmount + signed('expense:A', 'expense:OLDER:RENT')).toBeCloseTo(lines.get('netProfit')!.knownAmount, 4);
+    }
+  });
+
+  it('older costs without a group get one fixed label per category, and an unconverted group is not 0', () => {
+    const lines = byKey(input({ groups: [group('x', 100, 'OPERATIONS', null), group('y', 50, 'OPERATIONS', null), { id: 'g', name: 'Hosting', category: 'MARKETING', amount: null, knownAmount: 0, notConverted: 2 }] }));
+    expect(lines.get('expense:OLDER:OPERATIONS')).toMatchObject({ label: 'Operations (without a group)', amount: 150, category: 'OPERATIONS', id: null });
+    expect(lines.get('expense:g')).toMatchObject({ amount: null, state: 'UNKNOWN', category: 'MARKETING', missing: [{ code: 'EXCHANGE_RATE', count: 2, fixPath: '/app/finance?tab=entries&month=2026-03' }] });
+  });
+
+  it('notes are true and take nothing away; a stopped channel and a blocked plan say why', () => {
+    const channels = [{ provider: 'META' as const, state: 'CURRENT' as const, knownThrough: '2026-03-29' }];
+    const noted = byKey(input({ adChannels: channels, pendingReturnLoss: 40 }));
+    expect(noted.get('netProfit')).toMatchObject({ amount: 12_000, notes: [{ code: 'RETURNS_NOT_CONFIRMED', amount: 40 }, { code: 'ADS_KNOWN_UP_TO', date: '2026-03-29' }] });
+    const stopped = statement([order()], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }] })]);
+    expect(byKey(input({ total: stopped, adChannels: [{ provider: 'META', state: 'STOPPED', knownThrough: null }] })).get('ads:META')!.missing).toMatchObject([{ code: 'ADS_STOPPED', fixPath: '/app/integrations#meta-integration' }]);
+    expect(byKey(input({ total: stopped, adsBlocked: true })).get('ads:META')!.missing).toMatchObject([{ code: 'ADS_NOT_AVAILABLE' }]);
+  });
+
+  it('a total counts every unconverted payment, keeps both ad links, and each sales line says only its own reasons', () => {
+    const unconverted = (id: string, n: number): PnlExpenseGroup => ({ id, name: id, category: 'OTHER', amount: null, knownAmount: 0, notConverted: n });
+    const total = statement([order({ grossSales: { amount: 0, known: 0, total: 1 }, refunds: { amount: 0, known: 0, total: 1 } })], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }, { provider: 'TIKTOK', amount: 1, unavailable: 1 }] })]);
+    const lines = byKey(input({ total, groups: [unconverted('a', 1), unconverted('b', 2)], gaps: { ...noGaps, refundsWithoutProduct: 1, unreadableLines: 1 } }));
+    const missing = lines.get('netProfit')!.missing;
+    expect(missing.find((m) => m.code === 'EXCHANGE_RATE')!.count).toBe(3);
+    expect(missing.filter((m) => m.code === 'ADS_OTHER_CURRENCY').map((m) => m.fixPath)).toEqual(['/app/integrations#meta-integration', '/app/integrations#tiktok-integration']);
+    expect(lines.get('grossSales')!.missing.map((m) => m.code)).toEqual(['LINE_NOT_READABLE']);
+    expect(lines.get('refunds')!.missing.map((m) => m.code)).toContain('REFUND_WITHOUT_PRODUCT');
+  });
+
+  it('a disconnected channel is said on its line only, stopped only when it was not read for those days, and channels keep their order', () => {
+    const partial = statement([order()], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }] })]);
+    const later = byKey(input({ total: partial, adChannels: [{ provider: 'META', state: 'STOPPED', knownThrough: '2026-05-01' }] }));
+    expect(later.get('ads:META')!.missing[0]!.code).toBe('ADS_OTHER_CURRENCY');
+    const gone = byKey(input({ adChannels: [{ provider: 'META', state: 'DISCONNECTED', knownThrough: '2026-03-20' }] }));
+    expect(gone.get('ads:META')!.notes).toEqual([{ code: 'ADS_DISCONNECTED', date: '2026-03-20' }]);
+    expect(gone.get('netProfit')!.notes).toEqual([]);
+    const before = profitAndLossFigures(input());
+    const now = profitAndLossFigures(input({ total: buildMoneyStatement({ from: '2026-03-01', to: '2026-03-31', groupBy: 'month', orders: [order()], days: [day({ adSpend: [{ provider: 'TIKTOK', amount: 5, unavailable: 0 }] })], noAdChannels: false, connectedChannels: ['TIKTOK'] }).total }));
+    expect(compareProfitAndLoss(now, before).map((l) => l.key).filter((k) => k.startsWith('ads:'))).toEqual(['ads:META', 'ads:TIKTOK']);
+  });
+
+  it('says on the return line how many orders count as back in stock by the setting', () => {
+    expect(byKey(input({ returnsBySetting: 3 })).get('returnLosses')!.notes).toEqual([{ code: 'RETURNS_BY_SETTING', count: 3 }]);
+  });
+
+  it('more orders than one read allows: every line made of orders is Unknown, not a part', () => {
+    const lines = byKey(input({ truncated: true }));
+    for (const key of ['grossSales', 'netSales', 'productCosts', 'netProfit']) expect(lines.get(key)).toMatchObject({ amount: null, state: 'UNKNOWN', missing: [{ code: 'TOO_MANY_ORDERS' }] });
+    expect(lines.get('expense:Rent')!.amount).toBe(5_000);
+  });
+
+  it('too many orders says so, and keeps what is missing for another reason', () => {
+    const unconverted: PnlExpenseGroup = { id: 'a', name: 'a', category: 'OTHER', amount: null, knownAmount: 0, notConverted: 2 };
+    const stopped = statement([order()], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }] })]);
+    const lines = byKey(input({ total: stopped, truncated: true, groups: [unconverted], adChannels: [{ provider: 'META', state: 'STOPPED', knownThrough: null }], gaps: { ...noGaps, unitsWithoutCost: 3 } }));
+    expect(lines.get('netProfit')!.missing.map((m) => [m.code, m.count])).toEqual([['TOO_MANY_ORDERS', null], ['ADS_STOPPED', null], ['EXCHANGE_RATE', 2]]);
+  });
+
+  it('compares with the month before: change, percent only over a positive figure, and a group that ended stays as 0', () => {
+    const before = profitAndLossFigures(input({ groups: [group('Rent', 4_000), group('Loan office', 700)] }));
+    const lines = new Map(compareProfitAndLoss(profitAndLossFigures(input()), before).map((l) => [l.key, l]));
+    expect(lines.get('expense:Rent')).toMatchObject({ previous: 4_000, change: 1_000, changePercent: 25 });
+    expect(lines.get('expense:Salaries')).toMatchObject({ previous: 0, change: 10_000, changePercent: null });
+    expect(lines.get('expense:Loan office')).toMatchObject({ amount: 0, previous: 700, change: -700 });
+    expect([...lines.keys()].indexOf('expense:Loan office')).toBeLessThan([...lines.keys()].indexOf('netProfit'));
+    const first = compareProfitAndLoss(profitAndLossFigures(input()), null);
+    expect(first.every((l) => l.previous === null && l.previousState === 'NONE' && l.change === null)).toBe(true);
+  });
+
+  it.each([
+    ['2026-02', '2026-03-20', '2026-02-28', '2026-01-01', '2026-01-31', true],
+    ['2028-02', '2028-03-20', '2028-02-29', '2028-01-01', '2028-01-31', true],
+    ['2026-03', '2026-03-15', '2026-03-15', '2026-02-01', '2026-02-15', false],
+    ['2026-03', '2026-03-30', '2026-03-30', '2026-02-01', '2026-02-28', false],
+    ['2026-03', '2026-03-31', '2026-03-31', '2026-02-01', '2026-02-28', false],
+    ['2026-01', '2026-02-01', '2026-01-31', '2025-12-01', '2025-12-31', true],
+  ])('the days of %s on %s', (month, today, to, previousFrom, previousTo, complete) => {
+    expect(monthRanges(month, today)).toMatchObject({ range: { from: `${month}-01`, to }, previousRange: { from: previousFrom, to: previousTo }, complete });
+  });
+});
+
+describe('the service', () => {
+  const setup = (on = true, firstOrder: string | null = '2026-02-10T10:00:00Z') => {
+    const period = vi.fn().mockResolvedValue({ total: statement([order()]), rows: [], quality: [], counts: { counted: 1, cancelled: 0, otherCurrency: 0 }, truncated: false, taxNotRead: 0, ads: { blocked: null }, adChannels: null, pendingReturnLoss: 0, shipping: { courierConnected: false } });
+    const service = new ProfitAndLossService(
+      { period } as never,
+      { groups: async () => [] },
+      { cashOnly: async () => null },
+      { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), firstOrderAt: async () => (firstOrder ? new Date(firstOrder) : null) } as never,
+      { isEnabledOrThrow: async (_s: string, key: string) => (key === 'profit-and-loss' ? on : false) },
+      async () => ({ discountNet: false, withoutTax: false }),
+      () => new Date('2026-03-15T12:00:00Z'),
+    );
+    return { service, period };
+  };
+
+  it('is not there with the flag off, and reads nothing', async () => {
+    const { service, period } = setup(false);
+    await expect(service.read('s', {})).rejects.toMatchObject({ statusCode: 404, code: 'PROFIT_AND_LOSS_NOT_ENABLED' });
+    expect(period).not.toHaveBeenCalled();
+  });
+
+  it('gives the current month against the same days before, and says sales are assumed', async () => {
+    const { service, period } = setup();
+    const answer = await service.read('s', {});
+    expect(answer).toMatchObject({ month: '2026-03', firstMonth: '2026-02', currentMonth: '2026-03', complete: false, range: { from: '2026-03-01', to: '2026-03-15' }, previousRange: { from: '2026-02-01', to: '2026-02-15' }, revenue: { assumed: true } });
+    expect(period.mock.calls.map((c) => [c[1], c[2]])).toEqual([['2026-03-01', '2026-03-15'], ['2026-02-01', '2026-02-15']]);
+  });
+
+  it('reads no month before the first order, and refuses one outside the range', async () => {
+    const { service, period } = setup();
+    const answer = await service.read('s', { month: '2026-02' });
+    expect(period).toHaveBeenCalledTimes(1);
+    expect(answer.lines[0]).toMatchObject({ previous: null, previousState: 'NONE' });
+    for (const month of ['2026-01', '2026-04']) await expect(service.read('s', { month })).rejects.toMatchObject({ statusCode: 400, code: 'PROFIT_AND_LOSS_BAD_MONTH' });
+    expect((await setup(true, null).service.read('s', {})).firstMonth).toBe('2026-03');
+  });
+});

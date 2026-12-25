@@ -6,6 +6,12 @@ const ORDER_PAGE = 2_000;
 type OrderPageRow = Awaited<ReturnType<BusinessPerformanceRepository['ordersPage']>>[number];
 
 export class BusinessPerformanceRepository {
+  /** When the store's first order was placed. Null without orders. */
+  async firstOrderAt(storeId: string): Promise<Date | null> {
+    const first = await prisma.order.findFirst({ where: { storeId, isTest: false }, orderBy: { shopifyCreatedAt: 'asc' }, select: { shopifyCreatedAt: true } });
+    return first?.shopifyCreatedAt ?? null;
+  }
+
   storeSettings(storeId: string) {
     return prisma.store.findUnique({
       where: { id: storeId },
