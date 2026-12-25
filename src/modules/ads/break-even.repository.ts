@@ -60,6 +60,12 @@ const currentRule = (storeId: string) => Prisma.sql`${currentLineRuleSql(Prisma.
 
 /** Read-only queries behind break-even for the Ads screen and the ad rules (AHM-249). Genuine orders only: no test, no cancelled. */
 export class BreakEvenRepository {
+  /** When the store's return default last changed, so inputs worked out with the other value are never kept. */
+  async returnSettingStamp(storeId: string): Promise<string> {
+    const row = await prisma.returnSetting.findUnique({ where: { storeId }, select: { backInStockUnlessLost: true, updatedAt: true } });
+    return row ? `${row.backInStockUnlessLost}:${row.updatedAt.getTime()}` : 'off';
+  }
+
   /** The store's line rule, so that inputs kept for a minute are never used after a switch. */
   lineRule(storeId: string): Promise<LineRule> {
     return lineRuleOf(storeId);

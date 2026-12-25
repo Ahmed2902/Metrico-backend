@@ -42,6 +42,8 @@ async function setup() {
 afterEach(async () => {
   for (const storeId of storeIds.splice(0)) {
     await prisma.returnLossCost.deleteMany({ where: { storeId } });
+    await prisma.courierShipment.deleteMany({ where: { storeId } });
+    await prisma.courierConnection.deleteMany({ where: { storeId } });
     await prisma.returnInspection.deleteMany({ where: { storeId } });
     await prisma.refundLineItem.deleteMany({ where: { orderLineItem: { order: { storeId } } } });
     await prisma.refund.deleteMany({ where: { order: { storeId } } });
@@ -135,6 +137,7 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
     expect(list.orders).toEqual([
       {
         orderId: s.order.id,
+        state: 'NOT_CHECKED',
         name: '#1001',
         orderDate: '2026-03-05',
         lastRefundDate: '2026-03-07',
@@ -189,7 +192,5 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
 
     await svc.setReturnSetting(s.storeId, null, false);
     expect(await status()).toBe('UNKNOWN');
-    await prisma.courierShipment.deleteMany({ where: { storeId: s.storeId } });
-    await prisma.courierConnection.deleteMany({ where: { storeId: s.storeId } });
   });
 });

@@ -32,6 +32,8 @@ The setting does not apply to an order with a courier return parcel whose fee is
 
 With the setting off the list keeps today's fields and meaning: `total` is the number of orders that need an answer. With it on, `total` also counts `BY_SETTING` orders, so a page reads `counts.unknown` for "need an answer", and the unknown ones come first.
 
+`COURIER_FEE_NOT_KNOWN` also covers a parcel still on its way back and a fee not yet recorded: the fee is not settled. Bosta does not send this fee today, so with Bosta connected such orders stay Unknown until answered by hand.
+
 `state` is `NOT_CHECKED`, `COURIER_FEE_NOT_KNOWN` or `BY_SETTING`. With the setting on, orders that count by it stay in the list, so they can still be marked as lost. The answer gets `counts: { unknown, bySetting }`; Money is Unknown because of returns exactly when `unknown` is above 0.
 
 Money's return line gets the note "N returned orders count as back in stock by your setting", and `dataQuality` gets `{ code: 'RETURNS_BY_SETTING', severity: 'INFO', count }`. They are never shown as checked. The P&L uses the same code.
