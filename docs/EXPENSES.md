@@ -1,6 +1,6 @@
 # Expenses
 
-Contract v1.3 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
+Contract v1.4 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
 
 A merchant records every payment the business makes, payroll included, once or repeating, for example "5,000 salary for department X every month on day 28". All paths are under `/v1/stores/:storeId/costs`. Reads need `viewMoney`, writes `editCosts`, as for costs today.
 
@@ -146,6 +146,7 @@ type Expense = ExpenseInput & { id: string; currencyCode: string; category: 'OPE
 // GET /expenses/month: payments whose planned day is in the month
 type Part = { total: number|null; knownTotal: number; paid: number|null; stillToPay: number|null; notConverted: number };
 { month; currency; expenses: Part; cashOnly: Part;
+  cost: { total: number|null; knownTotal: number; notConverted: number };    // "Cost of January": see below
   groups: Array<Part & {id:string|null; name:string|null}>; departments: Array<Part & {id:string|null; name:string|null}> }
 
 // Added to GET /business-performance/money on total and comparison.total, flag on only: the cost of the days in the range
@@ -153,6 +154,12 @@ expenses: { byGroup: Array<{id:string|null; name:string|null; category:string; a
             byDepartment: Array<{id:string|null; name:string|null; amount:number|null; knownAmount:number; notConverted:number}> }
 ```
 
+- `cost` is the cost of all days of the month: planned days included, also in the current and later months, old monthly and one-off costs included, `CASH_ONLY` excluded.
+- `GET /expenses` without `state` gives `ACTIVE` and `ENDED`, never `REMOVED`.
+- `GET /expenses/payments?status=LATE` without `from` and `to` gives every late payment, oldest first. Otherwise both are needed, at most 366 days apart; they filter the planned day, both ends included.
+- A payment can be marked paid also when the expense is not tracked, to record the real amount.
+- `Money.reason` is a code. There is one: `NO_FX_RATE:USD->EGP`, with the two currencies.
+- In demo mode the reads answer with the example rows, whatever the store's own flag says.
 - **The two totals differ on purpose.** A yearly 12,000 paid in January is 12,000 in the January **payments** and 1,000 in the January **cost**. The screens need two different labels.
 - Both Money lists add up exactly to `fixedCosts` + `oneOffExpenses`. Old costs appear with `id: null`.
 - A payment due in January and paid in February belongs to January in `/expenses/month`.
