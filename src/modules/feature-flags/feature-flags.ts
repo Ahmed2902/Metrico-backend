@@ -30,7 +30,7 @@ export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> =
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 
 /** Keys that are on for every store (decided 2026-12-25). A store's own row still wins, so one store can be switched off. */
-const ON_BY_DEFAULT: ReadonlySet<RolloutKey> = new Set(['ad-spend-freshness']);
+const ON_BY_DEFAULT: ReadonlySet<RolloutKey> = new Set(['ad-spend-freshness', 'profit-and-loss']);
 
 export function isRolloutKey(key: string): key is RolloutKey {
   return (ROLLOUT_KEYS as readonly string[]).includes(key);

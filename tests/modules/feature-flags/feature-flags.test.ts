@@ -17,7 +17,9 @@ describe('rollout flags', () => {
     expect(isRolloutEnabled([], 'ad-spend-freshness')).toBe(true);
     expect(isRolloutEnabled(null, 'ad-spend-freshness')).toBe(true);
     expect(isRolloutEnabled([{ key: 'ad-spend-freshness', enabled: false }], 'ad-spend-freshness')).toBe(false);
-    expect(ROLLOUT_KEYS.filter((key) => isRolloutEnabled([], key))).toEqual(['ad-spend-freshness']);
+    // Each store can still switch it off.
+    expect(isRolloutEnabled([{ key: 'profit-and-loss', enabled: false }], 'profit-and-loss')).toBe(false);
+    expect(ROLLOUT_KEYS.filter((key) => isRolloutEnabled([], key))).toEqual(['ad-spend-freshness', 'profit-and-loss']);
   });
 
   it('enables only the registered key that is on', () => {

@@ -4,7 +4,7 @@ Contract v1.0 for AHM-325, accepted on 25 December 2026. Built: the statement (f
 
 One month on one page, from gross sales down to net profit, the way an accountant reads it. It is another view of the Money statement (`docs/MONEY_IN_OUT.md`). There is no second calculation: the lines come from the same statement builder and the same expense reads, and a test proves that every line Money also shows is equal to Money for the same days.
 
-Store flag `profit-and-loss`, off by default. Off: 404 `PROFIT_AND_LOSS_NOT_ENABLED`.
+Store flag `profit-and-loss`, on for every store; a store can be switched off. Off: 404 `PROFIT_AND_LOSS_NOT_ENABLED`.
 
 ## Calls
 All need `viewMoney` and an active plan. Nothing is written.
