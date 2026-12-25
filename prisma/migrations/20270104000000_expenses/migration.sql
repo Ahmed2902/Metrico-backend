@@ -74,6 +74,7 @@ CREATE TABLE "ExpenseVersion" (
     "amount" DECIMAL(20,6) NOT NULL,
     "currencyCode" TEXT NOT NULL,
     "payDay" INTEGER,
+    "firstDate" TEXT,
     "groupId" UUID,
     "departmentId" UUID,
     "createdByUserId" TEXT,

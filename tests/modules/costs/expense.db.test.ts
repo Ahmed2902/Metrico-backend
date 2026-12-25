@@ -12,7 +12,7 @@ const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : descri
 const storeIds: string[] = [];
 const NOW = () => new Date('2026-03-10T10:00:00Z');
 const noRate = async () => ({ unavailable: 'NO_RATE' });
-const reader = new ExpenseReadService(undefined, undefined, noRate, NOW);
+const reader = new ExpenseReadService(undefined, undefined, () => noRate, NOW);
 const costs = new OperatingCostService(undefined, NOW, noRate, reader);
 const labels = new ExpenseGroupsService(undefined, NOW);
 const service = new ExpenseService(undefined, reader, labels, costs, NOW);
@@ -93,6 +93,31 @@ describeDatabase('Expenses with a real database (AHM-324)', () => {
     await expect(prisma.expense.create({ data: { storeId, kind: 'EXPENSE', repeat: 'MONTHLY', name: 'x', startDate: '2026-03-01', replacesFixedCostKey: costKey, replacesFromMonth: '2026-03' } })).rejects.toThrow();
     await service.remove(storeId, 'u', row.id);
     expect(await service.setPaymentDay(storeId, 'u', costKey, day)).toMatchObject({ name: 'Rent' });
+  });
+
+  it('an old cost that is ended and turned into an expense at once ends up as one of the two', async () => {
+    const storeId = await createStore();
+    const { costKey } = await costs.createFixed(storeId, 'u', { name: 'Rent', category: 'OPERATIONS', amount: 9300, startMonth: '2026-01' });
+    const day = { payDay: 20, groupId: starterGroupId(storeId, 'RENT'), departmentId: null, trackPayments: false };
+    const [ended, moved] = await Promise.allSettled([costs.endFixed(storeId, costKey, '2026-05'), service.setPaymentDay(storeId, 'u', costKey, day)]);
+    const april = await fixedIn(storeId, '2026-04-01', '2026-04-30');
+    const june = await fixedIn(storeId, '2026-06-01', '2026-06-30');
+    expect(april).toBe(9300);
+    // Ended counts nothing in June, whoever came first. Only when the end was refused does it go on.
+    expect(june).toBe(ended.status === 'fulfilled' ? 0 : 9300);
+    expect([ended.status, moved.status]).toContain('fulfilled');
+  });
+
+  it('a new payment day that moves planned changes is stored whole, with the dates the changes were made', async () => {
+    const storeId = await createStore();
+    const { id } = await add(storeId, { payDay: 5 });
+    await service.changePlan(storeId, 'u', id, { fromDate: '2026-05-16', amount: 6000 });
+    await service.changePlan(storeId, 'u', id, { fromDate: '2026-06-16', amount: 7000 });
+    const made = new Map((await prisma.expenseVersion.findMany({ where: { storeId } })).map((v) => [v.version, v.createdAt.getTime()]));
+    await service.changePlan(storeId, 'u', id, { fromDate: '2026-04-01', payDay: 28 });
+    const rows = await prisma.expenseVersion.findMany({ where: { storeId }, orderBy: { fromPeriodStart: 'asc' } });
+    expect(rows.map((v) => [v.fromPeriodStart, Number(v.amount), v.payDay])).toEqual([['2026-01-01', 5000, 5], ['2026-04-01', 5000, 28], ['2026-05-01', 6000, 28], ['2026-06-01', 7000, 28]]);
+    for (const row of rows) if (made.has(row.version)) expect(row.createdAt.getTime()).toBe(made.get(row.version));
   });
 
   it('the database refuses what the API refuses', async () => {

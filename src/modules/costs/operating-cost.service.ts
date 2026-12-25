@@ -17,7 +17,7 @@ export class OperatingCostService {
     private readonly repository: OperatingCostRepository = new OperatingCostRepository(),
     private readonly now: () => Date = () => new Date(),
     private readonly convert: CostConverter = convertCost,
-    private readonly expenses: Pick<ExpenseReadService, 'charges' | 'cash' | 'isMoved'> = expenseReadService,
+    private readonly expenses: Pick<ExpenseReadService, 'enabled' | 'charges' | 'cash' | 'isMoved'> = expenseReadService,
   ) {}
 
   private async store(storeId: string) {
@@ -53,8 +53,15 @@ export class OperatingCostService {
   }
 
   /** A cost that became an expense is changed there. Its old record only counts again when that expense is removed. */
-  private async refuseMoved(storeId: string, costKey: string) {
-    if (await this.expenses.isMoved(storeId, costKey)) throw new AppError('That cost has a payment day now. Change it under expenses', 409, 'FIXED_COST_MOVED');
+  private async refuseMoved(storeId: string, costKey: string): Promise<boolean> {
+    const enabled = await this.expenses.enabled(storeId);
+    if (enabled && (await this.expenses.isMoved(storeId, costKey))) throw new AppError('That cost has a payment day now. Change it under expenses', 409, 'FIXED_COST_MOVED');
+    return enabled;
+  }
+
+  private written(row: FixedCostRow | null): FixedCostRow {
+    if (!row) throw new AppError('That cost was changed a moment ago. Look at it and try again', 409, 'FIXED_COST_CHANGED');
+    return row;
   }
 
   /**
@@ -63,11 +70,11 @@ export class OperatingCostService {
    */
   async changeFixed(storeId: string, userId: string | null, costKey: string, input: FixedCostChangeInput) {
     const history = await this.fixedHistory(storeId, costKey);
-    await this.refuseMoved(storeId, costKey);
+    const notMoved = await this.refuseMoved(storeId, costKey);
     const head: FixedCostRow = history[history.length - 1]!;
     if (input.fromMonth <= head.startMonth) throw new AppError('A change must start after the current version started', 409, 'FIXED_COST_VERSION_ORDER');
     if (head.endMonth !== null && input.fromMonth > head.endMonth) throw new AppError('That cost has already ended: add a new one instead', 409, 'FIXED_COST_ENDED');
-    return this.repository.appendFixedVersion(storeId, head, addMonths(input.fromMonth, -1), {
+    const row = await this.repository.appendFixedVersion(storeId, head, addMonths(input.fromMonth, -1), {
       name: input.name ?? head.name,
       category: head.category,
       amount: input.amount ?? head.amount,
@@ -76,17 +83,18 @@ export class OperatingCostService {
       endMonth: head.endMonth,
       notes: input.notes ?? head.notes,
       createdByUserId: userId,
-    });
+    }, notMoved);
+    return this.written(row);
   }
 
   /** Stops charging after `lastMonth`. Earlier months, and the history, are untouched. */
   async endFixed(storeId: string, costKey: string, lastMonth: string) {
     const history = await this.fixedHistory(storeId, costKey);
-    await this.refuseMoved(storeId, costKey);
+    const notMoved = await this.refuseMoved(storeId, costKey);
     const head = history[history.length - 1]!;
     if (lastMonth < head.startMonth) throw new AppError('The last month cannot be before the cost started', 400, 'FIXED_COST_BAD_RANGE');
     if (head.endMonth !== null && lastMonth >= head.endMonth) throw new AppError('That cost has already ended', 409, 'FIXED_COST_ALREADY_ENDED');
-    return this.repository.endFixed(head.id, lastMonth);
+    return this.written(await this.repository.endFixed(storeId, head, lastMonth, notMoved));
   }
 
   // --- one-off expenses -------------------------------------------------------------------------------------------

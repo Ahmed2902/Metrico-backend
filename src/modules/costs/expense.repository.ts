@@ -5,6 +5,8 @@ import type { PlanVersion, StoredPayment } from './expense-schedule.js';
 import type { ExpenseRecord } from './expense-views.js';
 
 export const MAX_ACTIVE_EXPENSES = 500;
+/** Ended ones and single payments included, removed ones not. */
+export const MAX_EXPENSES = 5000;
 export const MAX_GROUPS = 50;
 export const MAX_DEPARTMENTS = 100;
 
@@ -34,7 +36,7 @@ const toExpense = (row: Row): ExpenseRow => ({
   startDate: row.startDate,
   endDate: row.endDate,
   trackPaymentsFrom: row.trackPaymentsFrom,
-  versions: row.versions.map((v) => ({ version: v.version, fromDate: v.fromDate, fromPeriodStart: v.fromPeriodStart, amount: num(v.amount)!, currencyCode: v.currencyCode, payDay: v.payDay, groupId: v.groupId, departmentId: v.departmentId })),
+  versions: row.versions.map((v) => ({ version: v.version, fromDate: v.fromDate, fromPeriodStart: v.fromPeriodStart, amount: num(v.amount)!, currencyCode: v.currencyCode, payDay: v.payDay, firstDate: v.firstDate, groupId: v.groupId, departmentId: v.departmentId })),
   payments: row.payments.map((p) => ({ periodStart: p.periodStart, plannedAmount: num(p.plannedAmount), skipped: p.skipped, paidDate: p.paidDate, paidAmount: num(p.paidAmount) })),
   paidTo: row.paidTo,
   notes: row.notes,
@@ -74,14 +76,19 @@ export interface NewExpense {
   createdByUserId: string | null;
   versions: PlanVersion[];
 }
+/** The old cost as it was read. Another change of it in between must not be lost. */
+export interface OldCostRead {
+  costKey: string;
+  history: ReadonlyArray<{ id: string; endMonth: string | null }>;
+}
 export interface ExpenseChange {
   header?: Partial<Pick<NewExpense, 'name' | 'paidTo' | 'notes' | 'endDate' | 'trackPaymentsFrom'>> & { voidedAt?: Date; voidedByUserId?: string | null };
-  /** The full list. A version that is known by its period is updated in place. */
+  /** The full list. It takes the place of what is stored; a version is known by its number. */
   versions?: PlanVersion[];
   /** What is stored about one payment from now on. */
   payment?: StoredPayment;
 }
-export type CreateResult = { status: 'CREATED' | 'EXISTING'; row: ExpenseRow } | { status: 'TOO_MANY' } | { status: 'ALREADY_REPLACED' };
+export type CreateResult = { status: 'CREATED' | 'EXISTING'; row: ExpenseRow } | { status: 'TOO_MANY' } | { status: 'TOO_MANY_IN_ALL' } | { status: 'ALREADY_REPLACED' } | { status: 'OLD_COST_CHANGED' };
 
 const active = (today: string): Prisma.ExpenseWhereInput => ({ voidedAt: null, OR: [{ endDate: null }, { endDate: { gte: today } }] });
 
@@ -216,7 +223,7 @@ export class ExpenseRepository {
    * Creates of one store run one after the other, so the count holds and a repeated request finds the first expense before it is
    * counted. The unique (store, clientRequestId) index is the guarantee, as for stock purchases.
    */
-  async create(storeId: string, input: NewExpense, today: string, starter: GroupRow | null = null): Promise<CreateResult> {
+  async create(storeId: string, input: NewExpense, today: string, starter: GroupRow | null = null, oldCost: OldCostRead | null = null): Promise<CreateResult> {
     const { versions, ...header } = input;
     try {
       const result = await prisma.$transaction(async (tx) => {
@@ -227,12 +234,17 @@ export class ExpenseRepository {
         }
         if (input.replacesFixedCostKey !== null && (await tx.expense.count({ where: { storeId, voidedAt: null, replacesFixedCostKey: input.replacesFixedCostKey } })) > 0) return { status: 'ALREADY_REPLACED' as const };
         if ((await tx.expense.count({ where: { storeId, ...active(today) } })) >= MAX_ACTIVE_EXPENSES) return { status: 'TOO_MANY' as const };
+        if ((await tx.expense.count({ where: { storeId, voidedAt: null } })) >= MAX_EXPENSES) return { status: 'TOO_MANY_IN_ALL' as const };
+        if (oldCost) {
+          const now = await tx.fixedCost.findMany({ where: { storeId, costKey: oldCost.costKey }, orderBy: { version: 'asc' }, select: { id: true, endMonth: true } });
+          if (JSON.stringify(now) !== JSON.stringify(oldCost.history.map(({ id, endMonth }) => ({ id, endMonth })))) return { status: 'OLD_COST_CHANGED' as const };
+        }
         await this.writeStarter(tx, storeId, starter);
         const expense = await tx.expense.create({ data: { storeId, ...header }, select: { id: true } });
         await tx.expenseVersion.createMany({ data: versions.map((v) => ({ storeId, expenseId: expense.id, createdByUserId: input.createdByUserId, ...v })) });
         return { status: 'CREATED' as const, id: expense.id };
       });
-      if (result.status === 'TOO_MANY' || result.status === 'ALREADY_REPLACED') return { status: result.status };
+      if (result.status !== 'CREATED' && result.status !== 'EXISTING') return result;
       return { status: result.status, row: (await this.find(storeId, result.id))! };
     } catch (error) {
       if (input.clientRequestId !== null && error instanceof PrismaNamespace.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -255,11 +267,10 @@ export class ExpenseRepository {
       const next = decide(current);
       if (next.versions) {
         await this.writeStarter(tx, storeId, starter);
-        const known = new Set(current.versions.map((v) => v.fromPeriodStart));
-        for (const { fromPeriodStart, ...data } of next.versions) {
-          if (known.has(fromPeriodStart)) await tx.expenseVersion.updateMany({ where: { storeId, expenseId: id, fromPeriodStart }, data });
-          else await tx.expenseVersion.create({ data: { storeId, expenseId: id, fromPeriodStart, createdByUserId: userId, ...data } });
-        }
+        // Written anew: a new payment day can move the period of several versions at once, and each period is unique.
+        const made = new Map((await tx.expenseVersion.findMany({ where: { storeId, expenseId: id }, select: { version: true, createdAt: true, createdByUserId: true } })).map((v) => [v.version, v]));
+        await tx.expenseVersion.deleteMany({ where: { storeId, expenseId: id } });
+        await tx.expenseVersion.createMany({ data: next.versions.map((v) => ({ storeId, expenseId: id, createdByUserId: userId, ...made.get(v.version), ...v })) });
       }
       if (next.payment) await this.writePayment(tx, storeId, id, userId, next.payment);
       await tx.expense.updateMany({ where: { id, storeId }, data: { ...next.header, updatedAt: new Date() } });

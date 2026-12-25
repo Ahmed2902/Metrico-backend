@@ -1,6 +1,7 @@
 import { BRAIN_MCP_TOOLS, brainMcpToolExecutor } from './brain-mcp-tools.js';
 import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tools.js';
 import { describeWithGuidance } from './mcp-tool-guidance.js';
+import { featureFlagService } from '../../feature-flags/index.js';
 import { START_HERE_RULES, nextSteps } from './mcp-start-here.js';
 import { UNLISTED_LEGACY_TOOLS, canonicalToolName } from './mcp-tool-names.js';
 import { ADS_MCP_TOOLS, adsMcpToolExecutor } from './ads-mcp-tools.js';
@@ -486,6 +487,7 @@ export class McpToolExecutor {
     private readonly billing: BillingService = billingService,
     private readonly recommendationLifecycle: RecommendationLifecycleService = recommendationLifecycleService,
     private readonly courierMode: { get(storeId: string): Promise<'none' | 'bosta'> } = courierModeService,
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
   ) {}
 
   async call(storeId: string, requestedName: string, rawArguments: unknown) {
@@ -517,16 +519,17 @@ export class McpToolExecutor {
     switch (name) {
       case 'metrico_start_here': {
         contextInput.parse(args);
-        const [context, courierMode] = await Promise.all([
+        const [context, courierMode, expenses] = await Promise.all([
           this.reads.context(storeId),
           this.courierMode.get(storeId),
+          this.flags.isEnabled(storeId, 'expenses'),
         ]);
         return {
           store: context.store,
           integrations: context.integrations,
           courierMode,
           rules: START_HERE_RULES,
-          nextSteps: nextSteps(courierMode),
+          nextSteps: nextSteps(courierMode, { expenses }),
         };
       }
       case 'metrico_get_context':

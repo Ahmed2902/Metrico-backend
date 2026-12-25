@@ -110,6 +110,8 @@ model ExpenseVersion {
   amount          Decimal  @db.Decimal(20, 6)
   currencyCode    String
   payDay          Int?
+  /// The day of the first payment, when the payment day falls before the change: that one payment keeps the day it had.
+  firstDate       String?
   groupId         String?  @db.Uuid
   departmentId    String?  @db.Uuid
   createdByUserId String?

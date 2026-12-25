@@ -6,7 +6,7 @@ import { expenseReadService, type CostContext, type ExpenseReadService } from '.
 import { applyChange, dayOfMonth, earliestEndDate, endAllowed, findPayment, firstOfMonth, firstVersion, lastPayment, paymentStatus, paymentsOf, paymentsUntil, type ChangeError, type PlannedPayment, type PlanVersion } from './expense-schedule.js';
 import { answerPayment, monthTotals, partOf, partsBy, type PaymentAnswer } from './expense-views.js';
 import type { ExpenseChangeInput, ExpenseCreateInput, ExpenseInput, ExpenseListQuery, ExpensePaidInput, ExpensePatchInput, PaymentChangeInput, PaymentDayInput, PaymentListQuery } from './expense.schema.js';
-import { ExpenseRepository, MAX_ACTIVE_EXPENSES, type CreateResult, type DepartmentRow, type ExpenseChange, type ExpenseRow, type GroupRow, type NewExpense } from './expense.repository.js';
+import { ExpenseRepository, MAX_ACTIVE_EXPENSES, MAX_EXPENSES, type CreateResult, type DepartmentRow, type ExpenseChange, type ExpenseRow, type GroupRow, type NewExpense } from './expense.repository.js';
 import type { FixedCostRow } from './operating-cost.repository.js';
 import { operatingCostService, type OperatingCostService } from './operating-cost.service.js';
 import { addMonths, daysInMonth, fixedActiveInMonth, minorDigits, monthOf } from './operating-costs.js';
@@ -17,6 +17,7 @@ const PREVIEW_PAYMENTS = 6;
 
 const CHANGE_ERRORS: Record<ChangeError, [string, number]> = {
   EXPENSE_CHANGE_IN_PAST: ['A change cannot start before the current month: earlier months keep their numbers', 400],
+  EXPENSE_CHANGE_AFTER_END: ['With that payment day a payment falls after the end of the expense. Move the end first', 409],
   EXPENSE_NO_PAYMENT_LEFT: ['There is no payment on or after that day', 409],
   EXPENSE_PAYMENT_PAID: ['A payment that is marked paid would change. Undo "paid" first, or let the change start later', 409],
   EXPENSE_PAYMENT_CHANGED: ['One payment has its own amount in the old currency. Reset that payment first', 409],
@@ -81,7 +82,7 @@ export class ExpenseService {
     const context = await this.reader.context(storeId);
     const { row, names } = await this.draft(storeId, input, context);
     const payments: PlannedPayment[] = [];
-    for (const payment of paymentsOf(row)) {
+    for (const payment of paymentsOf(row, context.today)) {
       if (payments.length === PREVIEW_PAYMENTS) break;
       if (payment.date >= context.today) payments.push(payment);
     }
@@ -102,7 +103,7 @@ export class ExpenseService {
     const { from = '0000-01-01', to = today } = query;
     const rows = query.status === 'LATE' ? await this.repository.tracked(storeId, query.expenseId) : await this.repository.between(storeId, to, from, query.expenseId);
     const found = rows.flatMap((expense) =>
-      paymentsUntil(expense, to)
+      paymentsUntil(expense, to, query.from ?? expense.trackPaymentsFrom ?? '')
         .filter((payment) => payment.date >= from && payment.date <= to && (!query.status || paymentStatus(expense, payment, today).status === query.status))
         .map((payment) => ({ expense, payment })),
     );
@@ -124,7 +125,7 @@ export class ExpenseService {
     const month = asked ?? monthOf(context.today);
     const range = { from: `${month}-01`, to: `${month}-${String(daysInMonth(month)).padStart(2, '0')}` };
     const [rows, names, operating] = await Promise.all([this.repository.between(storeId, range.to, range.from), this.labels.all(storeId), this.costs.operating(storeId, { ...range, days: 1 })]);
-    const payments = await this.reader.value(rows.flatMap((expense) => paymentsUntil(expense, range.to).filter((p) => p.date >= range.from && p.date <= range.to).map((payment) => ({ expense, payment }))), context);
+    const payments = await this.reader.value(rows.flatMap((expense) => paymentsUntil(expense, range.to, range.from).filter((p) => p.date >= range.from && p.date <= range.to).map((payment) => ({ expense, payment }))), context);
     const expenses = payments.filter((p) => p.expense.kind === 'EXPENSE');
     const known = operating.totals.total;
     return {
@@ -280,6 +281,7 @@ export class ExpenseService {
       { clientRequestId: null, kind: 'EXPENSE', repeat: 'MONTHLY', coversMonth: 'SAME', name: last.name, paidTo: null, notes: last.notes, startDate, endDate: last.endMonth === null ? null : dayOfMonth(last.endMonth, 31), trackPaymentsFrom: input.trackPayments ? context.today : null, replacesFixedCostKey: costKey, replacesFromMonth: from, createdByUserId: userId, versions },
       context.today,
       this.starterOf(names, input.groupId),
+      { costKey, history },
     );
     return (await this.created(storeId, result)).expense;
   }
@@ -290,6 +292,8 @@ export class ExpenseService {
 
   private async created(storeId: string, result: CreateResult) {
     if (result.status === 'TOO_MANY') throw new AppError(`There can be at most ${MAX_ACTIVE_EXPENSES} expenses that go on. End or remove one first`, 409, 'EXPENSE_LIMIT');
+    if (result.status === 'TOO_MANY_IN_ALL') throw new AppError(`There can be at most ${MAX_EXPENSES} expenses, ended ones included. Remove some first`, 409, 'EXPENSE_LIMIT');
+    if (result.status === 'OLD_COST_CHANGED') throw new AppError('That cost was changed a moment ago. Look at it and try again', 409, 'FIXED_COST_CHANGED');
     if (result.status === 'ALREADY_REPLACED') throw new AppError('That cost has a payment day already', 409, 'FIXED_COST_MOVED');
     return { created: result.status === 'CREATED', expense: await this.answer(storeId, result.row) };
   }
@@ -419,7 +423,7 @@ export class ExpenseService {
     return Promise.all(
       rows.map(async (row) => {
         const version = currentVersion(row.versions, today);
-        const change = row.versions.find((v) => v.fromDate > today && v !== version);
+        const change = row.versions.find((v) => v.fromDate > today && v !== version && findPayment(row, v.fromPeriodStart) !== null);
         const next = row.voidedAt === null ? nextPayment(row, today) : null;
         const group = version.groupId ? names.groups.get(version.groupId) : undefined;
         const ended = row.endDate !== null && row.endDate < today;
@@ -457,7 +461,7 @@ export type ExpenseAnswer = Awaited<ReturnType<ExpenseService['patch']>>;
 
 /** The first payment that still has to be made, a late one included. */
 function nextPayment(row: ExpenseRow, today: string): PlannedPayment | null {
-  for (const payment of paymentsOf(row)) if (!['PAID', 'SKIPPED'].includes(paymentStatus(row, payment, today).status)) return payment;
+  for (const payment of paymentsOf(row, row.trackPaymentsFrom !== null && row.trackPaymentsFrom < today ? row.trackPaymentsFrom : today)) if (!['PAID', 'SKIPPED'].includes(paymentStatus(row, payment, today).status)) return payment;
   return null;
 }
 

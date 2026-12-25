@@ -281,3 +281,91 @@ describe('random plans', () => {
     }
   });
 });
+
+describe('two changes that meet', () => {
+  const rows = (p: ExpensePlan, from: string, to: string) => paymentsUntil(p, to).filter((x) => x.date >= from).map((x) => [x.date, x.planned, x.version.currencyCode]);
+
+  it('a second new day for the same payment keeps the day that payment had', () => {
+    // The payment of October 2028 was moved to day 13. From 13 October on day 6: it is already past, so it stays on 13 October.
+    const quarterly = change(plan({ repeat: 'QUARTERLY', payDay: 1, startDate: '2028-07-01' }), '2028-07-24', { payDay: 13 });
+    expect(dates(quarterly, '2028-12-31')).toEqual(['2028-07-01', '2028-10-13']);
+    expect(dates(change(quarterly, '2028-07-24', { fromDate: '2028-10-13', payDay: 6 }), '2029-01-31')).toEqual(['2028-07-01', '2028-10-13', '2029-01-06']);
+    // Day 11, from 16 April 2027 day 30: first in April. A third day from 13 May keeps the 30th for May.
+    const monthly = change(plan({ payDay: 11, startDate: '2026-04-30' }), '2027-04-16', { payDay: 30 });
+    const again = change(monthly, '2027-04-16', { fromDate: '2027-05-13', payDay: 1 });
+    expect(dates(again, '2027-06-30')).toContain('2027-05-30');
+    expect(dates(again, '2027-06-30')).not.toContain('2027-05-11');
+  });
+
+  it('a planned raise keeps its amount and its currency when the plan before it changes currency', () => {
+    const raise = change(plan(), '2026-04-10', { fromDate: '2026-07-01', amount: 6000 });
+    const p = change(raise, '2026-04-10', { fromDate: '2026-05-01', amount: 100, currencyCode: 'USD' });
+    expect(rows(p, '2026-04-01', '2026-08-31')).toEqual([['2026-04-28', 5000, 'EGP'], ['2026-05-28', 100, 'USD'], ['2026-06-28', 100, 'USD'], ['2026-07-28', 6000, 'EGP'], ['2026-08-28', 6000, 'EGP']]);
+    // A planned new day set no amount: it follows.
+    const newDay = change(change(plan(), '2026-04-10', { fromDate: '2026-07-01', payDay: 5 }), '2026-04-10', { fromDate: '2026-05-01', amount: 100, currencyCode: 'USD' });
+    expect(rows(newDay, '2026-06-01', '2026-08-31').map((r) => [r[1], r[2]])).toEqual([[100, 'USD'], [100, 'USD'], [100, 'USD']]);
+  });
+
+  it('a new day does not take away the last payment before the end', () => {
+    expect(applyChange(plan({ payDay: 5, endDate: '2026-04-10' }), { fromDate: '2026-04-01', payDay: 28 }, '2026-04-02')).toEqual({ error: 'EXPENSE_CHANGE_AFTER_END' });
+    expect(applyChange(plan({ payDay: 1, coversMonth: 'BEFORE', endDate: '2026-04-01' }), { fromDate: '2026-03-01', payDay: 28 }, '2026-03-10')).toEqual({ error: 'EXPENSE_CHANGE_AFTER_END' });
+    expect(applyChange(plan({ payDay: 5, endDate: '2026-04-30' }), { fromDate: '2026-04-01', payDay: 28 }, '2026-04-02')).toHaveProperty('versions');
+  });
+
+  it('a planned raise starts with the first payment on or after its own date, also after a new day', () => {
+    const raiseOn = (payDay: number) => change(plan({ payDay }), '2026-04-02', { fromDate: '2026-05-16', amount: 6000 });
+    expect(rows(change(raiseOn(28), '2026-04-02', { fromDate: '2026-04-29', payDay: 5 }), '2026-04-01', '2026-06-30')).toEqual([['2026-04-28', 5000, 'EGP'], ['2026-05-05', 5000, 'EGP'], ['2026-06-05', 6000, 'EGP']]);
+    expect(rows(change(raiseOn(28), '2026-04-02', { fromDate: '2026-04-05', payDay: 5 }), '2026-04-01', '2026-06-30')).toEqual([['2026-04-05', 5000, 'EGP'], ['2026-05-05', 5000, 'EGP'], ['2026-06-05', 6000, 'EGP']]);
+    expect(rows(change(raiseOn(5), '2026-04-02', { payDay: 28 }), '2026-04-01', '2026-06-30')).toEqual([['2026-04-28', 5000, 'EGP'], ['2026-05-28', 6000, 'EGP'], ['2026-06-28', 6000, 'EGP']]);
+  });
+
+  it('a payment still ahead does not become paid by a new day that is over', () => {
+    const p = change(plan({ trackPayments: true } as never), '2026-03-20', { fromDate: '2026-03-01', payDay: 5 });
+    const tracked = { ...p, trackPaymentsFrom: '2026-03-10' };
+    const march = paymentsUntil(tracked, '2026-04-30').find((x) => x.periodStart === '2026-03-01')!;
+    expect([march.date, paymentStatus(tracked, march, '2026-03-20').status]).toEqual(['2026-03-28', 'UPCOMING']);
+    expect(dates(p, '2026-04-30').at(-1)).toBe('2026-04-05');
+  });
+
+  it('chains of changes: one version per period in order, no payment before its change, none lost or doubled', () => {
+    let seed = 7;
+    const int = (a: number, b: number) => ((seed = (seed * 48271) % 2147483647), a + (seed % (b - a + 1)));
+    const day = (offset: number) => new Date(Date.UTC(2026, 0, 1) + offset * 86_400_000).toISOString().slice(0, 10);
+    for (let run = 0; run < 1500; run += 1) {
+      let p = plan({ repeat: (['MONTHLY', 'QUARTERLY', 'YEARLY'] as const)[int(0, 2)]!, payDay: int(1, 31), startDate: day(int(0, 60)) });
+      let now = int(0, 90);
+      for (let step = 0; step < 5; step += 1) {
+        const today = day((now += int(0, 60)));
+        const fromDate = day(now + int(0, 400));
+        const asked = { fromDate, ...(int(0, 1) ? { amount: int(1, 9000) } : {}), ...(int(0, 1) ? { payDay: int(1, 31) } : {}) };
+        const result = applyChange(p, asked, today);
+        if ('error' in result) continue;
+        const next = { ...p, versions: result.versions };
+        const starts = next.versions.map((v) => v.fromPeriodStart);
+        expect(starts).toEqual([...new Set(starts)].sort());
+        expect(new Set(next.versions.map((v) => v.version)).size).toBe(starts.length);
+        const [before, after] = [p, next].map((x) => paymentsUntil(x, day(now + 900)));
+        expect(after!.map((x) => x.periodStart).slice(0, before!.length - 3)).toEqual(before!.map((x) => x.periodStart).slice(0, before!.length - 3));
+        expect(after!.find((x) => x.periodStart === result.fromPeriodStart)!.date >= fromDate).toBe(true);
+        // Nothing before the change moves.
+        const earlier = (list: typeof before) => list!.filter((x) => x.periodStart < result.fromPeriodStart).map((x) => [x.date, x.planned]);
+        expect(earlier(after)).toEqual(earlier(before));
+        p = next;
+      }
+    }
+  });
+
+  it('a read from a later day gives the same payments as a read from the start', () => {
+    for (const repeat of ['ONCE', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY'] as const)
+      for (const coversMonth of repeat === 'MONTHLY' ? (['SAME', 'BEFORE'] as const) : (['SAME'] as const))
+        for (const startDate of ['2020-01-31', '2024-02-29', '2025-11-17']) {
+          const p = plan({ repeat, coversMonth, startDate, payDay: ['MONTHLY', 'QUARTERLY', 'YEARLY'].includes(repeat) ? 31 : null });
+          for (const from of ['2019-05-05', '2024-02-29', '2026-01-01', '2026-03-31', '2027-12-15']) {
+            const wanted = (list: ReturnType<typeof paymentsUntil>) => list.filter((x) => x.date >= from || x.covers.to >= from);
+            expect(wanted(paymentsUntil(p, '2028-02-01', from))).toEqual(wanted(paymentsUntil(p, '2028-02-01')));
+          }
+        }
+    const old = paymentsUntil(plan({ repeat: 'WEEKLY', payDay: null, startDate: '2000-01-01' }), '2026-02-01', '2026-01-01');
+    expect(old.length).toBeLessThan(10);
+  });
+});

@@ -60,7 +60,7 @@ function setup(today = '2026-03-10', sources = { ads: false, courier: false, pay
       return row;
     },
   } as never;
-  const reader = new ExpenseReadService(repository, { isEnabledOrThrow: async () => true }, convert, now);
+  const reader = new ExpenseReadService(repository, { isEnabledOrThrow: async () => true }, () => convert, now);
   const old = { ...costRepository(), fixedHeads: async () => [...new Map(OLD_FIXED.map((r) => [r.costKey, r])).values()], fixedHistory: async (_s: string, key: string) => OLD_FIXED.filter((r) => r.costKey === key) };
   const costs = new OperatingCostService(old as never, now, convert, reader);
   const labels = new ExpenseGroupsService(repository, now);
@@ -329,6 +329,13 @@ describe('lists', () => {
     t.state.today = '2026-04-02';
     expect(await ids({ departmentId: 'd-x' })).toEqual([]);
   });
+});
+
+it('does not announce a planned change that comes after the end', async () => {
+  const t = setup();
+  const { id } = await t.add();
+  expect(await t.service.changePlan(STORE, 'u', id, { fromDate: '2026-07-01', amount: 6000 })).toMatchObject({ nextChange: { fromDate: '2026-07-01', amount: 6000 } });
+  expect(await t.service.end(STORE, 'u', id, '2026-05-31')).toMatchObject({ nextChange: null });
 });
 
 describe('groups and departments', () => {

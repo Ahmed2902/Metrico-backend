@@ -1,7 +1,7 @@
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { AppError } from '../../errors/app-error.js';
 import { featureFlagService } from '../feature-flags/index.js';
-import { convertCost, inStoreCurrency, type CostConverter } from './cost-currency.js';
+import { convertCostsBetween, inStoreCurrency, type CostConverter } from './cost-currency.js';
 import { paymentStatus, paymentsUntil, type ExpensePlan, type PlannedPayment } from './expense-schedule.js';
 import { cashView, profitCharge, rateDay, type CashExpenses, type ExpenseRecord, type Money, type NamedGroup, type ValuedPayment } from './expense-views.js';
 import { ExpenseRepository, type DepartmentRow, type GroupRow } from './expense.repository.js';
@@ -28,7 +28,8 @@ export class ExpenseReadService {
   constructor(
     private readonly repository: Pick<ExpenseRepository, 'storeInfo' | 'between' | 'forCash' | 'tracked' | 'movedCosts' | 'groups' | 'departments'> = new ExpenseRepository(),
     private readonly flags: Pick<typeof featureFlagService, 'isEnabledOrThrow'> = featureFlagService,
-    private readonly convert: CostConverter = convertCost,
+    /** Makes a converter for amounts on days of one range. */
+    private readonly converter: (firstDate: string, lastDate: string) => CostConverter = convertCostsBetween,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -44,10 +45,12 @@ export class ExpenseReadService {
 
   /** The payments with their status and their amounts in the store currency. One rate per payment, for profit and cash alike. */
   async value(payments: ReadonlyArray<{ expense: ExpenseRecord; payment: PlannedPayment }>, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<ValuedPayment[]> {
+    const days = payments.map(({ payment }) => rateDay(payment, context.today)).sort();
+    const convert = this.converter(days[0] ?? context.today, days.at(-1) ?? context.today);
     const rates = new Map<string, ReturnType<typeof inStoreCurrency>>();
     const money = async (amount: number, currency: string, day: string) => {
       const key = `${amount}:${currency}:${day}`;
-      const converted = await (rates.get(key) ?? rates.set(key, inStoreCurrency(this.convert, amount, currency, context.currency, day, context.today)).get(key)!);
+      const converted = await (rates.get(key) ?? rates.set(key, inStoreCurrency(convert, amount, currency, context.currency, day, context.today)).get(key)!);
       const storeAmount = converted.amount === null ? null : Math.round(converted.amount * context.unit) / context.unit;
       return { money: { amount, currency, storeAmount, reason: converted.unavailableReason ?? null } satisfies Money, fx: converted.fx };
     };
@@ -93,7 +96,7 @@ export class ExpenseReadService {
     if (!(await this.enabled(storeId))) return null;
     const [expenses, moved] = await Promise.all([this.repository.forCash(storeId, range.balanceDate ?? range.today), this.repository.movedCosts(storeId)]);
     const payments = expenses.flatMap((expense) =>
-      paymentsUntil(expense, cashHorizon(expense, range.end))
+      paymentsUntil(expense, cashHorizon(expense, range.end), cashStart(expense, range.balanceDate ?? range.today))
         .filter((payment) => {
           const { status, paidAssumed } = paymentStatus(expense, payment, range.today);
           const paidOn = payment.stored?.paidDate ?? (paidAssumed ? payment.date : null);
@@ -110,7 +113,7 @@ export class ExpenseReadService {
     if (!(await this.enabled(storeId))) return null;
     const store = await this.context(storeId);
     const context = { ...store, today: storeDate(now, store.timeZone) };
-    const found = (await this.repository.tracked(storeId)).flatMap((expense) => paymentsUntil(expense, context.today).filter((payment) => paymentStatus(expense, payment, context.today).status === 'LATE').map((payment) => ({ expense, payment })));
+    const found = (await this.repository.tracked(storeId)).flatMap((expense) => paymentsUntil(expense, context.today, expense.trackPaymentsFrom ?? '').filter((payment) => paymentStatus(expense, payment, context.today).status === 'LATE').map((payment) => ({ expense, payment })));
     return { currency: context.currency, today: context.today, payments: (await this.value(found, context)).map((p) => ({ date: p.payment.date, amount: p.planned.storeAmount })) };
   }
 
@@ -125,8 +128,14 @@ function cashHorizon(expense: ExpensePlan, end: string): string {
   return [end, ...paid].sort().at(-1)!;
 }
 
+/** The first day that can hold a payment the forecast needs: one still to make, or one that left since the balance. */
+function cashStart(expense: ExpensePlan, since: string): string {
+  const paid = expense.payments.filter((p) => p.paidDate !== null && p.paidDate >= since).map((p) => p.periodStart);
+  return [since, ...(expense.trackPaymentsFrom === null ? [] : [expense.trackPaymentsFrom]), ...paid].sort()[0]!;
+}
+
 /** The payments of an expense that cover a day of a range. */
-export const coveredPayments = (expense: ExpensePlan, from: string, to: string): PlannedPayment[] => paymentsUntil(expense, to).filter((p) => p.covers.from <= to && p.covers.to >= from);
+export const coveredPayments = (expense: ExpensePlan, from: string, to: string): PlannedPayment[] => paymentsUntil(expense, to, from).filter((p) => p.covers.from <= to && p.covers.to >= from);
 /** Whether an old monthly cost still counts in a month. */
 export const stillCounts = (moved: ReadonlyMap<string, string>, costKey: string, month: string) => !(moved.has(costKey) && month >= moved.get(costKey)!);
 

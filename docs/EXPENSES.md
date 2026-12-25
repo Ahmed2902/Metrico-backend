@@ -67,7 +67,7 @@ Planned amount, real amount, paid date and covered days are kept apart. When mon
 
 **Removing** corrects a mistake. It is allowed at any time while no payment is marked paid by hand; else 409 `EXPENSE_PAYMENT_PAID`, and "paid" is undone first. Payments taken as paid do not stop it. The expense then counts nowhere, also not in past months. The row stays as history (removed, when, by whom) and stored reports stay. `GET /expenses/:id/removal` says before it which past months change and by how much, so the screen can offer "End it instead". Removing an expense that came from an old cost brings that old cost back, and it goes on every month: `restoresOldCost` says so, because a merchant who no longer pays it wants "End it" instead. Old one-off costs are removed as today.
 
-**Limits.** Amount above 0 and up to 1,000,000,000. 500 active expenses, 50 groups, 100 departments. Lists: up to 100 rows a page.
+**Limits.** Amount above 0 and up to 1,000,000,000. 500 active expenses and 5,000 in all, ended ones included (`EXPENSE_LIMIT`), 50 groups, 100 departments. Lists: up to 100 rows a page.
 
 ## Covered periods
 
@@ -214,8 +214,9 @@ Category, group, department, covered days, planned and real amount and the conve
 
 Details the contract left open
 - `periodStart` is the first day of the covered period, before the first part-period is cut off. For MONTHLY, QUARTERLY and YEARLY it is always the first of a month.
-- A new payment day that falls before `fromDate` leaves that one payment on its old day. When the first payment itself is changed there is no old day, and it falls on `fromDate`.
-- Two changes for the same payment: the second takes the place of the first. A change that was already planned for later keeps what it set itself; what it did not touch follows the earlier change.
+- A new payment day that falls before `fromDate` leaves that one payment on the day it had, also when that payment was changed before. The same when it would move a payment still ahead to a day already over: that would count as paid.
+- Two changes for the same payment: the second takes the place of the first. A change that was already planned for later keeps what it set itself, where an amount and its currency belong together; what it did not touch follows the earlier change. After a new payment day a planned change still starts with the first payment on or after its own date.
+- A new payment day that would put a payment after the end answers 409 `EXPENSE_CHANGE_AFTER_END`: move the end first.
 - A change that reaches a payment marked paid answers 409 `EXPENSE_PAYMENT_PAID`. A change of currency that reaches a payment with its own amount answers 409 `EXPENSE_PAYMENT_CHANGED`.
 - `earliestEndDate` exists for every repeat: the day of the last payment with a covered day before this month, or of a later one marked paid by hand. A later end than the current one is refused (409 `EXPENSE_ENDED`) when it would add a payment with days before this month.
 - An expense is `ENDED` when its end has passed. A single payment ends on its own day; its `endDate` in the answers is null.
@@ -227,6 +228,9 @@ Details the contract left open
 - With the flag on, an old cost that became an expense can no longer be changed or ended at `/fixed/:costKey` (409 `FIXED_COST_MOVED`).
 - In Money a payment that cannot be converted makes every day it covers unknown.
 - The one old cost per expense is held by an exclusion constraint, not a partial unique index: the drift check would ask to drop the index.
+
+- `nextChange` leaves out a change after the end. The connected AI is told about the expenses tool only when the flag is on.
+- An old cost and its payment day are written under one lock. When two people change it at the same moment, the second gets 409 `FIXED_COST_CHANGED`.
 
 Other codes: `EXPENSE_NOT_FOUND`, `EXPENSE_REMOVED`, `EXPENSE_LIMIT`, `EXPENSE_CHANGE_IN_PAST`, `EXPENSE_NO_PAYMENT_LEFT`, `EXPENSE_NO_PAY_DAY`, `EXPENSE_PAID_ONCE`, `EXPENSE_PAID_IN_FUTURE`, `EXPENSE_PAYMENT_NOT_FOUND`, `EXPENSE_PAYMENT_SKIPPED`, `EXPENSE_AMOUNT_DECIMALS`, `EXPENSE_GROUP_` and `EXPENSE_DEPARTMENT_` with `NOT_FOUND`, `ARCHIVED`, `EXISTS`, `LIMIT`.
 

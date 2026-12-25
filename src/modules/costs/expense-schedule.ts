@@ -22,6 +22,8 @@ export interface PlanVersion {
   amount: number;
   currencyCode: string;
   payDay: number | null;
+  /** The day of its first payment, when the payment day falls before the change: that one payment keeps the day it had. */
+  firstDate?: string | null;
   groupId: string | null;
   departmentId: string | null;
 }
@@ -85,15 +87,13 @@ export const firstVersion = (input: PlanInput): PlanVersion => ({
   departmentId: input.departmentId,
 });
 
-/** The day of the payment for one period, under the version at `index`. */
-function paymentDate(plan: ExpensePlan, periodStart: string, index: number): string {
-  const version = plan.versions[index]!;
+/** The payment day of a version in the month a period is paid in. */
+const plannedDay = (plan: ExpensePlan, periodStart: string, payDay: number) => later(dayOfMonth(addMonths(monthOf(periodStart), payMonthOffset(plan)), payDay), plan.startDate);
+
+/** The day of the payment for one period, under its version. */
+function paymentDate(plan: ExpensePlan, periodStart: string, version: PlanVersion): string {
   if (!hasPayDay(plan.repeat)) return periodStart;
-  const date = dayOfMonth(addMonths(monthOf(periodStart), payMonthOffset(plan)), version.payDay!);
-  // A new payment day that falls before the change itself: that one payment keeps the day it had.
-  if (plan.coversMonth === 'SAME' && version.fromPeriodStart === periodStart && date < version.fromDate)
-    return index > 0 ? paymentDate(plan, periodStart, index - 1) : later(version.fromDate, plan.startDate);
-  return later(date, plan.startDate);
+  return (version.fromPeriodStart === periodStart && version.firstDate) || plannedDay(plan, periodStart, version.payDay!);
 }
 
 function covered(plan: ExpensePlan, periodStart: string): { from: string; to: string } {
@@ -103,25 +103,41 @@ function covered(plan: ExpensePlan, periodStart: string): { from: string; to: st
   return { from: plan.coversMonth === 'BEFORE' ? periodStart : later(periodStart, plan.startDate), to };
 }
 
-/** Every payment in order. It does not stop by itself without an end date: the reader stops it. */
-export function* paymentsOf(plan: ExpensePlan): Generator<PlannedPayment> {
+/**
+ * A period to start at so that no payment made on or after a day, or covering one, is missed. Some may come before that day.
+ * The work of a read then depends on the days it asks for, not on how long ago the expense started.
+ */
+function periodNear(plan: ExpensePlan, from: string): string {
+  const first = plan.versions[0]!.fromPeriodStart;
+  if (plan.repeat === 'ONCE' || from <= first) return first;
+  const months = MONTHS[plan.repeat];
+  if (months === 0) {
+    const periods = Math.floor((Date.parse(from) - Date.parse(first)) / 86_400_000 / DAYS[plan.repeat]);
+    return addDateDays(first, Math.max(0, periods - 1) * DAYS[plan.repeat]);
+  }
+  const index = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  return `${addMonths(monthOf(first), Math.max(0, Math.floor((index(from) - index(first)) / months) - 2) * months)}-01`;
+}
+
+/** Every payment in order, from about a day on. It does not stop by itself without an end date: the reader stops it. */
+export function* paymentsOf(plan: ExpensePlan, from = ''): Generator<PlannedPayment> {
   const stored = new Map(plan.payments.map((p) => [p.periodStart, p]));
   let index = 0;
-  for (let periodStart = plan.versions[0]!.fromPeriodStart; ; periodStart = hasPayDay(plan.repeat) ? `${addMonths(monthOf(periodStart), MONTHS[plan.repeat])}-01` : addDateDays(periodStart, DAYS[plan.repeat])) {
+  for (let periodStart = periodNear(plan, from); ; periodStart = hasPayDay(plan.repeat) ? `${addMonths(monthOf(periodStart), MONTHS[plan.repeat])}-01` : addDateDays(periodStart, DAYS[plan.repeat])) {
     while (index + 1 < plan.versions.length && plan.versions[index + 1]!.fromPeriodStart <= periodStart) index += 1;
-    const date = paymentDate(plan, periodStart, index);
-    if (plan.endDate !== null && date > plan.endDate) return;
     const version = plan.versions[index]!;
+    const date = paymentDate(plan, periodStart, version);
+    if (plan.endDate !== null && date > plan.endDate) return;
     const own = stored.get(periodStart) ?? null;
     yield { periodStart, date, covers: covered(plan, periodStart), version, planned: own?.plannedAmount ?? version.amount, stored: own };
     if (plan.repeat === 'ONCE') return;
   }
 }
 
-/** The payments that are due, or whose days have begun, up to a date. */
-export function paymentsUntil(plan: ExpensePlan, until: string): PlannedPayment[] {
+/** The payments that are due, or whose days have begun, up to a date. With `from` a few before that day can still be in it. */
+export function paymentsUntil(plan: ExpensePlan, until: string, from = ''): PlannedPayment[] {
   const out: PlannedPayment[] = [];
-  for (const payment of paymentsOf(plan)) {
+  for (const payment of paymentsOf(plan, from)) {
     if (payment.date > until && payment.covers.from > until) break;
     out.push(payment);
   }
@@ -129,7 +145,7 @@ export function paymentsUntil(plan: ExpensePlan, until: string): PlannedPayment[
 }
 
 export function findPayment(plan: ExpensePlan, periodStart: string): PlannedPayment | null {
-  for (const payment of paymentsOf(plan)) if (payment.periodStart >= periodStart) return payment.periodStart === periodStart ? payment : null;
+  for (const payment of paymentsOf(plan, periodStart)) if (payment.periodStart >= periodStart) return payment.periodStart === periodStart ? payment : null;
   return null;
 }
 
@@ -165,7 +181,9 @@ export function paymentStatus(plan: Pick<ExpensePlan, 'trackPaymentsFrom'>, paym
 export function lastPayment(plan: ExpensePlan): { date: string; lastCoveredMonth: string | null } | null {
   if (plan.endDate === null || plan.repeat === 'ONCE') return null;
   let last: PlannedPayment | null = null;
-  for (const payment of paymentsOf(plan)) if (!payment.stored?.skipped) last = payment;
+  for (const payment of paymentsOf(plan, plan.endDate)) if (!payment.stored?.skipped) last = payment;
+  // The last ones can all be skipped.
+  if (last === null) for (const payment of paymentsOf(plan)) if (!payment.stored?.skipped) last = payment;
   return last && { date: last.date, lastCoveredMonth: hasPayDay(plan.repeat) ? monthOf(last.covers.to) : null };
 }
 
@@ -193,42 +211,80 @@ export function endAllowed(plan: ExpensePlan, endDate: string, today: string): b
 }
 
 export type PlanChange = { fromDate: string } & { [K in 'amount' | 'currencyCode' | 'payDay' | 'groupId' | 'departmentId']?: PlanVersion[K] | undefined };
-export type ChangeError = 'EXPENSE_CHANGE_IN_PAST' | 'EXPENSE_NO_PAYMENT_LEFT' | 'EXPENSE_PAYMENT_PAID' | 'EXPENSE_PAYMENT_CHANGED';
-const FIELDS = ['amount', 'currencyCode', 'payDay', 'groupId', 'departmentId'] as const;
+export type ChangeError = 'EXPENSE_CHANGE_IN_PAST' | 'EXPENSE_NO_PAYMENT_LEFT' | 'EXPENSE_PAYMENT_PAID' | 'EXPENSE_PAYMENT_CHANGED' | 'EXPENSE_CHANGE_AFTER_END';
+
+/** The payment a change starts with: the first on or after its date, or with `BEFORE` the one that covers the month of that date. */
+function changedPayment(plan: ExpensePlan, fromDate: string): PlannedPayment | null {
+  for (const payment of paymentsOf(plan)) if (plan.coversMonth === 'BEFORE' ? payment.periodStart >= firstOfMonth(fromDate) : payment.date >= fromDate) return payment;
+  return null;
+}
 
 /**
- * The versions after a change. It applies from the first payment on or after `fromDate`, and to that whole payment; with
- * `BEFORE`, from the payment that covers the month of `fromDate`. There is one version per period: a second change of the same
- * payment takes the place of the first. A change that was already planned for later keeps what it set itself.
+ * The day a version's own first payment keeps, or null when it follows the payment day. A new payment day never moves that one
+ * payment before the change, nor a payment still ahead to a day already over: it would count as paid without being paid.
+ */
+function keptDay(plan: ExpensePlan, version: PlanVersion, had: string, today: string): string | null {
+  if (plan.coversMonth === 'BEFORE' || version.payDay === null) return null;
+  const earliest = had >= today ? later(version.fromDate, today) : version.fromDate;
+  return plannedDay(plan, version.fromPeriodStart, version.payDay) < earliest ? had : null;
+}
+
+/**
+ * The versions after a change. It applies from its first payment on, to that whole payment. There is one version per period: a
+ * second change of the same payment takes the place of the first. A change that was already planned for later keeps what it set
+ * itself, where an amount and its currency belong together, and still starts with the first payment on or after its own date.
  */
 export function applyChange(plan: ExpensePlan, change: PlanChange, today: string): { versions: PlanVersion[]; fromPeriodStart: string } | { error: ChangeError } {
   if (change.fromDate < firstOfMonth(today)) return { error: 'EXPENSE_CHANGE_IN_PAST' };
-  let target: PlannedPayment | null = null;
-  for (const payment of paymentsOf(plan)) {
-    if (plan.coversMonth === 'BEFORE' ? payment.periodStart >= firstOfMonth(change.fromDate) : payment.date >= change.fromDate) {
-      target = payment;
-      break;
-    }
-  }
+  const target = changedPayment(plan, change.fromDate);
   if (target === null) return { error: 'EXPENSE_NO_PAYMENT_LEFT' };
   const { periodStart } = target;
   const affected = plan.payments.filter((p) => p.periodStart >= periodStart);
   if (affected.some((p) => p.paidDate !== null)) return { error: 'EXPENSE_PAYMENT_PAID' };
-  // An amount set for one payment is in the old currency.
-  if (change.currencyCode !== undefined && change.currencyCode !== target.version.currencyCode && affected.some((p) => p.plannedAmount !== null)) return { error: 'EXPENSE_PAYMENT_CHANGED' };
 
-  const base = target.version;
-  const replaces = base.fromPeriodStart === periodStart;
-  const next: PlanVersion = { ...base, version: replaces ? base.version : Math.max(...plan.versions.map((v) => v.version)) + 1, fromPeriodStart: periodStart, fromDate: replaces && change.payDay === undefined ? later(base.fromDate, change.fromDate) : change.fromDate };
-  const set = (version: PlanVersion, field: (typeof FIELDS)[number]) => Object.assign(version, { [field]: change[field] });
-  const following = plan.versions.filter((v) => v.fromPeriodStart > periodStart).map((v) => ({ ...v }));
-  for (const field of FIELDS) {
-    if (change[field] === undefined) continue;
-    set(next, field);
-    for (const version of following) {
-      if (version[field] !== base[field]) break;
-      set(version, field);
+  const newDay = change.payDay !== undefined && change.payDay !== target.version.payDay;
+  const own = plan.versions.findIndex((v) => v.fromPeriodStart === periodStart);
+  // A new day before a planned change of the same payment: that change stays, and may now start with a later payment.
+  const stays = newDay && plan.coversMonth === 'SAME' && own > 0 && plan.versions[own]!.fromDate > change.fromDate;
+  const base = stays ? plan.versions[own - 1]! : target.version;
+  const replaces = own >= 0 && !stays;
+  const next: PlanVersion = {
+    ...base,
+    version: replaces ? base.version : Math.max(...plan.versions.map((v) => v.version)) + 1,
+    fromPeriodStart: periodStart,
+    fromDate: replaces && !newDay ? later(base.fromDate, change.fromDate) : change.fromDate,
+    firstDate: replaces ? (base.firstDate ?? null) : null,
+    amount: change.amount ?? base.amount,
+    currencyCode: change.currencyCode ?? base.currencyCode,
+    payDay: change.payDay ?? base.payDay,
+    groupId: change.groupId === undefined ? base.groupId : change.groupId,
+    departmentId: change.departmentId === undefined ? base.departmentId : change.departmentId,
+  };
+  if (newDay) next.firstDate = keptDay(plan, next, target.date, today);
+
+  // What a later change did not set itself follows this one, up to the first change that did set it.
+  const versions = [...plan.versions.filter((v) => v.fromPeriodStart < periodStart), next];
+  const follows = { money: true, payDay: true, groupId: true, departmentId: true };
+  for (const planned_ of plan.versions.filter((v) => v.fromPeriodStart > periodStart || (stays && v.fromPeriodStart === periodStart))) {
+    const version = { ...planned_ };
+    if ((follows.money &&= version.amount === base.amount && version.currencyCode === base.currencyCode)) Object.assign(version, { amount: next.amount, currencyCode: next.currencyCode });
+    if ((follows.groupId &&= version.groupId === base.groupId)) version.groupId = next.groupId;
+    if ((follows.departmentId &&= version.departmentId === base.departmentId)) version.departmentId = next.departmentId;
+    if ((follows.payDay &&= version.payDay === base.payDay)) version.payDay = next.payDay;
+    if (newDay && plan.coversMonth === 'SAME') {
+      const starts = changedPayment({ ...plan, endDate: null, versions }, version.fromDate)!;
+      version.fromPeriodStart = starts.periodStart;
+      version.firstDate = keptDay(plan, version, starts.date, today);
+      if (versions.at(-1)!.fromPeriodStart === version.fromPeriodStart) versions.pop();
     }
+    versions.push(version);
   }
-  return { versions: [...plan.versions.filter((v) => v.fromPeriodStart < periodStart), next, ...following], fromPeriodStart: periodStart };
+
+  const after: ExpensePlan = { ...plan, versions };
+  // An end stays where it is. A payment day after it would take away a payment that was there.
+  const count = (p: ExpensePlan) => (plan.endDate === null ? 0 : paymentsUntil(p, plan.endDate).length);
+  if (newDay && count(after) < count(plan)) return { error: 'EXPENSE_CHANGE_AFTER_END' };
+  // An amount set for one payment is in the currency it had.
+  if (affected.some((p) => p.plannedAmount !== null && findPayment(plan, p.periodStart)?.version.currencyCode !== findPayment(after, p.periodStart)?.version.currencyCode)) return { error: 'EXPENSE_PAYMENT_CHANGED' };
+  return { versions, fromPeriodStart: periodStart };
 }
