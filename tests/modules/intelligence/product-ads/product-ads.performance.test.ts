@@ -369,7 +369,7 @@ describeDatabase('Unified Product × Ads scale path', () => {
       console.log(`DIAG ${label} now ${new Date().toISOString()}`, JSON.stringify(stats));
       for (const { ms, q } of seen.splice(0).sort((x, y) => y.ms - x.ms).slice(0, 3)) {
         console.log(`DIAG ${label} ${ms}ms ${q.sql.replace(/\s+/g, ' ').slice(-160)}`);
-        if (ms < 1500) continue;
+        if (ms < 1500 && !q.sql.includes('candidate_figures')) continue;
         const plan = (await raw(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS) ${q}`)) as Array<Record<string, string>>;
         console.log(plan.map((row) => `DIAG | ${Object.values(row)[0]}`).join('\n'));
       }
@@ -428,6 +428,9 @@ describeDatabase('Unified Product × Ads scale path', () => {
       new Date('2026-09-24T12:00:00.000Z'),
     );
     await explain('detail');
+    await prisma.$executeRawUnsafe('ANALYZE');
+    await service.list(data.store.id, { provider: 'ALL', days: 30, page: 1, limit: 50 }, new Date('2026-09-24T12:00:00.000Z'));
+    await explain('analyzed');
     spy.mockRestore();
     expect(shared.mapping.limitations).toContain('SHARED_MAPPING_SPEND_UNALLOCATED');
     expect(shared.current.advertising.spend).toBeNull();

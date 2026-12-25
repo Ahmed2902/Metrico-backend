@@ -179,23 +179,34 @@ export class UnifiedProductAdsRepository {
           AND classification.exact_product_id IS NOT NULL
         GROUP BY classification.exact_product_id
       ),
+      -- One row per candidate by grouping, and its product by primary key. Joined freely, the planner takes these lists for a
+      -- few rows and reads all candidates again for every product of the store.
+      candidate_figures AS (
+        SELECT product_id, MAX(spend) AS spend, MAX(net_revenue) AS net_revenue, BOOL_OR(has_sales) AS has_sales
+        FROM (
+          SELECT product_id, NULL::numeric AS spend, NULL::numeric AS net_revenue, FALSE AS has_sales FROM candidate_ids
+          UNION ALL
+          SELECT product_id, spend, NULL::numeric, FALSE FROM exact_product_spend
+          UNION ALL
+          SELECT product_id, NULL::numeric, net_revenue, TRUE FROM current_commerce
+        ) figures
+        GROUP BY product_id
+      ),
       candidate AS (
         SELECT
-          product."id" AS product_id,
-          exact_spend.spend,
-          CASE
-            WHEN current_commerce.product_id IS NULL AND ${input.historyComplete}
-              THEN 0::numeric
-            ELSE current_commerce.net_revenue
-          END AS net_revenue,
+          figures.product_id,
+          figures.spend,
+          CASE WHEN NOT figures.has_sales AND ${input.historyComplete} THEN 0::numeric ELSE figures.net_revenue END AS net_revenue,
           product."title"
-        FROM candidate_ids ids
-        INNER JOIN "Product" product
-          ON product."id" = ids.product_id
-          AND product."storeId" = ${input.storeId}::uuid
-          AND product."deletedAt" IS NULL
-        LEFT JOIN exact_product_spend exact_spend ON exact_spend.product_id = product."id"
-        LEFT JOIN current_commerce ON current_commerce.product_id = product."id"
+        FROM candidate_figures figures
+        CROSS JOIN LATERAL (
+          SELECT owned."title"
+          FROM "Product" owned
+          WHERE owned."id" = figures.product_id
+            AND owned."storeId" = ${input.storeId}::uuid
+            AND owned."deletedAt" IS NULL
+          OFFSET 0
+        ) product
       )
       SELECT candidate.product_id, COUNT(*) OVER() AS total_count
       FROM candidate
