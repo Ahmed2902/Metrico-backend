@@ -10,6 +10,7 @@ import { LOST_STUCK_MCP_TOOLS, lostStuckMcpToolExecutor } from './lost-stuck-mcp
 import { CANCELLED_MCP_TOOLS, cancelledMcpToolExecutor } from './cancelled-mcp-tools.js';
 import { MONTH_PACE_MCP_TOOLS, monthPaceMcpToolExecutor } from './month-pace-mcp-tools.js';
 import { CASH_PLAN_MCP_TOOLS, cashPlanMcpToolExecutor } from './cash-plan-mcp-tools.js';
+import { EXPENSES_MCP_TOOLS, expensesMcpToolExecutor } from './expenses-mcp-tools.js';
 import { EXPLAIN_MCP_TOOLS, explainMcpToolExecutor } from './explain-mcp-tools.js';
 import { GUARDRAILS_MCP_TOOLS, guardrailsMcpToolExecutor } from './guardrails-mcp-tools.js';
 import { PRICE_CHANGES_MCP_TOOLS, priceChangesMcpToolExecutor } from './price-changes-mcp-tools.js';
@@ -131,6 +132,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
   ...CANCELLED_MCP_TOOLS,
   ...MONTH_PACE_MCP_TOOLS,
   ...CASH_PLAN_MCP_TOOLS,
+  ...EXPENSES_MCP_TOOLS,
   ...EXPLAIN_MCP_TOOLS,
   ...NEEDS_ATTENTION_MCP_TOOLS,
   ...WHAT_IF_MCP_TOOLS,
@@ -503,6 +505,7 @@ export class McpToolExecutor {
     if (cancelledMcpToolExecutor.has(name)) return cancelledMcpToolExecutor.call(storeId, name, rawArguments);
     if (monthPaceMcpToolExecutor.has(name)) return monthPaceMcpToolExecutor.call(storeId, name, rawArguments);
     if (cashPlanMcpToolExecutor.has(name)) return cashPlanMcpToolExecutor.call(storeId, name, rawArguments);
+    if (expensesMcpToolExecutor.has(name)) return expensesMcpToolExecutor.call(storeId, name, rawArguments);
     if (explainMcpToolExecutor.has(name)) return explainMcpToolExecutor.call(storeId, name, rawArguments);
     if (needsAttentionMcpToolExecutor.has(name)) return needsAttentionMcpToolExecutor.call(storeId, name, rawArguments);
     if (whatIfMcpToolExecutor.has(name)) return whatIfMcpToolExecutor.call(storeId, name, rawArguments);

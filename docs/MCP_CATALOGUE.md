@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (62)
+## Tools (63)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -44,6 +44,7 @@ Start with `metrico_start_here`.
 | `metrico_get_month_pace` | Where this month is heading for sales, ad spend and profit, and whether the monthly target will be hit. | none |
 | `metrico_get_buying_plan` | What stock to order, how many units, from which supplier, by when and for how much, and what is owed to suppliers in the next 30 days. | `coverDays`, `limit` |
 | `metrico_get_cash_forecast` | Whether cash runs low in the coming weeks, when and by how much, and whether a restock or more ads can be afforded. | `weeks`, `includeSuggested`, `adSpendChangePercent` |
+| `metrico_get_expenses` | What the business pays in a month for salaries, rent and other expenses, per group and per department, and what is still to pay. | `month` |
 | `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
 | `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
@@ -332,6 +333,14 @@ Money in and out per week (Sunday to Saturday) and the balance at the end of eac
 - **Value states:** A projection from the last 28 days’ pace, not a result. An unknown part is null and so is every later balance; missing says what to fill in. Payout dates come from the merchant’s own setting, never from Metrico.
 - **Courier mode:** With a courier, cash on delivery uses the store’s own delivery rate; without one, sales are assumed at order creation and the answer says so.
 - **Inputs:** `weeks`, `includeSuggested`, `adSpendChangePercent`
+
+### `metrico_get_expenses`
+
+What the business pays in one month beside product, shipping, payment fees and ads: totals per group (such as Salaries or Rent) and per department, with what is paid and still to pay. expenses is the payments whose day is in the month; cost is what the days of the month cost in profit. They differ on purpose: a yearly 12,000 paid in January is 12,000 of payments and 1,000 of cost. cashOnly (loan repayments, money the owner takes out) is never in profit. Single expenses are not named. An amount that could not be converted makes the total null with knownTotal and notConverted, never 0. Read-only. Value states: A payment nobody marks by hand is taken as paid on its day. An amount without an exchange rate makes the total null with the known part next to it, never 0. Single expenses are not named: do not guess whose pay a total is. Courier: Does not read the courier. Works the same with or without a courier connected.
+
+- **Value states:** A payment nobody marks by hand is taken as paid on its day. An amount without an exchange rate makes the total null with the known part next to it, never 0. Single expenses are not named: do not guess whose pay a total is.
+- **Courier mode:** Does not read the courier. Works the same with or without a courier connected.
+- **Inputs:** `month`
 
 ### `metrico_explain_metric`
 

@@ -67,6 +67,8 @@ export interface DayMoney {
   /** Charges that could not be converted to the store currency, counted on the day (one-offs) or month start (fixed). */
   fixedUnavailable: number;
   oneOffUnavailable: number;
+  /** Payments of expenses that could not be converted and cover this day, by key: one payment counts once, whatever days are added. */
+  expensesUnavailable?: { fixed: readonly string[]; oneOff: readonly string[] };
   /** Returned orders whose return loss is not worked out yet (not inspected, or a component without evidence). */
   returnLossUnknown: number;
 }
@@ -153,6 +155,7 @@ interface Accumulator {
   fixedUnknown: number;
   oneOff: number;
   oneOffUnknown: number;
+  expensesUnknown: { fixed: Set<string>; oneOff: Set<string> };
   days: number;
 }
 
@@ -180,6 +183,7 @@ const emptyAccumulator = (): Accumulator => ({
   fixedUnknown: 0,
   oneOff: 0,
   oneOffUnknown: 0,
+  expensesUnknown: { fixed: new Set(), oneOff: new Set() },
   days: 0,
 });
 
@@ -209,6 +213,8 @@ function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
     into.oneOff = round(into.oneOff + d.oneOff);
     into.fixedUnknown += d.fixedUnavailable;
     into.oneOffUnknown += d.oneOffUnavailable;
+    for (const key of d.expensesUnavailable?.fixed ?? []) into.expensesUnknown.fixed.add(key);
+    for (const key of d.expensesUnavailable?.oneOff ?? []) into.expensesUnknown.oneOff.add(key);
     for (const a of d.adSpend) {
       into.adsSeen[a.provider] = true;
       // The in-store-currency spend is one known item; each account in another currency is one unknown item.
@@ -322,8 +328,8 @@ function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readon
     sources: [source],
     notes: unavailable > 0 ? [`${unavailable} ${what} could not be converted to the store currency`] : [],
   });
-  const fixedCosts = chargeLine(acc.fixed, acc.fixedUnknown, 'FIXED_COST', 'fixed charge(s)');
-  const oneOffExpenses = chargeLine(acc.oneOff, acc.oneOffUnknown, 'ONE_OFF_EXPENSE', 'expense(s)');
+  const fixedCosts = chargeLine(acc.fixed, acc.fixedUnknown + acc.expensesUnknown.fixed.size, 'FIXED_COST', 'fixed charge(s)');
+  const oneOffExpenses = chargeLine(acc.oneOff, acc.oneOffUnknown + acc.expensesUnknown.oneOff.size, 'ONE_OFF_EXPENSE', 'expense(s)');
 
   const netProfit = derive(
     [

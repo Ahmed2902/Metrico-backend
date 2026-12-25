@@ -1,6 +1,6 @@
 # Expenses
 
-Contract v1.4 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Nothing here is built yet.
+Contract v1.4 for AHM-324. It extends the existing costs (AHM-182): there is no second cost engine. Built in the backend behind the store flag `expenses`; what the build added to the contract is in "As built" at the end.
 
 A merchant records every payment the business makes, payroll included, once or repeating, for example "5,000 salary for department X every month on day 28". All paths are under `/v1/stores/:storeId/costs`. Reads need `viewMoney`, writes `editCosts`, as for costs today.
 
@@ -201,3 +201,35 @@ Category, group, department, covered days, planned and real amount and the conve
 - Yearly and quarterly costs are equal per month, as an accountant expects in a monthly profit and loss report.
 - A salary can cover the month before its payment.
 - Skipping or changing one past payment, tracked or not, is a fact about that payment, like the real amount: it corrects the days it covers.
+
+## As built
+
+| File (`src/modules/costs/`) | Does |
+| --- | --- |
+| `expense-schedule.ts` | Payments, covered days, versions, status, ends. Pure |
+| `expense-views.ts` | What a payment means for profit, for cash and for a month. Pure |
+| `expense-read.service.ts` | Reads for Money, the forecast and the finding, behind the flag |
+| `expense.service.ts`, `expense-groups.service.ts` | What the merchant enters and changes |
+| `operating-cost.service.ts` | The one cost read: `operating` for profit, `cashCosts` for the forecast, `expenseMonth` for month pace |
+
+Details the contract left open
+- `periodStart` is the first day of the covered period, before the first part-period is cut off. For MONTHLY, QUARTERLY and YEARLY it is always the first of a month.
+- A new payment day that falls before `fromDate` leaves that one payment on its old day. When the first payment itself is changed there is no old day, and it falls on `fromDate`.
+- Two changes for the same payment: the second takes the place of the first. A change that was already planned for later keeps what it set itself; what it did not touch follows the earlier change.
+- A change that reaches a payment marked paid answers 409 `EXPENSE_PAYMENT_PAID`. A change of currency that reaches a payment with its own amount answers 409 `EXPENSE_PAYMENT_CHANGED`.
+- `earliestEndDate` exists for every repeat: the day of the last payment with a covered day before this month, or of a later one marked paid by hand. A later end than the current one is refused (409 `EXPENSE_ENDED`) when it would add a payment with days before this month.
+- An expense is `ENDED` when its end has passed. A single payment ends on its own day; its `endDate` in the answers is null.
+- `nextPayment` is the first one still to make, a late one included. `amount`, `payDay`, `groupId` and `departmentId` are those of the last change whose `fromDate` has come.
+- A tracked single payment entered after its day is late. A tracked repeating expense has nothing late from before it was entered.
+- `removal.pastMonths` is the net change: for an expense that came from an old cost, that cost is taken off, and a month that does not change is left out.
+- In `/expenses/month` a paid payment counts with its real amount, `groups` and `departments` are of `expenses` only, and a skipped payment counts nowhere.
+- `BEFORE` is refused for `CASH_ONLY`, which covers no days.
+- With the flag on, an old cost that became an expense can no longer be changed or ended at `/fixed/:costKey` (409 `FIXED_COST_MOVED`).
+- In Money a payment that cannot be converted makes every day it covers unknown.
+- The one old cost per expense is held by an exclusion constraint, not a partial unique index: the drift check would ask to drop the index.
+
+Other codes: `EXPENSE_NOT_FOUND`, `EXPENSE_REMOVED`, `EXPENSE_LIMIT`, `EXPENSE_CHANGE_IN_PAST`, `EXPENSE_NO_PAYMENT_LEFT`, `EXPENSE_NO_PAY_DAY`, `EXPENSE_PAID_ONCE`, `EXPENSE_PAID_IN_FUTURE`, `EXPENSE_PAYMENT_NOT_FOUND`, `EXPENSE_PAYMENT_SKIPPED`, `EXPENSE_AMOUNT_DECIMALS`, `EXPENSE_GROUP_` and `EXPENSE_DEPARTMENT_` with `NOT_FOUND`, `ARCHIVED`, `EXISTS`, `LIMIT`.
+
+## Rollout and recovery
+
+Migration `20270104000000_expenses` adds five tables and three enums and changes nothing else, so the running code is not affected by it. Apply it before deploying the new code: the shop purge deletes from the new tables. The flag is off, so no number changes until it is switched on per store. To go back, switch the flag off or deploy the earlier code. The tables can stay; dropping them loses what merchants entered, so that is not part of a rollback. The earlier code can still delete a store, because the new rows go with it.

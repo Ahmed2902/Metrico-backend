@@ -4,6 +4,7 @@ export const ROLLOUT_KEYS = [
   'frontend-read-path',
   'business-alerts',
   'ad-spend-freshness',
+  'expenses',
 ] as const;
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];

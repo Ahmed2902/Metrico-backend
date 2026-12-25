@@ -1,6 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { brainService, type BrainService } from '../business-knowledge/index.js';
+import { operatingCostService, type OperatingCostService } from '../costs/index.js';
 import { monthPace, PACE_CONFIG, type PaceDay } from './month-pace.js';
 import { moneyService, type MoneyService } from './money.service.js';
 
@@ -10,6 +11,7 @@ export class MonthPaceService {
     private readonly money: Pick<MoneyService, 'read' | 'resolveRange'> = moneyService,
     private readonly brain: Pick<BrainService, 'read'> = brainService,
     private readonly now: () => Date = () => new Date(),
+    private readonly costs: Pick<OperatingCostService, 'expenseMonth'> = operatingCostService,
   ) {}
 
   async read(storeId: string, timeZone?: string) {
@@ -19,6 +21,8 @@ export class MonthPaceService {
     const from = [`${today.slice(0, 7)}-01`, addDateDays(today, -PACE_CONFIG.weekdayHistoryDays)].sort()[0]!;
     const [statement, brainRead] = await Promise.all([this.money.read(storeId, { from, to: today, days: 30, groupBy: 'day', compare: false }), this.brain.read(storeId)]);
     if ((statement.dataQuality ?? []).some((q) => q.code === 'ORDERS_TRUNCATED')) throw new AppError('Too many orders to project the month in one read', 409, 'MONTH_PACE_TRUNCATED');
+    // The statement has this block only while expenses are switched on.
+    const expenses = statement.total?.expenses ? await this.costs.expenseMonth(storeId, today) : null;
     const days: PaceDay[] = (statement.buckets ?? []).map((b) => ({
       date: b.from,
       netRevenue: b.statement.revenue.netRevenue.amount,
@@ -35,7 +39,7 @@ export class MonthPaceService {
       /** Set when ad spend of a full day of this month is not read yet. */
       adSpendKnownThrough: adsKnownThrough !== null && adsKnownThrough < addDateDays(today, -1) ? adsKnownThrough : null,
       courier: { connected: statement.courier.mode !== 'NO_COURIER', note: statement.courier.mode === 'NO_COURIER' ? 'Sales are assumed at order creation.' : undefined },
-      ...monthPace({ today, days, adsKnownThrough, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
+      ...monthPace({ today, days, adsKnownThrough, expenses, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
     };
   }
 }

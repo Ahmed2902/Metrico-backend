@@ -46,6 +46,9 @@ Every line is `{ amount, knownAmount, state, coverage, sources, notes }`:
   - The last read is the start of the last succeeded insights run for Meta and TikTok, and the last fully succeeded sync for Google Ads, which writes the daily spend in the same run.
 - **Fixed costs and one-offs** use the operating-cost spread (whole cents, exact over a month). A charge that could not be
   converted to the store currency makes the line `PARTIAL`.
+- **Expenses** (store flag `expenses`, `docs/EXPENSES.md`) are in the same two lines, each payment over the days it covers. `total.expenses` and
+  `comparison.total.expenses` then give `byGroup` and `byDepartment`; each list adds up exactly to `fixedCosts` + `oneOffExpenses`. Cash-only
+  payments are in neither. A flag that cannot be read fails the read instead of showing a higher profit.
 - **Recompute respects effective dates.** Every resolver picks the cost version in force on the order date, so a change today
   does not move earlier orders.
 - **Comparison**: the previous period of the same length, with `changes` (absolute and percent) per main line. A change is

@@ -33,6 +33,7 @@ export function nextSteps(courierMode: StartHereCourierMode): NextStep[] {
     step('metrico_get_attribution', 'For where tracked visits and orders came from; keep it separate from provider-reported conversions.'),
     step('metrico_get_product_ads', 'For how a product performs against the ads that promote it.'),
     step('metrico_get_cash_forecast', 'For “will I run out of cash?” and “can I afford to restock and still run my ads?”, week by week.'),
+    step('metrico_get_expenses', 'For “what do we pay for salaries and rent?” and “what is still to pay this month?”. Totals per group and department only.'),
     step('metrico_get_buying_plan', 'For “what should I order, from whom, by when and what will it cost?” and what is owed to suppliers soon.'),
     step('metrico_get_report', 'For a retrospective comparison with the previous period.'),
     step('metrico_search', 'To turn a name into an id before a detail call.'),

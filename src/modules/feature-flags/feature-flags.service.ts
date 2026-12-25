@@ -28,6 +28,14 @@ export class FeatureFlagService {
     }
   }
 
+  /**
+   * The same check for a service where "off" would silently change a number, such as costs that would disappear from profit.
+   * A state that cannot be read is an error there, not "off".
+   */
+  async isEnabledOrThrow(storeId: string, key: RolloutKey): Promise<boolean> {
+    return isRolloutEnabled(await this.repository.list(storeId), key);
+  }
+
   async set(storeId: string, key: string, enabled: boolean, actorUserId: string | null) {
     if (!isRolloutKey(key)) throw new AppError('Unknown rollout key', 400, 'UNKNOWN_ROLLOUT_KEY');
     return this.repository.set(storeId, key, enabled, actorUserId);

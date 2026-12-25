@@ -67,6 +67,12 @@ function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], histor
   return { actual, projected: round(actual + rest + (key === 'adSpend' ? missingAds : -missingAds)) };
 }
 
+/** What expenses add to this month, up to today and as a whole (AHM-324). They are known exactly, so they are not projected. */
+export interface PaceExpenses {
+  fixed: { soFar: number | null; month: number | null };
+  oneOff: { soFar: number | null; month: number | null };
+}
+
 export type PaceStatus = 'ON_PACE' | 'AHEAD' | 'BEHIND';
 const status = (projected: number, target: number): { status: PaceStatus; gap: number } => {
   const gap = round(projected - target);
@@ -74,7 +80,7 @@ const status = (projected: number, target: number): { status: PaceStatus; gap: n
 };
 
 /** `adsKnownThrough`: the last full day whose ad spend was read, when a later full day of the month was not. Null: every full day is known. */
-export function monthPace(input: { today: string; days: PaceDay[]; adsKnownThrough?: string | null; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
+export function monthPace(input: { today: string; days: PaceDay[]; adsKnownThrough?: string | null; expenses?: PaceExpenses | null; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
   const month = input.today.slice(0, 7);
   const first = `${month}-01`;
   const total = daysInMonth(month);
@@ -96,9 +102,17 @@ export function monthPace(input: { today: string; days: PaceDay[]; adsKnownThrou
   const fixedSoFar = sum(monthDays.map((d) => d.fixedCosts));
   const oneOff = sum(monthDays.map((d) => d.oneOffExpenses));
   // Fixed costs are charged per day, so the whole month is what they are so far over the days so far, times the days in the month.
-  const fixedMonth = fixedSoFar === null ? null : round((fixedSoFar / elapsed) * total);
+  // Expenses have their own payments: what they cost in the whole month is known, whatever they cost so far.
+  const { expenses = null } = input;
+  const wholeMonth = (soFar: number | null, part: PaceExpenses['fixed'] | undefined, rest: (old: number) => number) => {
+    if (soFar === null) return null;
+    if (!part) return round(rest(soFar));
+    return part.soFar === null || part.month === null ? null : round(rest(soFar - part.soFar) + part.month);
+  };
+  const fixedMonth = wholeMonth(fixedSoFar, expenses?.fixed, (old) => (old / elapsed) * total);
+  const oneOffMonth = expenses ? wholeMonth(oneOff, expenses.oneOff, (old) => old) : oneOff;
   const profitSoFar = sum(monthDays.map((d) => (d.contributionAfterAds === null || d.fixedCosts === null || d.oneOffExpenses === null ? null : d.contributionAfterAds - d.fixedCosts - d.oneOffExpenses)));
-  const profitProjected = contribution.projected === null || fixedMonth === null || oneOff === null ? null : round(contribution.projected - fixedMonth - oneOff);
+  const profitProjected = contribution.projected === null || fixedMonth === null || oneOffMonth === null ? null : round(contribution.projected - fixedMonth - oneOffMonth);
 
   const target = input.goals.monthlyRevenueTarget;
   const margin = sales.projected !== null && sales.projected > 0 && profitProjected !== null ? round((profitProjected / sales.projected) * 100, 1) : null;
@@ -113,6 +127,6 @@ export function monthPace(input: { today: string; days: PaceDay[]; adsKnownThrou
     netProfit: { actual: profitSoFar, projected: profitProjected },
     target: target === null || sales.projected === null ? null : { ...status(sales.projected, target), target },
     margin: { projected: margin, target: marginTarget, gapPoints: margin !== null && marginTarget !== null ? round(margin - marginTarget, 1) : null },
-    basis: 'Projection = the average of the completed days so far times the days still to come' + (weekdayShaped ? ', shaped by how each weekday usually sells' : '') + '. Fixed monthly costs are counted for the whole month. It is a projection, not a result.',
+    basis: 'Projection = the average of the completed days so far times the days still to come' + (weekdayShaped ? ', shaped by how each weekday usually sells' : '') + '. Fixed monthly costs are counted for the whole month.' + (expenses ? ' Expenses are counted with what they cost in the whole month.' : '') + ' It is a projection, not a result.',
   };
 }

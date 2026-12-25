@@ -5,6 +5,7 @@ import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
 import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
+import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
 
@@ -305,6 +306,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   };
   if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2) });
   await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice });
+  await seedDemoExpenses(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice });
   // One campaign per story. `ordersPerDay` is per ad; spend follows from it and the ROAS the story needs (0 ROAS means it sells nothing).
   const scenarios: Array<{
     name: string;

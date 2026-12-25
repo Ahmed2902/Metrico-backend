@@ -2,7 +2,7 @@ import { adFundsFindingSource, adsDecisionFindingSource, adviceTrustService } fr
 import { adsTrendFindingSource } from './modules/analytics/index.js';
 import { urgentFindingSource } from './modules/business-alerts/index.js';
 import { cashFindingSource, discountFindingSource, moneyFindingSource, priceChangeFindingSource } from './modules/business-performance/index.js';
-import { courierFeeFindingSource } from './modules/costs/index.js';
+import { courierFeeFindingSource, expenseFindingSource } from './modules/costs/index.js';
 import { creativeFindingSource } from './modules/creatives/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
 import { deliveryHealthFindingSource, deliveryHealthService } from './modules/delivery-health/index.js';
@@ -40,6 +40,8 @@ findingsService.registerSource(funnelChainFindingSource);
 findingsService.registerSource(inventoryFindingSource);
 // Supplier payments due within a week or late, from the merchant's own stock purchases.
 findingsService.registerSource(purchaseFindingSource);
+// Payments of expenses that the merchant marks by hand and that are past their day (AHM-324).
+findingsService.registerSource(expenseFindingSource);
 // Products the courier brings back far more often than the store average (AHM-266).
 findingsService.registerSource(courierProductFindingSource);
 // A rising share of wrong addresses, and an area that sends back far more parcels than the store average (AHM-311).

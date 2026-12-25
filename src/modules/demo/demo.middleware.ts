@@ -9,8 +9,8 @@ export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   const mode = req.header('x-metrico-data-mode');
   if (mode && mode !== 'live' && mode !== 'demo')
     throw new AppError('Invalid data mode.', 400, 'INVALID_DATA_MODE');
-  // What-if scenarios are a POST only because they carry a body; they read and save nothing.
-  const readOnlyPost = req.method === 'POST' && /^\/v1\/stores\/[^/]+\/business-performance\/what-if\/scenarios$/.test(req.path);
+  // What-if scenarios and the preview of an expense are a POST only because they carry a body; they read and save nothing.
+  const readOnlyPost = req.method === 'POST' && /^\/v1\/stores\/[^/]+\/(?:business-performance\/what-if\/scenarios|costs\/expenses\/preview)$/.test(req.path);
   if (mode === 'demo' && !readOnlyPost && !['GET', 'HEAD', 'OPTIONS'].includes(req.method))
     throw new AppError(
       'Demo data is read-only. Switch to Live Data to make changes.',

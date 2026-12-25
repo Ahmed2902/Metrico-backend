@@ -27,6 +27,8 @@ export interface CashTextsInput {
   /** Set when the buying plan's suggestions were asked for. */
   suggested: { orders: number; truncated: { shown: number; total: number } | null } | null;
   bookedCosts: { notConverted: number; anyFixed: boolean };
+  /** Payments of expenses (AHM-324). Null or left out: switched off. `since`: made after the day of the balance. */
+  expenses?: { since: { amount: number | null; payments: number }; paidOnBalanceDay: number; takenAsPaid: boolean; notConverted: number; anyRepeating: boolean } | null;
   ordersInOtherCurrency: number;
 }
 
@@ -66,14 +68,16 @@ export function cashMissing(input: CashTextsInput): MissingItem[] {
   if (noOtherCost > 0) add('shipping_and_fees', `The payment fee or another cost of ${count(noOtherCost, 'order', 'orders')} is not known. Add a fee rule for each payment method.`, COSTS_PAGE);
   if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, an ad account is in another currency, or your ad accounts were not synced in the last days.', CONNECTIONS_PAGE);
   if (gaps.refunds) add('refunds', 'The refunds of the last 28 days are not known in full, so refunds are not projected.');
-  if (input.bookedCosts.notConverted > 0) add('cost_currency', `${count(input.bookedCosts.notConverted, 'fixed or one-off cost is', 'fixed or one-off costs are')} in a currency without an exchange rate to ${currency}.`, COSTS_PAGE);
-  else if (!input.bookedCosts.anyFixed) add('fixed_costs', 'No fixed costs are entered for these weeks, such as rent and salaries. Add them if you pay any.', COSTS_PAGE);
+  const costsNotConverted = input.bookedCosts.notConverted + (input.expenses?.notConverted ?? 0);
+  if (costsNotConverted > 0) add('cost_currency', `${count(costsNotConverted, 'fixed or one-off cost is', 'fixed or one-off costs are')} in a currency without an exchange rate to ${currency}.`, COSTS_PAGE);
+  else if (!input.bookedCosts.anyFixed && !input.expenses?.anyRepeating) add('fixed_costs', 'No fixed costs are entered for these weeks, such as rent and salaries. Add them if you pay any.', COSTS_PAGE);
   if (!stock.hasPurchases) add('purchases', 'No stock purchases are recorded, so no payment to a supplier is in the forecast. Add what you have ordered or plan to buy.');
   if (stock.undated > 0) add('payment_date', `${count(stock.undated, 'supplier payment has', 'supplier payments have')} no due date yet, so ${stock.undated === 1 ? 'it is' : 'they are'} not in any week. Enter the expected arrival date or a due date, or mark ${stock.undated === 1 ? 'it' : 'them'} paid.`);
   if (stock.withoutPayments > 0) add('purchase_total', `${count(stock.withoutPayments, 'purchase has', 'purchases have')} no known payments, because a cost or the supplier’s terms were not known. Enter what you will pay and when, or that there is nothing to pay.`);
   if (beyond.count > 0) add('payments_after_horizon', `${count(beyond.count, 'supplier payment', 'supplier payments')}${beyond.amount === null ? '' : `, ${cashAmountText(beyond.amount, currency)},`} ${beyond.count === 1 ? 'is' : 'are'} due after ${cashDayText(forecast.end)}, the last day shown.`);
   if (notConverted.length > 0) add('payment_currency', `${count(notConverted.length, 'supplier payment is', 'supplier payments are')} in a currency without an exchange rate to ${currency}, so ${notConverted.length === 1 ? 'its week is' : 'their weeks are'} unknown.`);
   if (input.moved && input.moved.paidSince === null) add('payment_currency_paid', `A supplier payment made since your balance has no exchange rate to ${currency}. Enter today’s balance to leave it out.`);
+  if (balance !== null && input.expenses && input.expenses.since.amount === null) add('expense_currency_paid', `A payment of an expense made since your balance has no exchange rate to ${currency}. Enter today’s balance to leave it out.`);
   if (stock.suggestedWithoutTerms > 0) add('supplier_terms', `${count(stock.suggestedWithoutTerms, 'suggested order has', 'suggested orders have')} no supplier or no payment terms, so ${stock.suggestedWithoutTerms === 1 ? 'it is' : 'they are'} not in the forecast. Set the supplier and how you pay them.`);
   if (stock.suggestedWithoutCost > 0) add('suggested_cost', `${count(stock.suggestedWithoutCost, 'suggested order has', 'suggested orders have')} a product without a cost, so ${stock.suggestedWithoutCost === 1 ? 'it is' : 'they are'} not in the forecast. Add the missing product costs.`, COSTS_PAGE);
   if (input.suggested?.truncated) add('suggested_shortened', `Suggested orders cover your ${input.suggested.truncated.shown.toLocaleString('en-US')} best-selling variants out of ${input.suggested.truncated.total.toLocaleString('en-US')}.`);
@@ -86,12 +90,19 @@ export function cashAssumptions(input: CashTextsInput): Array<{ key: string; tex
   const out: Array<{ key: string; text: string }> = [];
   const add = (key: string, text: string) => out.push({ key, text });
   if (balance !== null && balance.amount !== null) {
+    const since = input.expenses?.since;
+    const paidSince = [
+      ...(moved && moved.payments > 0 && moved.paidSince !== null ? [`${cashAmountText(moved.paidSince, currency)} paid to suppliers`] : []),
+      ...(since && since.payments > 0 && since.amount !== null ? [`${cashAmountText(since.amount, currency)} paid for expenses`] : []),
+    ];
     const entered = `The forecast starts from the ${cashAmountText(balance.amount, currency)} you entered for ${cashDayText(balance.asOfDate)}`;
     if (balance.asOfDate === input.today) add('balance_date', `${entered}.`);
-    else if (moved && moved.payments > 0 && moved.paidSince !== null) add('balance_date', `${entered}, less ${cashAmountText(moved.paidSince, currency)} paid to suppliers since. Other money that moved since then is not known, so it is not counted.`);
+    else if (paidSince.length > 0) add('balance_date', `${entered}, less ${paidSince.join(' and ')} since. Other money that moved since then is not known, so it is not counted.`);
     else add('balance_date', `${entered}. Money that moved since then is not known, so it is not counted. Enter today’s balance for a better forecast.`);
   }
   if (input.paidOnBalanceDay > 0) add('paid_on_balance_day', `${count(input.paidOnBalanceDay, 'supplier payment was', 'supplier payments were')} marked paid on ${cashDayText(balance!.asOfDate)}, the day of your balance. ${input.paidOnBalanceDay === 1 ? 'It is' : 'They are'} taken to be in that balance already. If not, enter your balance again.`);
+  const onBalanceDay = input.expenses?.paidOnBalanceDay ?? 0;
+  if (onBalanceDay > 0) add('expenses_paid_on_balance_day', `${count(onBalanceDay, 'payment of an expense was', 'payments of expenses were')} made on ${cashDayText(balance!.asOfDate)}, the day of your balance. ${onBalanceDay === 1 ? 'It is' : 'They are'} taken to be in that balance already. If not, enter your balance again.`);
   if (forecast.paceKnown) add('pace', `From tomorrow on, sales, ad spend, shipping, fees and refunds continue at the daily pace of the last ${forecast.paceDays === 1 ? 'full day' : `${forecast.paceDays} full days`}. No growth is added.`);
   const delays = [
     ...(forecast.used.cod && settings.codPayoutDelayDays !== null ? [`cash on delivery ${days(settings.codPayoutDelayDays)} after ${courier.connected ? 'delivery' : 'the order'}`] : []),
@@ -103,6 +114,7 @@ export function cashAssumptions(input: CashTextsInput): Array<{ key: string; tex
     add('delivery_rate', `${Math.round(courier.rate * 1000) / 10}% of cash on delivery orders are expected to be delivered and paid, ${days(courier.transitDays)} after the order on average. This is your own rate over ${courier.finished.toLocaleString('en-US')} finished orders, also used for parcels still on the way.`);
   add('shipping_and_fees', 'Shipping and fees are shipping, return shipping, payment fees and your other costs per order. They leave on the day the order’s money is paid out. Product cost is not in them: stock is counted when you pay for it.');
   if (input.bookedCosts.anyFixed) add('fixed_costs', 'Monthly fixed costs are spread over the days of their month, because no payment day is stored. One-off costs count on their date.');
+  if (input.expenses?.takenAsPaid) add('expenses_taken_as_paid', 'Expenses whose payments you do not mark as paid are taken as paid on their payment day.');
   add('tax', 'Tax that customers pay is in the money coming in. Paying it on to the tax authority is not in the forecast.');
   if (input.suggested && input.suggested.orders > 0) add('suggested_orders', 'Suggested stock orders are included on the day each one has to be placed, together per supplier, and paid on that supplier’s terms. Each product is ordered once: a later order for the same product is not included.');
   if (input.ordersInOtherCurrency > 0) add('other_currency', `${count(input.ordersInOtherCurrency, 'recent order', 'recent orders')} in another currency ${input.ordersInOtherCurrency === 1 ? 'is' : 'are'} left out.`);

@@ -284,6 +284,11 @@ model Store {
   stockPurchasePayments           StockPurchasePayment[]
   cashSettings                    CashSettings?
   cashBalances                    CashBalance[]
+  expenseGroups                   ExpenseGroup[]
+  expenseDepartments              ExpenseDepartment[]
+  expenses                        Expense[]
+  expenseVersions                 ExpenseVersion[]
+  expensePayments                 ExpensePayment[]
   variantPriceChanges             VariantPriceChange[]
   variantPriceRecording           VariantPriceRecording?
   courierShipmentLinks            CourierShipmentOrderLink[]
