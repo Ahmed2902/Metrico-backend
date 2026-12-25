@@ -40,9 +40,9 @@ Every line is `{ amount, knownAmount, state, coverage, sources, notes }`:
   With the store flag `ad-spend-freshness` (off by default) a day an ad account was not read for is not a day without spend:
   - Read at most 3 full days late: the numbers stay, and `dataQuality` says up to which day spend is known (`AD_SPEND_NOT_READ_YET`, with `provider` and `date`). Show that beside net profit.
   - Later than that, or never: that channel's days since are Unknown, so ad spend is `PARTIAL` and net profit Unknown (`AD_SPEND_STOPPED`).
-  - Disconnected: the spend it had stays counted, and nothing more is expected (`AD_CHANNEL_DISCONNECTED`, with the last day read; the day of disconnecting is not stored).
+  - Disconnected: the spend it had stays counted, and nothing more is expected (`AD_CHANNEL_DISCONNECTED`, with the last day read; the day of disconnecting is not stored). That is the spend of every account the channel had, also one the merchant had deselected before: no stored date tells those apart.
   - A period that ends before the last read never changes. No channel ever connected is a known 0.
-  - `adChannels` gives `{ provider, state, knownThrough }` per channel, null with the flag off. Month pace expects the full days not read yet at the pace and says so in `adSpendKnownThrough`.
+  - `adChannels` gives `{ provider, state, knownThrough }` per channel, null with the flag off. The Ads overview (`GET /ads/overview`) uses the same step, so a channel's spend there is its Money line, and its `dataQuality.items` carry the same codes. Month pace adds, for a full day not read yet, only what the unread channel misses of its own pace, and says so in `adSpendKnownThrough`.
   - The last read is the start of the last succeeded insights run for Meta and TikTok, and the last fully succeeded sync for Google Ads, which writes the daily spend in the same run.
 - **Fixed costs and one-offs** use the operating-cost spread (whole cents, exact over a month). A charge that could not be
   converted to the store currency makes the line `PARTIAL`.

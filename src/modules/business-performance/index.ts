@@ -10,6 +10,8 @@ export { discountFindingDrafts, DISCOUNT_FINDINGS_DAYS } from './discount-findin
 export type { MoneyFindingInput, MoneyCourierMode } from './money-findings.js';
 export { orderValues } from './money-inputs.js';
 export type { OrderMoney } from './money-statement.js';
+export { adSpendDays } from './ad-spend-days.js';
+export { adFreshnessNotes } from './ad-spend-freshness.js';
 export { buildMoneyStatement, AD_PROVIDERS } from './money-statement.js';
 export type { AdProvider, DayMoney, Line, Statement } from './money-statement.js';
 export { variableCostRatio, productContribution, rollUpBreakEven, MIN_ORDERS_FOR_COST_RATIO, KNOWN_COVERED_SPEND_SHARE, MIN_COVERED_SPEND_SHARE } from './break-even.js';

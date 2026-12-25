@@ -64,6 +64,6 @@ export function adFreshnessNotes(channels: readonly AdChannelFreshness[], to: st
       if (c.state === 'CURRENT') return { code: 'AD_SPEND_NOT_READ_YET', severity: 'INFO' as const, message: `${name} spend is known up to ${through}. Later spend is not in these numbers yet, so profit can still go down.`, provider: c.provider, date: through };
       if (c.state === 'STOPPED')
         return { code: 'AD_SPEND_STOPPED', severity: 'WARNING' as const, message: through === null ? `${name} is connected, but its spend was never read, so it is Unknown, not zero.` : `${name} spend was last read for ${through}. The days after it are Unknown, not zero. Check the connection.`, provider: c.provider, date: through };
-      return { code: 'AD_CHANNEL_DISCONNECTED', severity: 'WARNING' as const, message: through === null ? `${name} is disconnected, and its spend is not counted.` : `${name} is disconnected. Its spend was last read for ${through}, and spend after that is not counted.`, provider: c.provider, date: through };
+      return { code: 'AD_CHANNEL_DISCONNECTED', severity: 'WARNING' as const, message: through === null ? `${name} is disconnected, and its spend is not counted.` : `${name} is disconnected. The spend read for every account it had stays counted, up to ${through}. Spend after that is not counted.`, provider: c.provider, date: through };
     });
 }

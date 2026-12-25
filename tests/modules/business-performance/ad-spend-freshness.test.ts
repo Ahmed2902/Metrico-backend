@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { AdsService } from '../../../src/modules/ads/ads.service.js';
 import { adChannelFreshness, adFreshnessNotes, withUnreadDays } from '../../../src/modules/business-performance/ad-spend-freshness.js';
 import { MoneyService, moneyQuerySchema } from '../../../src/modules/business-performance/money.service.js';
 import { MonthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
@@ -68,7 +69,11 @@ describe('the profit statement and the month pace', () => {
       return { rows, shipping: { courierConnected: false, rows: [] }, counts: { total: rows.length, cancelled: 0, otherCurrency: 0, counted: rows.length }, truncated: false } as never;
     });
     const read = (from: string, to: string) => service.read('s1', moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false' }));
-    return { service, read, dailySpend };
+    const ads = new AdsService(
+      { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: CAIRO }), firstPartyResults: async () => ({ rows: [], totalOrders: 0, ordersWithEvidence: 0 }), courierConnected: async () => false } as never,
+      { dailySpend, read: async () => ({ accounts: [], providerEvidence: [], dataQuality: { items: [] } }) } as never, {} as never, {} as never, NOW, {} as never, { isEnabled: async () => flag },
+    );
+    return { service, read, dailySpend, ads };
   }
   const spent = (provider: string, from: string, to: string, amount = 20): Spend => {
     const out: Spend = [];
@@ -109,7 +114,7 @@ describe('the profit statement and the month pace', () => {
     expect(t.dailySpend).toHaveBeenCalledWith('s1', '2026-03-11', TODAY, { includeDisconnected: true });
     expect(answer.total.netProfit).toMatchObject({ amount: 940, state: 'KNOWN' });
     expect(answer.total.adSpend.notes).not.toContain('NO_AD_CHANNEL_CONNECTED');
-    expect(answer.dataQuality).toContainEqual(expect.objectContaining({ code: 'AD_CHANNEL_DISCONNECTED', message: 'TikTok is disconnected. Its spend was last read for 2026-03-13, and spend after that is not counted.' }));
+    expect(answer.dataQuality).toContainEqual(expect.objectContaining({ code: 'AD_CHANNEL_DISCONNECTED', message: 'TikTok is disconnected. The spend read for every account it had stays counted, up to 2026-03-13. Spend after that is not counted.' }));
   });
 
   it('no channel ever connected: spend is a known 0', async () => {
@@ -128,6 +133,32 @@ describe('the profit statement and the month pace', () => {
     expect(codes(answer)).toEqual([]);
   });
 
+  it('the Ads overview gives each channel its Money line: read, stopped and disconnected', async () => {
+    const channels = [channel('META', readOn('2026-03-15')), channel('GOOGLE_ADS', readOn(TODAY)), channel('TIKTOK', readOn('2026-03-14'), false)];
+    const spend = [...spent('META', '2026-03-11', '2026-03-14'), ...spent('GOOGLE_ADS', '2026-03-11', '2026-03-19', 1), ...spent('TIKTOK', '2026-03-11', '2026-03-13', 5)];
+    const t = setup(true, channels, spend);
+    const [money, ads] = [await t.read('2026-03-11', TODAY), await t.ads.overview('s1', { from: '2026-03-11', to: TODAY, days: 30 })];
+    const line = (provider: string) => ads.channels.find((c) => c.provider === provider)!;
+    // By hand: Meta 4 x 20 known of an unknown whole, Google 9 x 1, TikTok 3 x 5.
+    expect(line('META').spend).toMatchObject({ amount: null, knownAmount: 80, state: 'PARTIAL' });
+    expect(line('GOOGLE_ADS').spend).toMatchObject({ amount: 9, state: 'KNOWN' });
+    expect(line('TIKTOK')).toMatchObject({ connected: false, spend: { amount: 15, state: 'KNOWN' } });
+    for (const c of ads.channels) expect(c.spend).toMatchObject({ amount: money.total.adSpend.byChannel[c.provider].amount, knownAmount: money.total.adSpend.byChannel[c.provider].knownAmount, state: money.total.adSpend.byChannel[c.provider].state });
+    expect(ads.spend).toMatchObject({ amount: null, knownAmount: 104, state: 'PARTIAL' });
+    expect(money.total.adSpend).toMatchObject({ amount: null, knownAmount: 104 });
+    expect(line('META').dataQuality.items).toMatchObject([{ code: 'AD_SPEND_STOPPED', status: 'WARNING' }]);
+    // Only a disconnected channel left: not "no ad account", and its spend still matches.
+    const gone = await setup(true, [channels[2]!], spend.filter((s) => s.provider === 'TIKTOK')).ads.overview('s1', { from: '2026-03-11', to: TODAY, days: 30 });
+    expect(gone).toMatchObject({ state: 'OK', spend: { amount: 15, state: 'KNOWN' } });
+  });
+
+  it('the Ads overview is as before with the flag off', async () => {
+    const t = setup(false, [channel('META', readOn('2026-03-15'))], spent('META', '2026-03-11', '2026-03-14'));
+    const ads = await t.ads.overview('s1', { from: '2026-03-11', to: TODAY, days: 30 });
+    expect(ads.spend).toMatchObject({ amount: 80, state: 'KNOWN' });
+    expect(ads.channels.every((c) => c.dataQuality.items.length === 0)).toBe(true);
+  });
+
   const pace = (service: MoneyService) => new MonthPaceService(service, { read: async () => ({ sections: {} }) } as never, NOW).read('s1');
 
   it('month pace expects the days that were not read at the pace, not at 0', async () => {
@@ -140,6 +171,18 @@ describe('the profit statement and the month pace', () => {
     // 20 days of 100 less 340 = 1,660 so far. 11 days of 80 to come, less 40 for the two missing days: 2,500. By hand: 31 x 100 - 600.
     expect(out.contributionAfterAds).toEqual({ actual: 1660, projected: 2500 });
     expect(out.sales.projected).toBe(3100);
+  });
+
+  it('month pace adds only what the unread channel misses, not the spend of the channel that was read', async () => {
+    // Meta 20 a day, read to 19 March. TikTok 10 a day, read on 18 March, when 4 of that day was already in. So far 19 x 20 + 17 x 10 + 4 = 554.
+    // Missing: 6 of 18 March and 10 of 19 March. 11 days to come at 30 = 330. 554 + 16 + 330 = 900, which is 30 days of 30.
+    const spend = [...spent('META', '2026-01-01', '2026-03-19'), ...spent('TIKTOK', '2026-01-01', '2026-03-17', 10), ...spent('TIKTOK', '2026-03-18', '2026-03-18', 4)];
+    const out = await pace(setup(true, [channel('META', readOn(TODAY)), channel('TIKTOK', readOn('2026-03-18'))], spend).service);
+    if (out.state !== 'PROJECTED') throw new Error('expected a projection');
+    expect(out.adSpendKnownThrough).toBe('2026-03-17');
+    expect(out.adSpend).toEqual({ actual: 554, projected: 900 });
+    // 20 days of 100 less 554 = 1,446 so far. 31 x 100 - 900 = 2,200.
+    expect(out.contributionAfterAds).toEqual({ actual: 1446, projected: 2200 });
   });
 
   it('month pace is the same as before when only today is missing, and has no profit when a channel stopped', async () => {
