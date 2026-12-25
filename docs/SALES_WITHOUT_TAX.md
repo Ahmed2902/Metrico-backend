@@ -59,7 +59,7 @@ product sales − discounts − refunds − **VAT in prices** = net sales
 | 8 | Case 1, but the order's tax field was never read | | Unknown, 228.00 is not shown as net |
 
 Case 3 on the statement: 228.00 − 22.80 − 102.60 − 12.60 (25.20 less the 12.60 that went back) = 90.00.
-With a unit cost of 60.00 and the returned unit back in stock, case 3 has a profit before ads of 30.00. Today it shows 42.60.
+With a unit cost of 60.00 and the returned unit back in stock, case 3 has a profit before ads of 30.00. With the discount rule alone it would show 42.60, the difference being the 12.60 of tax.
 
 ## Data
 - `Order.taxesIncluded` (null: not read), `OrderLineItem.taxLines` and `priceAfterDiscountsBeforeTax`, `Order.currentShippingTaxAmount` (null: not read). Additive, all nullable.
@@ -72,7 +72,7 @@ Every reader of the line value follows: Money, products, collections, customers,
 
 ## Not changed
 - Order totals from Shopify, purchase events sent to ad platforms, and "order value" figures built on totals (overview order value, MER, regions, storefront): they are what customers paid, with shipping and tax, and must say so.
-- Break-even ROAS is compared with platform ROAS, which counts what customers paid. The existing step between the two bases must take the tax in too, or good ads would look bad.
+- Break-even ROAS is on product sales without tax and is compared with Metrico's own ROAS on the same basis. Platform ROAS counts what customers paid, tax included. It stays a separate figure with its own label, and the build checks that no advice compares the two directly.
 
 ## To decide
 1. "Order value" on the overview and MER keep the tax (proposed) or lose it.
