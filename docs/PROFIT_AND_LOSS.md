@@ -1,6 +1,6 @@
 # Monthly profit and loss
 
-Contract v0.1 for AHM-325, a proposal. Nothing here is built.
+Contract v1.0 for AHM-325, accepted on 25 December 2026. Nothing here is built yet; it follows the tax work.
 
 One month on one page, from gross sales down to net profit, the way an accountant reads it. It is another view of the Money statement (`docs/MONEY_IN_OUT.md`). There is no second calculation: the lines come from the same statement builder and the same expense reads, and a test proves that every line Money also shows is equal to Money for the same days.
 
@@ -29,7 +29,7 @@ A month before the store's first order or after the current one: 400 `PROFIT_AND
 | | **`netSales`** | total |
 | Product | `productCosts` | - |
 | | **`grossProfit`** | total |
-| Orders | `shippingCharged`, what customers paid | + |
+| Orders | `shippingCharged`, what customers paid, without its tax when the tax rule is on | + |
 | | `shippingCost` | - |
 | | `paymentFees` | - |
 | | `returnLosses` | - |
@@ -39,14 +39,19 @@ A month before the store's first order or after the current one: 400 `PROFIT_AND
 | | **`profitAfterAds`** | total |
 | Expenses | `expense:<group>`, one line for each group with a cost in the month, the largest first | - |
 | | **`netProfit`** | total |
-| Outside the profit | `taxCollected`: "VAT collected from customers" | not counted |
+| Outside the profit | `taxCollected`: "VAT collected from customers", only with the tax rule on | not counted |
 | | `cashOnly`: loan repayments, money the owner took out | not counted |
 
 `profitBeforeAds`, `profitAfterAds` and `netProfit` are Money's `contributionBeforeAds`, `contributionAfterAds` and `netProfit`. `grossProfit` is new: `netSales - productCosts`, from those two lines.
 
-**VAT is in one place only.** With the tax rule on, `taxInPrices` is the VAT that was inside prices and is taken out of sales. `taxCollected` is all VAT customers paid, also when it was added on top of the price or belongs to shipping. It is shown for information and never subtracted again. Until the tax rule is on, `taxCollected` is Unknown with `TAX_NOT_READ`, never 0.
+**VAT is taken off once.** Both VAT lines are there only with the tax rule on (`docs/SALES_WITHOUT_TAX.md`).
+- `taxInPrices` is only the tax inside **product** prices, after discounts and refunds. It is taken out of sales.
+- The tax inside **shipping** is not in that line: `shippingCharged` is already sent without it.
+- `taxCollected` is all VAT customers paid, on products and shipping, inside prices or on top. It is information and is never subtracted. When some orders were not read it is Unknown, with the known part and their number.
 
-**Expense lines.** With the `expenses` flag on: the merchant's groups, and older fixed and one-off costs under their category. Off: the categories. Together they equal Money's `fixedCosts + oneOffExpenses` to the cent. A quarterly or yearly cost counts equal per month, a payment over the days it covers (`docs/EXPENSES.md`).
+Example, 14% inside all prices: products 114.00, shipping 57.00, the customer pays 171.00. `grossSales` 114.00, `taxInPrices` 14.00, `netSales` 100.00, `shippingCharged` 50.00, `taxCollected` 21.00. Net sales and shipping are 150.00, and 150.00 + 21.00 = 171.00.
+
+**Expense lines.** With the `expenses` flag on: the merchant's groups, and older fixed and one-off costs under their category. Off: the categories. Older costs that have no group of the merchant have the key `expense:OLDER:<category>` and one fixed label per category, for example "Operations (without a group)". Together they equal Money's `fixedCosts + oneOffExpenses` to the cent. A quarterly or yearly cost counts equal per month, a payment over the days it covers (`docs/EXPENSES.md`).
 
 ## One line
 ```
@@ -62,15 +67,19 @@ A month before the store's first order or after the current one: 400 `PROFIT_AND
   change: number | null,         // amount - previous, null when either is null
   changePercent: number | null,  // null also when previous is 0 or below
   missing: [{ code, count, fixPath }],
+  notes: [{ code, amount?, date? }],  // true, but nothing is Unknown because of it
+  category: 'OPERATIONS' | 'MARKETING' | 'OTHER' | null,  // expense lines only
+  previousState: 'KNOWN' | 'PARTIAL' | 'UNKNOWN' | 'NONE',  // NONE: that month is before the store's first order
   hasDetail: boolean
 }
 ```
-A total is null when one of its parts is not fully known. Its `missing` is the list of all its parts, so net profit names everything that is missing. An amount below zero stays as it is: a loss is `-1200`.
+A total is null when one of its parts is not fully known. Its `missing` is the list of all its parts, so net profit names everything that is missing. The two lines outside the profit never add to it. A screen shows a total that is null as Unknown and never shows its `knownAmount`: with a cost missing that would be too much profit. An amount below zero stays as it is: a loss is `-1200`.
 
 ## The answer
 ```
 {
   month, currency, timezone,
+  firstMonth, currentMonth,                    // the months a screen can go to, YYYY-MM
   range: { from, to }, complete: boolean,     // false: the current month, up to today
   previousRange: { from, to },
   revenue: { basis: 'ORDER_PLACED', assumed: boolean, note },
@@ -84,26 +93,49 @@ A total is null when one of its parts is not fully known. Its `missing` is the l
 ## Months and comparison
 - A month is the calendar month in the store's time zone. The current one runs from day 1 up to today.
 - A complete month is compared with the whole month before, also when that one is shorter. The current month is compared with the same days of the month before: 1 to 15 March with 1 to 15 February. On 30 March that is all of February, and `previousRange` says so.
+- In the current month a cost that repeats counts by day, as in Money: on 10 March, 10 of the 31 days of rent. A screen can say "rent so far this month". A cost paid once counts whole on its day.
 - Today is not over, so the current month's last day is a part of a day. The answer says `complete: false`; no number is stretched to a full day.
 - A refund lowers the month the order was placed in, as in Money. So a closed month can still change. The page says it.
 - **Different rules.** Both months are always worked out now, with the rules in force now, so they can be compared. A stored figure from before a switch is another matter: a saved report keeps its `versions`, and when they differ from now, no change is worked out against it (`change: null`, code `RULES_CHANGED`).
 
 ## What can be missing
-| Code | When | Where to fix it |
+| Code | When | `fixPath` |
 | --- | --- | --- |
-| `PRODUCT_COST` | sold units without a cost | product costs |
-| `SHIPPING_COST`, `PAYMENT_FEE` | orders without one | shipping and fee settings |
-| `RETURN_NOT_CHECKED` | returned parcels without a result | returns |
-| `REFUND_WITHOUT_PRODUCT` | money given back that belongs to no line | the orders |
-| `LINE_NOT_READABLE`, `TAX_NOT_READ` | `docs/ORDER_DISCOUNTS.md`, `docs/SALES_WITHOUT_TAX.md` | order sync |
-| `EXCHANGE_RATE` | an expense that cannot be converted | expenses |
-| `ADS_STOPPED`, `ADS_NOT_AVAILABLE` | a channel not read for too long, or not chosen in the plan | connections, plan |
-| `ADS_OTHER_CURRENCY` | an ad account in another currency | connections |
-| `TOO_MANY_ORDERS` | more orders than one read allows | none: every line from orders is Unknown, not a part |
+| `PRODUCT_COST` | sold units without a cost | `/app/finance?tab=costs` |
+| `PAYMENT_FEE` | orders without a payment fee | `/app/finance?tab=costs` |
+| `SHIPPING_COST` | orders without a shipping cost | `/app/settings?tab=shipping` |
+| `RETURN_NOT_CHECKED` | returned orders nobody said anything about, see below | null until there is a screen |
+| `REFUND_WITHOUT_PRODUCT` | money given back that belongs to no line | `/app/orders` |
+| `LINE_NOT_READABLE`, `TAX_NOT_READ` | `docs/ORDER_DISCOUNTS.md`, `docs/SALES_WITHOUT_TAX.md` | `/app/integrations#shopify-integration` |
+| `EXCHANGE_RATE` | an expense that cannot be converted | `/app/finance?tab=entries&month=YYYY-MM` |
+| `ADS_STOPPED`, `ADS_OTHER_CURRENCY` | a channel not read for too long; an ad account in another currency | `/app/integrations#meta-integration`, `#tiktok-integration` or `#google-ads-integration` |
+| `ADS_NOT_AVAILABLE` | the plan needs a channel chosen first | `/app/settings?tab=billing` |
+| `TOO_MANY_ORDERS` | more orders than one read allows; every line from orders is Unknown, not a part | null |
 
-`count` is how many things are missing, or null when that is not known. `fixPath` is a path in the app, or null. The frontend session confirms the paths.
+A code a screen does not know gets a general sentence.
+
+`count` is how many things are missing, or null when that is not known. 
 
 Without a courier, sales are **Assumed** at order creation: `revenue.assumed` is true and the note says it. Shopify's fulfilment is never called delivery.
+
+### Notes: true, and nothing is Unknown because of them
+| Code | On | Says |
+| --- | --- | --- |
+| `RETURNS_NOT_CONFIRMED`, with `amount` | `returnLosses`, `netProfit` | return costs that are recorded and not confirmed. Not counted, as in Money |
+| `ADS_KNOWN_UP_TO`, with `date` | its ad line, `profitAfterAds`, `netProfit` | the last days of ad spend are not read yet, at most 3 |
+| `ADS_DISCONNECTED`, with `date` | its ad line | spend after that day is not counted |
+
+### Returned orders
+Money knows two cases, and this page follows both exactly.
+- **A return cost that is recorded and not confirmed** is a note. Net profit stays known.
+- **A returned order nobody said anything about** (units refunded, no inspection, no cost) makes `returnLosses` PARTIAL and net profit Unknown, with `RETURN_NOT_CHECKED` and the number of orders.
+
+How a merchant solves the second case today: through the API only, one order at a time. **The app has no screen for it**, so a store with one refunded unit can have a net profit it cannot make known.
+- `PUT /v1/stores/:storeId/costs/returns/orders/:orderId/inspection` with `{ condition: 'RECOVERABLE' | 'LOST', note? }`. That alone is enough: without a recorded cost the loss is then a known 0.
+- `POST .../returns/orders/:orderId/costs` with `{ component, amount, reference, confirmed? }` for what the return cost.
+- With a courier, the courier's return fee is recorded by itself and also solves it.
+
+For a small form in the app, the detail of `returnLosses` lists the open ones: `open: [{ orderId, orderName, returnedUnits, date }]`, at most 100, the oldest first, with `openTotal`.
 
 ## Detail of one line
 `{ key, month, currency, by, rows: [{ id, label, amount, state, days? }], total }`, at most 100 rows, the largest first, with a last row "Other" for the rest, so the rows always add up to the line.
@@ -121,7 +153,7 @@ Without a courier, sales are **Assumed** at order creation: `revenue.assumed` is
 
 ## Report, export, connected AI
 - The report template `MONTHLY_PROFIT_AND_LOSS` uses this statement when the flag is on. Reports already saved or sent never change.
-- The CSV has the same lines in the same order: key, label, amount, state, previous, change. A null amount is an empty cell with its state beside it, never 0. Text cells are protected against formulas, as in every export.
+- The CSV has the same lines in the same order: key, label, amount, state, previous, change. A null amount is an empty cell with its state beside it, never 0. Text cells are protected against formulas, as in every export. It needs the same role as the page and `exportData`. Exports are not in the audit log today, only changes are; this one is no exception until that is decided for all of them.
 - MCP: `metrico_get_profit_and_loss`, offered only with the flag on. No single expense: a group's total only, because one expense can be one person's salary.
 
 ## Speed
@@ -156,4 +188,4 @@ The same month with one product without a cost, 3 units sold, the rest of the co
 The two examples; every shared line equal to Money for the same range, on random stores, with each flag on and off; a leap February, the 29th to 31st, daylight saving in Cairo; the current month; rows of every detail add up to its line; flag off; roles; another store's month; the CSV against the answer.
 
 ## Build order
-1. The statement and its tests. 2. Detail, export, AI. 3. The report template. Tax lines come with the tax work and are left out until then.
+1. The statement and its tests. 2. Detail, export, AI. 3. The report template. The demo store has the flag on. Paths for `fixPath` were checked by the frontend session.
