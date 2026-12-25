@@ -3,7 +3,7 @@ import { prisma } from '../../../lib/prisma.js';
 import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 import type { UnifiedAdvertisingAccountRow } from '../../advertising/index.js';
 import type { RawAccountingRow, RawCandidateRow, RawResolutionRow, UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow} from './product-ads.queries.js';
-import { decimal, integer, mappingClassificationCtes, uuidList } from './product-ads.queries.js';
+import { decimal, integer, mappingClassificationCtes, productByKey, uuidList } from './product-ads.queries.js';
 export type { UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow } from './product-ads.queries.js';
 
 export interface ExactProductSpend {
@@ -199,14 +199,9 @@ export class UnifiedProductAdsRepository {
           CASE WHEN NOT figures.has_sales AND ${input.historyComplete} THEN 0::numeric ELSE figures.net_revenue END AS net_revenue,
           product."title"
         FROM candidate_figures figures
-        CROSS JOIN LATERAL (
-          SELECT owned."title"
-          FROM "Product" owned
-          WHERE owned."id" = figures.product_id
-            AND owned."storeId" = ${input.storeId}::uuid
-            AND owned."deletedAt" IS NULL
-          OFFSET 0
-        ) product
+        CROSS JOIN ${productByKey(Prisma.sql`figures.product_id`)} product
+        WHERE product."storeId" = ${input.storeId}::uuid
+          AND product."deletedAt" IS NULL
       )
       SELECT candidate.product_id, COUNT(*) OVER() AS total_count
       FROM candidate

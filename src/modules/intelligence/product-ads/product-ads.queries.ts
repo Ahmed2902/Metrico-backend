@@ -111,6 +111,14 @@ export function uuidList(ids: string[]) {
   return Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`));
 }
 
+/**
+ * One product by its primary key. OFFSET 0 keeps the store and deleted conditions of the caller outside: with missing or old table
+ * statistics the planner takes the indexes on those columns to be as good as the key, and reads the whole store per lookup.
+ */
+export const productByKey = (id: Prisma.Sql) => Prisma.sql`LATERAL (
+  SELECT by_key."id", by_key."storeId", by_key."deletedAt", by_key."title" FROM "Product" by_key WHERE by_key."id" = ${id} OFFSET 0
+)`;
+
 /** Ads the platform no longer returns are left out unless `includeDeletedAds`: a read of past spend needs them, a read of what runs now does not. */
 export function mappingClassificationCtes(input: { storeId: string; accountIds: string[]; includeDeletedAds?: boolean }) {
   const accountScope =
@@ -135,7 +143,7 @@ export function mappingClassificationCtes(input: { storeId: string; accountIds: 
       FROM "AdvertisingProductMapping" mapping
       INNER JOIN "AdvertisingAd" ad ON ad."id" = mapping."adId"
       INNER JOIN "AdvertisingAccount" account ON account."id" = ad."accountId"
-      INNER JOIN "Product" product ON product."id" = mapping."productId"
+      CROSS JOIN ${productByKey(Prisma.sql`mapping."productId"`)} product
       WHERE mapping."validUntil" IS NULL
         ${input.includeDeletedAds ? Prisma.empty : Prisma.sql`AND ad."deletedAt" IS NULL`}
         AND ${accountScope}
