@@ -16,6 +16,7 @@ export const ORDER_HISTORY_BULK_QUERY = `#graphql
           test
           currencyCode
           presentmentCurrencyCode
+          taxesIncluded
           displayFinancialStatus
           displayFulfillmentStatus
           paymentGatewayNames
@@ -65,6 +66,18 @@ export const ORDER_HISTORY_BULK_QUERY = `#graphql
                 discountAllocations {
                   allocatedAmountSet { ...MoneyBagFields }
                 }
+                taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
+                priceAfterAllDiscountsBeforeTaxesSet { ...MoneyBagFields }
+              }
+            }
+          }
+
+          shippingLines {
+            edges {
+              node {
+                id
+                isRemoved
+                taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
               }
             }
           }
@@ -108,6 +121,7 @@ export const ORDER_DETAILS_QUERY = `#graphql
       test
       currencyCode
       presentmentCurrencyCode
+      taxesIncluded
       displayFinancialStatus
       displayFulfillmentStatus
       paymentGatewayNames
@@ -154,8 +168,18 @@ export const ORDER_DETAILS_QUERY = `#graphql
           discountedUnitPriceAfterAllDiscountsSet { ...MoneyBagFields }
           totalDiscountSet { ...MoneyBagFields }
           discountAllocations { allocatedAmountSet { ...MoneyBagFields } }
+          taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
+          priceAfterAllDiscountsBeforeTaxesSet { ...MoneyBagFields }
         }
         pageInfo { hasNextPage endCursor }
+      }
+      shippingLines(first: 10) {
+        nodes {
+          id
+          isRemoved
+          taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
+        }
+        pageInfo { hasNextPage }
       }
     }
   }
@@ -190,6 +214,13 @@ export const REFUND_DETAILS_QUERY = `#graphql
           totalTaxSet { ...MoneyBagFields }
         }
         pageInfo { hasNextPage endCursor }
+      }
+      refundShippingLines(first: 10) {
+        nodes {
+          shippingLine { id }
+          taxAmountSet { ...MoneyBagFields }
+        }
+        pageInfo { hasNextPage }
       }
     }
   }

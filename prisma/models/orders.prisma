@@ -44,6 +44,10 @@ model Order {
   currentTotalDiscountsAmount      Decimal?                @db.Decimal(20, 6)
   currentTotalTaxAmount            Decimal?                @db.Decimal(20, 6)
   currentTotalAmount               Decimal?                @db.Decimal(20, 6)
+  /// Whether Shopify's prices of this order hold the tax (docs/SALES_WITHOUT_TAX.md). Null: not read.
+  taxesIncluded                    Boolean?
+  /// Tax of the shipping still charged: removed shipping lines and refunded shipping are off. Null: not read or not readable.
+  currentShippingTaxAmount         Decimal?                @db.Decimal(20, 6)
   discountCodes                    String[]                @default([])
   customerOrderIndex               Int?
   daysToConversion                 Int?
@@ -109,6 +113,10 @@ model OrderLineItem {
   discountedUnitPriceAfterAllDiscounts Decimal? @db.Decimal(20, 6)
   totalDiscount                        Decimal? @db.Decimal(20, 6)
   discountAllocations                  Json?
+  /// Shopify's own tax lines, after discounts and before returns. `[]` is known: no tax. Null: not read.
+  taxLines                             Json?
+  /// Shopify's own value of the units left, after all discounts and without tax (API 2026-07 and later). Null: not read.
+  priceAfterDiscountsBeforeTax         Decimal? @db.Decimal(20, 6)
   requiresShipping                     Boolean  @default(true)
   restockable                          Boolean  @default(false)
   rawJson                              Json?
