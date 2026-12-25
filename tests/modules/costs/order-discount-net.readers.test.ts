@@ -19,6 +19,7 @@ import { ProductLeaderboardService } from '../../../src/modules/analytics/produc
 import { aggregateProducts, AnalyticsRepository, CommerceAnalyticsService, readLineEconomicsFacts } from '../../../src/modules/analytics-core/index.js';
 import { orderMoney, orderValues } from '../../../src/modules/business-performance/money-inputs.js';
 import { buildMoneyStatement } from '../../../src/modules/business-performance/money-statement.js';
+import { buildMoneyMetrics } from '../../../src/modules/business-performance/money-metrics.js';
 import { toCostLine } from '../../../src/modules/costs/cost.repository.js';
 import { factRowsForOrder } from '../../../src/modules/costs/order-line-economics.service.js';
 import { ReturnsRepository } from '../../../src/modules/costs/returns.repository.js';
@@ -219,5 +220,18 @@ describe('a cost that is a percentage of revenue', () => {
     expect(toCostLine({ ...row, discountNet: false, netTotal: null } as never, new Map()).revenue).toBe(200);
     expect(toCostLine({ ...row, discountNet: true, netTotal: 160 } as never, new Map()).revenue).toBe(160);
     expect(toCostLine({ ...row, discountNet: true, netTotal: null } as never, new Map()).revenue).toBeNull();
+  });
+});
+
+describe('the Money cards of a store that counts sales without tax', () => {
+  it('has a VAT card beside discounts, and none for any other store', async () => {
+    const card = async (withoutTax: boolean) => {
+      const total = (await readAll(TAXED_LINES, true, withoutTax)).statement;
+      return buildMoneyMetrics({ current: { total, days: [{ from: '2026-03-05', statement: total }] }, previous: { total, days: [{ from: '2026-03-04', statement: total }], hasData: true } });
+    };
+    const on = await card(true);
+    expect(on.taxInPrices).toMatchObject({ value: 26.6, previous: 26.6 });
+    expect(on.grossSales!.value! - on.discounts!.value! - on.refunds!.value! - on.taxInPrices!.value!).toBeCloseTo(on.netRevenue!.value!, 6);
+    expect(await card(false)).not.toHaveProperty('taxInPrices');
   });
 });
