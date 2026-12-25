@@ -20,12 +20,18 @@ Gross minus discounts minus refunds is always the net.
 Shipping discounts are not line allocations and are not part of this rule. Shipping charged already has them taken off: it is Shopify's `currentShippingPriceSet`, "the current shipping price after applying refunds and discounts".
 
 ## Refunds: an assumption
-Shopify describes a refund line's subtotal only as "the subtotal price of a refunded line item". We assume that the order discount is already taken off it. **This is not proven.** It lives in one place in the code. No store is switched on before a real discounted and partly refunded test order proves it.
+Shopify describes a refund line's subtotal only as "the subtotal price of a refunded line item". We assume that the order discount is already taken off it. It lives in one place in the code.
+
+What was seen, on 25 December 2026: Shopify's **calculation** for a refund (`suggestedRefund`, the same `RefundLineItem` type that is imported), not a stored refund. Order #1029 of the test store: A 3 x 33.33 and B 2 x 20.01 with 10.00 off the whole order, no tax. Shopify gave A 7.15 and B 2.85 of the discount. Its refund of 1 of A and both of B had subtotals 30.95 and 37.17 (68.12 together) with prices 33.33 and 20.01; all 3 of A gave 92.84. So the subtotal is after the whole-order discount.
+
+A partial refund rests on that calculation alone: nothing on the line can show the assumption wrong there.
+
+Possible follow-up, not built: Shopify's `priceAfterAllDiscountsBeforeTaxesSet` is its value of the units that are left (92.84 for A, about 61.89 after one is refunded), so our value of those units could be compared with it on a partly refunded line.
 - All units refunded, and the refund differs from the net value by at most one cent per refund row, up or down: rounding. The line comes to exactly 0.
 - A refund above the net value by more than that, for all units or for some: unknown (`UNREADABLE_LINES`), and counted in `unknownRevenueLines`. It is not capped: this is the very case that would prove the assumption wrong, so it must stay visible.
 
 ## The switch
-Store flag `order-discount-net`, off by default. Until the refund assumption is proven the API refuses to switch it on (409 `ROLLOUT_NOT_READY`), for owners too. Off: every number is what it was. On: every reader below uses the rule. A half-switched store would show two different revenues, so no reader has its own switch.
+Store flag `order-discount-net`, off by default. It cannot be switched on through the API: Metrico sets it itself (docs/SALES_WITHOUT_TAX.md). Off: every number is what it was. On: every reader below uses the rule. A half-switched store would show two different revenues, so no reader has its own switch.
 
 After a switch, on or off, the stored profit rows of that store are rebuilt in the background right away. Until a row is rebuilt its profit is unknown with reason `RECALCULATING`, never the old number. Break-even and the ads advice say unknown too and never mix old and new rows: one waiting row makes break-even unknown for the whole store, because return losses are shared over all products. Orders older than 400 days are rebuilt when a report reads them, not in the background.
 

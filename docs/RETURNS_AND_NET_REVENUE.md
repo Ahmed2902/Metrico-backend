@@ -16,7 +16,7 @@ loads rows and calls them. Fixtures FXT-REV-003 (30 cases) and FXT-CST-001 run t
 - **Which discounts.** With the store's `order-discount-net` switch off, the line after discounts is Shopify's discounted line
   total, which leaves out discounts on the whole order. With it on, it is the original total minus every allocation, and the
   refund follows the shared rule: a full refund within a cent per refund row comes to exactly 0, and a refund above the line's
-  net is Unknown (`UNREADABLE_LINES`), never capped. The rule, and the unproven assumption about refund subtotals, are in
+  net is Unknown (`UNREADABLE_LINES`), never capped. The rule, and the assumption about refund subtotals, are in
   [ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md).
 - **Product revenue** is the line after discounts, without customer-paid shipping, at Shopify's prices: it includes VAT when the
   store's prices do. `tax` is then `null` and the basis keeps its old label `DISCOUNTED_TOTAL_EX_TAX`. With the store switch

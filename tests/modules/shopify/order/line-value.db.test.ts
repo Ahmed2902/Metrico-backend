@@ -60,7 +60,7 @@ describeDatabase('line value in SQL equals line value in TypeScript', () => {
       for (const [i, c] of LINE_TAX_CASES.entries()) {
         const order = await tx.order.create({
           data: {
-            storeId, shopifyOrderId: `tax-parity-${i}`, name: `#${i}`, shopifyCreatedAt: new Date('2026-03-05T12:00:00Z'), currencyCode: 'EGP', taxesIncluded: c.taxesIncluded, currentTotalTaxAmount: c.currentTotalTaxAmount,
+            storeId, shopifyOrderId: `tax-parity-${i}`, name: `#${i}`, shopifyCreatedAt: new Date('2026-03-05T12:00:00Z'), currencyCode: c.currencyCode ?? 'EGP', taxesIncluded: c.taxesIncluded, currentTotalTaxAmount: c.currentTotalTaxAmount,
             lineItems: { create: { shopifyLineItemId: `tax-parity-${i}`, title: c.name, quantity: c.quantity, currentQuantity: c.currentQuantity, originalTotal: c.originalTotal, discountedTotal: c.originalTotal, totalDiscount: 0, priceAfterDiscountsBeforeTax: c.shopifyLeft,
               ...(c.discountAllocations === null ? {} : { discountAllocations: c.discountAllocations as Prisma.InputJsonValue }), ...(c.taxLines === null ? {} : { taxLines: c.taxLines as Prisma.InputJsonValue }) } },
           },

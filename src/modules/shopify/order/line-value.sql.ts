@@ -5,7 +5,7 @@
  */
 import { Prisma } from '../../../generated/prisma/client.js';
 import { orderDiscountNetSql, salesWithoutTaxSql } from '../../feature-flags/index.js';
-import { REFUND_ROUNDING_PER_ROW } from './line-value.js';
+import { REFUND_ROUNDING_PER_ROW, THOUSANDTH_CURRENCIES, WHOLE_UNIT_CURRENCIES } from './line-value.js';
 
 /**
  * `originalTotal` minus the allocations. The type and the text of every value are checked inside a CASE before anything is
@@ -30,7 +30,7 @@ export const lineNetTotalSql = (line: Prisma.Sql, currencyCode: Prisma.Sql) => P
   ) allocation)`;
 
 /** `lineTax` of line-value.ts: the sum of the line's own tax lines, NULL when one cannot be read. */
-const lineTaxSql = (line: Prisma.Sql, currencyCode: Prisma.Sql) => Prisma.sql`(
+export const lineTaxSql = (line: Prisma.Sql, currencyCode: Prisma.Sql) => Prisma.sql`(
   SELECT CASE
     WHEN jsonb_typeof(${line}."taxLines") IS DISTINCT FROM 'array' OR COUNT(*) <> COUNT(tax_line.amount) THEN NULL
     ELSE COALESCE(SUM(tax_line.amount), 0)
@@ -47,6 +47,34 @@ const lineTaxSql = (line: Prisma.Sql, currencyCode: Prisma.Sql) => Prisma.sql`(
 
 const cents = (count: Prisma.Sql) => Prisma.sql`(${REFUND_ROUNDING_PER_ROW}::numeric * (${count}))`;
 
+interface RefundAgainstLine {
+  /** After all discounts, with the tax inside, and that tax. */
+  paid: Prisma.Sql;
+  tax: Prisma.Sql;
+  refundRows: Prisma.Sql;
+  refundUnits: Prisma.Sql;
+  refundValue: Prisma.Sql;
+  refundTax: Prisma.Sql;
+  quantity: Prisma.Sql;
+  currencyCode: Prisma.Sql;
+}
+
+/** Whether the refunds of a line can show whether their value holds the tax. Rule 2 of `contradicted`, first half. */
+export const refundTestableSql = (r: RefundAgainstLine) => {
+  const noise = Prisma.sql`((CASE WHEN ${r.currencyCode} IN (${Prisma.join(WHOLE_UNIT_CURRENCIES)}) THEN 1::numeric
+    WHEN ${r.currencyCode} IN (${Prisma.join(THOUSANDTH_CURRENCIES)}) THEN 0.001 ELSE 0.01 END) * 2 * (${r.refundRows}))`;
+  return Prisma.sql`(${r.refundUnits} > 0 AND ${r.refundUnits} <= ${r.quantity} AND ${r.refundTax} > ${noise} AND ${r.tax} * ${r.refundUnits} > ${noise} * ${r.quantity})`;
+};
+
+/** Rule 2 of `contradicted`, second half: the value sits on the share without tax. Only read where the line is testable. */
+export const refundWithoutItsTaxSql = (r: RefundAgainstLine) =>
+  Prisma.sql`(ABS(${r.refundValue} * ${r.quantity} - (${r.paid} - ${r.tax}) * ${r.refundUnits}) <= ABS(${r.refundValue} * ${r.quantity} - ${r.paid} * ${r.refundUnits}))`;
+
+const step = (line: Prisma.Sql, currencyCode: Prisma.Sql): RefundAgainstLine => ({
+  paid: Prisma.sql`tax_step.paid`, tax: Prisma.sql`tax_step.tax`, refundRows: Prisma.sql`tax_step.refund_rows`, refundUnits: Prisma.sql`tax_step.refund_units`,
+  refundValue: Prisma.sql`tax_step.refund_value`, refundTax: Prisma.sql`tax_step.refund_tax`, quantity: Prisma.sql`${line}."quantity"`, currencyCode,
+});
+
 /**
  * `net` of `lineWorth` with the tax taken out: `taxInside` and `contradicted` of line-value.ts, step by step. It reads the order
  * and the refunds of the line by itself, so a reader only names its line. OFFSET 0 keeps each step worked out once.
@@ -56,8 +84,7 @@ export const lineNetWithoutTaxSql = (line: Prisma.Sql, currencyCode: Prisma.Sql)
     WHEN tax_step.paid IS NULL OR tax_step.tax IS NULL OR tax_step.tax > tax_step.paid THEN NULL
     WHEN tax_step.unread_rows > 0 THEN tax_step.paid - tax_step.tax
     WHEN tax_step.refund_tax > tax_step.tax + ${cents(Prisma.sql`tax_step.refund_rows + 1`)} THEN NULL
-    WHEN tax_step.refund_tax > ${cents(Prisma.sql`tax_step.refund_rows + 1`)} AND tax_step.refund_units > 0 AND tax_step.refund_units <= ${line}."quantity"
-      AND ABS(tax_step.refund_value - (tax_step.paid - tax_step.tax) * tax_step.refund_units / NULLIF(${line}."quantity", 0)) <= ${cents(Prisma.sql`tax_step.refund_rows + 1`)} THEN NULL
+    WHEN ${refundTestableSql(step(line, currencyCode))} AND ${refundWithoutItsTaxSql(step(line, currencyCode))} THEN NULL
     WHEN ${line}."priceAfterDiscountsBeforeTax" IS NOT NULL AND ${line}."quantity" > 0 AND ${line}."currentQuantity" <= ${line}."quantity" - tax_step.refund_units
       AND ABS((tax_step.paid - tax_step.tax) * ${line}."currentQuantity" / NULLIF(${line}."quantity", 0) - ${line}."priceAfterDiscountsBeforeTax")
         > ${cents(Prisma.sql`tax_step.refund_rows + 1 + CASE WHEN ${line}."currentQuantity" < ${line}."quantity" - tax_step.refund_units THEN 1 ELSE 0 END`)} THEN NULL
@@ -117,7 +144,7 @@ interface LineRefundColumns {
   refunds: Prisma.Sql;
 }
 
-/** `lineRefund` plus the share of units removed without a refund, as `lineSales` works it out. Holds the same UNPROVEN ASSUMPTION; see there. */
+/** `lineRefund` plus the share of units removed without a refund, as `lineSales` works it out. Holds the same ASSUMPTION; see there. */
 const lineRefundRule = (c: LineRefundColumns) => {
   const value = Prisma.sql`${c.value}`;
   const refunded = Prisma.sql`(COALESCE(${c.refundedValue}, 0) - COALESCE(${c.refunds}.refund_tax, 0))`;
