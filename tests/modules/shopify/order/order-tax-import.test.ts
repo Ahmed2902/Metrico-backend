@@ -9,7 +9,7 @@ const db = vi.hoisted(() => {
     product: { findMany: async () => [] }, productVariant: { findMany: async () => [] },
     orderLineItem: { findMany: async () => [], createMany: async (q: { data: Array<Record<string, unknown>> }) => { written.line.push(...q.data); } },
   };
-  return { written, prisma: { $transaction: (run: (client: typeof tx) => unknown) => run(tx), order: { updateMany: async (q: unknown) => { written.shippingTax.push(q); return { count: 1 }; } } } };
+  return { written, prisma: { $executeRaw: async () => 0, $transaction: (run: (client: typeof tx) => unknown) => run(tx), order: { updateMany: async (q: unknown) => { written.shippingTax.push(q); return { count: 1 }; } } } };
 });
 vi.mock('../../../../src/lib/prisma.js', () => ({ prisma: db.prisma }));
 

@@ -158,6 +158,7 @@ function buildService(options?: {
   const repository = {
     upsertOrderWithLineItems: vi.fn().mockResolvedValue(persistedOrder),
     upsertRefundWithLineItems: vi.fn().mockResolvedValue(true),
+    announceHistoryRead: vi.fn().mockResolvedValue(undefined),
   } as unknown as ShopifyOrderRepository;
 
   const requestAdminGraphql = vi.fn();
@@ -289,6 +290,13 @@ describe('ShopifyOrderService bulk history', () => {
 
     expect(result).toEqual({ state: 'RUNNING', providerStatus: 'RUNNING', objectCount: '120' });
     expect(repository.upsertOrderWithLineItems).not.toHaveBeenCalled();
+  });
+
+  it('announces a history that was read, and an announcement that fails does not fail the import', async () => {
+    const { repository, service } = buildService();
+    vi.mocked(repository.announceHistoryRead).mockRejectedValueOnce(new Error('no connection'));
+    await expect(service.inspectBulkBackfill(syncContext, 'gid://shopify/BulkOperation/1')).resolves.toMatchObject({ state: 'COMPLETED' });
+    expect(repository.announceHistoryRead).toHaveBeenCalledTimes(1);
   });
 
   it('streams order history, reconstructs line items, and hydrates refunds only where Shopify bulk cannot', async () => {

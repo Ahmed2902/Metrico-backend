@@ -64,8 +64,22 @@ export class FeatureFlagService {
       throw new AppError('Sales without tax are worked out from the price after all discounts. Switch off sales without tax first.', 409, 'ROLLOUT_IN_USE');
   }
 
+  /** Whether enough of the store's orders have their tax read, over which days, and the counts behind the answer. */
+  async taxReadiness(storeId: string) {
+    const tax = await this.unreadTax(storeId);
+    return { ...tax, since: this.taxSince(), ready: !this.tooManyUnread(tax) };
+  }
+
+  /** Metrico's own switch, for the job that has checked the store: both line rules together, unless someone decided for it. */
+  startSalesWithoutTax(storeId: string): Promise<boolean> {
+    return this.repository.startSalesWithoutTax(storeId);
+  }
+
+  private taxSince = () => new Date(this.now().getTime() - TAX_CHECK_DAYS * 86_400_000);
+  private tooManyUnread = (tax: { orders: number; unreadOrders: number }) => tax.unreadOrders > tax.orders * MAX_UNREAD_TAX_SHARE;
+
   private async unreadTax(storeId: string) {
-    const { orders, unread } = await this.repository.ordersWithUnreadTax(storeId, new Date(this.now().getTime() - TAX_CHECK_DAYS * 86_400_000));
+    const { orders, unread } = await this.repository.ordersWithUnreadTax(storeId, this.taxSince());
     return { orders, unreadOrders: unread, days: TAX_CHECK_DAYS };
   }
 
@@ -73,7 +87,7 @@ export class FeatureFlagService {
   private async checkTaxCanBeRead(storeId: string, tax: { orders: number; unreadOrders: number; days: number }) {
     if (!(await this.isEnabledOrThrow(storeId, ORDER_DISCOUNT_NET)))
       throw new AppError('Sales without tax are worked out from the price after all discounts. Switch that on first.', 409, 'ROLLOUT_NOT_READY', tax);
-    if (tax.unreadOrders > tax.orders * MAX_UNREAD_TAX_SHARE)
+    if (this.tooManyUnread(tax))
       throw new AppError(
         `The tax of ${tax.unreadOrders} of ${tax.orders} orders from the last ${tax.days} days is not read from Shopify yet. Read the order history again first.`,
         409, 'ROLLOUT_NOT_READY', tax,
