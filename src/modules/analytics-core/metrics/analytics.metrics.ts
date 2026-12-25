@@ -20,6 +20,12 @@ const PURCHASE_ACTION_PRIORITY = [
   'purchase',
 ];
 
+/**
+ * What "order value" and the figures made of it (average order value, MER) hold: Shopify's order total, which is what customers
+ * paid. The one place that says so (docs/SALES_WITHOUT_TAX.md, "Not changed").
+ */
+export const ORDER_VALUE_HOLDS = 'VAT and shipping included';
+
 export interface MetaMetrics {
   sourceRows: number;
   spend: number;

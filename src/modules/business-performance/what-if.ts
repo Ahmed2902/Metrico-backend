@@ -37,6 +37,8 @@ export interface WhatIfBaseline {
   deliveryRateSource: 'COURIER_CONFIRMED' | 'NOT_SET';
   /** Store ROAS today: net revenue per 1 of ad spend. Null when ad spend is unknown or zero. */
   currentRoas: number | null;
+  /** Set when the store counts sales without the VAT inside prices: price and shipping charged are then without it. */
+  withoutTax?: true;
   orders: number;
   state: ValueState;
   missing: BreakEvenMissing[];
@@ -67,6 +69,7 @@ export function baselineFromStatement(statement: Statement, delivery: { rate: nu
     },
     deliveryRateSource: rate === null ? 'NOT_SET' : 'COURIER_CONFIRMED',
     currentRoas: spend.state === 'KNOWN' && spend.knownAmount > 0 && net > 0 ? round(net / spend.knownAmount) : null,
+    ...(statement.revenue.taxInPrices ? { withoutTax: true as const } : {}),
     orders,
     state: variable.state,
     missing: variable.missing,
@@ -169,7 +172,7 @@ export function buildWhatIf(baseline: WhatIfBaseline, overrides: WhatIfOverrides
     today,
     scenario,
     currentRoas: baseline.currentRoas,
-    basis: 'Today is the store average per order over the range. Break-even ROAS = 1 / (profit per order / revenue per order), the same formula as the break-even on campaigns. Changing an input changes only the numbers that depend on it; nothing here changes real data.',
+    basis: `Today is the store average per order over the range. Break-even ROAS = 1 / (profit per order / revenue per order), the same formula as the break-even on campaigns. Changing an input changes only the numbers that depend on it; nothing here changes real data.${baseline.withoutTax ? ' Price and shipping charged are without VAT, so enter a new price without VAT too.' : ''}`,
     missing: baseline.missing,
   };
 }

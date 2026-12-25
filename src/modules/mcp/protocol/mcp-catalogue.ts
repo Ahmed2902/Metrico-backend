@@ -1,3 +1,4 @@
+import { HIDDEN_TOOLS } from '../tools/cash-plan-mcp-tools.js';
 import { DEPRECATED_RESOURCE_ALIASES, DEPRECATED_TOOL_ALIASES } from '../tools/mcp-tool-names.js';
 import { TOOL_GUIDANCE } from '../tools/mcp-tool-guidance.js';
 import { MCP_TOOLS } from '../tools/mcp-tools.js';
@@ -42,7 +43,7 @@ export function renderMcpCatalogue(): string {
   lines.push('| Tool | Answers | Inputs |');
   lines.push('| --- | --- | --- |');
   for (const tool of ALL_TOOLS) {
-    lines.push(`| \`${tool.name}\` | ${cell(TOOL_GUIDANCE[tool.name]?.answers ?? tool.title)} | ${cell(inputs(tool.inputSchema))} |`);
+    lines.push(`| \`${tool.name}\` | ${cell(TOOL_GUIDANCE[tool.name]?.answers ?? tool.title)}${tool.name in HIDDEN_TOOLS ? ' Only with its store switch on.' : ''} | ${cell(inputs(tool.inputSchema))} |`);
   }
   lines.push('');
   lines.push('## Tool details');
@@ -51,6 +52,8 @@ export function renderMcpCatalogue(): string {
     lines.push(`### \`${tool.name}\``);
     lines.push('');
     lines.push(tool.description);
+    const flag = (HIDDEN_TOOLS as Record<string, string>)[tool.name];
+    if (flag) lines.push('', `**Only listed and answered for a store with the switch \`${flag}\` on.** It is off by default.`);
     const guidance = TOOL_GUIDANCE[tool.name];
     if (guidance) {
       lines.push('');

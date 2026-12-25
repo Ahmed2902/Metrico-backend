@@ -2,8 +2,8 @@
  * Product-level net revenue and COGS reversals per order (AHM-183). Pure: no database, no clock.
  *
  * Rules, by id:
- *  - REV-07: product revenue is the line after discounts, without customer-paid shipping. Shopify's discounted line total
- *    excludes tax and the line's tax is not stored, so `tax` is Unknown here (not zero) and revenue is labelled ex-tax.
+ *  - REV-07: product revenue is the line after discounts, without customer-paid shipping, at Shopify's prices: with VAT when
+ *    the store's prices include it. `tax` is then Unknown here (not zero).
  *    A store that counts sales without tax (docs/SALES_WITHOUT_TAX.md) gets the line's value, refunds and tax ready from
  *    that rule in `worth`; its tax is then known.
  *    The line after discounts comes from the one shared rule (docs/ORDER_DISCOUNTS.md); this module never works it out.
@@ -28,7 +28,7 @@ import { lineRefund, type LineWorth } from '../shopify/index.js';
 export interface RefundLineInput {
   refundId: string;
   quantity: number;
-  /** Exact refunded value of the line, without tax. Null when Shopify did not give it. */
+  /** Exact refunded value of the line, as Shopify's prices are. Null when Shopify did not give it. */
   subtotal: number | null;
   tax: number | null;
   restocked: boolean;
@@ -46,7 +46,7 @@ export interface LineInput {
   /** Shopify's current quantity (after removals and refunds); a cross-check only. */
   currentQuantity: number;
   originalTotal: number | null;
-  /** The line after discounts, without tax, as the repository read it (docs/ORDER_DISCOUNTS.md). Null when it cannot be read. */
+  /** The line after discounts, as the repository read it (docs/ORDER_DISCOUNTS.md). Null when it cannot be read. */
   netTotal: number | null;
   /** The whole answer of the line rule, for a store that counts sales without tax. It then decides the line's revenue. */
   worth?: LineWorth;
