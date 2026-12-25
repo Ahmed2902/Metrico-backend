@@ -27,7 +27,7 @@ function setup(over: { rows?: CashOrderRow[]; settings?: object; balance?: objec
   const money = {
     cashInputs: vi.fn().mockResolvedValue({ truncated: false, otherCurrency: 0, orders: new Map(rows.map((r) => [r.orderId, { date: r.createdAt.toISOString().slice(0, 10), costs: over.costs === undefined ? 10 : over.costs, unknownCosts: over.unknownCosts, returnShipping: undefined }])), adSpend: over.ads ?? new Map(), adSpendBlocked: over.blocked ?? false, adsSyncedAt: over.adsSyncedAt }),
   };
-  const operating = { operating: vi.fn().mockImplementation(async (_s: string, r: { from: string; to: string }) => spreadCharges(over.charges ?? [], r.from, r.to, 'EGP')) };
+  const operating = { cashCosts: vi.fn().mockImplementation(async (_s: string, r: { from: string; to: string }) => ({ spread: spreadCharges(over.charges ?? [], r.from, r.to, 'EGP'), payments: null })) };
   const purchases = { outstanding: vi.fn().mockResolvedValue(over.purchases ?? []), hasAny: vi.fn().mockResolvedValue(over.purchases !== undefined), paidSince: vi.fn().mockResolvedValue(over.paid ?? []) };
   const plan = { read: vi.fn().mockResolvedValue({ suppliers: [], truncated: null, ...over.plan }) };
   const convert = vi.fn().mockImplementation(async (amount: number, from: string, to: string) => (from === to ? amount : null));
@@ -57,14 +57,14 @@ describe('cash forecast service', () => {
   it('reads every source for this store only, once, over bounded windows', async () => {
     const t = setup({ connectedAt: new Date('2025-06-01T00:00:00Z') });
     await t.read({ weeks: 13 });
-    for (const call of [t.repository.firstOrderAt, t.repository.orders, t.repository.paidThroughGateway, t.repository.refunds, t.store.courierConnection, t.money.cashInputs, t.operating.operating, t.purchases.outstanding, t.purchases.hasAny, t.purchases.paidSince]) {
+    for (const call of [t.repository.firstOrderAt, t.repository.orders, t.repository.paidThroughGateway, t.repository.refunds, t.store.courierConnection, t.money.cashInputs, t.operating.cashCosts, t.purchases.outstanding, t.purchases.hasAny, t.purchases.paidSince]) {
       expect(call).toHaveBeenCalledTimes(1);
       expect(call.mock.calls[0]![0]).toBe('s1');
     }
     // 60 days back for parcels on the way, 74 for the delivery rate, 28 for the pace.
     expect(t.money.cashInputs.mock.calls[0]![1]).toEqual({ ordersFrom: '2026-01-09', adsFrom: '2026-02-10', to: TODAY });
     expect(t.repository.orders.mock.calls[0]![2].toISOString()).toBe('2025-12-25T22:00:00.000Z');
-    expect(t.operating.operating.mock.calls[0]![1]).toMatchObject({ from: TODAY, to: '2026-06-06' });
+    expect(t.operating.cashCosts.mock.calls[0]![1]).toMatchObject({ from: TODAY, to: '2026-06-06' });
   });
 
   it('without a balance shows the money in and out, and asks for the balance', async () => {

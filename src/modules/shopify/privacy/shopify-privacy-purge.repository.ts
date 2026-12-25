@@ -211,6 +211,12 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.paymentGatewayTransaction.deleteMany({ where: { storeId } });
         await tx.paymentGatewayConnection.deleteMany({ where: { storeId } });
         await tx.courierRateCard.deleteMany({ where: { storeId } });
+        // Expenses: payments and versions go first, then what they point at.
+        await tx.expensePayment.deleteMany({ where: { storeId } });
+        await tx.expenseVersion.deleteMany({ where: { storeId } });
+        await tx.expense.deleteMany({ where: { storeId } });
+        await tx.expenseGroup.deleteMany({ where: { storeId } });
+        await tx.expenseDepartment.deleteMany({ where: { storeId } });
         await tx.fixedCost.deleteMany({ where: { storeId } });
         await tx.oneOffExpense.deleteMany({ where: { storeId } });
         await tx.variantCost.deleteMany({ where: { variant: { storeId } } });

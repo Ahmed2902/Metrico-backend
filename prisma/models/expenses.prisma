@@ -1,0 +1,151 @@
+/// Flexible expenses (AHM-324, docs/EXPENSES.md): every payment the business makes, once or repeating. The older costs in
+/// fixed-costs.prisma stay where they are; one cost service reads both. Dates are store-local `YYYY-MM-DD` and do not move with
+/// the timezone. Links between these tables use (`id`, `storeId`), so rows of two stores cannot be joined.
+
+enum ExpenseKind {
+  EXPENSE
+  /// Changes the cash forecast and no profit figure: loan repayments, money the owner takes out.
+  CASH_ONLY
+}
+
+enum ExpenseRepeat {
+  ONCE
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum ExpenseCoversMonth {
+  SAME
+  /// The payment covers the calendar month before the one it is made in. Only for MONTHLY.
+  BEFORE
+}
+
+/// The merchant's own groups. A starter group gets a row when it is first used, renamed or archived. Never deleted.
+model ExpenseGroup {
+  id         String       @id @default(uuid()) @db.Uuid
+  storeId    String       @db.Uuid
+  name       String
+  /// The name trimmed, single-spaced and in lower case.
+  nameKey    String
+  category   CostCategory
+  starterKey String?
+  archivedAt DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  store    Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  versions ExpenseVersion[]
+
+  @@unique([storeId, nameKey])
+  @@unique([storeId, starterKey])
+  @@unique([id, storeId])
+}
+
+model ExpenseDepartment {
+  id         String    @id @default(uuid()) @db.Uuid
+  storeId    String    @db.Uuid
+  name       String
+  nameKey    String
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  store    Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  versions ExpenseVersion[]
+
+  @@unique([storeId, nameKey])
+  @@unique([id, storeId])
+}
+
+/// What does not change over time. Amount, payment day, group and department are on the versions. Never deleted: it is removed.
+/// A database constraint allows one expense that is not removed per replaced fixed cost.
+model Expense {
+  id                   String             @id @default(uuid()) @db.Uuid
+  storeId              String             @db.Uuid
+  /// The id the client made for this request, so a repeated create returns the first expense.
+  clientRequestId      String?            @db.Uuid
+  kind                 ExpenseKind
+  repeat               ExpenseRepeat
+  coversMonth          ExpenseCoversMonth @default(SAME)
+  name                 String
+  paidTo               String?
+  notes                String?
+  startDate            String
+  /// No payment after this day. For ONCE it is the start date.
+  endDate              String?
+  /// Payments from this day on are marked paid by hand. Null: every payment is taken as paid on its day.
+  trackPaymentsFrom    String?
+  /// Set when it came from an old monthly cost: that cost no longer counts from `replacesFromMonth` (`YYYY-MM`) on.
+  replacesFixedCostKey String?            @db.Uuid
+  replacesFromMonth    String?
+  /// Set when the merchant removes it. The row stays as history and counts nowhere.
+  voidedAt             DateTime?
+  voidedByUserId       String?
+  createdByUserId      String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  store    Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  versions ExpenseVersion[]
+  payments ExpensePayment[]
+
+  @@unique([storeId, clientRequestId])
+  @@unique([id, storeId])
+  @@index([storeId, voidedAt, startDate])
+}
+
+/// What is paid from one period on. There is one version per period.
+model ExpenseVersion {
+  id              String   @id @default(uuid()) @db.Uuid
+  storeId         String   @db.Uuid
+  expenseId       String   @db.Uuid
+  version         Int
+  /// The date the merchant gave for the change.
+  fromDate        String
+  /// The first period it applies to.
+  fromPeriodStart String
+  amount          Decimal  @db.Decimal(20, 6)
+  currencyCode    String
+  payDay          Int?
+  /// The day of the first payment, when the payment day falls before the change: that one payment keeps the day it had.
+  firstDate       String?
+  groupId         String?  @db.Uuid
+  departmentId    String?  @db.Uuid
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  store      Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  expense    Expense            @relation(fields: [expenseId, storeId], references: [id, storeId], onDelete: Cascade)
+  /// NoAction, not Restrict: Restrict is checked at once and can block the cascade when a store is deleted.
+  group      ExpenseGroup?      @relation(fields: [groupId, storeId], references: [id, storeId], onDelete: NoAction)
+  department ExpenseDepartment? @relation(fields: [departmentId, storeId], references: [id, storeId], onDelete: NoAction)
+
+  @@unique([expenseId, version])
+  @@unique([expenseId, fromPeriodStart])
+  @@index([storeId, groupId])
+  @@index([storeId, departmentId])
+}
+
+/// Only payments with something stored: their own amount, skipped, or marked paid.
+model ExpensePayment {
+  id              String   @id @default(uuid()) @db.Uuid
+  storeId         String   @db.Uuid
+  expenseId       String   @db.Uuid
+  /// The key of the payment. It stays the same when the payment day changes.
+  periodStart     String
+  plannedAmount   Decimal? @db.Decimal(20, 6)
+  skipped         Boolean  @default(false)
+  paidDate        String?
+  paidAmount      Decimal? @db.Decimal(20, 6)
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  expense Expense @relation(fields: [expenseId, storeId], references: [id, storeId], onDelete: Cascade)
+
+  @@unique([expenseId, periodStart])
+  @@index([storeId, paidDate])
+}

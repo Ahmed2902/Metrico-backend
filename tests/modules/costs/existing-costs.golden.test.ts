@@ -1,0 +1,43 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+import { OperatingCostService } from '../../../src/modules/costs/operating-cost.service.js';
+import { allAnswers, convert, costReaders, costRepository, NO_EXPENSES, NO_RATE_FIXED, OLD_FIXED, OLD_ONE_OFFS, STORE, TODAY } from './existing-costs.fixture.js';
+
+/**
+ * AHM-324: every total that existed before expenses stays exactly what it was. The values in existing-costs.golden.json were
+ * written by the code before expenses. They are never written again to make a test pass.
+ */
+const FILE = new URL('./existing-costs.golden.json', import.meta.url);
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, never>;
+const now = () => new Date(`${TODAY}T10:00:00Z`);
+
+type Answers = Awaited<ReturnType<typeof allAnswers>>;
+type MoneyAnswer = Answers['moneyByDay'];
+/** The money answer without the parts that hold no cost, so another change to that screen does not touch this file. */
+const moneyFigures = (m: MoneyAnswer) => ({
+  total: { fixedCosts: m.total.fixedCosts, oneOffExpenses: m.total.oneOffExpenses, contributionAfterAds: m.total.contributionAfterAds.amount, netProfit: m.total.netProfit },
+  buckets: m.buckets.map((b) => [b.from, b.statement.fixedCosts.amount, b.statement.oneOffExpenses.amount, b.statement.netProfit.amount, b.totalCosts]),
+  comparison: m.comparison && { range: m.comparison.range, fixedCosts: m.comparison.total.fixedCosts.amount, oneOffExpenses: m.comparison.total.oneOffExpenses.amount, netProfit: m.comparison.total.netProfit.amount, change: m.comparison.changes.netProfit },
+  afterCosts: m.moneyFlow,
+});
+export const figures = (a: Answers) => ({ ...a, moneyByDay: moneyFigures(a.moneyByDay), moneyByMonth: moneyFigures(a.moneyByMonth) });
+
+async function current() {
+  const answers = await allAnswers(costReaders(new OperatingCostService(costRepository() as never, now, convert, NO_EXPENSES)));
+  const withoutRate = costReaders(new OperatingCostService(costRepository({ fixed: [...OLD_FIXED, NO_RATE_FIXED] }) as never, now, convert, NO_EXPENSES));
+  const yen = new OperatingCostService(costRepository({ currency: 'JPY', fixed: OLD_FIXED.filter((r) => r.currencyCode === 'EGP').map((r) => ({ ...r, currencyCode: 'JPY', amount: Math.round(r.amount) })), oneOffs: OLD_ONE_OFFS.slice(0, 1).map((r) => ({ ...r, currencyCode: 'JPY', amount: 1501 })) }) as never, now, convert, NO_EXPENSES);
+  return plain({
+    ...figures(answers),
+    withoutRate: { operating: await withoutRate.operating.operating(STORE, { from: '2026-02-20', to: '2026-03-10', days: 1 }), money: moneyFigures(await withoutRate.money({ from: '2026-02-20', to: TODAY, groupBy: 'week' })), monthPace: await withoutRate.monthPace(), forecast: await withoutRate.forecast() },
+    yenLeapYear: await yen.operating(STORE, { from: '2028-02-01', to: '2028-03-01', days: 1 }),
+  });
+}
+
+describe('totals of the costs that existed before expenses', () => {
+  it('are the committed values', async () => {
+    const answers = await current();
+    if (process.env.WRITE_GOLDEN_COSTS === 'true') writeFileSync(FILE, `${JSON.stringify(answers)}\n`);
+    expect(answers).toEqual(JSON.parse(readFileSync(FILE, 'utf8')));
+  });
+});

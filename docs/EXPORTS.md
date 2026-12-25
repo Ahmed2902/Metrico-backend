@@ -6,6 +6,7 @@ All under `/v1/stores/:storeId/exports`, any member, active subscription, 30 dow
 | --- | --- |
 | `GET /orders?format=csv` or `xlsx` | Every order matching the filters. |
 | `GET /products?format=csv` or `xlsx` | Every product matching the filters. |
+| `GET /expenses?format=csv` or `xlsx` | Every expense matching the filters of `GET /costs/expenses`, without notes or who is paid. Needs `viewMoney` and the store flag `expenses`. |
 | `GET /reports/:reportId` | PDF of a stored report snapshot (any report type, any version). |
 
 `format` defaults to `csv`.

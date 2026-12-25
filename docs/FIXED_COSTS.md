@@ -18,6 +18,9 @@ Costs that are not tied to an order: salaries, rent, apps, agency fees (monthly)
   quality (`FRESH` or `STALE_CARRIED_FORWARD`). If no rate exists the charge is listed in `unavailable` (`NO_FX_RATE:USD->EGP`)
   and left out of the totals; `complete` is `false`. It is never converted silently and never counted as zero.
 
+- **Expenses** (AHM-324, `docs/EXPENSES.md`) are newer and have their own tables. With the store flag `expenses`, `GET /operating` holds both, with
+  `expenses` as the totals per group and department. `POST /fixed/:costKey/payment-day` makes an expense out of a monthly cost.
+
 ## API (under `/v1/stores/:storeId/costs`; members read, OWNER/ADMIN write)
 
 `GET/POST /fixed`, `GET /fixed/:costKey/history`, `PUT /fixed/:costKey`, `POST /fixed/:costKey/end`,

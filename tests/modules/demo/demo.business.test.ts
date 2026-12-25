@@ -20,7 +20,7 @@ import { monthPaceService } from '../../../src/modules/business-performance/mont
 import { costPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { deliveryService } from '../../../src/modules/delivery/index.js';
 import { returnsService, rightNowService } from '../../../src/modules/shipments/index.js';
-import { operatingCostService, paymentFeeService } from '../../../src/modules/costs/index.js';
+import { expenseService, operatingCostService, paymentFeeService } from '../../../src/modules/costs/index.js';
 
 const storeId = demoId('biz-store');
 const catalog = {
@@ -72,6 +72,24 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         await costPerDeliveredOrderService.read(storeId, { days: 30 } as never);
         await operatingCostService.operating(storeId, { days: 30 } as never);
       }), 120_000);
+
+    it('expenses: departments, a cash-only loan and one late payment, in profit and cash (AHM-324)', async () =>
+      demo(async () => {
+        await expenseService.requireEnabled(storeId);
+        const list = await expenseService.list(storeId, { page: 1, limit: 50 });
+        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Packing team', 'Van loan', 'Warehouse rent']);
+        expect(list.items.find((e) => e.name === 'Packing team')).toMatchObject({ groupName: 'Salaries', departmentName: 'Packing', category: 'OPERATIONS', state: 'ACTIVE' });
+        expect(list.withoutPaymentDay).toEqual([]);
+        const late = await expenseService.payments(storeId, { status: 'LATE', page: 1, limit: 50 });
+        expect(late.items.map((p) => p.name)).toEqual(['Electricity']);
+        const money = await moneyService.read(storeId, { days: 30, groupBy: 'day', compare: false });
+        expect(money.total.fixedCosts.amount).toBeGreaterThan(0);
+        expect(money.total.expenses!.byGroup.map((g) => g.name)).toContain('Salaries');
+        const month = await expenseService.month(storeId);
+        expect(month.cashOnly.total).toBeGreaterThan(0);
+        const draft = { name: 'x', kind: 'EXPENSE' as const, amount: 5, groupId: list.items.find((e) => e.groupId)!.groupId, departmentId: null, paidTo: null, notes: null, repeat: 'MONTHLY' as const, payDay: 3, coversMonth: 'SAME' as const, startDate: '2026-01-01', endDate: null, trackPayments: false };
+        expect((await expenseService.preview(storeId, draft)).payments).toHaveLength(6);
+      }), 60_000);
 
     it('the cash forecast has a balance, settings, stock payments and every week worked out', async () =>
       demo(async () => {

@@ -43,6 +43,11 @@ describe('metrico_get_cash_forecast', () => {
     expect(read).toHaveBeenLastCalledWith('s1', { weeks: 6, includeSuggested: true, adSpendChangePercent: -50 });
   });
 
+  it('leaves out the single payments of expenses: one can be a person’s salary', async () => {
+    const read = vi.fn().mockResolvedValue({ weeks: [{ from: '2026-03-10', out: { cashOnly: 5 }, expensePayments: [{ name: 'Sara', amount: 5000 }] }] });
+    expect(await new CashPlanMcpToolExecutor(undefined, { read }).call('s1', 'metrico_get_cash_forecast', undefined)).toEqual({ weeks: [{ from: '2026-03-10', out: { cashOnly: 5 } }] });
+  });
+
   it('refuses unknown input and is closed to a role that cannot see money', async () => {
     const executor = new CashPlanMcpToolExecutor(undefined, { read: vi.fn() });
     for (const bad of [{ weeks: 3 }, { adSpendChangePercent: 500 }, { storeId: 'x' }]) await expect(executor.call('s1', 'metrico_get_cash_forecast', bad)).rejects.toThrow();

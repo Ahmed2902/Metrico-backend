@@ -29,3 +29,10 @@ export { checkCourierFees, summariseFeeFlags, FEE_TOLERANCE } from './courier-fe
 export type { FeeFlag, FeeFlagType } from './courier-fee-check.js';
 export { courierFeeFindingSource, createCourierFeeFindingSource } from './courier-fee-findings.source.js';
 export { courierFeeFindingDrafts, COURIER_FEE_FINDINGS_DAYS } from './courier-fee-findings.js';
+export { expenseService } from './expense.service.js';
+export type { ExpenseAnswer, ExpenseService } from './expense.service.js';
+export { expenseListQuerySchema } from './expense.schema.js';
+export type { ExpenseListQuery } from './expense.schema.js';
+export { createExpenseFindingSource, expenseFindingSource } from './expense-findings.source.js';
+export { EXPENSES_FLAG, expenseReadService } from './expense-read.service.js';
+export type { ExpenseReadService } from './expense-read.service.js';

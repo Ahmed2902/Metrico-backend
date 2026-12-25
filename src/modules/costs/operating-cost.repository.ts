@@ -1,4 +1,4 @@
-import type { CostCategory } from '../../generated/prisma/client.js';
+import type { CostCategory, Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
@@ -64,15 +64,29 @@ export class OperatingCostRepository {
   }
 
   /** Ends the current version the month before the change and adds the next, together. */
-  async appendFixedVersion(storeId: string, head: FixedCostRow, closeEnd: string | null, data: Omit<Parameters<OperatingCostRepository['createFixed']>[1], never>) {
-    return prisma.$transaction(async (tx) => {
+  async appendFixedVersion(storeId: string, head: FixedCostRow, closeEnd: string | null, data: Omit<Parameters<OperatingCostRepository['createFixed']>[1], never>, notMoved: boolean) {
+    return this.withHead(storeId, head, notMoved, async (tx) => {
       if (closeEnd !== null) await tx.fixedCost.update({ where: { id: head.id }, data: { endMonth: closeEnd } });
       return toFixed(await tx.fixedCost.create({ data: { ...data, storeId, costKey: head.costKey, version: head.version + 1 } }));
     });
   }
 
-  async endFixed(id: string, lastMonth: string) {
-    return toFixed(await prisma.fixedCost.update({ where: { id }, data: { endMonth: lastMonth } }));
+  async endFixed(storeId: string, head: FixedCostRow, lastMonth: string, notMoved: boolean) {
+    return this.withHead(storeId, head, notMoved, async (tx) => toFixed(await tx.fixedCost.update({ where: { id: head.id }, data: { endMonth: lastMonth } })));
+  }
+
+  /**
+   * Writes under the lock that making an expense out of a cost takes too (expense.repository.ts). Null when the cost is no longer
+   * as it was read, or, with `notMoved`, when it became an expense in between.
+   */
+  private withHead<T>(storeId: string, head: FixedCostRow, notMoved: boolean, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T | null> {
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id" = ${storeId}::uuid FOR NO KEY UPDATE`;
+      const now = await tx.fixedCost.findFirst({ where: { storeId, costKey: head.costKey }, orderBy: { version: 'desc' }, select: { id: true, endMonth: true } });
+      if (now?.id !== head.id || now.endMonth !== head.endMonth) return null;
+      if (notMoved && (await tx.expense.count({ where: { storeId, voidedAt: null, replacesFixedCostKey: head.costKey } })) > 0) return null;
+      return write(tx);
+    });
   }
 
   async createOneOff(storeId: string, data: { name: string; category: CostCategory; amount: number; currencyCode: string; expenseDate: string; notes: string | null; createdByUserId: string | null }) {

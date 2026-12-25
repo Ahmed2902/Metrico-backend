@@ -36,4 +36,17 @@ describe('the shop/redact purge and stock purchases', () => {
       expect(at(name), name).toBeLessThan(at('store', 'delete'));
     }
   });
+
+  it('deletes the store’s expenses, their payments first and their groups last, before the store', async () => {
+    calls.length = 0;
+    expect(await new ShopifyPrivacyPurgeRepository().purgeStore('store-1', 'delivery-1')).toBe(true);
+    const at = (name: string, method = 'deleteMany') => calls.findIndex((c) => c.model === name && c.method === method);
+    const order = ['expensePayment', 'expenseVersion', 'expense', 'expenseGroup', 'expenseDepartment'];
+    for (const name of order) {
+      expect(at(name), name).toBeGreaterThan(-1);
+      expect(calls[at(name)]!.where, name).toEqual({ storeId: 'store-1' });
+      expect(at(name), name).toBeLessThan(at('store', 'delete'));
+    }
+    expect(order.map((name) => at(name))).toEqual([...order.map((name) => at(name))].sort((a, b) => a - b));
+  });
 });

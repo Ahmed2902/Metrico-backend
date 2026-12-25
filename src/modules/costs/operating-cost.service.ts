@@ -1,29 +1,23 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
-import { fxService } from '../fx/index.js';
+import { convertCost, inStoreCurrency, type CostConverter } from './cost-currency.js';
+import { expenseReadService, stillCounts, type ExpenseReadService } from './expense-read.service.js';
 import { OperatingCostRepository, type FixedCostRow, type OneOffRow } from './operating-cost.repository.js';
 import type { FixedCostChangeInput, FixedCostCreateInput, OneOffCreateInput } from './operating-cost.schema.js';
-import { addMonths, daysInMonth, fixedActiveInMonth, monthsBetween, spreadCharges, type Charge } from './operating-costs.js';
+import { addMonths, chargeGroups, daysInMonth, fixedActiveInMonth, minorDigits, monthOf, monthsBetween, spreadCharges, type Charge } from './operating-costs.js';
 
-type Converter = (amount: number, from: string, to: string, date: string) => Promise<{ amount: number; rate: string; rateDate: string; quality: string } | { unavailable: string }>;
-
-const defaultConverter: Converter = async (amount, from, to, date) => {
-  const result = await fxService.convert(String(amount), from, to, date);
-  if (result.status === 'UNAVAILABLE') return { unavailable: result.reason };
-  const rate = result.rate;
-  return {
-    amount: Number(result.amount),
-    rate: rate.quality === 'UNAVAILABLE' ? '' : rate.rate,
-    rateDate: rate.quality === 'UNAVAILABLE' ? '' : rate.rateDate,
-    quality: rate.quality,
-  };
-};
+/** The part of the money that expenses add to a month: up to today, and in the whole month. Null: an amount could not be converted. */
+export interface ExpenseMonth {
+  fixed: { soFar: number | null; month: number | null };
+  oneOff: { soFar: number | null; month: number | null };
+}
 
 export class OperatingCostService {
   constructor(
     private readonly repository: OperatingCostRepository = new OperatingCostRepository(),
     private readonly now: () => Date = () => new Date(),
-    private readonly convert: Converter = defaultConverter,
+    private readonly convert: CostConverter = convertCost,
+    private readonly expenses: Pick<ExpenseReadService, 'enabled' | 'charges' | 'cash' | 'isMoved'> = expenseReadService,
   ) {}
 
   private async store(storeId: string) {
@@ -58,16 +52,29 @@ export class OperatingCostService {
     });
   }
 
+  /** A cost that became an expense is changed there. Its old record only counts again when that expense is removed. */
+  private async refuseMoved(storeId: string, costKey: string): Promise<boolean> {
+    const enabled = await this.expenses.enabled(storeId);
+    if (enabled && (await this.expenses.isMoved(storeId, costKey))) throw new AppError('That cost has a payment day now. Change it under expenses', 409, 'FIXED_COST_MOVED');
+    return enabled;
+  }
+
+  private written(row: FixedCostRow | null): FixedCostRow {
+    if (!row) throw new AppError('That cost was changed a moment ago. Look at it and try again', 409, 'FIXED_COST_CHANGED');
+    return row;
+  }
+
   /**
    * A change applies from `fromMonth` on. The version before it stops the month before, so earlier months keep the amount
    * they had. A change cannot start at or before the current version's start month.
    */
   async changeFixed(storeId: string, userId: string | null, costKey: string, input: FixedCostChangeInput) {
     const history = await this.fixedHistory(storeId, costKey);
+    const notMoved = await this.refuseMoved(storeId, costKey);
     const head: FixedCostRow = history[history.length - 1]!;
     if (input.fromMonth <= head.startMonth) throw new AppError('A change must start after the current version started', 409, 'FIXED_COST_VERSION_ORDER');
     if (head.endMonth !== null && input.fromMonth > head.endMonth) throw new AppError('That cost has already ended: add a new one instead', 409, 'FIXED_COST_ENDED');
-    return this.repository.appendFixedVersion(storeId, head, addMonths(input.fromMonth, -1), {
+    const row = await this.repository.appendFixedVersion(storeId, head, addMonths(input.fromMonth, -1), {
       name: input.name ?? head.name,
       category: head.category,
       amount: input.amount ?? head.amount,
@@ -76,16 +83,18 @@ export class OperatingCostService {
       endMonth: head.endMonth,
       notes: input.notes ?? head.notes,
       createdByUserId: userId,
-    });
+    }, notMoved);
+    return this.written(row);
   }
 
   /** Stops charging after `lastMonth`. Earlier months, and the history, are untouched. */
   async endFixed(storeId: string, costKey: string, lastMonth: string) {
     const history = await this.fixedHistory(storeId, costKey);
+    const notMoved = await this.refuseMoved(storeId, costKey);
     const head = history[history.length - 1]!;
     if (lastMonth < head.startMonth) throw new AppError('The last month cannot be before the cost started', 400, 'FIXED_COST_BAD_RANGE');
     if (head.endMonth !== null && lastMonth >= head.endMonth) throw new AppError('That cost has already ended', 409, 'FIXED_COST_ALREADY_ENDED');
-    return this.repository.endFixed(head.id, lastMonth);
+    return this.written(await this.repository.endFixed(storeId, head, lastMonth, notMoved));
   }
 
   // --- one-off expenses -------------------------------------------------------------------------------------------
@@ -124,49 +133,96 @@ export class OperatingCostService {
     return { store, today, from: range.from ?? addDateDays(today, -(range.days - 1)), to: range.to ?? today };
   }
 
-  private async amountInStoreCurrency(
-    amount: number,
-    currency: string,
-    storeCurrency: string,
-    date: string,
-    today: string,
-  ): Promise<Pick<Charge, 'amount' | 'unavailableReason' | 'fx'>> {
-    if (currency === storeCurrency) return { amount };
-    // Rates exist only for past days: a month or date still ahead is converted at today's rate.
-    const result = await this.convert(amount, currency, storeCurrency, date > today ? today : date);
-    if ('unavailable' in result) return { amount: null, unavailableReason: `NO_FX_RATE:${currency}->${storeCurrency}` };
-    return { amount: result.amount, fx: { from: currency, rate: result.rate, rateDate: result.rateDate, quality: result.quality } };
+  /** The costs from before expenses, as charges of a range. `moved`: the ones that became an expense, with the month they did. */
+  private async oldCharges(storeId: string, from: string, to: string, currency: string, today: string, moved: ReadonlyMap<string, string>): Promise<Charge[]> {
+    const months = monthsBetween(from, to);
+    const [fixed, oneOffs] = await Promise.all([
+      this.repository.fixedOverlapping(storeId, months[0]!, months[months.length - 1]!),
+      this.repository.oneOffs(storeId, from, to),
+    ]);
+    const charges: Charge[] = [];
+    for (const row of fixed) {
+      for (const month of months) {
+        if (!fixedActiveInMonth(row, month) || !stillCounts(moved, row.costKey, month)) continue;
+        charges.push({ kind: 'FIXED', id: row.costKey, name: row.name, category: row.category, when: month, ...(await this.fixedInMonth(row, month, currency, today)) });
+      }
+    }
+    for (const row of oneOffs as OneOffRow[]) {
+      const converted = await inStoreCurrency(this.convert, row.amount, row.currencyCode, currency, row.expenseDate, today);
+      charges.push({ kind: 'ONE_OFF', id: row.id, name: row.name, category: row.category, when: row.expenseDate, ...converted });
+    }
+    return charges;
+  }
+
+  /** A monthly cost is converted at the last day of its month. */
+  private fixedInMonth(row: Pick<FixedCostRow, 'amount' | 'currencyCode'>, month: string, currency: string, today: string) {
+    return inStoreCurrency(this.convert, row.amount, row.currencyCode, currency, `${month}-${String(daysInMonth(month)).padStart(2, '0')}`, today);
+  }
+
+  private answer(charges: Charge[], range: { from: string; to: string }, store: { currencyCode: string; ianaTimezone: string }) {
+    const { from, to } = range;
+    const spread = spreadCharges(charges, from, to, store.currencyCode);
+    const converted = charges.filter((c) => c.fx).map((c) => ({ id: c.id, name: c.name, when: c.when, ...c.fx! }));
+    return { range: { from, to, timezone: store.ianaTimezone }, currencyCode: store.currencyCode, ...spread, converted };
   }
 
   /**
    * Fixed and one-off costs spread over the days of a period, in the store currency. A cost in another currency is
    * converted with the existing FX rates; if no rate is available it is listed in `unavailable` and left out of the totals
    * (`complete` is false), never converted silently and never counted as zero.
+   *
+   * With the store flag `expenses` the payments of expenses are in it too, each over the days it covers, and `expenses` gives the
+   * same totals per group and department. Money that is cash only is never in it.
    */
   async operating(storeId: string, range: { from?: string; to?: string; days: number }) {
     const { store, today, from, to } = await this.window(storeId, range);
-    const months = monthsBetween(from, to);
-    const [fixed, oneOffs] = await Promise.all([
-      this.repository.fixedOverlapping(storeId, months[0]!, months[months.length - 1]!),
-      this.repository.oneOffs(storeId, from, to),
-    ]);
+    const currency = store.currencyCode;
+    const added = await this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) });
+    const charges = [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? [])];
+    return { ...this.answer(charges, { from, to }, store), ...(added ? { expenses: chargeGroups(charges, from, to, currency) } : {}) };
+  }
 
-    const charges: Charge[] = [];
-    for (const row of fixed) {
-      for (const month of months) {
-        if (!fixedActiveInMonth(row, month)) continue;
-        const lastDay = `${month}-${String(daysInMonth(month)).padStart(2, '0')}`;
-        const converted = await this.amountInStoreCurrency(row.amount, row.currencyCode, store.currencyCode, lastDay, today);
-        charges.push({ kind: 'FIXED', id: row.costKey, name: row.name, category: row.category, when: month, ...converted });
-      }
+  /**
+   * What the cash forecast needs. `spread`: the costs without a payment day, over the days of their month. `payments`: expenses,
+   * each payment whole and in one place; null while they are switched off. A cost is in one of the two, never in both.
+   */
+  async cashCosts(storeId: string, range: { from: string; to: string; balanceDate: string | null }) {
+    const { store, today, from, to } = await this.window(storeId, { from: range.from, to: range.to, days: 1 });
+    const currency = store.currencyCode;
+    const added = await this.expenses.cash(storeId, { today, end: to, balanceDate: range.balanceDate }, { currency, today, unit: 10 ** minorDigits(currency) });
+    return { spread: this.answer(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map()), { from, to }, store), payments: added?.view ?? null };
+  }
+
+  /** What expenses cost in the month of today, up to today and as a whole. Null without expenses in it: nothing to add. */
+  async expenseMonth(storeId: string, today: string): Promise<ExpenseMonth | null> {
+    const store = await this.store(storeId);
+    const currency = store.currencyCode;
+    const month = monthOf(today);
+    const range = { from: `${month}-01`, to: `${month}-${String(daysInMonth(month)).padStart(2, '0')}` };
+    const added = await this.expenses.charges(storeId, range, { currency, today, unit: 10 ** minorDigits(currency) });
+    if (!added || added.charges.length === 0) return null;
+    const total = (kind: Charge['kind'], to: string) => {
+      const charges = added.charges.filter((c) => c.kind === kind && c.covers!.from <= to);
+      const spread = spreadCharges(charges, range.from, to, currency);
+      return spread.complete ? spread.totals.total : null;
+    };
+    const part = (kind: Charge['kind']) => ({ soFar: total(kind, today), month: total(kind, range.to) });
+    return { fixed: part('FIXED'), oneOff: part('ONE_OFF') };
+  }
+
+  /** What an old monthly cost was in each month of a period, in the store currency. Null: it could not be converted. */
+  async fixedCostMonths(storeId: string, costKey: string, fromMonth: string, toMonth: string): Promise<Map<string, number | null>> {
+    const { store, today } = await this.window(storeId, { days: 1 });
+    const out = new Map<string, number | null>();
+    const history = await this.repository.fixedHistory(storeId, costKey);
+    const unit = 10 ** minorDigits(store.currencyCode);
+    for (let month = fromMonth; month <= toMonth; month = addMonths(month, 1)) {
+      const row = history.find((r) => fixedActiveInMonth(r, month));
+      if (!row) continue;
+      const { amount } = await this.fixedInMonth(row, month, store.currencyCode, today);
+      out.set(month, amount === null ? null : Math.round(amount * unit) / unit);
     }
-    for (const row of oneOffs as OneOffRow[]) {
-      const converted = await this.amountInStoreCurrency(row.amount, row.currencyCode, store.currencyCode, row.expenseDate, today);
-      charges.push({ kind: 'ONE_OFF', id: row.id, name: row.name, category: row.category, when: row.expenseDate, ...converted });
-    }
-    const spread = spreadCharges(charges, from, to, store.currencyCode);
-    const converted = charges.filter((c) => c.fx).map((c) => ({ id: c.id, name: c.name, when: c.when, ...c.fx! }));
-    return { range: { from, to, timezone: store.ianaTimezone }, currencyCode: store.currencyCode, ...spread, converted };
+    return out;
   }
 }
 

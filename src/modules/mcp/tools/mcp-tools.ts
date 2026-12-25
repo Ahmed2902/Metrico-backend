@@ -1,6 +1,7 @@
 import { BRAIN_MCP_TOOLS, brainMcpToolExecutor } from './brain-mcp-tools.js';
 import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tools.js';
 import { describeWithGuidance } from './mcp-tool-guidance.js';
+import { featureFlagService } from '../../feature-flags/index.js';
 import { START_HERE_RULES, nextSteps } from './mcp-start-here.js';
 import { UNLISTED_LEGACY_TOOLS, canonicalToolName } from './mcp-tool-names.js';
 import { ADS_MCP_TOOLS, adsMcpToolExecutor } from './ads-mcp-tools.js';
@@ -10,6 +11,7 @@ import { LOST_STUCK_MCP_TOOLS, lostStuckMcpToolExecutor } from './lost-stuck-mcp
 import { CANCELLED_MCP_TOOLS, cancelledMcpToolExecutor } from './cancelled-mcp-tools.js';
 import { MONTH_PACE_MCP_TOOLS, monthPaceMcpToolExecutor } from './month-pace-mcp-tools.js';
 import { CASH_PLAN_MCP_TOOLS, cashPlanMcpToolExecutor } from './cash-plan-mcp-tools.js';
+import { EXPENSES_MCP_TOOLS, expensesMcpToolExecutor } from './expenses-mcp-tools.js';
 import { EXPLAIN_MCP_TOOLS, explainMcpToolExecutor } from './explain-mcp-tools.js';
 import { GUARDRAILS_MCP_TOOLS, guardrailsMcpToolExecutor } from './guardrails-mcp-tools.js';
 import { PRICE_CHANGES_MCP_TOOLS, priceChangesMcpToolExecutor } from './price-changes-mcp-tools.js';
@@ -131,6 +133,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
   ...CANCELLED_MCP_TOOLS,
   ...MONTH_PACE_MCP_TOOLS,
   ...CASH_PLAN_MCP_TOOLS,
+  ...EXPENSES_MCP_TOOLS,
   ...EXPLAIN_MCP_TOOLS,
   ...NEEDS_ATTENTION_MCP_TOOLS,
   ...WHAT_IF_MCP_TOOLS,
@@ -484,6 +487,7 @@ export class McpToolExecutor {
     private readonly billing: BillingService = billingService,
     private readonly recommendationLifecycle: RecommendationLifecycleService = recommendationLifecycleService,
     private readonly courierMode: { get(storeId: string): Promise<'none' | 'bosta'> } = courierModeService,
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
   ) {}
 
   async call(storeId: string, requestedName: string, rawArguments: unknown) {
@@ -503,6 +507,7 @@ export class McpToolExecutor {
     if (cancelledMcpToolExecutor.has(name)) return cancelledMcpToolExecutor.call(storeId, name, rawArguments);
     if (monthPaceMcpToolExecutor.has(name)) return monthPaceMcpToolExecutor.call(storeId, name, rawArguments);
     if (cashPlanMcpToolExecutor.has(name)) return cashPlanMcpToolExecutor.call(storeId, name, rawArguments);
+    if (expensesMcpToolExecutor.has(name)) return expensesMcpToolExecutor.call(storeId, name, rawArguments);
     if (explainMcpToolExecutor.has(name)) return explainMcpToolExecutor.call(storeId, name, rawArguments);
     if (needsAttentionMcpToolExecutor.has(name)) return needsAttentionMcpToolExecutor.call(storeId, name, rawArguments);
     if (whatIfMcpToolExecutor.has(name)) return whatIfMcpToolExecutor.call(storeId, name, rawArguments);
@@ -514,16 +519,17 @@ export class McpToolExecutor {
     switch (name) {
       case 'metrico_start_here': {
         contextInput.parse(args);
-        const [context, courierMode] = await Promise.all([
+        const [context, courierMode, expenses] = await Promise.all([
           this.reads.context(storeId),
           this.courierMode.get(storeId),
+          this.flags.isEnabled(storeId, 'expenses'),
         ]);
         return {
           store: context.store,
           integrations: context.integrations,
           courierMode,
           rules: START_HERE_RULES,
-          nextSteps: nextSteps(courierMode),
+          nextSteps: nextSteps(courierMode, { expenses }),
         };
       }
       case 'metrico_get_context':
