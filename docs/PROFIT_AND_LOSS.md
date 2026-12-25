@@ -132,7 +132,7 @@ Money knows two cases, and this page follows both exactly.
 - **A return cost that is recorded and not confirmed** is a note. Net profit stays known.
 - **A returned order nobody said anything about** (units refunded, no inspection, no cost) makes `returnLosses` PARTIAL and net profit Unknown, with `RETURN_NOT_CHECKED` and the number of orders.
 
-How a merchant solves the second case today: through the API only, one order at a time. **The app has no screen for it**, so a store with one refunded unit can have a net profit it cannot make known.
+How a merchant solves the second case: on the page `/app/finance?tab=returns` (`docs/RETURNS_AND_NET_REVENUE.md`, `GET /costs/returns/open`), one order at a time. It uses these calls:
 - `PUT /v1/stores/:storeId/costs/returns/orders/:orderId/inspection` with `{ condition: 'RECOVERABLE' | 'LOST', note? }`. That alone is enough: without a recorded cost the loss is then a known 0.
 - `POST .../returns/orders/:orderId/costs` with `{ component, amount, reference, confirmed? }` for what the return cost.
 - With a courier, the courier's return fee is recorded by itself and also solves it.

@@ -116,6 +116,13 @@ describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
     expect(lines.get('expense:Rent')!.amount).toBe(5_000);
   });
 
+  it('too many orders says so, and keeps what is missing for another reason', () => {
+    const unconverted: PnlExpenseGroup = { id: 'a', name: 'a', category: 'OTHER', amount: null, knownAmount: 0, notConverted: 2 };
+    const stopped = statement([order()], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }] })]);
+    const lines = byKey(input({ total: stopped, truncated: true, groups: [unconverted], adChannels: [{ provider: 'META', state: 'STOPPED', knownThrough: null }], gaps: { ...noGaps, unitsWithoutCost: 3 } }));
+    expect(lines.get('netProfit')!.missing.map((m) => [m.code, m.count])).toEqual([['TOO_MANY_ORDERS', null], ['ADS_STOPPED', null], ['EXCHANGE_RATE', 2]]);
+  });
+
   it('compares with the month before: change, percent only over a positive figure, and a group that ended stays as 0', () => {
     const before = profitAndLossFigures(input({ groups: [group('Rent', 4_000), group('Loan office', 700)] }));
     const lines = new Map(compareProfitAndLoss(profitAndLossFigures(input()), before).map((l) => [l.key, l]));
