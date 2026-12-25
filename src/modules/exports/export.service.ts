@@ -1,9 +1,10 @@
 import { AppError } from '../../errors/app-error.js';
 import { storeDate } from '../../lib/store-dates.js';
 import { reportService } from '../reports/index.js';
+import { profitAndLossQuerySchema, profitAndLossService } from '../business-performance/index.js';
 import { expenseListQuerySchema, expenseService, type ExpenseAnswer } from '../costs/index.js';
 import { shopifyOrdersQuerySchema, shopifyProductsQuerySchema, shopifyReadService } from '../shopify/index.js';
-import { EXPENSE_COLUMNS, LOST_STUCK_COLUMNS, ORDER_COLUMNS, PRODUCT_COLUMNS, type LostStuckExportRow, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
+import { EXPENSE_COLUMNS, LOST_STUCK_COLUMNS, ORDER_COLUMNS, PRODUCT_COLUMNS, PROFIT_AND_LOSS_COLUMNS, type ProfitAndLossExportRow, type LostStuckExportRow, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
 import { lostStuckService } from '../shipments/index.js';
 import { ExportRepository } from './export.repository.js';
 import { renderReportPdf, type ReportForPdf } from './report-pdf.js';
@@ -65,7 +66,17 @@ function datasets(): Record<string, Dataset<never>> {
       return { items, total: pagination.total, hasMore: page < pagination.pages };
     },
   };
-  return { orders: orders as never, products: products as never, 'lost-stuck': lostStuck as never, expenses: expenses as never };
+  const profitAndLoss: Dataset<ProfitAndLossExportRow> = {
+    key: 'profit-and-loss',
+    title: 'Profit and loss',
+    columns: PROFIT_AND_LOSS_COLUMNS,
+    parse: (q) => profitAndLossQuerySchema.parse({ month: q.month }),
+    page: async (storeId, filters) => {
+      const { lines } = await profitAndLossService.read(storeId, filters as { month?: string });
+      return { items: lines, total: lines.length, hasMore: false };
+    },
+  };
+  return { orders: orders as never, products: products as never, 'lost-stuck': lostStuck as never, expenses: expenses as never, 'profit-and-loss': profitAndLoss as never };
 }
 export const EXPORT_DATASETS = Object.keys(datasets());
 
