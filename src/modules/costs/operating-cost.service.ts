@@ -12,6 +12,14 @@ export interface ExpenseMonth {
   oneOff: { soFar: number | null; month: number | null };
 }
 
+/** The days of a period a charge covers, whether or not its amount is known. */
+function coveredDays(charge: Charge, from: string, to: string): string[] {
+  const covers = charge.covers ?? (charge.kind === 'FIXED' ? { from: `${charge.when}-01`, to: `${charge.when}-${daysInMonth(charge.when)}` } : { from: charge.when, to: charge.when });
+  const days: string[] = [];
+  for (let day = covers.from < from ? from : covers.from; day <= covers.to && day <= to; day = addDateDays(day, 1)) days.push(day);
+  return days;
+}
+
 export class OperatingCostService {
   constructor(
     private readonly repository: OperatingCostRepository = new OperatingCostRepository(),
@@ -205,7 +213,8 @@ export class OperatingCostService {
     const rows = new Map<string, { id: string; name: string; amount: number; notConverted: number; days: Set<string> }>();
     for (const charge of charges) {
       const spread = spreadCharges([charge], from, to, currency);
-      const covered = spread.days.filter((day) => day.total !== 0).map((day) => day.date);
+      // A charge that could not be converted still covers its days.
+      const covered = spread.complete ? spread.days.filter((day) => day.total !== 0).map((day) => day.date) : coveredDays(charge, from, to);
       if (spread.complete && covered.length === 0) continue;
       const row = rows.get(charge.id) ?? { id: charge.id, name: charge.name, amount: 0, notConverted: 0, days: new Set<string>() };
       row.amount = Math.round((row.amount + spread.totals.total) * 1_000_000) / 1_000_000;

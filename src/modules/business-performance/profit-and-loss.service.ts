@@ -58,14 +58,16 @@ export class ProfitAndLossService {
       if (items.length > 0) detail = { by: 'expense', rows: items.map((item) => ({ id: item.id, label: item.name, amount: item.amount, state: item.amount === null ? 'UNKNOWN' : 'KNOWN', days: item.days })) };
     }
     if (!detail) throw new AppError('This line has no detail', 404, 'PROFIT_AND_LOSS_NO_DETAIL');
-    const known = !period.truncated && detail.rows.every((row) => row.amount !== null);
+    // Ads and expenses are not read from the orders, so too many orders does not cut them.
+    const cut = period.truncated && !key.startsWith('ads:') && !key.startsWith('expense:');
+    const known = !cut && detail.rows.every((row) => row.amount !== null);
     return {
       key,
       month,
       currency: store.currencyCode,
       by: detail.by,
       // A part of the orders is not the month: no rows rather than a part that looks like all of it.
-      rows: period.truncated && detail.by !== 'expense' ? [] : capDetail(detail.rows),
+      rows: cut ? [] : capDetail(detail.rows),
       total: known ? Math.round(detail.rows.reduce((sum, row) => sum + row.amount!, 0) * 1_000_000) / 1_000_000 : null,
       ...(key === 'returnLosses' ? await this.returns.oldestOpenReturns(storeId, range, 100) : {}),
     };

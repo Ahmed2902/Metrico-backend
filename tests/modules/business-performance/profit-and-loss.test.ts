@@ -211,3 +211,26 @@ describe('the detail of a line', () => {
     expect(rows.reduce((sum, r) => sum + r.amount!, 0)).toBe((130 * 131) / 2);
   });
 });
+
+describe('the detail of a line, the hard cases', () => {
+  const total = (orders: OrderMoney[]) => buildMoneyStatement({ from: '2026-03-01', to: '2026-03-31', groupBy: 'month', orders, days: [day()], noAdChannels: false, connectedChannels: ['META'] }).total;
+
+  it('keeps what was estimated when a fee of another order is not known', () => {
+    const orders = [order({ paymentFeesEstimated: known(50) }), order({ paymentFeesEstimated: { amount: 0, known: 0, total: 1 } })];
+    const rows = profitAndLossDetail('paymentFees', { total: total(orders), days: [], orders })!.rows;
+    expect(rows.filter((r) => r.id !== 'actual')).toEqual([
+      { id: 'estimated', label: 'Estimated by your rules', amount: 50, state: 'KNOWN' },
+      { id: 'unknown', label: 'Not known', amount: null, state: 'UNKNOWN' },
+    ]);
+  });
+
+  it('names the Shopify shipping charge', () => {
+    const orders = [order({ shippingSource: 'SHOPIFY_SHIPPING_CHARGE' })];
+    expect(profitAndLossDetail('shippingCost', { total: total(orders), days: [], orders })!.rows[0]!.label).toBe('Shopify shipping charge');
+  });
+
+  it('offers no detail on a group that only had money the month before', () => {
+    const lines = compareProfitAndLoss(profitAndLossFigures(input({ groups: [] })), profitAndLossFigures(input({ groups: [group('Rent', 4_000)] })));
+    expect(lines.find((l) => l.key === 'expense:Rent')!.hasDetail).toBe(false);
+  });
+});

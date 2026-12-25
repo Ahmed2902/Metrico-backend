@@ -146,7 +146,7 @@ For a small form in the app, the detail of `returnLosses` lists the open ones: `
 | --- | --- |
 | Sales lines, shipping charged, ads | day |
 | `productCosts` | cost price and extra costs |
-| `shippingCost` | source: courier, regional rate, merchant's own |
+| `shippingCost` | source: courier, Shopify shipping charge, your own rate (region rates included) |
 | `paymentFees` | real and estimated |
 | `returnLosses` | day it was confirmed |
 | `otherOrderCosts` | category |

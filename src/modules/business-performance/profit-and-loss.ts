@@ -245,7 +245,8 @@ export function compareProfitAndLoss(current: PnlFigure[], previous: PnlFigure[]
       previousState: previous === null ? ('NONE' as const) : (was?.state ?? 'KNOWN'),
       change,
       changePercent: change !== null && amount !== null && amount > 0 ? round((change / amount) * 100) : null,
-      hasDetail: line.kind === 'LINE',
+      // A group with nothing this month has no expenses to list.
+      hasDetail: line.kind === 'LINE' && !gone.some((g) => g.section === 'EXPENSES' && g.key === line.key),
     };
   });
 }
@@ -283,7 +284,7 @@ export interface PnlDetailRow {
 }
 
 const rowOf = (id: string, label: string, line: Pick<Line, 'amount' | 'state'>): PnlDetailRow => ({ id, label, amount: line.amount, state: line.state });
-const SHIPPING_SOURCE: Record<string, string> = { COURIER: 'Courier fees', MERCHANT_RULE: 'Your own rate', REGION_RATE: 'Your rate for the region', UNKNOWN: 'No source' };
+const SHIPPING_SOURCE: Record<string, string> = { COURIER: 'Courier fees', SHOPIFY_SHIPPING_CHARGE: 'Shopify shipping charge', MERCHANT_RULE: 'Your own rate', UNKNOWN: 'No source' };
 
 const DAY_LINES: Record<string, (s: Statement) => Line | undefined> = {
   grossSales: (s) => s.revenue.grossSales,
@@ -311,8 +312,12 @@ export function profitAndLossDetail(key: string, input: { total: Statement; days
   const { costs } = input.total;
   if (key === 'productCosts') return { by: 'cost', rows: [rowOf('unit', 'Cost price', costs.cogs.components.unit), rowOf('custom', 'Extra costs', costs.cogs.components.custom)] };
   if (key === 'paymentFees') {
-    const parts = [rowOf('actual', 'Real fees', costs.paymentFees.components.actual), rowOf('estimated', 'Estimated by your rules', costs.paymentFees.components.estimated)];
-    return { by: 'kind', rows: costs.paymentFees.state === 'KNOWN' ? parts : [...parts, { id: 'unknown', label: 'Not known', amount: null, state: 'UNKNOWN' }] };
+    const actual = rowOf('actual', 'Real fees', costs.paymentFees.components.actual);
+    const { estimated } = costs.paymentFees.components;
+    if (costs.paymentFees.state === 'KNOWN') return { by: 'kind', rows: [actual, rowOf('estimated', 'Estimated by your rules', estimated)] };
+    // A fee that is not known is counted with the estimates: what was estimated stays on its row, and the gap is its own row.
+    const known: PnlDetailRow[] = estimated.knownAmount === 0 ? [] : [{ id: 'estimated', label: 'Estimated by your rules', amount: estimated.knownAmount, state: 'KNOWN' }];
+    return { by: 'kind', rows: [actual, ...known, { id: 'unknown', label: 'Not known', amount: null, state: 'UNKNOWN' }] };
   }
   if (key === 'shippingCost') {
     const sources = [...new Set(input.orders.map((o) => o.shippingSource))];
