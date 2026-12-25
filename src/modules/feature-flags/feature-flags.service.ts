@@ -52,10 +52,16 @@ export class FeatureFlagService {
     const notReady = this.notReadyKeys[key];
     if (enabled && notReady) throw new AppError(notReady, 409, 'ROLLOUT_NOT_READY', tax);
     if (tax) await this.checkTaxCanBeRead(storeId, tax);
-    if (!enabled && key === ORDER_DISCOUNT_NET && (await this.isEnabledOrThrow(storeId, SALES_WITHOUT_TAX)))
-      throw new AppError('Sales without tax are worked out from the price after all discounts. Switch off sales without tax first.', 409, 'ROLLOUT_IN_USE');
+    if (key === ORDER_DISCOUNT_NET) await this.checkNotInUse(storeId, enabled);
     const change = await this.repository.set(storeId, key, enabled, actorUserId);
     return tax ? { ...change, details: tax } : change;
+  }
+
+  /** The discount rule does not move under a stored sales-without-tax, in either direction: that switch has its own check of the orders. */
+  private async checkNotInUse(storeId: string, enabled: boolean) {
+    const rows = await this.repository.list(storeId);
+    if (isRolloutEnabled(rows, SALES_WITHOUT_TAX) && isRolloutEnabled(rows, ORDER_DISCOUNT_NET) !== enabled)
+      throw new AppError('Sales without tax are worked out from the price after all discounts. Switch off sales without tax first.', 409, 'ROLLOUT_IN_USE');
   }
 
   private async unreadTax(storeId: string) {

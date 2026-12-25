@@ -96,6 +96,12 @@ describe('FeatureFlagService', () => {
       expect(few.repository.set).toHaveBeenCalledWith('s1', 'sales-without-tax', true, 'u');
     });
 
+    it('does not let the discount rule come on under it either: that would start it without a count', async () => {
+      const { service, repository } = ready([{ key: 'sales-without-tax', enabled: true }]);
+      await expect(service.set('s1', 'order-discount-net', true, 'u')).rejects.toMatchObject({ code: 'ROLLOUT_IN_USE' });
+      expect(repository.set).not.toHaveBeenCalled();
+    });
+
     it('keeps the discount rule on while it is on, and can itself always be switched off', async () => {
       const { service, repository, ordersWithUnreadTax } = ready([discounts, { key: 'sales-without-tax', enabled: true }]);
       await expect(service.set('s1', 'order-discount-net', false, 'u')).rejects.toMatchObject({ statusCode: 409, code: 'ROLLOUT_IN_USE' });
