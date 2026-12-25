@@ -21,6 +21,20 @@ describe('which field names say money', () => {
 });
 
 describe('scrubbing an answer for someone who may not see money', () => {
+  it('hides a change in sales and its causes, whose names do not say money, and keeps the units', () => {
+    const product = { id: 'p', title: 'Mug', current: { units: 8, orders: 7, net: 400 }, comparison: { units: 10, orders: 9, net: 512.5 }, change: -112.5, quantityEffect: -98.4, priceMixEffect: -14.1 };
+    expect(scrubMoney({ products: [product] })).toEqual({
+      products: [{ id: 'p', title: 'Mug', current: { units: 8, orders: 7, net: null }, comparison: { units: 10, orders: 9, net: null }, change: null, quantityEffect: null, priceMixEffect: null }],
+    });
+    expect(scrubMoney({ orders: { current: 8, previous: 10, change: -2 }, expectedEffect: 'More gifts' })).toEqual({ orders: { current: 8, previous: 10, change: -2 }, expectedEffect: 'More gifts' });
+  });
+
+  it('leaves out commerce findings about sales, refunds and discounts, and keeps the ones about stock', () => {
+    const finding = (category: string) => ({ key: category, category, title: 'Mug', evidence: { current: 400, previous: 512.5, currentRate: 0.2, previousRate: 0.1 } });
+    const kept = scrubMoney({ findings: ['SALES', 'REFUNDS', 'DISCOUNTS', 'INVENTORY', 'AVAILABILITY', 'BUNDLES'].map(finding) }) as { findings: Array<{ key: string }> };
+    expect(kept.findings.map((row) => row.key)).toEqual(['INVENTORY', 'AVAILABILITY', 'BUNDLES']);
+  });
+
   it('turns money fields into null, never 0, and keeps counts, names, statuses and currency codes', () => {
     const scrubbed = scrubMoney({
       store: { name: 'Cairo', currencyCode: 'EGP' },
