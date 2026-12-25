@@ -62,7 +62,7 @@ export class ReturnsRepository {
     return readWithNetTotals(storeId, prisma.order.findMany({ where: { storeId, id: { in: ids }, isTest: false }, select: orderSelect }));
   }
 
-  /** Orders whose return cost Money cannot state yet: units came back and there is no inspection and no recorded cost. */
+  /** Orders whose return cost Money cannot state yet: units came back and there is no inspection and no recorded cost. A recorded cost always has an amount and evidence, so it never leaves the return loss unknown. */
   async openReturns(storeId: string, currencyCode: string, window: { from: Date; to: Date } | null, skip: number, take: number) {
     const where: Prisma.OrderWhereInput = {
       storeId,

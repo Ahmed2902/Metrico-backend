@@ -154,9 +154,13 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
     await prisma.order.update({ where: { id: s.order.id }, data: { cancelledAt: null } });
     await svc.setInspection(s.storeId, null, s.order.id, { condition: 'RECOVERABLE' });
     expect((await svc.openReturns(s.storeId, page)).orders).toEqual([]);
+    // On the list exactly while Money cannot state the return loss.
+    expect((await svc.orderReturn(s.storeId, s.order.id)).returnLoss?.returnLoss.status).toBe('NONE_RECORDED');
+    expect((await svc.orderReturn(other.storeId, other.order.id)).returnLoss?.returnLoss.status).toBe('UNKNOWN');
     // The other store's return is untouched, and a recorded cost closes it as well.
     expect((await svc.openReturns(other.storeId, page)).total).toBe(1);
     await svc.addCost(other.storeId, null, other.order.id, { component: 'RETURN_SHIPPING', amount: 40, reference: 'INV-1', confirmed: true });
     expect((await svc.openReturns(other.storeId, page)).total).toBe(0);
+    expect((await svc.orderReturn(other.storeId, other.order.id)).returnLoss?.returnLoss.status).toBe('KNOWN');
   });
 });
