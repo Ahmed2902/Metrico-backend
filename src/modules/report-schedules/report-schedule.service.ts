@@ -5,11 +5,13 @@ import { frontendUrl, reportUnsubscribeApiUrl } from '../../config/public-urls.j
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { sendEmail } from '../auth/index.js';
+import { PROFIT_AND_LOSS_FLAG } from '../business-performance/index.js';
 import { exportService } from '../exports/index.js';
+import { featureFlagService } from '../feature-flags/index.js';
 import { reportLinkService } from '../report-links/index.js';
 import { REPORT_TYPES, reportService } from '../reports/index.js';
 import { courierModeService } from '../delivery/index.js';
-import { findReportTemplate, REPORT_TEMPLATES } from './report-templates.js';
+import { findReportTemplate, REPORT_TEMPLATES, type ReportTemplate } from './report-templates.js';
 import { ReportScheduleRepository, type ClaimedDelivery, type RecipientInput, type ScheduleRow } from './report-schedule.repository.js';
 import { buildReportEmail, buildSkippedEmail, type EmailSnapshot } from './schedule-email.js';
 import { MAX_ATTEMPTS, nextSendAfter, periodFor, retryDelayMs, type ScheduleTiming } from './schedule-time.js';
@@ -48,14 +50,18 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const normaliseEmail = (e: string) => e.trim().toLowerCase();
 const errorText = (e: unknown) => (e instanceof AppError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e)).slice(0, 500);
 
+/** A store with the profit and loss switched off gets the money summary instead. */
+const typed = (template: ReportTemplate, profitAndLossOn: boolean): ReportTemplate => (template.reportType === 'PROFIT_AND_LOSS' && !profitAndLossOn ? { ...template, reportType: 'MONEY_SUMMARY' } : template);
+
 interface Deps {
   reports: { create: typeof reportService.create; get: typeof reportService.get };
   pdf: (storeId: string, reportId: string) => Promise<{ filename: string; body: Buffer }>;
   links: { create: typeof reportLinkService.create };
   send: typeof sendEmail;
   courierConnected: (storeId: string) => Promise<boolean>;
+  profitAndLossOn: (storeId: string) => Promise<boolean>;
 }
-const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r) => exportService.reportPdf(s, r), links: reportLinkService, send: sendEmail, courierConnected: async (storeId) => (await courierModeService.get(storeId)) === 'bosta' });
+const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r) => exportService.reportPdf(s, r), links: reportLinkService, send: sendEmail, courierConnected: async (storeId) => (await courierModeService.get(storeId)) === 'bosta', profitAndLossOn: (storeId) => featureFlagService.isEnabledOrThrow(storeId, PROFIT_AND_LOSS_FLAG) });
 
 export class ReportScheduleService {
   constructor(
@@ -144,6 +150,7 @@ export class ReportScheduleService {
 
   private dataOf(input: ScheduleInput, timeZone: string) {
     if (!REPORT_TYPES[input.reportType]) throw new AppError(`Unknown report type ${input.reportType}`, 400, 'REPORT_TYPE_UNKNOWN');
+    if (input.reportType === 'PROFIT_AND_LOSS' && input.frequency !== 'MONTHLY') throw new AppError('A profit and loss covers a whole month, so it can only be sent monthly', 400, 'REPORT_SCHEDULE_INVALID');
     const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(input.sendTime);
     if (!match) throw new AppError('Send time must be HH:MM, 24-hour, in the store time zone', 400, 'REPORT_SCHEDULE_INVALID');
     const weekday = input.frequency === 'WEEKLY' ? (input.weekday ?? null) : null;
@@ -169,10 +176,10 @@ export class ReportScheduleService {
 
   /** The ready-made reports, each with whether it can be turned on now. A template that needs a courier says so when none is connected. */
   async templates(storeId: string) {
-    const courier = await this.deps.courierConnected(storeId);
+    const [courier, profitAndLoss] = await Promise.all([this.deps.courierConnected(storeId), this.deps.profitAndLossOn(storeId)]);
     return {
       courierConnected: courier,
-      templates: REPORT_TEMPLATES.map((t) => ({
+      templates: REPORT_TEMPLATES.map((t) => typed(t, profitAndLoss)).map((t) => ({
         key: t.key, title: t.title, description: t.description, reportType: t.reportType, frequency: t.frequency, weekday: t.weekday, dayOfMonth: t.dayOfMonth, sendTime: t.sendTime, format: t.format,
         needsCourier: t.needsCourier, available: !t.needsCourier || courier, unavailableReason: t.needsCourier && !courier ? 'Needs a courier' : null,
       })),
@@ -183,7 +190,7 @@ export class ReportScheduleService {
     const template = findReportTemplate(key);
     if (!template) throw new AppError('Unknown report template', 404, 'REPORT_TEMPLATE_NOT_FOUND');
     if (template.needsCourier && !(await this.deps.courierConnected(storeId))) throw new AppError('This report needs a courier. Connect one first.', 409, 'REPORT_TEMPLATE_NEEDS_COURIER');
-    return template;
+    return typed(template, await this.deps.profitAndLossOn(storeId));
   }
 
   /** "Turn on": an ordinary schedule made from the template (same path as a hand-made one), sent to the person who turned it on. The merchant can edit it afterwards. */

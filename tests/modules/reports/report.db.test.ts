@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { prisma } from '../../../src/lib/prisma.js';
+import { profitAndLossService } from '../../../src/modules/business-performance/index.js';
 import { ReportService } from '../../../src/modules/reports/report.service.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
@@ -56,6 +57,19 @@ describeDatabase('report snapshots with a real database (AHM-215)', () => {
     expect(old.versions.map((v) => v.version)).toEqual([1, 2]);
     expect((await service.list(storeId, { includeSuperseded: false, limit: 10 })).items.map((i) => i.version)).toEqual([2]);
     expect((await service.list(storeId, { includeSuperseded: true, limit: 10 })).items).toHaveLength(2);
+  });
+
+  it('a monthly profit and loss is the answer of the page, kept as it was', async () => {
+    const storeId = await setup();
+    const service = new ReportService(undefined, () => new Date('2026-04-02T10:00:00Z'));
+    const page = JSON.parse(JSON.stringify(await profitAndLossService.read(storeId, { month: '2026-03' })));
+    const report = await service.create(storeId, null, { type: 'PROFIT_AND_LOSS', from: '2026-03-01', to: '2026-03-31' });
+    expect(page.lines.length).toBeGreaterThan(5);
+    expect((report.content as { profitAndLoss: unknown }).profitAndLoss).toEqual(page);
+    // A cost added later changes the page, not the report that was saved.
+    await prisma.costItem.create({ data: { storeId, itemKey: randomUUID(), version: 1, name: 'Packaging', category: 'OPERATIONS', basis: 'PER_ORDER', amount: 99, currencyCode: 'EGP', effectiveFrom: new Date('2026-01-01') } as never });
+    expect(JSON.parse(JSON.stringify(await profitAndLossService.read(storeId, { month: '2026-03' })))).not.toEqual(page);
+    expect(((await service.get(storeId, report.id)).content as { profitAndLoss: unknown }).profitAndLoss).toEqual(page);
   });
 
   it('is partial without a courier and says so; a second report for the period is refused', async () => {

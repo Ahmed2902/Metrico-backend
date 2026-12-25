@@ -1,8 +1,9 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
-import { businessPerformanceService } from '../business-performance/index.js';
+import { businessPerformanceService, monthRanges, PROFIT_AND_LOSS_FLAG, profitAndLossService } from '../business-performance/index.js';
 import { dataQualityService } from '../data-quality/index.js';
 import { courierModeService, deliveryService } from '../delivery/index.js';
+import { featureFlagService } from '../feature-flags/index.js';
 import { syncHealthService } from '../sync-health/index.js';
 import { assessReadiness, REPORT_TYPES, type MissingItem, type ReportSource, type SourceReadiness, type SourceState } from './report-readiness.js';
 import { ReportRepository } from './report.repository.js';
@@ -30,6 +31,7 @@ export class ReportService {
     private readonly repository: ReportRepository = new ReportRepository(),
     private readonly now: () => Date = () => new Date(),
     private readonly producers: Record<string, Producer> = defaultProducers(),
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabledOrThrow'> = featureFlagService,
   ) {}
 
   /** What a report of this type and period could show right now, without making one. */
@@ -128,6 +130,14 @@ export class ReportService {
     if (request.from > request.to) throw new AppError('The period starts after it ends', 400, 'REPORT_PERIOD_INVALID');
     if (request.to > addDateDays(today, -1)) throw new AppError('A report covers completed days only. Choose an end date before today.', 400, 'REPORT_PERIOD_NOT_COMPLETE');
     if (dayCount(request.from, request.to) > MAX_PERIOD_DAYS) throw new AppError(`A report covers at most ${MAX_PERIOD_DAYS} days`, 400, 'REPORT_PERIOD_TOO_LONG');
+    if (request.type === 'PROFIT_AND_LOSS') {
+      const { range } = monthRanges(request.from.slice(0, 7), today);
+      if (request.from !== range.from || request.to !== range.to) throw new AppError('A profit and loss report covers one whole calendar month', 400, 'REPORT_PERIOD_INVALID');
+      if (!(await this.flags.isEnabledOrThrow(storeId, PROFIT_AND_LOSS_FLAG))) {
+        const reason = 'The profit and loss is not switched on for this store';
+        throw new AppError(reason, 409, 'REPORT_BLOCKED', { missing: [{ section: 'profitAndLoss', reason }] });
+      }
+    }
     return { store, spec };
   }
 
@@ -161,6 +171,7 @@ export class ReportService {
 function defaultProducers(): Record<string, Producer> {
   return {
     review: produceReview,
+    profitAndLoss: (storeId, range) => profitAndLossService.read(storeId, { month: range.from.slice(0, 7) }),
     commerce: (storeId, range) => businessPerformanceService.read(storeId, range),
     fulfilment: async (storeId, range) => (await deliveryService.overview(storeId, range)).shopify,
     courierOutcomes: async (storeId, range) => (await deliveryService.overview(storeId, range)).courier,

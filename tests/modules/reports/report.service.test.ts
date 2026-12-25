@@ -9,7 +9,7 @@ const store = { id: 's', ianaTimezone: 'Africa/Cairo', currencyCode: 'EGP' };
 const spies: Array<{ mockRestore: () => void }> = [];
 afterEach(() => spies.splice(0).forEach((s) => s.mockRestore()));
 
-function setup(opts: { shopify?: string; courier?: string | null } = {}) {
+function setup(opts: { shopify?: string; courier?: string | null; profitAndLoss?: boolean } = {}) {
   const created: Array<Record<string, unknown>> = [];
   const repository = {
     storeInfo: vi.fn().mockResolvedValue(store),
@@ -31,8 +31,9 @@ function setup(opts: { shopify?: string; courier?: string | null } = {}) {
     fulfilment: vi.fn(async () => ({ orders: 10 })),
     courierOutcomes: vi.fn(async () => ({ deliveryRate: { state: 'AVAILABLE', value: 0.8 } })),
     dataQuality: vi.fn(async () => ({ overallScore: 90 })),
+    profitAndLoss: vi.fn(async () => ({ month: '2026-02', lines: [] })),
   };
-  return { service: new ReportService(repository as never, () => NOW, producers as never), repository, producers, created };
+  return { service: new ReportService(repository as never, () => NOW, producers as never, { isEnabledOrThrow: async () => opts.profitAndLoss ?? true }), repository, producers, created };
 }
 const week = { type: 'WEEKLY_BUSINESS_REVIEW', from: '2026-03-02', to: '2026-03-08' };
 
@@ -83,6 +84,18 @@ describe('ReportService (AHM-215)', () => {
     await expect(service.create('s', null, { ...week, from: '2026-03-09', to: '2026-03-02' })).rejects.toMatchObject({ code: 'REPORT_PERIOD_INVALID' });
     await expect(service.create('s', null, { ...week, to: '2026-03-10' })).rejects.toMatchObject({ code: 'REPORT_PERIOD_NOT_COMPLETE' });
     await expect(service.create('s', null, { ...week, from: '2024-01-01' })).rejects.toMatchObject({ code: 'REPORT_PERIOD_TOO_LONG' });
+  });
+
+  it('a profit and loss covers one whole calendar month, and only where it is switched on', async () => {
+    const february = { type: 'PROFIT_AND_LOSS', from: '2026-02-01', to: '2026-02-28' };
+    const { service, created } = setup();
+    for (const bad of [{ to: '2026-02-27' }, { from: '2026-02-02' }, { from: '2026-01-01' }, { from: '2026-03-01', to: '2026-03-09' }])
+      await expect(service.create('s', null, { ...february, ...bad })).rejects.toMatchObject({ code: 'REPORT_PERIOD_INVALID' });
+    await service.create('s', null, february);
+    expect(created[0]!.content).toEqual({ profitAndLoss: { month: '2026-02', lines: [] } });
+    const off = setup({ profitAndLoss: false });
+    await expect(off.service.create('s', null, february)).rejects.toMatchObject({ code: 'REPORT_BLOCKED', details: { missing: [{ reason: 'The profit and loss is not switched on for this store' }] } });
+    expect(off.repository.create).not.toHaveBeenCalled();
   });
 
   it('a correction is the next version, names what it replaces and keeps the reason', async () => {

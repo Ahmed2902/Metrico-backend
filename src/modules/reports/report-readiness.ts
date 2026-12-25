@@ -94,6 +94,13 @@ REPORT_TYPES.MONTHLY_REVIEW = {
   sections: [{ section: 'review', required: ['SHOPIFY'], optional: [] }],
 };
 
+/** One whole calendar month, the same answer as the profit and loss page (AHM-325). */
+REPORT_TYPES.PROFIT_AND_LOSS = {
+  type: 'PROFIT_AND_LOSS',
+  title: 'Profit and loss',
+  sections: [{ section: 'profitAndLoss', required: ['SHOPIFY'], optional: [] }],
+};
+
 export const REPORT_TYPE_KEYS = Object.keys(REPORT_TYPES) as [string, ...string[]];
 
 export interface Readiness {

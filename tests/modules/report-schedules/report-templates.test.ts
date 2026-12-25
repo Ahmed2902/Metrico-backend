@@ -8,7 +8,7 @@ const NOW = new Date('2026-03-16T06:00:00Z'); // Monday 08:00 in Cairo
 const RID = '11111111-1111-4111-8111-111111111111';
 const snapshot = { title: 'Money summary', period: { from: '2026-03-15', to: '2026-03-15', timezone: 'Africa/Cairo' }, version: 1, completeness: 'COMPLETE', courierMode: 'none', missing: [], content: { commerce: { revenue: 100 } } };
 
-function setup(courier = false) {
+function setup(courier = false, profitAndLoss = true) {
   const created: any[] = [];
   const repository = {
     storeInfo: vi.fn(async () => ({ ianaTimezone: 'Africa/Cairo' })),
@@ -26,6 +26,7 @@ function setup(courier = false) {
     links: { create: vi.fn(async () => ({ id: 'l1', url: 'https://app.example/shared/reports/tok' })) },
     send: vi.fn(async (mail: any) => { sent.push(mail); }),
     courierConnected: vi.fn(async () => courier),
+    profitAndLossOn: vi.fn(async () => profitAndLoss),
   };
   return { service: new ReportScheduleService(repository as never, () => NOW, deps as never), repository, deps, sent, created };
 }
@@ -78,5 +79,22 @@ describe('report templates (AHM-294)', () => {
     const { service, sent } = setup();
     await service.sendSample('store', 'u1', 'MONTHLY_PROFIT_AND_LOSS');
     expect(sent[0].attachments?.[0]).toMatchObject({ filename: 'r.pdf' });
+  });
+
+  it('the monthly template is the profit and loss, or the money summary for a store that has it switched off', async () => {
+    for (const [on, reportType] of [[true, 'PROFIT_AND_LOSS'], [false, 'MONEY_SUMMARY']] as const) {
+      const { service, created, deps } = setup(false, on);
+      expect((await service.templates('store')).templates.find((t) => t.key === 'MONTHLY_PROFIT_AND_LOSS')).toMatchObject({ reportType });
+      await service.turnOnTemplate('store', 'u1', 'MONTHLY_PROFIT_AND_LOSS');
+      expect(created[0].data).toMatchObject({ reportType, frequency: 'MONTHLY', dayOfMonth: 1 });
+      await service.sendSample('store', 'u1', 'MONTHLY_PROFIT_AND_LOSS');
+      expect(deps.reports.create).toHaveBeenCalledWith('store', 'u1', { type: reportType, from: '2026-02-01', to: '2026-02-28' });
+    }
+  });
+
+  it('a profit and loss can only be scheduled monthly', async () => {
+    const input = { reportType: 'PROFIT_AND_LOSS', sendTime: '09:00', format: 'EMAIL_PDF' as const, memberUserIds: ['u1'], externalEmails: [] };
+    await expect(setup().service.create('store', 'u1', { ...input, frequency: 'WEEKLY', weekday: 1 })).rejects.toMatchObject({ code: 'REPORT_SCHEDULE_INVALID' });
+    await expect(setup().service.create('store', 'u1', { ...input, frequency: 'MONTHLY', dayOfMonth: 1 })).resolves.toMatchObject({ reportType: 'PROFIT_AND_LOSS' });
   });
 });

@@ -155,7 +155,7 @@ For a small form in the app, the detail of `returnLosses` lists the open ones: `
 | Totals | no detail (`hasDetail: false`), 404 `PROFIT_AND_LOSS_NO_DETAIL` |
 
 ## Report, export, connected AI
-- The report template `MONTHLY_PROFIT_AND_LOSS` uses this statement when the flag is on. Reports already saved or sent never change.
+- The report template `MONTHLY_PROFIT_AND_LOSS` uses this statement when the flag is on, and the money summary when it is off. Reports already saved or sent never change, and a schedule made before this keeps its own report type until the merchant edits it (`docs/REPORTS.md`).
 - The CSV has the same lines in the same order: key, label, amount, state, previous, change. A null amount is an empty cell with its state beside it, never 0. Text cells are protected against formulas, as in every export. It needs the same role as the page and `exportData`. Exports are not in the audit log today, only changes are; this one is no exception until that is decided for all of them.
 - MCP: `metrico_get_profit_and_loss`, offered only with the flag on. No single expense: a group's total only, because one expense can be one person's salary.
 
