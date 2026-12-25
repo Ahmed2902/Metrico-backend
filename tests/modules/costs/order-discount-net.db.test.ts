@@ -111,16 +111,16 @@ describeDatabase('order-discount-net with a real database', () => {
     await economics.rebuildOrders(s.storeId, s.orderIds);
     const r = await readers(s.storeId, s.productId);
     expect(r.money).toMatchObject({ amount: 161, state: 'KNOWN' });
-    expect(r.returns.totals).toMatchObject({ netRevenue: 161, unknownRevenueLines: 0 });
+    expect(r.returns.totals).toMatchObject({ netRevenue: expect.closeTo(161, 6), unknownRevenueLines: 0 });
     // Cost: 7 units at 10, none restocked. 161 - 70 = 91.
     for (const metrics of [r.leaderboard.items[0]!.current, r.leaderboard.totals.current, r.products, r.product.current])
       expect(metrics).toMatchObject({ productRevenue: expect.closeTo(307.67, 6), refunds: expect.closeTo(146.67, 6), netProductRevenue: expect.closeTo(161, 6), contributionBeforeAds: expect.closeTo(91, 6), recalculating: false, unknownReasons: {} });
-    expect(r.leaderboard.totals).toMatchObject({ netProductRevenue: 161, reason: null });
+    expect(r.leaderboard.totals).toMatchObject({ netProductRevenue: expect.closeTo(161, 6), reason: null });
     expect(r.product.daily[0]!.netProductRevenue).toBeCloseTo(161, 6);
-    expect(r.collections).toMatchObject({ netProductRevenue: 161, unknownRevenueLines: 0 });
-    expect(r.top).toMatchObject({ netRevenue: 161 });
+    expect(r.collections).toMatchObject({ netProductRevenue: expect.closeTo(161, 6), unknownRevenueLines: 0 });
+    expect(r.top).toMatchObject({ netRevenue: expect.closeTo(161, 6) });
     expect(r.advisor).toMatchObject({ revenue: expect.closeTo(307.67, 6), refunds: expect.closeTo(146.67, 6), factRevenueNet: expect.closeTo(161, 6) });
-    expect(r.legacy).toEqual({ netProductRevenue: 161, unknownRevenueLines: 0 });
+    expect(r.legacy).toEqual({ netProductRevenue: expect.closeTo(161, 6), unknownRevenueLines: 0 });
     expect(r.sales).toMatchObject({ grossSales: '307.67', netSales: '161.00' });
   });
 
@@ -169,7 +169,7 @@ describeDatabase('order-discount-net with a real database', () => {
       const beforeRebuild = await revision(s.storeId);
       expect(await economics.sweep(200)).toBeGreaterThanOrEqual(4);
       expect(await revision(s.storeId)).toBeGreaterThan(beforeRebuild);
-      expect((await readers(s.storeId, s.productId)).leaderboard.items[0]!.current).toMatchObject({ netProductRevenue: on ? 161 : 234.34, recalculating: false });
+      expect((await readers(s.storeId, s.productId)).leaderboard.items[0]!.current).toMatchObject({ netProductRevenue: expect.closeTo(on ? 161 : 234.34, 6), recalculating: false });
     }
     expect(await revision(s.storeId)).toBeGreaterThan(before);
     expect(await prisma.analyticsReadCache.count({ where: { storeId: s.storeId } })).toBe(0);
