@@ -15,10 +15,12 @@ import { withOrderCustomerFields } from './shopify-order.customer-fields.js';
 import { queryWithoutDeniedFields, runWithoutDeniedFields, withoutOrderVisits } from './shopify-order.optional-fields.js';
 import { withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
 import { withOrderRegionFields } from './shopify-order.region-fields.js';
+import { currentShippingTax, forApiVersion } from './shopify-order.tax-fields.js';
 
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
 import {
   shopifyBulkOrderLineItemSchema,
+  shopifyBulkShippingLineSchema,
   shopifyOrderDetailsSchema,
   shopifyOrderHeaderSchema,
   shopifyRefundQuerySchema,
@@ -61,7 +63,7 @@ export class ShopifyOrderService {
    */
   async startBulkBackfill(input: ShopifySyncContext, options: { basic?: boolean; withoutAddress?: boolean } = {}) {
     const query = options.basic ? withoutOrderPaymentGateways(ORDER_HISTORY_BULK_QUERY) : regionQuery(ORDER_HISTORY_BULK_QUERY, options.withoutAddress);
-    return (await runWithoutDeniedFields(query, (current) => this.bulkService.startQuery(input, current))).data;
+    return (await runWithoutDeniedFields(forApiVersion(query, input.apiVersion), (current) => this.bulkService.startQuery(input, current))).data;
   }
 
   async inspectBulkBackfill(
@@ -179,13 +181,16 @@ export class ShopifyOrderService {
   ): Promise<{ found: boolean; result?: ShopifyOrderBackfillResult }> {
     let cursor: string | null = null;
     const seenCursors = new Set<string>();
-    let header: ShopifyOrderHeader | null = null;
+    let header: (ShopifyOrderHeader & Pick<ShopifyImportedOrder, 'shippingLines'>) | null = null;
     const lineItems: ShopifyImportedOrder['lineItems'] = [];
 
-    let query = regionQuery(
-      input.apiVersion >= '2026-07'
-        ? ORDER_DETAILS_QUERY
-        : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
+    let query = forApiVersion(
+      regionQuery(
+        input.apiVersion >= '2026-07'
+          ? ORDER_DETAILS_QUERY
+          : ORDER_DETAILS_QUERY.replace('      checkoutToken\n', ''),
+      ),
+      input.apiVersion,
     );
 
     while (true) {
@@ -221,8 +226,11 @@ export class ShopifyOrderService {
         );
       }
 
-      const { lineItems: page, ...orderHeader } = parsed.data;
-      header ??= orderHeader;
+      const { lineItems: page, shippingLines, ...orderHeader } = parsed.data;
+      header ??= {
+        ...orderHeader,
+        ...(shippingLines ? { shippingLines: shippingLines.pageInfo.hasNextPage ? null : shippingLines.nodes } : {}),
+      };
       lineItems.push(...page.nodes);
 
       if (!page.pageInfo.hasNextPage) break;
@@ -256,6 +264,17 @@ export class ShopifyOrderService {
       if (order.success) {
         if (currentOrder) await this.persistOrder(input, currentOrder, result);
         currentOrder = { ...order.data, lineItems: [] };
+        // The file has no row for "no shipping lines", and does not say whether they were asked for. Without a shipping
+        // charge that makes no difference: there is no tax on it. With a charge and no rows the tax stays not read.
+        if (Number(order.data.currentShippingPriceSet.shopMoney.amount) === 0) currentOrder.shippingLines = [];
+        continue;
+      }
+
+      const shippingLine = shopifyBulkShippingLineSchema.safeParse(rawLine);
+      if (shippingLine.success) {
+        const { __parentId, ...line } = shippingLine.data;
+        this.assertParent(currentOrder, __parentId);
+        (currentOrder.shippingLines ??= []).push(line);
         continue;
       }
 
@@ -267,20 +286,22 @@ export class ShopifyOrderService {
           'SHOPIFY_BAD_RESPONSE',
         );
       }
-      if (!currentOrder || lineItem.data.__parentId !== currentOrder.id) {
-        throw new AppError(
-          'Shopify order bulk file contained an invalid parent relationship',
-          502,
-          'SHOPIFY_ORDER_INCONSISTENT',
-        );
-      }
-
-      const { __parentId: _parentId, ...item } = lineItem.data;
+      const { __parentId, ...item } = lineItem.data;
+      this.assertParent(currentOrder, __parentId);
       currentOrder.lineItems.push(item);
     }
 
     if (currentOrder) await this.persistOrder(input, currentOrder, result);
     return result;
+  }
+
+  private assertParent(order: ShopifyImportedOrder | null, parentId: string): asserts order is ShopifyImportedOrder {
+    if (order?.id === parentId) return;
+    throw new AppError(
+      'Shopify order bulk file contained an invalid parent relationship',
+      502,
+      'SHOPIFY_ORDER_INCONSISTENT',
+    );
   }
 
   private async persistOrder(
@@ -296,8 +317,10 @@ export class ShopifyOrderService {
     result.recordsRead += 1 + order.lineItems.length;
     result.recordsWritten += 1 + order.lineItems.length;
 
+    const refundedShipping: Array<ShopifyRefund['refundShippingLines']> = [];
     for (const refundHeader of order.refunds) {
-      const refund = await this.loadRefund(input, refundHeader);
+      const { refundShippingLines, ...refund } = await this.loadRefund(input, refundHeader);
+      refundedShipping.push(refundShippingLines);
       const persisted = await this.repository.upsertRefundWithLineItems(
         input.storeId,
         persistedOrder,
@@ -316,6 +339,18 @@ export class ShopifyOrderService {
       result.recordsRead += 1 + refund.refundLineItems.nodes.length;
       result.recordsWritten += 1 + refund.refundLineItems.nodes.length;
     }
+
+    // Until here an order with refunds has no shipping tax: which part of it went back is only known from every refund.
+    if (order.shippingLines !== undefined && order.refunds.length > 0) {
+      const tax = currentShippingTax({
+        currencyCode: order.currencyCode,
+        taxesIncluded: order.taxesIncluded,
+        shipping: order.currentShippingPriceSet.shopMoney,
+        lines: order.shippingLines,
+        refunds: refundedShipping,
+      });
+      if (tax !== null) await this.repository.saveShippingTax(input.storeId, persistedOrder.id, tax);
+    }
   }
 
   private async loadRefund(
@@ -326,21 +361,26 @@ export class ShopifyOrderService {
     const seenCursors = new Set<string>();
     let cursor: string | null = null;
     let hydratedRefund: ShopifyRefund | null = null;
+    let query = REFUND_DETAILS_QUERY;
 
     while (true) {
-      const data = await this.apiService.requestAdminGraphql<ShopifyRefundQueryData>({
-        shop: input.shop,
-        accessToken: input.accessToken,
-        apiVersion: input.apiVersion,
-        connectionId: input.connectionId,
-        storeId: input.storeId,
-        query: REFUND_DETAILS_QUERY,
-        variables: {
-          refundId: header.id,
-          first: DETAIL_PAGE_SIZE,
-          after: cursor,
-        },
-      });
+      const accepted = await runWithoutDeniedFields(query, (current) =>
+        this.apiService.requestAdminGraphql<ShopifyRefundQueryData>({
+          shop: input.shop,
+          accessToken: input.accessToken,
+          apiVersion: input.apiVersion,
+          connectionId: input.connectionId,
+          storeId: input.storeId,
+          query: current,
+          variables: {
+            refundId: header.id,
+            first: DETAIL_PAGE_SIZE,
+            after: cursor,
+          },
+        }),
+      );
+      query = accepted.query;
+      const data = accepted.data;
       const parsed = shopifyRefundQuerySchema.safeParse(data);
       if (!parsed.success || !parsed.data.refund) {
         throw new AppError(
