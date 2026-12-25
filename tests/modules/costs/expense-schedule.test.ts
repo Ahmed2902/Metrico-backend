@@ -355,21 +355,25 @@ describe('two changes that meet', () => {
         if ('error' in result) continue;
         const next = { ...p, versions: result.versions };
         const starts = next.versions.map((v) => v.fromPeriodStart);
-        expect(starts).toEqual([...new Set(starts)].sort());
-        expect(new Set(next.versions.map((v) => v.version)).size).toBe(starts.length);
-        const [before, after] = [p, next].map((x) => paymentsUntil(x, day(now + 900)));
-        expect(after!.map((x) => x.periodStart).slice(0, before!.length - 3)).toEqual(before!.map((x) => x.periodStart).slice(0, before!.length - 3));
-        expect(after!.find((x) => x.periodStart === result.fromPeriodStart)!.date >= fromDate).toBe(true);
-        // The payment of the change carries everything that was entered.
-        const first = after!.find((x) => x.periodStart === result.fromPeriodStart)!.version;
-        for (const [field, value] of Object.entries(asked)) if (field !== 'fromDate') expect([field, first[field as 'amount']]).toEqual([field, value]);
-        // Nothing before the change moves.
-        const earlier = (list: typeof before) => list!.filter((x) => x.periodStart < result.fromPeriodStart).map((x) => [x.date, x.planned]);
-        expect(earlier(after)).toEqual(earlier(before));
+        const [before, after] = [p, next].map((x) => paymentsUntil(x, day(now + 900))) as [ReturnType<typeof paymentsUntil>, ReturnType<typeof paymentsUntil>];
+        const periods = (list: typeof before) => list.slice(0, before.length - 3).map((x) => x.periodStart).join();
+        const earlier = (list: typeof before) => list.filter((x) => x.periodStart < result.fromPeriodStart).map((x) => `${x.date} ${x.planned}`).join();
+        const first = after.find((x) => x.periodStart === result.fromPeriodStart)!;
+        // Compared by hand: an `expect` for each of some 60,000 comparisons takes most of the time.
+        const wrong = [
+          starts.join() !== [...new Set(starts)].sort().join() && 'one version per period, in order',
+          new Set(next.versions.map((v) => v.version)).size !== starts.length && 'every version has its own number',
+          periods(after) !== periods(before) && 'no payment lost or doubled',
+          first.date < fromDate && 'not before the change',
+          Object.entries(asked).some(([field, value]) => field !== 'fromDate' && first.version[field as 'amount'] !== value) && 'the payment of the change carries everything that was entered',
+          earlier(after) !== earlier(before) && 'nothing before the change moves',
+        ].filter(Boolean);
+        if (wrong.length > 0) expect({ wrong, p, asked, today, versions: next.versions }).toBeNull();
         p = next;
       }
     }
-  });
+    // Only arithmetic, about 2 seconds: the usual 5 are too few on a busy machine.
+  }, 30_000);
 
   it('a read from a later day gives the same payments as a read from the start', () => {
     for (const repeat of ['ONCE', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY'] as const)

@@ -85,7 +85,7 @@ function service(courier = false) {
     shipping,
     new PaymentFeeService(undefined, () => NOW),
     new OperatingCostService(undefined, () => NOW),
-    { dailySpend: async () => ({ connectedProviders: [], accountCount: 0, days: [], blocked: null }) } as never,
+    { dailySpend: async () => ({ channels: [], connectedProviders: [], accountCount: 0, days: [], blocked: null }) } as never,
     () => NOW,
   );
   return new CustomersService(undefined, money, () => NOW);

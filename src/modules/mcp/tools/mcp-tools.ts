@@ -519,17 +519,18 @@ export class McpToolExecutor {
     switch (name) {
       case 'metrico_start_here': {
         contextInput.parse(args);
-        const [context, courierMode, expenses] = await Promise.all([
+        const [context, courierMode, expenses, cashForecast] = await Promise.all([
           this.reads.context(storeId),
           this.courierMode.get(storeId),
           this.flags.isEnabled(storeId, 'expenses'),
+          this.flags.isEnabled(storeId, 'cash-forecast'),
         ]);
         return {
           store: context.store,
           integrations: context.integrations,
           courierMode,
           rules: START_HERE_RULES,
-          nextSteps: nextSteps(courierMode, { expenses }),
+          nextSteps: nextSteps(courierMode, { expenses, cashForecast }),
         };
       }
       case 'metrico_get_context':

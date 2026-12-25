@@ -6,6 +6,7 @@ import { requireCapability, requireStoreMembership } from '../../middleware/stor
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { requireActiveSubscription } from '../billing/index.js';
 import { businessPerformanceService } from './business-performance.service.js';
+import { requireCashForecast } from './cash-forecast-switch.js';
 import { cashForecastService } from './cash-forecast.service.js';
 import { cashBalanceSchema, cashForecastQuerySchema, cashSettingsSchema } from './cash-settings.schema.js';
 import { cashSettingsService } from './cash-settings.service.js';
@@ -77,8 +78,9 @@ businessPerformanceRouter.get('/overview', async (req, res) => {
   res.json(await businessOverviewService.read(req.context.storeId!, overviewQuerySchema.parse(req.query)));
 });
 
-// Cash forecast: money in and out per week, from the merchant's own balance and payout delays. The settings and balances are Metrico records.
+// Cash forecast, hidden unless the store flag is on: money in and out per week, from the merchant's own balance and payout delays. The settings and balances are Metrico records.
 businessPerformanceRouter.get('/cash-forecast', async (req, res) => {
+  await requireCashForecast(req.context.storeId!);
   res.json(await cashForecastService.read(req.context.storeId!, cashForecastQuerySchema.parse(req.query)));
 });
 businessPerformanceRouter.get('/cash-settings', async (req, res) => {

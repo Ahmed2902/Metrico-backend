@@ -100,7 +100,7 @@ describe('AdsBoardService', () => {
     dailyTrend: vi.fn().mockResolvedValue([]), adFacts: vi.fn().mockResolvedValue([]), creditedBaskets: vi.fn().mockResolvedValue([]),
     firstPartyResults: vi.fn(), deliveredByProvider: vi.fn(), courierConnected: vi.fn().mockResolvedValue(false),
   });
-  const service = (repository: ReturnType<typeof repo>, resolve: unknown) => new AdsBoardService(repository as never, { resolve } as never, () => new Date('2026-03-20T10:00:00.000Z'));
+  const service = (repository: ReturnType<typeof repo>, resolve: unknown, on = false, read: { channels: unknown[]; disconnectedAccounts?: unknown[] } = { channels: [] }) => new AdsBoardService(repository as never, { resolve } as never, () => new Date('2026-03-20T10:00:00.000Z'), { adChannels: vi.fn().mockResolvedValue({ channels: read.channels, disconnectedAccounts: read.disconnectedAccounts ?? [], timeZone: 'UTC' }) } as never, { isEnabled: vi.fn().mockResolvedValue(on) });
   const range = { from: '2026-03-11', to: '2026-03-20', days: 30 };
 
   it('says when no account is connected and when a channel must be chosen', async () => {
@@ -117,5 +117,44 @@ describe('AdsBoardService', () => {
     expect(res.platforms).toEqual(['meta', 'google']);
     expect(res.views!.all!.roas).toMatchObject({ value: null, state: 'UNKNOWN' });
     expect(repository.firstPartyResults).not.toHaveBeenCalled();
+  });
+
+  const row = (date: string, spend: number) => ({ date, currency: 'USD', spend, impressions: 1000, clicks: 10, conversions: 1, conversionValue: 50 });
+  const at = (date: string) => new Date(`${date}T08:00:00.000Z`);
+  const two = { accounts: [{ id: 'm', provider: 'META' }, { id: 't', provider: 'TIKTOK' }] };
+  const withRows = () => {
+    const repository = repo();
+    repository.dailyTrend.mockImplementation((async (ids: string[]) => (ids[0] === 'm' ? [row('2026-03-05', 30), row('2026-03-12', 40)] : [row('2026-03-05', 5), row('2026-03-19', 7)])) as never);
+    return repository;
+  };
+
+  it('does not count the days a stopped channel was not read for as days without spend, like Money', async () => {
+    const channels = [{ provider: 'META', connected: true, readAt: at('2026-03-13') }, { provider: 'TIKTOK', connected: true, readAt: at('2026-03-20') }];
+    const off = await service(withRows(), vi.fn().mockResolvedValue(two)).board('s', range);
+    expect(off.views!.all!.spend.value).toBe(47);
+    const res = await service(withRows(), vi.fn().mockResolvedValue(two), true, { channels }).board('s', range);
+    // Meta stopped on 12 March: this period is Unknown with a known part. The period before ended earlier, so it stays.
+    expect(res.views!.all!.spend).toMatchObject({ value: null, knownValue: 47, previous: 35 });
+    expect(res.views!.tiktok!.spend).toMatchObject({ value: 7, previous: 5 });
+    expect(res.views!.meta!.roas.value).toBeNull();
+  });
+
+  it('is Unknown for a connected channel that was never read, and unchanged by one that is a day late', async () => {
+    const never = [{ provider: 'META', connected: true, readAt: null }, { provider: 'TIKTOK', connected: true, readAt: at('2026-03-19') }];
+    const res = await service(withRows(), vi.fn().mockResolvedValue(two), true, { channels: never }).board('s', range);
+    expect(res.views!.all!.spend).toMatchObject({ value: null, previous: null });
+    expect(res.views!.tiktok!.spend.value).toBe(7);
+  });
+
+  it('keeps the spend a disconnected channel had, and leaves it out when it had none in either period', async () => {
+    const channels = [{ provider: 'TIKTOK', connected: true, readAt: at('2026-03-20') }, { provider: 'META', connected: false, readAt: at('2026-03-13') }];
+    const only = vi.fn().mockResolvedValue({ accounts: [{ id: 't', provider: 'TIKTOK' }] });
+    const read = { channels, disconnectedAccounts: [{ id: 'm', provider: 'META' }] };
+    const res = await service(withRows(), only, true, read).board('s', range);
+    expect(res.platforms).toEqual(['meta', 'tiktok']);
+    expect(res.views!.all!.spend).toMatchObject({ value: 47, previous: 35 });
+    const quiet = withRows();
+    quiet.dailyTrend.mockImplementation((async (ids: string[]) => (ids[0] === 'm' ? [] : [row('2026-03-19', 7)])) as never);
+    expect((await service(quiet, only, true, read).board('s', range)).platforms).toEqual(['tiktok']);
   });
 });

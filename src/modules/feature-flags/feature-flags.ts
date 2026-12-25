@@ -6,6 +6,7 @@ export const ROLLOUT_KEYS = [
   'order-discount-net',
   'ad-spend-freshness',
   'expenses',
+  'cash-forecast',
 ] as const;
 
 /** Line value after all discounts (docs/ORDER_DISCOUNTS.md). Every reader of that value follows this one key. */
@@ -21,6 +22,9 @@ export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> =
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 
+/** Keys that are on for every store (decided 2026-12-25). A store's own row still wins, so one store can be switched off. */
+const ON_BY_DEFAULT: ReadonlySet<RolloutKey> = new Set(['ad-spend-freshness']);
+
 export function isRolloutKey(key: string): key is RolloutKey {
   return (ROLLOUT_KEYS as readonly string[]).includes(key);
 }
@@ -30,13 +34,13 @@ export interface FlagRow {
   enabled: boolean;
 }
 
-/** Missing row, unknown key or unreadable state all mean disabled (current behavior). */
+/** A missing row or an unreadable state means the default of the key: off, but for `ON_BY_DEFAULT`. An unknown key is always off. */
 export function isRolloutEnabled(
   rows: readonly FlagRow[] | null | undefined,
   key: string,
 ): boolean {
-  if (!isRolloutKey(key) || !rows) return false;
-  return rows.find((row) => row.key === key)?.enabled === true;
+  if (!isRolloutKey(key)) return false;
+  return rows?.find((row) => row.key === key)?.enabled ?? ON_BY_DEFAULT.has(key);
 }
 
 /** Validates a change request and builds the audit entry. Throws for unregistered keys. */

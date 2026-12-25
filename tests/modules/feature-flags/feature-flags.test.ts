@@ -13,6 +13,13 @@ describe('rollout flags', () => {
     expect(isRolloutEnabled([{ key: 'made-up', enabled: true }], 'made-up')).toBe(false);
   });
 
+  it('has the ad spend check on for every store, unless the store switched it off', () => {
+    expect(isRolloutEnabled([], 'ad-spend-freshness')).toBe(true);
+    expect(isRolloutEnabled(null, 'ad-spend-freshness')).toBe(true);
+    expect(isRolloutEnabled([{ key: 'ad-spend-freshness', enabled: false }], 'ad-spend-freshness')).toBe(false);
+    expect(ROLLOUT_KEYS.filter((key) => isRolloutEnabled([], key))).toEqual(['ad-spend-freshness']);
+  });
+
   it('enables only the registered key that is on', () => {
     const rows = [{ key: ROLLOUT_KEYS[0], enabled: true }];
     expect(isRolloutEnabled(rows, ROLLOUT_KEYS[0])).toBe(true);

@@ -300,11 +300,12 @@ export class UnifiedAdvertisingService {
   }
 
   /** The ad channels of a store, disconnected ones with spend on record too, and when each was last read. None when the plan blocks the read. */
-  async adChannels(storeId: string): Promise<{ channels: AdChannelRead[]; timeZone: string }> {
+  async adChannels(storeId: string): Promise<{ channels: AdChannelRead[]; timeZone: string; disconnectedAccounts: Array<{ id: string; provider: UnifiedAdvertisingProvider }> }> {
     const store = await this.analyticsRepository.getStoreContext(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const found = await this.spendAccounts(storeId, true);
-    return { channels: 'blocked' in found ? [] : await this.channelReads(storeId, found), timeZone: store.ianaTimezone };
+    const channels = 'blocked' in found ? [] : await this.channelReads(storeId, found);
+    return { channels, timeZone: store.ianaTimezone, disconnectedAccounts: 'blocked' in found ? [] : found.disconnected.map(({ id, provider }) => ({ id, provider })) };
   }
 
   private async spendAccounts(storeId: string, includeDisconnected: boolean): Promise<{ blocked: string } | { connected: UnifiedAdvertisingAccountRow[]; disconnected: UnifiedAdvertisingAccountRow[] }> {

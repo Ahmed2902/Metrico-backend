@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
@@ -350,8 +350,11 @@ describe('isolated demo through production repositories and rules', () => {
 });
 
 describe('demo Ads board (AHM-319)', () => {
-  it('fills the board from the demo dataset and agrees with the Ads overview', async () =>
-    demo(async () => {
+  it('fills the board from the demo dataset and agrees with the Ads overview', async () => {
+    // The demo is made on the day it is opened, so its ads were read today. Months later its channel would count as stopped.
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    onTestFinished(() => void vi.useRealTimers());
+    await demo(async () => {
       const board = await adsBoardService.board(storeId, { from: '2026-09-23', to: '2026-10-22', days: 30 });
       const overview = await adsService.overview(storeId, { from: '2026-09-23', to: '2026-10-22', days: 30 });
       expect(board.state).toBe('OK');
@@ -364,7 +367,8 @@ describe('demo Ads board (AHM-319)', () => {
       expect(all.roas.series!.current).toHaveLength(30);
       expect(all.drill.frequency.value).toBeGreaterThan(1);
       expect(all.drill.unitsPerOrder.value).toBeGreaterThan(0);
-    }));
+    });
+  });
 });
 
 describe('demo HTTP boundary across analytics pages', () => {

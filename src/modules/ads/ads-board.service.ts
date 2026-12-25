@@ -1,6 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
-import { funnelOf, unifiedAdvertisingScopeService, type UnifiedAdvertisingScopeService } from '../advertising/index.js';
+import { adSpendChannels, funnelOf, hasUnreadDays, unifiedAdvertisingScopeService, unifiedAdvertisingService, type UnifiedAdvertisingScopeService, type UnifiedAdvertisingService } from '../advertising/index.js';
+import { featureFlagService } from '../feature-flags/index.js';
 import { creativeFatigueSignals } from '../intelligence/index.js';
 import { buildAdsBoard, type BoardCredited, type BoardPeriod, type BoardPlatformInput } from './ads-board.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, type AdsProvider } from './ads-labels.js';
@@ -55,6 +56,8 @@ export class AdsBoardService {
     private readonly repository: Pick<AdsRepository, 'storeSettings' | 'dailyTrend' | 'adFacts' | 'creditedBaskets' | 'firstPartyResults' | 'deliveredByProvider' | 'courierConnected'> = new AdsRepository(),
     private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
     private readonly now: () => Date = () => new Date(),
+    private readonly advertising: Pick<UnifiedAdvertisingService, 'adChannels'> = unifiedAdvertisingService,
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
   ) {}
 
   async board(storeId: string, rawRange: AdsRange) {
@@ -62,7 +65,8 @@ export class AdsBoardService {
     const store = await this.repository.storeSettings(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const currency = store.currencyCode;
-    const to = range.to ?? storeDate(this.now(), store.ianaTimezone);
+    const today = storeDate(this.now(), store.ianaTimezone);
+    const to = range.to ?? today;
     const from = range.from ?? addDateDays(to, -(range.days - 1));
     const length = Math.round((day(to).getTime() - day(from).getTime()) / 86_400_000) + 1;
     if (length < 1 || length > 366) throw new AppError('The range must be between 1 and 366 days', 400, 'ADS_BAD_RANGE');
@@ -86,22 +90,30 @@ export class AdsBoardService {
       previous: await this.repository.creditedBaskets(storeId, windows.previous.instantFrom, windows.previous.instantTo, currency),
     };
 
+    // As in Money and the Ads overview: days a stopped channel was not read for are not days without spend, and a disconnected channel keeps the spend it had.
+    const known = await adSpendChannels({ advertising: this.advertising, flags: this.flags }, storeId, today);
+    const counted = [...accounts.map(({ id, provider }) => ({ id, provider })), ...(known?.disconnectedAccounts ?? [])];
+
     const platforms: BoardPlatformInput[] = [];
     for (const provider of ADS_PROVIDERS) {
-      const ids = accounts.filter((a) => a.provider === provider).map((a) => a.id);
+      const ids = counted.filter((a) => a.provider === provider).map((a) => a.id);
       if (ids.length === 0) continue;
       const [trend, facts] = await Promise.all([
         this.repository.dailyTrend(ids, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', day(previousFrom), day(to)),
         this.repository.adFacts(ids, day(previousFrom), day(to)),
       ]);
+      const connected = accounts.some((a) => a.provider === provider);
+      if (!connected && trend.length === 0) continue;
+      const channel = known?.freshness.find((c) => c.provider === provider);
       const own = facts.filter((f) => f.currency === currency);
       const inCurrent = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date >= from);
       const inPrevious = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date < from);
       platforms.push({
         provider,
-        current: period(inCurrent(trend), inCurrent(own), baskets.current, provider, currency),
-        previous: period(inPrevious(trend), inPrevious(own), baskets.previous, provider, currency),
-        fatiguedAds: countFatiguedAds(inCurrent(own), inPrevious(own)),
+        current: period(inCurrent(trend), inCurrent(own), baskets.current, provider, currency, hasUnreadDays(channel, to, today)),
+        previous: period(inPrevious(trend), inPrevious(own), baskets.previous, provider, currency, hasUnreadDays(channel, previousTo, today)),
+        // Nothing can be done about the ads of a channel that is gone.
+        fatiguedAds: !connected ? null : countFatiguedAds(inCurrent(own), inPrevious(own)),
       });
     }
 
@@ -118,14 +130,14 @@ export class AdsBoardService {
   }
 }
 
-function period(trend: TrendRow[], facts: AdFactRow[], baskets: CreditedBasketRow[], provider: AdsProvider, currency: string): BoardPeriod {
+function period(trend: TrendRow[], facts: AdFactRow[], baskets: CreditedBasketRow[], provider: AdsProvider, currency: string, unread: boolean): BoardPeriod {
   const funnels = facts.map((f) => funnelOf(f.providerMetrics));
   const withFrequency = facts.filter((f) => f.frequency !== null && f.impressions > 0);
   const credited = baskets.filter((b) => adChannelOfAcquisition(b.provider) === provider);
   const all = (pick: (b: CreditedBasketRow) => number | null) => (credited.some((b) => pick(b) === null) ? null : credited.reduce((t, b) => t + pick(b)!, 0));
   return {
     days: trend.filter((r) => r.currency === currency).map((r) => ({ date: r.date, spend: r.spend, impressions: r.impressions, clicks: r.clicks, purchases: r.conversions, purchaseValue: r.conversionValue })),
-    partial: trend.some((r) => r.currency !== currency),
+    partial: unread || trend.some((r) => r.currency !== currency),
     landingPageViews: funnels.reduce<number | null>((t, f) => add(t, f?.landingPageViews ?? null), null),
     addToCart: funnels.reduce<number | null>((t, f) => add(t, f?.addToCart ?? null), null),
     frequency: withFrequency.length ? { weighted: withFrequency.reduce((t, f) => t + f.frequency! * f.impressions, 0), impressions: withFrequency.reduce((t, f) => t + f.impressions, 0) } : null,

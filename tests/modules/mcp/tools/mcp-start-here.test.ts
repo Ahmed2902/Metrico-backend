@@ -42,6 +42,8 @@ describe('metrico_start_here', () => {
     expect(result.rules.length).toBeGreaterThan(2);
     expect(result.nextSteps[0].tool).toBe('metrico_get_daily_brief');
     expect(result.nextSteps.some((s: { tool: string }) => s.tool === 'metrico_get_expenses')).toBe(false);
+    expect(result.nextSteps.some((s: { tool: string }) => s.tool === 'metrico_get_cash_forecast')).toBe(false);
+    expect(nextSteps('none', { cashForecast: true }).some((s) => s.tool === 'metrico_get_cash_forecast')).toBe(true);
     expect(nextSteps('none', { expenses: true }).some((s) => s.tool === 'metrico_get_expenses')).toBe(true);
   });
 
