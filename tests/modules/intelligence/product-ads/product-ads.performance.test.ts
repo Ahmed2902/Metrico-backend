@@ -1,7 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Prisma } from '../../../../src/generated/prisma/client.js';
 import { prisma } from '../../../../src/lib/prisma.js';
 import {
   runWithRequestPerformanceContext,
@@ -355,25 +354,6 @@ describeDatabase('Unified Product × Ads scale path', () => {
       context as never,
     );
 
-    // TEMPORARY DIAGNOSTIC: which raw query is slow, and its plan.
-    const raw = prisma.$queryRaw.bind(prisma) as (q: unknown) => Promise<unknown>;
-    const seen: Array<{ ms: number; q: Prisma.Sql }> = [];
-    const spy = vi.spyOn(prisma, '$queryRaw').mockImplementation(((q: Prisma.Sql) => {
-      const at = performance.now();
-      const run = raw(q);
-      void Promise.resolve(run).then(() => seen.push({ ms: Math.round(performance.now() - at), q }), () => undefined);
-      return run;
-    }) as never);
-    const explain = async (label: string) => {
-      const stats = await raw(Prisma.sql`SELECT relname, n_live_tup::int AS live, n_mod_since_analyze::int AS mods, last_autoanalyze::text AS at, last_autovacuum::text AS vac FROM pg_stat_user_tables WHERE relname IN ('Product', 'AdvertisingProductMapping', 'Order', 'OrderLineItem', 'OrderLineEconomics', 'StoreFeatureFlag', 'RefundLineItem')`);
-      console.log(`DIAG ${label} now ${new Date().toISOString()}`, JSON.stringify(stats));
-      for (const { ms, q } of seen.splice(0).sort((x, y) => y.ms - x.ms).slice(0, 3)) {
-        console.log(`DIAG ${label} ${ms}ms ${q.sql.replace(/\s+/g, ' ').slice(-160)}`);
-        if (ms < 1500 && !q.sql.includes('candidate_figures')) continue;
-        const plan = (await raw(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS) ${q}`)) as Array<Record<string, string>>;
-        console.log(plan.map((row) => `DIAG | ${Object.values(row)[0]}`).join('\n'));
-      }
-    };
     const request = perfContext();
     const result = await runWithRequestPerformanceContext(request, () =>
       service.list(
@@ -383,8 +363,6 @@ describeDatabase('Unified Product × Ads scale path', () => {
       ),
     );
 
-    console.log('DIAG context', JSON.stringify(request.slowestQueries), JSON.stringify(request.spans));
-    await explain('list');
     expect(result.items).toHaveLength(50);
     expect(result.pagination.total).toBe(2004);
     expect(result.items[0]?.product.id).toBe(data.exactProductId);
@@ -420,22 +398,16 @@ describeDatabase('Unified Product × Ads scale path', () => {
     expect(later.pagination.total).toBe(2004);
     expect(laterContext.queryCount).toBeLessThanOrEqual(request.queryCount + 2);
 
-    await explain('later');
     const shared = await service.detail(
       data.store.id,
       data.sharedProductId,
       { provider: 'ALL', days: 30 },
       new Date('2026-09-24T12:00:00.000Z'),
     );
-    await explain('detail');
-    await prisma.$executeRawUnsafe('ANALYZE');
-    await service.list(data.store.id, { provider: 'ALL', days: 30, page: 1, limit: 50 }, new Date('2026-09-24T12:00:00.000Z'));
-    await explain('analyzed');
-    spy.mockRestore();
     expect(shared.mapping.limitations).toContain('SHARED_MAPPING_SPEND_UNALLOCATED');
     expect(shared.current.advertising.spend).toBeNull();
     expect(shared.current.intelligence.contributionAfterAds).toBeNull();
-  }, 180_000);
+  }, 15_000);
 
   it.each([30, 90, 365])(
     'keeps candidate selection to one DB operation for %d-day windows',
