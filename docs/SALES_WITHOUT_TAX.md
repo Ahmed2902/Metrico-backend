@@ -1,6 +1,6 @@
 # Sales and profit without tax
 
-Contract v0.1, a proposal. Nothing here is built. Decision by Ahmed: leave VAT out of sales and profit.
+Contract v1.0, accepted by the orchestrator on 25 December 2026. Nothing here is built. Decision by Ahmed: leave VAT out of sales and profit.
 
 ## Why
 Many shops in Egypt show prices with VAT in them. Shopify then sends line prices, refunds and shipping with the tax inside (`Order.taxesIncluded` = true). Metrico does not read that field, takes the whole price as sales and calls it "ex-tax". Sales, profit, margin and break-even are too high by the VAT: 14 of every 114. When a shop adds tax on top, or charges none, today's numbers are right.
@@ -13,6 +13,9 @@ It builds on the line value after all discounts (docs/ORDER_DISCOUNTS.md) and li
 - **Shipping paid by the customer**: the same with the shipping line's own `taxLines`, less the tax of refunded shipping.
 - **Refunds**: the refund line's `subtotal` minus its `tax`. A fully refunded line is exactly 0. Units removed without a refund take their share of the value without tax, as today.
 - Never a rate, and never the order's tax spread over its lines.
+
+- **Money given back that belongs to no line** (an order adjustment, a refund of shipping only) is already Unknown in product sales, because it cannot be placed on a product. That stays, whether prices include tax or not. A refund of shipping lowers the shipping charged, less its own tax.
+- **An exchange paid with a separate transaction** has one amount and no tax lines. When the order's prices include tax its sales are Unknown.
 
 ### Unknown, never 0 and never the price with tax
 Reason `TAX_NOT_READ`, and the order is counted:
@@ -68,12 +71,19 @@ With a unit cost of 60.00 and the returned unit back in stock, case 3 has a prof
 ## The switch
 Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. The API refuses to switch it on (409 `ROLLOUT_NOT_READY`) until the assumption is proven, and for a store while more than a few of its orders of the last 400 days have unread tax; the answer gives the number. Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
 
+The screen says before the switch: sales and profit become lower by the VAT, and goals and month targets stay as they were typed. Nothing is recalculated for the merchant: a target of 100,000 typed against sales with VAT is harder to reach afterwards.
+
+- **Reports that are stored or sent never change.** They keep the numbers and the words they had.
+- **A comparison never mixes the two.** Both periods are worked out with the rule in force now. Against a stored figure from before the switch (a saved baseline, a past report, a recommendation's result check) the change is null with reason `TAX_RULE_CHANGED`.
+
 Every reader of the line value follows: Money, products, collections, customers, discounts, what-if, break-even, unit margins, findings, exports and the connected AI.
 
 ## Not changed
-- Order totals from Shopify, purchase events sent to ad platforms, and "order value" figures built on totals (overview order value, MER, regions, storefront): they are what customers paid, with shipping and tax, and must say so.
-- Break-even ROAS is on product sales without tax and is compared with Metrico's own ROAS on the same basis. Platform ROAS counts what customers paid, tax included. It stays a separate figure with its own label, and the build checks that no advice compares the two directly.
+- Order totals from Shopify, purchase events sent to ad platforms, and "order value" figures built on totals (overview order value, MER, regions, storefront): they are what customers paid. Their text says "VAT and shipping included". Whether the overview's order value and MER keep the tax is one constant, so a later decision is a small change.
+- Break-even ROAS is on product sales without tax and is compared with Metrico's own ROAS on the same basis. Platform ROAS counts what customers paid, tax included. It stays a separate figure with its own label, and the build checks that no advice, target or colour compares platform ROAS or MER with a break-even that is without tax.
 
-## To decide
-1. "Order value" on the overview and MER keep the tax (proposed) or lose it.
-2. The statement shows the new VAT line as above (proposed), or gross, discounts and refunds are each shown without tax. The second needs a share per line that Shopify does not give, so it cannot be exact.
+## Decided
+1. Order value on the overview and MER keep what customers paid. Ahmed is told and can still change it.
+2. The statement has the separate line "VAT collected from customers".
+3. One note about costs entered with VAT. No guessing.
+4. The build starts after expenses are merged. `NOT_READY` stays until a test order with VAT in its prices proves the refund assumption.
