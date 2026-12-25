@@ -12,7 +12,7 @@ const storeIds: string[] = [];
 const TODAY = '2026-03-10';
 const NOW = () => new Date(`${TODAY}T09:00:00.000Z`);
 const settings = new CashSettingsService(undefined, undefined, NOW);
-const noAds = { dailySpend: async () => ({ blocked: null, days: [], connectedProviders: [], accountCount: 0 }) } as never;
+const noAds = { dailySpend: async () => ({ channels: [], blocked: null, days: [], connectedProviders: [], accountCount: 0 }) } as never;
 const service = new CashForecastService(undefined, undefined, settings, new MoneyService(undefined, undefined, undefined, undefined, undefined, noAds, NOW), undefined, undefined, undefined, undefined, NOW);
 const read = (storeId: string) => service.read(storeId, { weeks: 4, includeSuggested: false, adSpendChangePercent: 0 });
 

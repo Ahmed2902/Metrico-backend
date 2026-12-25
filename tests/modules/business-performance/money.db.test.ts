@@ -114,6 +114,7 @@ function service(adsAccounts: () => Promise<Awaited<ReturnType<UnifiedAdvertisin
       const accounts = await adsAccounts();
       return {
         connectedProviders: [...new Set(accounts.map((a) => a.provider))],
+        channels: [],
         accountCount: accounts.length,
         days: await repo.dailySpend(accounts, new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), 'EGP'),
         blocked: null as string | null,
