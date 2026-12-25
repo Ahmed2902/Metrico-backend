@@ -6,6 +6,7 @@ import type { CashForecast } from '../../../src/modules/business-performance/cas
 import { findingRegistry } from '../../../src/modules/intelligence/index.js';
 
 const TODAY = '2026-03-10';
+const on = { isEnabledOrThrow: async () => true };
 const FROM = ['2026-03-10', '2026-03-15', '2026-03-22', '2026-03-29'];
 const TO = ['2026-03-14', '2026-03-21', '2026-03-28', '2026-04-04'];
 type Payment = CashForecast['weeks'][number]['stockPayments'][number];
@@ -80,9 +81,15 @@ describe('cash_runs_low', () => {
   it('is registered under Money, and reads no order for a store without a balance', async () => {
     expect(findingRegistry.describe('cash_runs_low')).toMatchObject({ area: 'MONEY' });
     const read = vi.fn().mockResolvedValue(forecast());
-    expect(await createCashFindingSource({ read }, { current: async () => null })('s1', new Date())).toEqual([]);
+    expect(await createCashFindingSource({ read }, { current: async () => null }, on)('s1', new Date())).toEqual([]);
     expect(read).not.toHaveBeenCalled();
-    expect(await createCashFindingSource({ read }, { current: async () => ({ amount: 5, asOfDate: TODAY, currency: 'EGP' }) })('s1', new Date())).toHaveLength(1);
+    expect(await createCashFindingSource({ read }, { current: async () => ({ amount: 5, asOfDate: TODAY, currency: 'EGP' }) }, on)('s1', new Date())).toHaveLength(1);
     expect(read).toHaveBeenCalledWith('s1', { weeks: 13, includeSuggested: false, adSpendChangePercent: 0 });
+    // Hidden: nothing is read and nothing is said, so the daily run closes what was open. A flag that cannot be read closes nothing.
+    read.mockClear();
+    const balance = { current: async () => ({ amount: 5, asOfDate: TODAY, currency: 'EGP' }) };
+    expect(await createCashFindingSource({ read }, balance, { isEnabledOrThrow: async () => false })('s1', new Date())).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+    await expect(createCashFindingSource({ read }, balance, { isEnabledOrThrow: async () => { throw new Error('no database'); } })('s1', new Date())).rejects.toThrow('no database');
   });
 });

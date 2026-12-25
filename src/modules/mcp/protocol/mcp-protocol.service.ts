@@ -9,6 +9,8 @@ import {
 } from '../../business-knowledge/index.js';
 import { brainMcpReads, type BrainMcpReads } from '../tools/brain-mcp-tools.js';
 import { MCP_TOOLS, mcpToolExecutor, type McpToolExecutor } from '../tools/mcp-tools.js';
+import { featureFlagService } from '../../feature-flags/index.js';
+import { HIDDEN_TOOLS } from '../tools/cash-plan-mcp-tools.js';
 import { ADVISOR_MCP_TOOLS, ADVISOR_TOOL_NAMES, callAdvisorTool } from '../tools/advisor-mcp-tools.js';
 import { MEMORY_MCP_TOOLS, MEMORY_TOOL_NAMES, callMemoryTool } from '../tools/memory-mcp-tools.js';
 import {
@@ -282,7 +284,15 @@ export class McpProtocolService {
     private readonly tools: McpToolExecutor = mcpToolExecutor,
     private readonly brain: BrainMcpReads = brainMcpReads,
     private readonly prompts: McpPromptService = mcpPromptService,
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
   ) {}
+
+  /** The tools of this store: one that belongs to a hidden part of Metrico is left out. */
+  private async publishedTools(storeId: string) {
+    const hidden = new Set<string>();
+    for (const [tool, flag] of Object.entries(HIDDEN_TOOLS)) if (!(await this.flags.isEnabled(storeId, flag))) hidden.add(tool);
+    return PUBLISHED_TOOLS.filter((tool) => !hidden.has(tool.name));
+  }
 
   async handle(storeId: string, request: McpRpcRequest, headers: McpHeaders, access: McpAccess = FULL_ACCESS) {
     if (
@@ -475,8 +485,9 @@ export class McpProtocolService {
       case 'tools/list':
         return completeResult(
           {
-            tools: PUBLISHED_TOOLS,
-            ...(modern ? { ttlMs: 3_600_000, cacheScope: 'public' } : {}),
+            tools: await this.publishedTools(storeId),
+            // Not the same for every store.
+            ...(modern ? { ttlMs: 3_600_000, cacheScope: 'private' } : {}),
           },
           modern,
         );

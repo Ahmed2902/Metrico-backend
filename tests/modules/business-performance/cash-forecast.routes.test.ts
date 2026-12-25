@@ -4,11 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as BillingServiceModule from '../../../src/modules/billing/billing.service.js';
 
-const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), forecast: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), balances: vi.fn(), addBalance: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireActive: vi.fn(), forecast: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), balances: vi.fn(), addBalance: vi.fn(), enabled: vi.fn() }));
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof BillingServiceModule>()),
   billingService: { requireActive: mocks.requireActive, requireEntitlement: mocks.requireActive },
 }));
+vi.mock('../../../src/modules/feature-flags/feature-flags.service.js', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), featureFlagService: { isEnabled: mocks.enabled } }));
 vi.mock('../../../src/modules/business-performance/cash-forecast.service.js', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), cashForecastService: { read: mocks.forecast } }));
 vi.mock('../../../src/modules/business-performance/cash-settings.service.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -25,6 +26,7 @@ const auth = async (storeId = store) => `Bearer ${await issueAccessToken(randomU
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true, entitlements: {} });
+  mocks.enabled.mockResolvedValue(true);
   for (const mock of [mocks.forecast, mocks.settings, mocks.saveSettings, mocks.balances, mocks.addBalance]) mock.mockResolvedValue({ ok: true });
 });
 
@@ -33,6 +35,16 @@ describe('cash forecast routes', () => {
     expect((await request(app).get(`${base}/cash-forecast`)).status).toBe(401);
     expect((await request(app).get(`${base}/cash-forecast`).set('authorization', await auth(randomUUID()))).status).toBe(404);
     expect(mocks.forecast).not.toHaveBeenCalled();
+  });
+
+  it('are hidden while the store flag is off: the forecast answers 404, the settings and balances stay', async () => {
+    mocks.enabled.mockResolvedValue(false);
+    const get = async (path: string) => request(app).get(`${base}/${path}`).set('authorization', await auth());
+    const hidden = await get('cash-forecast');
+    expect([hidden.status, hidden.body.error?.code ?? hidden.body.code]).toEqual([404, 'CASH_FORECAST_NOT_ENABLED']);
+    expect(mocks.enabled).toHaveBeenCalledWith(store, 'cash-forecast');
+    expect(mocks.forecast).not.toHaveBeenCalled();
+    expect([(await get('cash-settings')).status, (await get('cash-balances')).status]).toEqual([200, 200]);
   });
 
   it('read the forecast with the contract’s defaults and limits', async () => {
