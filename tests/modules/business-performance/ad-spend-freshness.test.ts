@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdsService } from '../../../src/modules/ads/ads.service.js';
-import { adChannelFreshness, adFreshnessNotes, withUnreadDays } from '../../../src/modules/business-performance/ad-spend-freshness.js';
+import { adChannelFreshness, adFreshnessNotes, adSpendState, readAdSpend, withUnreadDays } from '../../../src/modules/advertising/read/ad-spend-freshness.js';
+import { overviewAdSpend } from '../../../src/modules/analytics/core/overview-ad-spend.js';
 import { MoneyService, moneyQuerySchema } from '../../../src/modules/business-performance/money.service.js';
 import { MonthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
 import { addDateDays } from '../../../src/lib/store-dates.js';
@@ -31,12 +32,13 @@ describe('how far ad spend is known', () => {
   });
 
   it('marks only the days of a stopped channel, and keeps the known part', () => {
-    const days = ['2026-03-15', '2026-03-16', '2026-03-17', '2026-03-21'].map((date) => ({ date, adSpend: [{ provider: 'TIKTOK' as const, amount: 5, unavailable: 0 }, ...(date === '2026-03-16' ? [{ provider: 'META' as const, amount: 3, unavailable: 0 }] : [])] }));
+    const rows = [...['2026-03-15', '2026-03-16', '2026-03-17', '2026-03-21'].map((date) => ({ date, provider: 'TIKTOK' as const, amount: 5, unavailable: 0 })), { date: '2026-03-16', provider: 'META' as const, amount: 3, unavailable: 0 }];
     const channels = adChannelFreshness([channel('META', readOn('2026-03-16')), channel('TIKTOK', readOn(TODAY))], TODAY, CAIRO);
-    const meta = withUnreadDays(days, channels, TODAY).map((d) => d.adSpend.find((a) => a.provider === 'META') ?? null);
-    // 21 March is still ahead: nothing is expected to be known about it.
-    expect(meta).toEqual([null, { provider: 'META', amount: 3, unavailable: 1 }, { provider: 'META', amount: 0, unavailable: 1 }, null]);
-    expect(withUnreadDays(days, channels, TODAY).every((d) => d.adSpend.some((a) => a.provider === 'TIKTOK' && a.unavailable === 0))).toBe(true);
+    const marked = withUnreadDays(rows, channels, { from: '2026-03-15', to: '2026-03-21', today: TODAY });
+    // Known through 15 March. 21 March is still ahead: nothing is expected to be known about it.
+    expect(marked.filter((r) => r.provider === 'META').map((r) => [r.date, r.amount, r.unavailable])).toEqual([['2026-03-16', 3, 1], ['2026-03-17', 0, 1], ['2026-03-18', 0, 1], ['2026-03-19', 0, 1], ['2026-03-20', 0, 1]]);
+    expect(marked.filter((r) => r.provider === 'TIKTOK').every((r) => r.unavailable === 0)).toBe(true);
+    expect(rows[4]!.unavailable).toBe(0);
   });
 
   it('says nothing about a period that ends before the last read', () => {
@@ -150,6 +152,39 @@ describe('the profit statement and the month pace', () => {
     // Only a disconnected channel left: not "no ad account", and its spend still matches.
     const gone = await setup(true, [channels[2]!], spend.filter((s) => s.provider === 'TIKTOK')).ads.overview('s1', { from: '2026-03-11', to: TODAY, days: 30 });
     expect(gone).toMatchObject({ state: 'OK', spend: { amount: 15, state: 'KNOWN' } });
+  });
+
+  it('the analytics overview gives the spend of the Money line: read, stopped, disconnected, never connected, flag off', async () => {
+    const day = { from: '2026-03-11', to: TODAY };
+    const meta = spent('META', '2026-03-11', '2026-03-14');
+    const tiktok = spent('TIKTOK', '2026-03-11', '2026-03-13', 5);
+    const cases: Array<[boolean, Array<ReturnType<typeof channel>>, Spend, { amount: number | null; known: number }]> = [
+      [true, [channel('META', readOn(TODAY))], spent('META', '2026-03-11', '2026-03-19'), { amount: 180, known: 180 }],
+      // Read last for 14 March: 80 is known, the whole is not.
+      [true, [channel('META', readOn('2026-03-15'))], meta, { amount: null, known: 80 }],
+      [true, [channel('TIKTOK', readOn('2026-03-14'), false)], tiktok, { amount: 15, known: 15 }],
+      [true, [channel('META', null)], [], { amount: null, known: 0 }],
+      [false, [channel('META', readOn('2026-03-15'))], meta, { amount: 80, known: 80 }],
+    ];
+    for (const [flag, channels, spend, wanted] of cases) {
+      const t = setup(flag, channels, spend);
+      const line = (await t.read(day.from, day.to)).total.adSpend;
+      const read = await readAdSpend({ advertising: { dailySpend: t.dailySpend } as never, flags: { isEnabled: async () => flag } }, 's1', { from: '2026-03-01', to: TODAY, today: TODAY, timeZone: CAIRO });
+      const overview = overviewAdSpend(read, { current: { fromDate: day.from, toDate: day.to }, comparison: { fromDate: '2026-03-01', toDate: '2026-03-10' } } as never);
+      expect([line.amount, line.knownAmount]).toEqual([wanted.amount, wanted.known]);
+      expect([overview.current.evidenceAvailable ? overview.current.spend : null, overview.current.evidenceAvailable ? overview.current.spend : (overview.current.knownSpend ?? 0)]).toEqual([wanted.amount, wanted.known]);
+      expect(overview.sources).toEqual(channels.map((c) => c.provider));
+    }
+  });
+
+  it('a stored answer gets a new key when a channel stops, and none while the flag is off', async () => {
+    const state = (flag: boolean, channels: Array<ReturnType<typeof channel>>, now = NOW()) => adSpendState({ advertising: { adChannels: async () => ({ channels, timeZone: CAIRO }) }, flags: { isEnabled: async () => flag } }, 's1', now);
+    const channels = [channel('TIKTOK', readOn(TODAY)), channel('META', readOn('2026-03-17'))];
+    expect(await state(false, channels)).toBe('');
+    expect(await state(true, channels)).toBe('ads:META=CURRENT,TIKTOK=CURRENT');
+    // The next day nothing was read and no data changed, but Meta has stopped.
+    expect(await state(true, channels, new Date('2026-03-21T10:00:00Z'))).toBe('ads:META=STOPPED@2026-03-16,TIKTOK=CURRENT');
+    expect(await state(true, [channel('META', null)])).toBe('ads:META=STOPPED@never');
   });
 
   it('the Ads overview is as before with the flag off', async () => {

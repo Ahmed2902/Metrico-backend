@@ -9,11 +9,10 @@
  *   Amounts are rounded only on the way out.
  */
 import { addDateDays, startOfReportingWeek } from '../../lib/store-dates.js';
+import { MAX_AD_SYNC_GAP_DAYS } from '../advertising/index.js';
 import { dailyPace, PACE_CONFIG } from './month-pace.js';
 
 /** The pace is the average of this many completed days. */
-/** Ads are read every day. When they were not for longer than this, the spend of the days since is not guessed from the days before. */
-export const MAX_AD_SYNC_GAP_DAYS = 3;
 export const CASH_PACE_DAYS = PACE_CONFIG.weekdayHistoryDays;
 
 /**
@@ -188,7 +187,7 @@ export function cashForecast(input: CashForecastInput) {
 
   // --- orders still to come ---
   const adFactor = 1 + input.adSpendChangePercent / 100;
-  // A day the ad accounts were not read for yet is not a day without spend: it is left out of the pace.
+  // A day the ad accounts were not read for yet is not a day without spend: it is left out of the pace. After too long a gap there is no pace.
   const through = input.adSpendThrough === undefined ? today : input.adSpendThrough;
   const adDays = history.filter((d) => through !== null && d.date <= through);
   const adsRead = through !== null && addDateDays(through, MAX_AD_SYNC_GAP_DAYS + 1) >= today && adDays.length >= PACE_CONFIG.minDays;

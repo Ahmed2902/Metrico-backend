@@ -281,33 +281,51 @@ export class UnifiedAdvertisingService {
   async dailySpend(storeId: string, from: string, to: string, options: { includeDisconnected?: boolean } = {}) {
     const store = await this.analyticsRepository.getStoreContext(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    let scoped;
-    try {
-      scoped = await this.scope.resolve({ storeId, provider: 'ALL' });
-    } catch (error) {
-      if (error instanceof AppError) return { connectedProviders: [] as UnifiedAdvertisingProvider[], accountCount: 0, days: [], syncedAt: null, channels: [] as AdChannelRead[], blocked: error.code ?? 'ADVERTISING_BLOCKED' };
-      throw error;
-    }
-    const disconnected = options.includeDisconnected
-      ? (await Promise.all(scoped.states.filter((s) => s.status === 'DISCONNECTED' && !scoped.accounts.some((a) => a.provider === s.provider)).map((s) => this.repository.accountsWithSpend(storeId, s.provider)))).flat()
-      : [];
-    const days = await this.repository.dailySpend([...scoped.accounts, ...disconnected], new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), store.currencyCode);
-    const connectedProviders = [...new Set(scoped.accounts.map((a) => a.provider))];
-    const read = await this.repository.spendReadAt(storeId, connectedProviders);
-    const gone = [...new Set(disconnected.map((a) => a.provider))];
-    const goneRead = gone.length === 0 ? [] : await this.repository.spendReadAt(storeId, gone);
-    const channels: AdChannelRead[] = [
-      ...connectedProviders.map((provider, i) => ({ provider, connected: true, readAt: read[i] ?? null })),
-      ...gone.map((provider, i) => ({ provider, connected: false, readAt: goneRead[i] ?? null })),
-    ];
+    const found = await this.spendAccounts(storeId, options.includeDisconnected ?? false);
+    if ('blocked' in found) return { connectedProviders: [] as UnifiedAdvertisingProvider[], accountCount: 0, days: [], syncedAt: null, channels: [] as AdChannelRead[], blocked: found.blocked };
+    const { connected, disconnected } = found;
+    const [days, channels] = await Promise.all([
+      this.repository.dailySpend([...connected, ...disconnected], new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), store.currencyCode),
+      this.channelReads(storeId, found),
+    ]);
+    const read = channels.filter((c) => c.connected).map((c) => c.readAt);
     return {
-      connectedProviders,
-      accountCount: scoped.accounts.length,
+      connectedProviders: channels.filter((c) => c.connected).map((c) => c.provider),
+      accountCount: connected.length,
       channels,
       days,
       syncedAt: read.length === 0 || read.some((at) => at === null) ? null : new Date(Math.min(...read.map((at) => at!.getTime()))),
       blocked: null as string | null,
     };
+  }
+
+  /** The ad channels of a store, disconnected ones with spend on record too, and when each was last read. None when the plan blocks the read. */
+  async adChannels(storeId: string): Promise<{ channels: AdChannelRead[]; timeZone: string }> {
+    const store = await this.analyticsRepository.getStoreContext(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const found = await this.spendAccounts(storeId, true);
+    return { channels: 'blocked' in found ? [] : await this.channelReads(storeId, found), timeZone: store.ianaTimezone };
+  }
+
+  private async spendAccounts(storeId: string, includeDisconnected: boolean): Promise<{ blocked: string } | { connected: UnifiedAdvertisingAccountRow[]; disconnected: UnifiedAdvertisingAccountRow[] }> {
+    let scoped;
+    try {
+      scoped = await this.scope.resolve({ storeId, provider: 'ALL' });
+    } catch (error) {
+      if (error instanceof AppError) return { blocked: error.code ?? 'ADVERTISING_BLOCKED' };
+      throw error;
+    }
+    const { accounts, states } = scoped;
+    const disconnected = includeDisconnected
+      ? (await Promise.all(states.filter((s) => s.status === 'DISCONNECTED' && !accounts.some((a) => a.provider === s.provider)).map((s) => this.repository.accountsWithSpend(storeId, s.provider)))).flat()
+      : [];
+    return { connected: accounts, disconnected };
+  }
+
+  private async channelReads(storeId: string, accounts: Record<'connected' | 'disconnected', ReadonlyArray<{ provider: UnifiedAdvertisingProvider }>>): Promise<AdChannelRead[]> {
+    const channels = (['connected', 'disconnected'] as const).flatMap((key) => [...new Set(accounts[key].map((a) => a.provider))].map((provider) => ({ provider, connected: key === 'connected' })));
+    const readAt = await this.repository.spendReadAt(storeId, channels.map((c) => c.provider));
+    return channels.map((c, i) => ({ ...c, readAt: readAt[i] ?? null }));
   }
 
   private providerEvidence(
