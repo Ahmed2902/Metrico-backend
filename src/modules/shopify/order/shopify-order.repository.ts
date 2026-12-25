@@ -27,6 +27,11 @@ function asJson(value: unknown): Prisma.InputJsonValue {
 }
 
 export class ShopifyOrderRepository {
+  /** A full order history was read: the VAT rule of the store can be decided. A minute later, once the run is marked as finished. */
+  async announceHistoryRead() {
+    await prisma.$executeRaw`SELECT metrico_schedule_work('vatSwitch', CURRENT_TIMESTAMP + INTERVAL '1 minute')`;
+  }
+
   findPendingJourneyOrders(storeId: string) {
     return prisma.order.findMany({ where: { storeId, sourceName: 'web', isTest: false, cancelledAt: null,
       OR: [{ customerJourneyReady: false }, { purchaseFacts: { equals: Prisma.DbNull } }],

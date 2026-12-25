@@ -30,6 +30,7 @@ export { checkCourierFees, summariseFeeFlags, FEE_TOLERANCE } from './courier-fe
 export type { FeeFlag, FeeFlagType } from './courier-fee-check.js';
 export { courierFeeFindingSource, createCourierFeeFindingSource } from './courier-fee-findings.source.js';
 export { courierFeeFindingDrafts, COURIER_FEE_FINDINGS_DAYS } from './courier-fee-findings.js';
+export { vatSwitchService, VatSwitchService } from './vat-switch.service.js';
 export { expenseService } from './expense.service.js';
 export type { ExpenseAnswer, ExpenseService } from './expense.service.js';
 export { expenseListQuerySchema } from './expense.schema.js';

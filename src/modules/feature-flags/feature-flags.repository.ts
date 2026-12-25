@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import type { FlagRow } from './feature-flags.js';
+import { ORDER_DISCOUNT_NET, SALES_WITHOUT_TAX, type FlagRow } from './feature-flags.js';
 
 export class FeatureFlagRepository {
   list(storeId: string): Promise<FlagRow[]> {
@@ -28,6 +28,25 @@ export class FeatureFlagRepository {
       FROM "Order" o
       WHERE o."storeId" = ${storeId}::uuid AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."shopifyCreatedAt" >= ${since}`);
     return { orders: Number(row?.orders ?? 0), unread: Number(row?.unread ?? 0) };
+  }
+
+  /**
+   * Switches on the discount rule and sales without tax together, with their audit entries and no person behind them. False, and
+   * nothing is written, when either was decided before: sales without tax either way, or the discount rule switched off.
+   */
+  async startSalesWithoutTax(storeId: string): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      // The store's row is locked, so two passes cannot both find it undecided.
+      await tx.$queryRaw`SELECT 1 FROM "Store" WHERE "id" = ${storeId}::uuid FOR UPDATE`;
+      const rows = await tx.storeFeatureFlag.findMany({ where: { storeId, key: { in: [ORDER_DISCOUNT_NET, SALES_WITHOUT_TAX] } }, select: { key: true, enabled: true } });
+      const discount = rows.find((row) => row.key === ORDER_DISCOUNT_NET);
+      if (discount?.enabled === false || rows.some((row) => row.key === SALES_WITHOUT_TAX)) return false;
+      for (const key of discount ? [SALES_WITHOUT_TAX] : [ORDER_DISCOUNT_NET, SALES_WITHOUT_TAX]) {
+        await tx.storeFeatureFlag.create({ data: { storeId, key, enabled: true, updatedByUserId: null } });
+        await tx.storeFeatureFlagAudit.create({ data: { storeId, key, previous: null, next: true, actorUserId: null } });
+      }
+      return true;
+    });
   }
 
   /** Writes the flag and its audit entry together; the audit never exists without the change. */
