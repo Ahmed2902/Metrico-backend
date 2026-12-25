@@ -87,6 +87,29 @@ describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
     expect(byKey(input({ total: stopped, adsBlocked: true })).get('ads:META')!.missing).toMatchObject([{ code: 'ADS_NOT_AVAILABLE' }]);
   });
 
+  it('a total counts every unconverted payment, keeps both ad links, and each sales line says only its own reasons', () => {
+    const unconverted = (id: string, n: number): PnlExpenseGroup => ({ id, name: id, category: 'OTHER', amount: null, knownAmount: 0, notConverted: n });
+    const total = statement([order({ grossSales: { amount: 0, known: 0, total: 1 }, refunds: { amount: 0, known: 0, total: 1 } })], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }, { provider: 'TIKTOK', amount: 1, unavailable: 1 }] })]);
+    const lines = byKey(input({ total, groups: [unconverted('a', 1), unconverted('b', 2)], gaps: { ...noGaps, refundsWithoutProduct: 1, unreadableLines: 1 } }));
+    const missing = lines.get('netProfit')!.missing;
+    expect(missing.find((m) => m.code === 'EXCHANGE_RATE')!.count).toBe(3);
+    expect(missing.filter((m) => m.code === 'ADS_OTHER_CURRENCY').map((m) => m.fixPath)).toEqual(['/app/integrations#meta-integration', '/app/integrations#tiktok-integration']);
+    expect(lines.get('grossSales')!.missing.map((m) => m.code)).toEqual(['LINE_NOT_READABLE']);
+    expect(lines.get('refunds')!.missing.map((m) => m.code)).toContain('REFUND_WITHOUT_PRODUCT');
+  });
+
+  it('a disconnected channel is said on its line only, stopped only when it was not read for those days, and channels keep their order', () => {
+    const partial = statement([order()], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }] })]);
+    const later = byKey(input({ total: partial, adChannels: [{ provider: 'META', state: 'STOPPED', knownThrough: '2026-05-01' }] }));
+    expect(later.get('ads:META')!.missing[0]!.code).toBe('ADS_OTHER_CURRENCY');
+    const gone = byKey(input({ adChannels: [{ provider: 'META', state: 'DISCONNECTED', knownThrough: '2026-03-20' }] }));
+    expect(gone.get('ads:META')!.notes).toEqual([{ code: 'ADS_DISCONNECTED', date: '2026-03-20' }]);
+    expect(gone.get('netProfit')!.notes).toEqual([]);
+    const before = profitAndLossFigures(input());
+    const now = profitAndLossFigures(input({ total: buildMoneyStatement({ from: '2026-03-01', to: '2026-03-31', groupBy: 'month', orders: [order()], days: [day({ adSpend: [{ provider: 'TIKTOK', amount: 5, unavailable: 0 }] })], noAdChannels: false, connectedChannels: ['TIKTOK'] }).total }));
+    expect(compareProfitAndLoss(now, before).map((l) => l.key).filter((k) => k.startsWith('ads:'))).toEqual(['ads:META', 'ads:TIKTOK']);
+  });
+
   it('more orders than one read allows: every line made of orders is Unknown, not a part', () => {
     const lines = byKey(input({ truncated: true }));
     for (const key of ['grossSales', 'netSales', 'productCosts', 'netProfit']) expect(lines.get(key)).toMatchObject({ amount: null, state: 'UNKNOWN', missing: [{ code: 'TOO_MANY_ORDERS' }] });

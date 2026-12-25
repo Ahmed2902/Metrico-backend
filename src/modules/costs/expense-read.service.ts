@@ -92,19 +92,22 @@ export class ExpenseReadService {
   }
 
   /**
-   * Money paid out in a period that is not a cost, such as a loan repayment (AHM-325). Null while the flag is off. `amount` is null
-   * when a payment cannot be converted; `knownAmount` is what could be.
+   * Money paid out in a period that is not a cost, such as a loan repayment (AHM-325). Only what was paid, on the day it was
+   * paid: a payment still to make, or late, is not money that left. Null while the flag is off. `amount` is null when a payment
+   * cannot be converted; `knownAmount` is what could be.
    */
   async cashOnly(storeId: string, range: { from: string; to: string }, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<{ amount: number | null; knownAmount: number } | null> {
     if (!(await this.enabled(storeId))) return null;
-    const expenses = await this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from));
+    const expenses = await this.repository.forCash(storeId, range.from);
+    // Also the payments of earlier and later periods that were paid inside this one.
     const payments = expenses
       .filter((expense) => expense.kind === 'CASH_ONLY')
-      .flatMap((expense) => paymentsUntil(expense, range.to, range.from).filter((payment) => payment.date >= range.from && payment.date <= range.to).map((payment) => ({ expense, payment })));
+      .flatMap((expense) => paymentsUntil(expense, cashHorizon(expense, range.to), cashStart(expense, range.from)).map((payment) => ({ expense, payment })));
     let minor = 0;
     let unknown = false;
     for (const paid of await this.value(payments, context)) {
-      if (paid.status === 'SKIPPED') continue;
+      const on = paid.paid?.date ?? paid.payment.date;
+      if (paid.status !== 'PAID' || on < range.from || on > range.to) continue;
       const amount = (paid.paid ?? paid.planned).storeAmount;
       if (amount === null) unknown = true;
       else minor += Math.round(amount * context.unit);

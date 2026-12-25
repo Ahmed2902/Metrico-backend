@@ -106,7 +106,14 @@ const why = (line: Line, missing: PnlMissing[]) => (line.state === 'KNOWN' ? [] 
 /** A total is a sum of the lines above it: known only when every part is, and then it names everything its parts miss. */
 function totalOf(key: string, label: string, section: PnlSection, line: Line, parts: PnlFigure[]): PnlFigure {
   const missing = new Map<string, PnlMissing>();
-  for (const part of parts) for (const item of part.missing) missing.set(item.code, item);
+  for (const part of parts)
+    for (const item of part.missing) {
+      const at = `${item.code} ${item.fixPath}`;
+      const seen = missing.get(at);
+      // Each expense line counts its own unconverted payments. The sales lines repeat one count.
+      const added = seen && item.code === 'EXCHANGE_RATE' && part.kind === 'LINE' ? (seen.count ?? 0) + (item.count ?? 0) : item.count;
+      missing.set(at, { ...item, count: added });
+    }
   return figure({ key, label, section, kind: 'TOTAL', sign: 0, ...ofLine(line), missing: [...missing.values()], notes: [] });
 }
 
@@ -119,8 +126,9 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
     ...(gaps.unreadableLines > 0 ? gap('LINE_NOT_READABLE', gaps.unreadableLines, INTEGRATIONS) : []),
     ...(gaps.ordersTaxNotRead > 0 ? gap('TAX_NOT_READ', gaps.ordersTaxNotRead, INTEGRATIONS) : []),
   ];
+  // A refund that belongs to no product leaves only the refunds unknown.
   const sales = (key: string, label: string, sign: 1 | -1, line: Line) =>
-    figure({ key, label, section: 'SALES', sign, ...ofLine(line), missing: why(line, salesMissing) });
+    figure({ key, label, section: 'SALES', sign, ...ofLine(line), missing: why(line, salesMissing.filter((item) => key === 'refunds' || item.code !== 'REFUND_WITHOUT_PRODUCT')) });
   const salesLines = [
     sales('grossSales', 'Gross sales', 1, revenue.grossSales),
     sales('discounts', 'Discounts', -1, revenue.discounts),
@@ -164,10 +172,11 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
     const notes: PnlNote[] = [];
     if (channel?.state === 'CURRENT' && channel.knownThrough !== null && channel.knownThrough < input.to) notes.push({ code: 'ADS_KNOWN_UP_TO', date: channel.knownThrough });
     if (channel?.state === 'DISCONNECTED' && channel.knownThrough !== null && channel.knownThrough < input.to) notes.push({ code: 'ADS_DISCONNECTED', date: channel.knownThrough });
-    adNotes.push(...notes);
+    // A disconnected channel is said on its own line; the totals only say up to which day spend is read.
+    adNotes.push(...notes.filter((note) => note.code === 'ADS_KNOWN_UP_TO'));
     const missing = input.adsBlocked
       ? gap('ADS_NOT_AVAILABLE', null, '/app/settings?tab=billing')
-      : gap(channel?.state === 'STOPPED' ? 'ADS_STOPPED' : 'ADS_OTHER_CURRENCY', null, `/app/integrations#${AD_SETTINGS[provider]}-integration`);
+      : gap(channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < input.to) ? 'ADS_STOPPED' : 'ADS_OTHER_CURRENCY', null, `/app/integrations#${AD_SETTINGS[provider]}-integration`);
     adLines.push(figure({ key: `ads:${provider}`, id: provider, label: AD_LABEL[provider], section: 'ADS', ...ofLine(line), missing: why(line, missing), notes }));
   }
   const afterAds = totalOf('profitAfterAds', 'Profit after ads', 'ADS', total.contributionAfterAds, [beforeAds, ...adLines]);
@@ -197,7 +206,7 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
 
   const outside: PnlFigure[] = [
     ...(total.taxCollected ? [figure({ key: 'taxCollected', label: 'All VAT customers paid, shipping included', section: 'OUTSIDE', kind: 'INFO', sign: 0, ...ofLine(total.taxCollected), missing: why(total.taxCollected, gaps.ordersTaxNotRead > 0 ? gap('TAX_NOT_READ', gaps.ordersTaxNotRead, INTEGRATIONS) : []) })] : []),
-    ...(input.cashOnly ? [figure({ key: 'cashOnly', label: 'Paid out but not a cost', section: 'OUTSIDE', kind: 'INFO', sign: 0, amount: input.cashOnly.amount, knownAmount: input.cashOnly.knownAmount, state: input.cashOnly.amount === null ? 'PARTIAL' : 'KNOWN', missing: input.cashOnly.amount === null ? gap('EXCHANGE_RATE', null, `/app/finance?tab=entries&month=${input.month}`) : [] })] : []),
+    ...(input.cashOnly ? [figure({ key: 'cashOnly', label: 'Paid out but not a cost', section: 'OUTSIDE', kind: 'INFO', sign: 0, amount: input.cashOnly.amount, knownAmount: input.cashOnly.knownAmount, state: input.cashOnly.amount === null ? (input.cashOnly.knownAmount === 0 ? 'UNKNOWN' : 'PARTIAL') : 'KNOWN', missing: input.cashOnly.amount === null ? gap('EXCHANGE_RATE', null, `/app/finance?tab=entries&month=${input.month}`) : [] })] : []),
   ];
 
   const lines = [...salesLines, netSales, productCosts, grossProfit, ...orderLines, beforeAds, ...adLines, afterAds, ...expenseLines, net, ...outside];
@@ -217,6 +226,9 @@ export function compareProfitAndLoss(current: PnlFigure[], previous: PnlFigure[]
     const at = lines.findIndex((l) => l.kind === 'TOTAL' && l.section === line.section);
     lines.splice(at, 0, { ...line, amount: 0, knownAmount: 0, state: 'KNOWN', missing: [], notes: [] });
   }
+  // The channels keep their order, also one that only had spend the month before.
+  const ads = lines.filter((l) => l.section === 'ADS' && l.kind === 'LINE').sort((a, b) => AD_PROVIDERS.indexOf(a.id as AdProvider) - AD_PROVIDERS.indexOf(b.id as AdProvider));
+  if (ads.length > 0) lines.splice(lines.indexOf(lines.find((l) => l.section === 'ADS' && l.kind === 'LINE')!), ads.length, ...ads);
   return lines.map((line) => {
     const was = before.get(line.key);
     // A line that did not exist that month had nothing: a known 0.
