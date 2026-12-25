@@ -1,7 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetSql } from '../feature-flags/index.js';
-import { lineValueSql } from '../shopify/index.js';
+import { currentLineRuleSql, orderDiscountNetSql } from '../feature-flags/index.js';
+import { lineNetTotalSql } from '../shopify/index.js';
 import { PARCEL_CAME_BACK } from '../inventory/index.js';
 import type { OrderOutcomeDay, OrderPriceDay, PriceChange, VariantDay } from './price-changes.js';
 
@@ -136,10 +136,11 @@ export class PriceChangesRepository {
     const rows = await prisma.$queryRaw<Array<{ variantId: string; date: string; lines: bigint; revenue: Prisma.Decimal | null; profit: Prisma.Decimal | null; pending: bigint; revenueUnknown: bigint; costUnknown: bigint; unplacedRefund: bigint; listTotal: Prisma.Decimal | null; discountTotal: Prisma.Decimal | null; noTotal: bigint }>>(Prisma.sql`
       WITH line AS (
         SELECT li."variantId", ${localDay(Prisma.sql`o."shopifyCreatedAt"`, input.timezone)} AS day, li."originalTotal",
-               ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`li`, currencyCode: Prisma.sql`o."currencyCode"`, before: Prisma.sql`li."discountedTotal"` })} AS net_total,
+               -- What the customer paid for the line: only for the discount, so it holds VAT when the listed price does.
+               CASE WHEN ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)} THEN ${lineNetTotalSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`)} ELSE li."discountedTotal" END AS net_total,
                f."revenueNet", f."cogsNet", f."currency",
                (f."id" IS NOT NULL
-                 AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)}
+                 AND ${currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${input.storeId}::uuid`)}
                  AND f."computedAt" >= CASE WHEN f."orderedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END
                  AND f."computedAt" >= COALESCE(refund.updated, TIMESTAMP 'epoch')) AS ready,
                COALESCE(refund.unplaced, FALSE) AS refund_unplaced

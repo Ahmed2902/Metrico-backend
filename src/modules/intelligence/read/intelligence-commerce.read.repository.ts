@@ -1,6 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { orderDiscountNetSql } from '../../feature-flags/index.js';
+import { currentLineRuleSql } from '../../feature-flags/index.js';
 import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 
 export interface IntelligenceCommerceEvidenceRow {
@@ -121,7 +121,7 @@ export class IntelligenceCommerceReadRepository {
           COALESCE(SUM(refund_line."quantity"), 0) AS refunded_units,
           COALESCE(SUM(refund_line."quantity") FILTER (WHERE refund_line."restocked" = TRUE), 0) AS restocked_units,
           COALESCE(SUM(refund_line."subtotal"), 0) AS refunds,
-          ${refundReadabilitySql(Prisma.sql`refund_line`)}
+          ${refundReadabilitySql(input.storeId, Prisma.sql`refund_line`)}
         FROM "RefundLineItem" refund_line
         INNER JOIN scoped_lines scoped ON scoped."id" = refund_line."orderLineItemId"
         GROUP BY refund_line."orderLineItemId"
@@ -146,7 +146,7 @@ export class IntelligenceCommerceReadRepository {
         LEFT JOIN "ProductEconomicsState" state ON state."storeId" = ${input.storeId}::uuid
         LEFT JOIN "OrderLineEconomics" fact
           ON fact."orderLineItemId" = scoped."id"
-          AND fact."discountNet" = ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)}
+          AND ${currentLineRuleSql(Prisma.sql`fact`, Prisma.sql`${input.storeId}::uuid`)}
           AND fact."computedAt" >= CASE
             WHEN scoped.created_at >= COALESCE(state."costsAffectedFrom", TIMESTAMP 'infinity') THEN state."costsChangedAt"
             ELSE TIMESTAMP 'epoch'

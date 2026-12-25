@@ -52,6 +52,20 @@ describe('judgeOutcome: CUT', () => {
   });
 });
 
+describe('a change in how VAT is counted between the two periods', () => {
+  const values = { spend: 1000, blendedSpend: 4000, blendedRoas: 2.0, blendedContribution: 300 };
+  const cut = { spend: 500, blendedSpend: 3500, blendedRoas: 1.7, blendedContribution: 20 };
+  it('gives no verdict, in both directions, and one again when both sides count the same', () => {
+    const without = { salesWithoutTax: true as const };
+    for (const [a, b] of [[{}, without], [without, {}]]) expect(judgeOutcome('CUT', campaign, snap(values, a), snap(cut, b))).toMatchObject({ verdict: 'INCONCLUSIVE', note: 'TAX_RULE_CHANGED' });
+    expect(judgeOutcome('CUT', campaign, snap(values, without), snap(cut, without)).verdict).toBe('DID_NOT_WORK');
+  });
+  it('does not matter for a restock, which is judged on units', () => {
+    const units = { unitsSold: 10, daysObserved: 7, stockOutDays: 0 };
+    expect(judgeOutcome('RESTOCK', variant, snap(units), snap(units, { salesWithoutTax: true }))).toEqual(judgeOutcome('RESTOCK', variant, snap(units), snap(units)));
+  });
+});
+
 describe('judgeOutcome: SCALE', () => {
   const before = snap({ spend: 400, creditedRoas: 4, contribution: 500 });
   it('worked when spend rose, the return held within 15% and profit rose', () => {

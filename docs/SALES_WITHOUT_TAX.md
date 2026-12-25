@@ -1,12 +1,12 @@
 # Sales and profit without tax
 
-Contract v1.0, accepted by the orchestrator on 25 December 2026. The first part, reading and storing the tax ("Data"), is built. The rule, the switch and the readers are not: no number uses these fields yet. Decision by Ahmed: leave VAT out of sales and profit.
+Contract v1.0, accepted by the orchestrator on 25 December 2026. Built: reading and storing the tax ("Data"), the rule, the switch and the readers. The switch is off for every store and cannot be switched on yet (`NOT_READY`), so no number has changed. Decision by Ahmed: leave VAT out of sales and profit.
 
 ## Why
 Many shops in Egypt show prices with VAT in them. Shopify then sends line prices, refunds and shipping with the tax inside (`Order.taxesIncluded` = true). Metrico does not read that field, takes the whole price as sales and calls it "ex-tax". Sales, profit, margin and break-even are too high by the VAT: 14 of every 114. When a shop adds tax on top, or charges none, today's numbers are right.
 
 ## The rule
-It builds on the line value after all discounts (docs/ORDER_DISCOUNTS.md) and lives in the same two places, one TypeScript function and one SQL fragment.
+It builds on the line value after all discounts (docs/ORDER_DISCOUNTS.md) and lives in the same two places, one TypeScript function (`lineWorth`) and one SQL fragment (`lineNetWithoutTaxSql`, `lineRefundSql`).
 
 - **Tax on top** (`taxesIncluded` false): nothing comes off.
 - **Tax in the price** (`taxesIncluded` true): line value after all discounts, minus the sum of that line's own `taxLines`. Shopify describes a tax line's amount as "after discounts and before returns", so both cover the same units.
@@ -25,7 +25,15 @@ Reason `TAX_NOT_READ`, and the order is counted:
 - the check below fails
 
 ### Shopify's own check
-`LineItem.priceAfterAllDiscountsBeforeTaxesSet` is the line after all discounts, without tax and without refunded or removed units. It is a current value, so it does not replace dated sales and refunds. After import our own result for the units that are left must equal it, to one cent per refund row and unit. If not, the line is Unknown. This also tests the two assumptions about refunds on every line that is imported.
+`LineItem.priceAfterAllDiscountsBeforeTaxesSet` is the line after all discounts, without tax and without refunded or removed units. It is a current value, so it does not replace dated sales and refunds. Our line without tax, in the share of the units that are left, must equal it to one cent plus one cent per refund row, and one more when units were removed without a refund. If not, the line is Unknown.
+
+The check is skipped, and the line stays known, when:
+- Shopify did not send the value (an API version before 2026-07, or a read without it)
+- Shopify counts more units left than were sold less refunded: the two do not speak of the same units.
+
+Refund amounts have their own checks, because a merchant may change a refund by hand and that money is real:
+- more tax went back than the line had: Unknown
+- the refund is worth exactly its units' share **without** tax and still reports tax: then `subtotal` does not hold the tax, the assumption below is wrong, and the line is Unknown. So a wrong assumption shows itself on real orders and never as a wrong number.
 
 ## An assumption to prove
 Shopify does not say whether a refund line's `subtotal` holds the tax when prices include it. We assume it does. The hand-made test order that must prove the discount rule can prove this too, when prices include tax: two units, a discount on the whole order, one unit refunded.
@@ -35,6 +43,8 @@ Shopify sends order totals as they are now, after returns. An old order is known
 1. its stored tax is 0 and it has no refund and no removed unit. With a refund, 0 can mean "all tax went back".
 2. or tax is above 0 and subtotal + shipping + tax = total, to the cent: the tax is on top. Shopify describes the stored subtotal as "includes taxes", so this check is used only after it is confirmed on real order shapes.
 
+Way 2 is not built. For way 1 the refunds are those of the whole order, and the removed units those of the line: without any refund, tax 0 now means every unit still on the order has none.
+
 All others are Unknown until the order history is read from Shopify again. A report never starts that. It is the normal order import, started on purpose before the switch.
 
 ## What a merchant sees
@@ -42,7 +52,8 @@ Gross sales, discounts and refunds stay as the customer saw them, with a new lin
 
 product sales − discounts − refunds − **VAT in prices** = net sales
 
-- Name in the app: "VAT collected from customers". Not "VAT you owe": what is owed also depends on VAT paid on purchases, which Metrico does not know.
+- Name in the app: "VAT collected from customers" (`revenue.taxInPrices`). Not "VAT you owe": what is owed also depends on VAT paid on purchases, which Metrico does not know.
+- A second figure, `taxCollected`, is named "All VAT customers paid, shipping included". It also holds the VAT in shipping and VAT added on top of prices, so it is another amount. It is information, never subtracted, and a screen never shows the two under one name.
 - Shipping charged is shown without tax.
 - Payment fees are still worked out on what the customer paid, tax included: that is what the provider charges on.
 - The cash forecast keeps the tax in money coming in, with today's note that paying it on is not in it.
@@ -71,12 +82,22 @@ With a unit cost of 60.00 and the returned unit back in stock, case 3 has a prof
 - The order import asks for `taxesIncluded`, line `taxLines`, `priceAfterAllDiscountsBeforeTaxesSet` (API 2026-07 and later; an older connection leaves it out and the check is skipped), shipping lines with `taxLines`, and refunded shipping. No new permission from Shopify is needed.
 
 ## The switch
-Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. The API refuses to switch it on (409 `ROLLOUT_NOT_READY`) until the assumption is proven, and for a store while more than a few of its orders of the last 400 days have unread tax; the answer gives the number. Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
+Store flag `sales-without-tax`, off by default. Off: every number is what it was. It can only be on together with `order-discount-net`, because the tax belongs to the line after all discounts. The API refuses to switch it on (409 `ROLLOUT_NOT_READY`) until the assumption is proven, and for a store while more than 1% of its orders of the last 400 days have unread tax. Every refusal gives the number (`details.unreadOrders` of `details.orders`), so it also shows whether orders are still imported without their tax. A yes gives the same numbers: even one unread order makes sales and net profit of its period Unknown, and the screen says so before the switch. `order-discount-net` cannot be switched off while this one is on (409 `ROLLOUT_IN_USE`). Stored profit rows are stamped with the rule and rebuilt as for the discount switch, with reason `RECALCULATING` until then.
 
 The screen says before the switch: sales and profit become lower by the VAT, and goals and month targets stay as they were typed. Nothing is recalculated for the merchant: a target of 100,000 typed against sales with VAT is harder to reach afterwards.
 
 - **Reports that are stored or sent never change.** They keep the numbers and the words they had.
 - **A comparison never mixes the two.** Both periods are worked out with the rule in force now. Against a stored figure from before the switch (a saved baseline, a past report, a recommendation's result check) the change is null with reason `TAX_RULE_CHANGED`.
+
+## Built that way
+- `lineRuleOf` (TypeScript) and `currentLineRuleSql` / `salesWithoutTaxSql` (SQL) are the only readers of the two switches. A failed read throws.
+- Stored profit rows (`OrderLineEconomics`) carry `withoutTax`, and `taxNotRead` when that is why a line is Unknown. A trigger drops cached answers and starts the rebuild whoever moves a switch.
+- When several reasons apply, the first is given: `RECALCULATING`, `TAX_NOT_READ`, `UNREADABLE_LINES`, `MISSING_COST`.
+- Money: `revenue.taxInPrices` and `taxCollected` (all tax customers paid, Shopify's own order tax after returns, never subtracted) are only there with the switch on, and a data-quality note `TAX_NOT_READ` counts the orders. The order screen gets `netTax` per line.
+- A cost that is a percentage of sales is taken of the line without tax. A discount in the discount findings is taken without tax too, so its share of the price does not move. What-if starts from a price without VAT and says so.
+- The stored figures that are compared later are the results of "did the advice work" for a cut or a raise. When one side counts VAT and the other does not, there is no verdict and `changeUnknownReason` is `TAX_RULE_CHANGED`. Reports, exports and the weekly review work out both periods when they are made.
+- Break-even ROAS is compared in the ad decisions, the health score and what-if, each time with Metrico's own ROAS on net sales. Platform ROAS is compared only with orders at their total, and with a target the merchant typed. MER is compared with neither.
+- The product a customer bought first is still the line that cost the customer most.
 
 Every reader of the line value follows: Money, products, collections, customers, discounts, what-if, break-even, unit margins, findings, exports and the connected AI.
 

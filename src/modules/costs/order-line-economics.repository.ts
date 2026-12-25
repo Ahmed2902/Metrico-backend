@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetSql } from '../feature-flags/index.js';
+import { currentLineRuleSql } from '../feature-flags/index.js';
 
 export interface OrderLineEconomicsRow {
   storeId: string;
@@ -16,8 +16,11 @@ export interface OrderLineEconomicsRow {
   revenueNet: number | null;
   cogsNet: number | null;
   computedAt: Date;
-  /** The line rule the row was worked out with (docs/ORDER_DISCOUNTS.md). */
+  /** The line rule the row was worked out with (docs/ORDER_DISCOUNTS.md, docs/SALES_WITHOUT_TAX.md). */
   discountNet: boolean;
+  withoutTax: boolean;
+  /** `revenueNet` is null because the line's tax is not read. */
+  taxNotRead: boolean;
 }
 
 /**
@@ -29,7 +32,7 @@ const NEEDS_REBUILD = Prisma.sql`
   (SELECT COUNT(*) FROM "OrderLineItem" l WHERE l."orderId" = o."id") <>
   (SELECT COUNT(*) FROM "OrderLineEconomics" f
     WHERE f."orderId" = o."id"
-      AND f."discountNet" = ${orderDiscountNetSql(Prisma.sql`o."storeId"`)}
+      AND ${currentLineRuleSql(Prisma.sql`f`, Prisma.sql`o."storeId"`)}
       AND f."computedAt" >= GREATEST(
         CASE WHEN o."shopifyCreatedAt" >= COALESCE(st."costsAffectedFrom", TIMESTAMP 'infinity') THEN st."costsChangedAt" ELSE TIMESTAMP 'epoch' END,
         o."updatedAt",
@@ -60,7 +63,7 @@ export class OrderLineEconomicsRepository {
    */
   async replace(storeId: string, orderIds: string[], rows: OrderLineEconomicsRow[]) {
     await prisma.$transaction(async (tx) => {
-      const other = rows.length > 0 ? await tx.orderLineEconomics.count({ where: { storeId, orderId: { in: orderIds }, discountNet: !rows[0]!.discountNet } }) : 0;
+      const other = rows.length > 0 ? await tx.orderLineEconomics.count({ where: { storeId, orderId: { in: orderIds }, NOT: { discountNet: rows[0]!.discountNet, withoutTax: rows[0]!.withoutTax } } }) : 0;
       await tx.orderLineEconomics.deleteMany({ where: { storeId, orderId: { in: orderIds } } });
       if (rows.length > 0) await tx.orderLineEconomics.createMany({ data: rows });
       if (other > 0)

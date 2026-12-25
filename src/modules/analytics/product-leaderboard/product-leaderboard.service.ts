@@ -40,7 +40,7 @@ const SORT_METRIC: Record<ProductLeaderboardSort, string> = {
 
 /** What the list needs from other modules. Structural, so those modules are not imported here. */
 export interface ProductEnrichment {
-  breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null; unknownReason?: 'RECALCULATING' | 'UNREADABLE_LINES' | null }>> };
+  breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null; unknownReason?: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null }>> };
   stock: { read(storeId: string, now: Date): Promise<{ products: Map<string, { state: 'KNOWN' | 'UNKNOWN'; reason: string | null; available: number | null; daysOfCover: number | null; atRisk: boolean }> }> };
 }
 
@@ -230,7 +230,7 @@ export class ProductLeaderboardService {
     const shownRevenueUnknown = shown.some((metrics) => metrics.netProductRevenue === null);
     const shownTotals = {
       netProductRevenue: shownRevenueUnknown ? null : shown.reduce((sum, metrics) => sum + (metrics.netProductRevenue ?? 0), 0),
-      reason: shownRevenueUnknown ? ('UNREADABLE_LINES' as const) : null,
+      reason: !shownRevenueUnknown ? null : shown.some((metrics) => metrics.unknownReasons.netProductRevenue === 'TAX_NOT_READ') ? ('TAX_NOT_READ' as const) : ('UNREADABLE_LINES' as const),
       unknownRevenueLines: shown.reduce((sum, metrics) => sum + metrics.unknownRevenueLines, 0),
       recalculating: shown.some((metrics) => metrics.recalculating),
     };

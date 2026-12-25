@@ -40,6 +40,12 @@ export interface OrderMoney {
   grossSales: Measure;
   discounts: Measure;
   refunds: Measure;
+  /**
+   * Both only for a store that counts sales without the tax inside prices (docs/SALES_WITHOUT_TAX.md): the tax still inside the
+   * product prices, and all tax the customer paid, shipping and tax on top included. The second is information, never subtracted.
+   */
+  taxInPrices?: Measure;
+  taxCollected?: Measure;
   shippingCharged: Measure;
   shippingCost: Measure;
   shippingSource: string;
@@ -108,10 +114,14 @@ function derive(parts: Array<{ line: Line; sign: 1 | -1 }>, sources: string[] = 
 
 export interface Statement {
   orders: number;
+  /** "All VAT customers paid, shipping included": on products and shipping, inside prices or on top, less what refunds gave back. Beside the statement: no other line uses it. */
+  taxCollected?: Line;
   revenue: {
     grossSales: Line;
     discounts: Line;
     refunds: Line;
+    /** "VAT collected from customers" inside product prices: grossSales - discounts - refunds - taxInPrices = netRevenue. Only for a store that counts sales without tax. */
+    taxInPrices?: Line;
     netRevenue: Line;
     shippingCharged: Line;
   };
@@ -136,6 +146,8 @@ interface Accumulator {
   gross: Measure;
   discounts: Measure;
   refunds: Measure;
+  taxInPrices: Measure;
+  taxCollected: Measure;
   shippingCharged: Measure;
   shippingCost: Measure;
   shippingSources: Set<string>;
@@ -164,6 +176,8 @@ const emptyAccumulator = (): Accumulator => ({
   gross: measure(),
   discounts: measure(),
   refunds: measure(),
+  taxInPrices: measure(),
+  taxCollected: measure(),
   shippingCharged: measure(),
   shippingCost: measure(),
   shippingSources: new Set(),
@@ -193,6 +207,8 @@ function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
     into.gross = add(into.gross, o.grossSales);
     into.discounts = add(into.discounts, o.discounts);
     into.refunds = add(into.refunds, o.refunds);
+    if (o.taxInPrices) into.taxInPrices = add(into.taxInPrices, o.taxInPrices);
+    if (o.taxCollected) into.taxCollected = add(into.taxCollected, o.taxCollected);
     into.shippingCharged = add(into.shippingCharged, o.shippingCharged);
     into.shippingCost = add(into.shippingCost, o.shippingCost);
     into.shippingSources.add(o.shippingSource);
@@ -230,15 +246,17 @@ function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
  */
 export type ChannelConnection = 'CONNECTED' | 'NOT_CONNECTED' | 'UNKNOWN';
 
-function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readonly string[] | null): Statement {
+function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readonly string[] | null, withoutTax = false): Statement {
   const grossSales = lineOf(acc.gross, ['SHOPIFY_ORDER_LINES']);
   const discounts = lineOf(acc.discounts, ['SHOPIFY_ORDER_LINES']);
   const refunds = lineOf(acc.refunds, ['SHOPIFY_REFUND_LINES']);
+  const taxInPrices = withoutTax ? lineOf(acc.taxInPrices, ['SHOPIFY_TAX_LINES']) : null;
   const netRevenue = derive(
     [
       { line: grossSales, sign: 1 },
       { line: discounts, sign: -1 },
       { line: refunds, sign: -1 },
+      ...(taxInPrices ? [{ line: taxInPrices, sign: -1 as const }] : []),
     ],
     ['SHOPIFY_ORDER_LINES', 'SHOPIFY_REFUND_LINES'],
   );
@@ -342,7 +360,8 @@ function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readon
 
   return {
     orders: acc.orders,
-    revenue: { grossSales, discounts, refunds, netRevenue, shippingCharged },
+    ...(withoutTax ? { taxCollected: lineOf(acc.taxCollected, ['SHOPIFY_ORDER_TAX']) } : {}),
+    revenue: { grossSales, discounts, refunds, ...(taxInPrices ? { taxInPrices } : {}), netRevenue, shippingCharged },
     costs: { cogs, shippingCost, paymentFees, returnLoss, otherCosts },
     shippingProfitLoss,
     contributionBeforeAds,
@@ -378,6 +397,8 @@ export interface BuildInput {
   noAdChannels: boolean;
   /** The ad channels that have an account connected, when the caller knows; it fills `byChannel[x].connection`. */
   connectedChannels?: readonly string[] | null;
+  /** The store counts sales without the tax inside prices: the statement then has `taxInPrices` and `taxCollected`. */
+  withoutTax?: boolean;
 }
 
 export interface BucketStatement {
@@ -416,8 +437,8 @@ export function buildMoneyStatement(input: BuildInput): { buckets: BucketStateme
     accumulate(total, orders, days);
   }
   return {
-    buckets: [...groups.values()].map((g) => ({ from: g.from, to: g.to, statement: statementOf(g.acc, input.noAdChannels, input.connectedChannels) })),
-    total: statementOf(total, input.noAdChannels, input.connectedChannels),
+    buckets: [...groups.values()].map((g) => ({ from: g.from, to: g.to, statement: statementOf(g.acc, input.noAdChannels, input.connectedChannels, input.withoutTax) })),
+    total: statementOf(total, input.noAdChannels, input.connectedChannels, input.withoutTax),
   };
 }
 

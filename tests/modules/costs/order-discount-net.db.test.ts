@@ -11,6 +11,7 @@ import { CollectionAnalyticsReadService } from '../../../src/modules/analytics/c
 import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard/dashboard.read.repository.js';
 import { LegacyProductAdsCompatibilityRepository } from '../../../src/modules/analytics/product-ads/legacy-product-ads-compatibility.repository.js';
 import { ProductLeaderboardService } from '../../../src/modules/analytics/product-leaderboard/product-leaderboard.service.js';
+import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
 import { BusinessPerformanceRepository } from '../../../src/modules/business-performance/business-performance.repository.js';
 import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
 import { CostService } from '../../../src/modules/costs/cost.service.js';
@@ -24,7 +25,7 @@ import { IntelligenceCommerceReadRepository } from '../../../src/modules/intelli
 import { ShopifyMetricsRepository } from '../../../src/modules/shopify/read/shopify-metrics.repository.js';
 import { InventoryMarginRepository } from '../../../src/modules/inventory/inventory-margin.repository.js';
 import { allocation } from '../shopify/order/line-value.cases.js';
-import { LINES, type Line } from './order-discount-net.fixture.js';
+import { LINES, TAXED_LINES, UNREAD_TAX, type Line } from './order-discount-net.fixture.js';
 
 const describeDatabase = process.env.RUN_DB_TESTS === 'true' ? describe : describe.skip;
 const storeIds: string[] = [];
@@ -47,14 +48,15 @@ async function setup(lines: Line[] = LINES) {
     const order = await prisma.order.create({
       data: {
         storeId: store.id, shopifyOrderId: randomUUID(), name: `#${i}`, shopifyCreatedAt: AT, currencyCode: 'EGP', displayFulfillmentStatus: 'FULFILLED',
-        lineItems: { create: { shopifyLineItemId: randomUUID(), productId: product.id, variantId: variant.id, title: 'Tee', quantity: l.quantity, currentQuantity: l.current, originalTotal: l.original, discountedTotal: l.discounted, totalDiscount: l.total, ...(l.allocations === null ? {} : { discountAllocations: l.allocations as Prisma.InputJsonValue }) } },
+        ...(l.tax ? { taxesIncluded: l.tax.included, currentTotalTaxAmount: l.tax.orderNow, currentShippingAmount: l.tax.shipping ?? '0', currentShippingTaxAmount: l.tax.included === null ? null : (l.tax.shippingTax ?? '0') } : {}),
+        lineItems: { create: { shopifyLineItemId: randomUUID(), productId: product.id, variantId: variant.id, title: 'Tee', quantity: l.quantity, currentQuantity: l.current, originalTotal: l.original, discountedTotal: l.discounted, totalDiscount: l.total, ...(l.allocations === null ? {} : { discountAllocations: l.allocations as Prisma.InputJsonValue }), ...(l.tax?.lines ? { taxLines: l.tax.lines as Prisma.InputJsonValue, priceAfterDiscountsBeforeTax: l.tax.left ?? null } : {}) } },
       },
       include: { lineItems: true },
     });
     orderIds.push(order.id);
-    for (const [quantity, subtotal] of l.refunds) {
+    for (const [n, [quantity, subtotal]] of l.refunds.entries()) {
       const refund = await prisma.refund.create({ data: { orderId: order.id, shopifyRefundId: randomUUID(), shopifyCreatedAt: AT, totalRefunded: subtotal } });
-      await prisma.refundLineItem.create({ data: { refundId: refund.id, orderLineItemId: order.lineItems[0]!.id, quantity, subtotal, restocked: false } });
+      await prisma.refundLineItem.create({ data: { refundId: refund.id, orderLineItemId: order.lineItems[0]!.id, quantity, subtotal, tax: l.tax?.refunds?.[n] ?? null, restocked: false } });
     }
   }
   return { storeId: store.id, productId: product.id, orderIds };
@@ -81,6 +83,7 @@ afterEach(async () => {
 const economics = new OrderLineEconomicsService();
 // Past the API, which refuses this key until the refund rule is proven.
 const flip = (storeId: string, on: boolean) => new FeatureFlagRepository().set(storeId, 'order-discount-net', on, null);
+const withoutTax = (storeId: string, on: boolean) => new FeatureFlagRepository().set(storeId, 'sales-without-tax', on, null);
 const revision = async (storeId: string) => (await prisma.storeDataRevision.findUnique({ where: { storeId } }))?.revision ?? 0n;
 
 async function readers(storeId: string, productId: string) {
@@ -92,6 +95,8 @@ async function readers(storeId: string, productId: string) {
   const products = new CommerceAnalyticsService(new AnalyticsRepository(), new CommerceAnalyticsReadRepository());
   return {
     money: money.total.revenue.netRevenue,
+    statement: money.total,
+    quality: money.dataQuality,
     returns: await returns.productSummary(storeId, range),
     leaderboard: await new ProductLeaderboardService().read(storeId, { ...range, limit: 10 } as never, NOW),
     products: (await products.products(store, windows, 1, 10)).items[0]!.current,
@@ -228,5 +233,60 @@ describeDatabase('order-discount-net with a real database', () => {
     await flip(s.storeId, true);
     expect(await new BreakEvenRepository().attributedResults(s.storeId, windows.current.instantFrom, windows.current.instantTo, 'EGP')).toMatchObject([{ netRevenue: null, unknownRevenue: null, orders: 1 }]);
     await prisma.orderAttributionEvidence.deleteMany({ where: { storeId: s.storeId } });
+  });
+
+  it('sales without tax: every reader gives 340 (worked by hand in the fixture), old rows wait, and an unread order is named', async () => {
+    const s = await setup(TAXED_LINES);
+    await flip(s.storeId, true);
+    await economics.rebuildOrders(s.storeId, s.orderIds);
+    const before = await revision(s.storeId);
+    await withoutTax(s.storeId, true);
+    expect(await revision(s.storeId)).toBeGreaterThan(before);
+    // Before the rebuild an unread line already says why: the tax, read live.
+    await prisma.order.update({ where: { id: s.orderIds[1]! }, data: { taxesIncluded: null } });
+    expect((await readers(s.storeId, s.productId)).leaderboard.items[0]!.current).toMatchObject({ netProductRevenue: null, unknownReasons: { netProductRevenue: 'TAX_NOT_READ' } });
+    await prisma.order.update({ where: { id: s.orderIds[1]! }, data: { taxesIncluded: true } });
+    // The price-change report's discount holds VAT like the listed price: 22.80 off the first order, nothing more.
+    const discountTotal = [...(await new PriceChangesRepository().variantDays({ storeId: s.storeId, timezone: 'UTC', currency: 'EGP', variantIds: [(await prisma.productVariant.findFirstOrThrow({ where: { storeId: s.storeId } })).id], from: windows.current.instantFrom, to: windows.current.instantTo })).values()][0]!;
+    expect([...discountTotal.values()][0]).toMatchObject({ listTotal: 549, discountTotal: 22.8 });
+    // The rows of the discount rule are hidden at once: revenue is read live, profit waits.
+    expect((await readers(s.storeId, s.productId)).leaderboard.items[0]!.current).toMatchObject({ contributionBeforeAds: null, recalculating: true, unknownReasons: { contributionBeforeAds: 'RECALCULATING' } });
+    await economics.rebuildOrders(s.storeId, s.orderIds);
+
+    const r = await readers(s.storeId, s.productId);
+    expect(r.statement.revenue).toMatchObject({ grossSales: { amount: 549 }, discounts: { amount: 22.8 }, refunds: { amount: 159.6 }, taxInPrices: { amount: 26.6 }, netRevenue: { amount: 340 }, shippingCharged: { amount: 60 } });
+    expect(r.statement.taxCollected).toMatchObject({ amount: 49 });
+    expect(r.returns.totals).toMatchObject({ netRevenue: expect.closeTo(340, 6), unknownRevenueLines: 0 });
+    for (const metrics of [r.leaderboard.items[0]!.current, r.products, r.product.current])
+      expect(metrics).toMatchObject({ productRevenue: expect.closeTo(480, 6), refunds: expect.closeTo(140, 6), netProductRevenue: expect.closeTo(340, 6), contributionBeforeAds: expect.closeTo(280, 6), unknownReasons: {} });
+    expect(r.collections).toMatchObject({ netProductRevenue: expect.closeTo(340, 6), unknownRevenueLines: 0 });
+    expect(r.top).toMatchObject({ netRevenue: expect.closeTo(340, 6) });
+    expect(r.advisor).toMatchObject({ revenue: expect.closeTo(480, 6), refunds: expect.closeTo(140, 6), factRevenueNet: expect.closeTo(340, 6) });
+    expect(r.legacy).toEqual({ netProductRevenue: expect.closeTo(340, 6), unknownRevenueLines: 0 });
+    expect(r.sales).toMatchObject({ netSales: '340.00' });
+    const flags = new FeatureFlagRepository();
+    expect(await flags.ordersWithUnreadTax(s.storeId, new Date(0))).toEqual({ orders: 5, unread: 0 });
+
+    // One order of 114.00 from before tax was stored, with tax on it.
+    const line = await prisma.orderLineItem.findFirstOrThrow({ where: { orderId: s.orderIds[1]! } });
+    await prisma.order.update({ where: { id: s.orderIds[1]! }, data: { taxesIncluded: UNREAD_TAX.tax!.included } });
+    await economics.rebuildOrders(s.storeId, s.orderIds);
+    const u = await readers(s.storeId, s.productId);
+    expect(u.money).toMatchObject({ amount: null, knownAmount: 240, state: 'PARTIAL' });
+    expect(u.quality).toContainEqual(expect.objectContaining({ code: 'TAX_NOT_READ', count: 1 }));
+    expect(u.leaderboard.totals).toMatchObject({ netProductRevenue: null, reason: 'TAX_NOT_READ' });
+    expect(u.top).toMatchObject({ netRevenue: null, unknownRevenueLines: 1 });
+    expect(u.collections).toMatchObject({ netProductRevenue: null, unknownRevenueLines: 1 });
+    expect(await prisma.orderLineEconomics.findUnique({ where: { orderLineItemId: line.id } })).toMatchObject({ revenueNet: null, taxNotRead: true, withoutTax: true });
+    expect((await new BreakEvenRepository().productEconomics(s.storeId, windows.current.instantFrom, windows.current.instantTo))[0]).toMatchObject({ unreadableLines: 1, taxNotReadLines: 1 });
+    expect(await flags.ordersWithUnreadTax(s.storeId, new Date(0))).toEqual({ orders: 5, unread: 1 });
+
+    // Off again: the discount rule's own numbers. 102.60 + 114 + 100 + 0 + 50.
+    await withoutTax(s.storeId, false);
+    await economics.rebuildOrders(s.storeId, s.orderIds);
+    const off = await readers(s.storeId, s.productId);
+    expect(off.money).toMatchObject({ amount: expect.closeTo(366.6, 6) });
+    expect(off.statement.revenue).not.toHaveProperty('taxInPrices');
+    expect(off.statement.revenue.shippingCharged).toMatchObject({ amount: 67 });
   });
 });

@@ -1,18 +1,20 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetEnabled } from '../feature-flags/index.js';
+import { lineRuleOf, type LineRule } from '../feature-flags/index.js';
+import { lineTaxSelect, orderTaxSelect } from '../shopify/index.js';
 import { readWithNetTotals, type withNetTotals } from './net-totals.repository.js';
 import type { ReturnLossEntry } from './return-loss.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
 
-const orderSelect = {
+const orderSelect = (rule: LineRule) => ({
   id: true,
   name: true,
   shopifyCreatedAt: true,
   currencyCode: true,
   cancelledAt: true,
   displayFulfillmentStatus: true,
+  ...orderTaxSelect(rule),
   lineItems: {
     select: {
       id: true,
@@ -26,12 +28,13 @@ const orderSelect = {
       originalTotal: true,
       totalDiscount: true,
       discountAllocations: true,
+      ...lineTaxSelect(rule),
       refundLines: { select: { quantity: true, subtotal: true, tax: true, restocked: true, restockType: true, refund: { select: { id: true } } } },
     },
   },
   refunds: { select: { id: true, totalRefunded: true, _count: { select: { lineItems: true } } } },
-} as const;
-type StoredOrder = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
+}) as const;
+type StoredOrder = Prisma.OrderGetPayload<{ select: ReturnType<typeof orderSelect> }>;
 export type ReturnsOrderRow = ReturnType<typeof withNetTotals<StoredOrder>>;
 
 export class ReturnsRepository {
@@ -39,27 +42,27 @@ export class ReturnsRepository {
     return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
   }
 
-  /** The line rule of a report that reads several pages (docs/ORDER_DISCOUNTS.md). */
-  discountNet(storeId: string) {
-    return orderDiscountNetEnabled(storeId);
+  /** The line rule of a report that reads several pages (docs/ORDER_DISCOUNTS.md, docs/SALES_WITHOUT_TAX.md). */
+  lineRule(storeId: string) {
+    return lineRuleOf(storeId);
   }
 
   async order(storeId: string, orderId: string): Promise<ReturnsOrderRow | null> {
-    return (await readWithNetTotals(storeId, prisma.order.findMany({ where: { id: orderId, storeId }, select: orderSelect, take: 1 })))[0] ?? null;
+    return (await readWithNetTotals(storeId, (rule) => prisma.order.findMany({ where: { id: orderId, storeId }, select: orderSelect(rule), take: 1 })))[0] ?? null;
   }
 
-  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string, discountNet?: boolean): Promise<ReturnsOrderRow[]> {
-    return readWithNetTotals(storeId, prisma.order.findMany({
+  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string, known?: LineRule): Promise<ReturnsOrderRow[]> {
+    return readWithNetTotals(storeId, (rule) => prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true } },
       orderBy: { id: 'asc' },
       take,
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
-      select: orderSelect,
-    }), discountNet);
+      select: orderSelect(rule),
+    }), known);
   }
 
   ordersByIds(storeId: string, ids: string[]): Promise<ReturnsOrderRow[]> {
-    return readWithNetTotals(storeId, prisma.order.findMany({ where: { storeId, id: { in: ids }, isTest: false }, select: orderSelect }));
+    return readWithNetTotals(storeId, (rule) => prisma.order.findMany({ where: { storeId, id: { in: ids }, isTest: false }, select: orderSelect(rule) }));
   }
 
   /** Orders whose return cost Money cannot state yet: units came back and there is no inspection and no recorded cost. A recorded cost always has an amount and evidence, so it never leaves the return loss unknown. */

@@ -37,6 +37,8 @@ export interface WhatIfBaseline {
   deliveryRateSource: 'COURIER_CONFIRMED' | 'NOT_SET';
   /** Store ROAS today: net revenue per 1 of ad spend. Null when ad spend is unknown or zero. */
   currentRoas: number | null;
+  /** Set when the store counts sales without the VAT inside prices: price and shipping charged are then without it. */
+  withoutTax?: true;
   orders: number;
   state: ValueState;
   missing: BreakEvenMissing[];
@@ -46,10 +48,10 @@ export interface WhatIfBaseline {
  * Today's per-order numbers from a statement. A line that is not fully known is Unknown for the order, not a partial sum. With
  * `unreadableLines` the revenue is such a line: the readable part over all orders would be too low a price.
  */
-export function baselineFromStatement(statement: Statement, delivery: { rate: number | null; courierConnected: boolean }, options: { unreadableLines?: boolean } = {}): WhatIfBaseline {
+export function baselineFromStatement(statement: Statement, delivery: { rate: number | null; courierConnected: boolean }, options: { unreadableLines?: boolean; taxNotRead?: boolean } = {}): WhatIfBaseline {
   const orders = statement.orders;
   const net = options.unreadableLines ? 0 : statement.revenue.netRevenue.knownAmount;
-  const variable = variableCostRatio(statement, { unreadableLines: options.unreadableLines === true });
+  const variable = variableCostRatio(statement, { unreadableLines: options.unreadableLines === true, taxNotRead: options.taxNotRead === true });
   const perOrder = (amount: number | null) => (orders > 0 && amount !== null ? round(amount / orders) : null);
   const cogs = statement.costs.cogs;
   const spend = statement.adSpend;
@@ -67,6 +69,7 @@ export function baselineFromStatement(statement: Statement, delivery: { rate: nu
     },
     deliveryRateSource: rate === null ? 'NOT_SET' : 'COURIER_CONFIRMED',
     currentRoas: spend.state === 'KNOWN' && spend.knownAmount > 0 && net > 0 ? round(net / spend.knownAmount) : null,
+    ...(statement.revenue.taxInPrices ? { withoutTax: true as const } : {}),
     orders,
     state: variable.state,
     missing: variable.missing,
@@ -169,7 +172,7 @@ export function buildWhatIf(baseline: WhatIfBaseline, overrides: WhatIfOverrides
     today,
     scenario,
     currentRoas: baseline.currentRoas,
-    basis: 'Today is the store average per order over the range. Break-even ROAS = 1 / (profit per order / revenue per order), the same formula as the break-even on campaigns. Changing an input changes only the numbers that depend on it; nothing here changes real data.',
+    basis: `Today is the store average per order over the range. Break-even ROAS = 1 / (profit per order / revenue per order), the same formula as the break-even on campaigns. Changing an input changes only the numbers that depend on it; nothing here changes real data.${baseline.withoutTax ? ' Price and shipping charged are without VAT, so enter a new price without VAT too.' : ''}`,
     missing: baseline.missing,
   };
 }

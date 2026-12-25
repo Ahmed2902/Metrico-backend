@@ -1,6 +1,7 @@
 import { BRAIN_MCP_TOOLS, brainMcpToolExecutor } from './brain-mcp-tools.js';
 import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tools.js';
 import { describeWithGuidance } from './mcp-tool-guidance.js';
+import { ORDER_VALUE_HOLDS } from '../../analytics-core/index.js';
 import { featureFlagService } from '../../feature-flags/index.js';
 import { START_HERE_RULES, nextSteps } from './mcp-start-here.js';
 import { UNLISTED_LEGACY_TOOLS, canonicalToolName } from './mcp-tool-names.js';
@@ -208,7 +209,8 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_get_commerce',
     title: 'Read Shopify commerce intelligence',
     description:
-      'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` returns the same overview as `metrico_get_customers` (new vs returning, repeat rate); use that tool for cohorts and breakdowns. `inventory` exposes its analytical read model. A product amount can be null: `unknownReasons` names why (MISSING_COST, UNREADABLE_LINES for order lines whose discounts or refund cannot be read, RECALCULATING while stored profit is rebuilt), and `unknownRevenueLines` counts the unreadable lines. Shopify remains the commerce source of truth.',
+      `Read Metrico’s Shopify-grounded commerce intelligence. \`overview\` covers revenue/order value (what customers paid, ${ORDER_VALUE_HOLDS}), refunds, discounts, customer mix, contribution and same-currency blended MER on that order value: do not compare it with a break-even ROAS, which is on product sales. ` +
+      '`performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` returns the same overview as `metrico_get_customers` (new vs returning, repeat rate); use that tool for cohorts and breakdowns. `inventory` exposes its analytical read model. A product amount can be null: `unknownReasons` names why (MISSING_COST, TAX_NOT_READ for order lines whose VAT was not read from Shopify, UNREADABLE_LINES for order lines whose discounts or refund cannot be read, RECALCULATING while stored profit is rebuilt), and `unknownRevenueLines` counts the unreadable lines. Shopify remains the commerce source of truth.',
     inputSchema: schema(
       {
         surface: {

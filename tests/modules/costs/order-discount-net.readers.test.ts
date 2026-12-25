@@ -1,8 +1,9 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
   store: { findUnique: vi.fn() },
-  storeFeatureFlag: { findUnique: vi.fn() },
+  storeFeatureFlag: { findMany: vi.fn() },
   order: { findMany: vi.fn() },
   orderLineItem: { findMany: vi.fn() },
   product: { findFirst: vi.fn() },
@@ -17,12 +18,13 @@ import { resolveAnalyticsWindows } from '../../../src/lib/store-dates.js';
 import { ProductLeaderboardService } from '../../../src/modules/analytics/product-leaderboard/product-leaderboard.service.js';
 import { aggregateProducts, AnalyticsRepository, CommerceAnalyticsService, readLineEconomicsFacts } from '../../../src/modules/analytics-core/index.js';
 import { orderMoney, orderValues } from '../../../src/modules/business-performance/money-inputs.js';
+import { buildMoneyStatement } from '../../../src/modules/business-performance/money-statement.js';
 import { toCostLine } from '../../../src/modules/costs/cost.repository.js';
 import { factRowsForOrder } from '../../../src/modules/costs/order-line-economics.service.js';
 import { ReturnsRepository } from '../../../src/modules/costs/returns.repository.js';
 import { ReturnsService } from '../../../src/modules/costs/returns.service.js';
 import { ShopifyMetricsRepository } from '../../../src/modules/shopify/read/shopify-metrics.repository.js';
-import { LINES, type Line } from './order-discount-net.fixture.js';
+import { LINES, TAXED_LINES, UNREAD_TAX, type Line } from './order-discount-net.fixture.js';
 
 const STORE = 'store-a';
 const at = new Date('2026-03-05T12:00:00.000Z');
@@ -32,16 +34,18 @@ const store = { id: STORE, currencyCode: 'EGP', ianaTimezone: 'UTC' };
 const product = { id: 'p', shopifyProductId: 'gid://p', title: 'Tee', productType: null, vendor: null, status: 'ACTIVE' };
 const lineRow = (l: Line, i: number) => ({
   id: `line-${i}`, productId: 'p', variantId: 'v', title: 'Tee', variantTitle: 'A', sku: null, quantity: l.quantity, currentQuantity: l.current,
-  originalTotal: l.original, discountedTotal: l.discounted, totalDiscount: l.total, discountAllocations: l.allocations,
-  refundLines: l.refunds.map(([quantity, subtotal], n) => ({ quantity, subtotal, tax: null, restocked: false, restockType: null, refund: { id: `r-${i}-${n}` } })),
+  originalTotal: l.original, discountedTotal: l.discounted, totalDiscount: l.total, discountAllocations: l.allocations, ...(l.tax ? { taxLines: l.tax.lines, priceAfterDiscountsBeforeTax: l.tax.left ?? null } : {}),
+  refundLines: l.refunds.map(([quantity, subtotal], n) => ({ quantity, subtotal, tax: l.tax?.refunds?.[n] ?? null, restocked: false, restockType: null, refund: { id: `r-${i}-${n}` } })),
 });
 
+const taxOf = (l: Line) => (l.tax ? { taxesIncluded: l.tax.included, currentTotalTaxAmount: l.tax.orderNow, _count: { refunds: l.refunds.length } } : {}) as { taxesIncluded?: boolean | null; currentTotalTaxAmount?: string | null; _count?: { refunds: number } };
+
 /** Every reader of the contract on the same rows, each through its own repository, with only the database replaced. */
-async function readAll(lines: Line[], on: boolean) {
-  const orders = lines.map((l, i) => ({ id: `order-${i}`, name: `#${i}`, shopifyCreatedAt: at, currencyCode: 'EGP', cancelledAt: null, displayFulfillmentStatus: 'FULFILLED', lineItems: [lineRow(l, i)], refunds: l.refunds.map((_, n) => ({ id: `r-${i}-${n}`, totalRefunded: null, _count: { lineItems: 1 } })) }));
-  db.storeFeatureFlag.findUnique.mockResolvedValue(on ? { enabled: true } : null);
+async function readAll(lines: Line[], on: boolean, withoutTax = false) {
+  const orders = lines.map((l, i) => ({ id: `order-${i}`, name: `#${i}`, shopifyCreatedAt: at, currencyCode: 'EGP', cancelledAt: null, displayFulfillmentStatus: 'FULFILLED', lineItems: [lineRow(l, i)], ...taxOf(l), refunds: l.refunds.map((_, n) => ({ id: `r-${i}-${n}`, totalRefunded: null, _count: { lineItems: 1 } })) }));
+  db.storeFeatureFlag.findMany.mockResolvedValue([...(on ? [{ key: 'order-discount-net' }] : []), ...(withoutTax ? [{ key: 'sales-without-tax' }] : [])]);
   db.order.findMany.mockResolvedValue(orders);
-  db.orderLineItem.findMany.mockResolvedValue(orders.map((o) => ({ ...o.lineItems[0]!, product, variant: null, order: { id: o.id, name: o.name, processedAt: at, shopifyCreatedAt: at, cancelledAt: null, currencyCode: 'EGP' } })));
+  db.orderLineItem.findMany.mockResolvedValue(orders.map((o) => ({ ...o.lineItems[0]!, product, variant: null, order: { id: o.id, name: o.name, processedAt: at, shopifyCreatedAt: at, cancelledAt: null, currencyCode: 'EGP', taxesIncluded: o.taxesIncluded, currentTotalTaxAmount: o.currentTotalTaxAmount, _count: o._count } })));
 
   const costs = {
     resolveBatch: async (_store: string, _currency: string, rows: Array<{ id: string; lineItems: Array<{ id: string }> }>) =>
@@ -49,11 +53,13 @@ async function readAll(lines: Line[], on: boolean) {
   };
   const returns = new ReturnsService(new ReturnsRepository(), costs as never, () => NOW);
   const range = await returns.rangeOrders(STORE, '2026-03-05', '2026-03-05');
-  const money = range.rows.map((row) => orderValues(orderMoney({ date: row.orderDate, lines: row.view.economics.lines, unallocatedRefunds: 0, costs: row.resolvedCosts, shipping: null, fees: null })).netRevenue);
+  const orderMonies = range.rows.map((row) => orderMoney({ date: row.orderDate, lines: row.view.economics.lines, unallocatedRefunds: 0, ...(range.withoutTax ? { taxCollected: row.taxCollected } : {}), costs: row.resolvedCosts, shipping: null, fees: null }));
+  const money = orderMonies.map((order) => orderValues(order).netRevenue);
+  const statement = buildMoneyStatement({ from: '2026-03-05', to: '2026-03-05', groupBy: 'day', orders: orderMonies, days: [], noAdChannels: true, withoutTax: range.withoutTax }).total;
   const summary = await returns.productSummary(STORE, { from: '2026-03-05', to: '2026-03-05', days: 1 });
 
   const facts = (await returns.economicsForOrders(STORE, orders.map((o) => o.id))).flatMap((e) => factRowsForOrder(STORE, e, NOW));
-  db.orderLineEconomics.findMany.mockImplementation(async ({ where }: { where: { discountNet: boolean } }) => facts.filter((f) => f.discountNet === where.discountNet));
+  db.orderLineEconomics.findMany.mockImplementation(async ({ where }: { where: { discountNet: boolean; withoutTax: boolean } }) => facts.filter((f) => f.discountNet === where.discountNet && f.withoutTax === where.withoutTax));
   const analytics = new AnalyticsRepository();
   const rows = await analytics.getCommerceRows(STORE, at, at);
   const products = aggregateProducts(rows, await readLineEconomicsFacts(STORE, rows.map((r) => r.id)), 'EGP').get('p')!;
@@ -61,7 +67,7 @@ async function readAll(lines: Line[], on: boolean) {
   // The SQL aggregate itself needs a database (order-discount-net.db.test.ts); here the service gets the same row worked out in TypeScript.
   const unknown = products.unknownRevenueLines;
   const known = facts.filter((f) => f.revenueNet !== null);
-  const aggregate = { period: 'CURRENT', productId: 'p', orderCount: orders.length, soldUnits: products.soldUnits, refundedUnits: products.refundedUnits, productRevenue: products.productRevenue, refunds: products.refunds, rawCogs: 0, costCoveredUnits: 7, costRelevantUnits: 7, factRevenueNet: known.reduce((s, f) => s + f.revenueNet!, 0), revenueUnknownLines: facts.length - known.length, unknownRevenueLines: unknown, recalculatingLines: 0, discountNet: on };
+  const aggregate = { period: 'CURRENT', productId: 'p', orderCount: orders.length, soldUnits: products.soldUnits, refundedUnits: products.refundedUnits, productRevenue: products.productRevenue, refunds: products.refunds, rawCogs: 0, costCoveredUnits: 7, costRelevantUnits: 7, factRevenueNet: known.reduce((s, f) => s + f.revenueNet!, 0), revenueUnknownLines: facts.length - known.length, unknownRevenueLines: unknown, taxNotReadLines: facts.filter((f) => f.taxNotRead).length, recalculatingLines: 0, discountNet: on };
   const leaderboard = await new ProductLeaderboardService(
     { getStoreContext: async () => store } as never,
     { getProductEconomicsAggregates: async () => [aggregate] } as never,
@@ -72,7 +78,7 @@ async function readAll(lines: Line[], on: boolean) {
   const collections = await new CommerceAnalyticsService({ getCollection: async () => ({ id: 'c', title: 'C', products: [{ productId: 'p' }] }), getCommerceRows: async () => rows } as never).collectionPerformance(store as never, windows, 'c');
   db.product.findFirst.mockResolvedValue({ id: 'p', title: 'Tee' });
   const sales = (await new ShopifyMetricsRepository().getProductSales(STORE, 'p', { from: '2026-03-05', to: '2026-03-05', days: 1 } as never))!;
-  return { money, summary, products, leaderboard, collections, sales, facts };
+  return { money, statement, summary, products, leaderboard, collections, sales, facts };
 }
 
 beforeEach(() => {
@@ -145,12 +151,65 @@ describe('one net for one store (docs/ORDER_DISCOUNTS.md)', () => {
 
   it('rows of the other rule are never used: the profit waits, the live revenue does not', async () => {
     const off = await readAll(LINES, false);
-    db.storeFeatureFlag.findUnique.mockResolvedValue({ enabled: true });
+    db.storeFeatureFlag.findMany.mockResolvedValue([{ key: 'order-discount-net' }]);
     db.orderLineEconomics.findMany.mockImplementation(async ({ where }: { where: { discountNet: boolean } }) => off.facts.filter((f) => f.discountNet === where.discountNet));
     const rows = await new AnalyticsRepository().getCommerceRows(STORE, at, at);
     const metrics = aggregateProducts(rows, await readLineEconomicsFacts(STORE, rows.map((r) => r.id)), 'EGP').get('p')!;
     expect(metrics.netProductRevenue).toBeCloseTo(161, 8);
     expect(metrics).toMatchObject({ cogs: null, contributionBeforeAds: null, recalculating: true, unknownReasons: { cogs: 'RECALCULATING', contributionBeforeAds: 'RECALCULATING' } });
+  });
+});
+
+describe('sales without the tax in prices (docs/SALES_WITHOUT_TAX.md)', () => {
+  it('every reader says 340, and the statement shows where the VAT went', async () => {
+    const r = await readAll(TAXED_LINES, true, true);
+    expect(r.money).toEqual([90, 100, 100, 0, 50]);
+    const amounts = Object.fromEntries(Object.entries(r.statement.revenue).map(([key, line]) => [key, line.amount]));
+    expect(amounts).toMatchObject({ grossSales: 549, discounts: 22.8, refunds: 159.6, taxInPrices: 26.6, netRevenue: 340 });
+    expect(r.statement.taxCollected).toMatchObject({ amount: 49, state: 'KNOWN' });
+    expect(r.summary).toMatchObject({ basis: 'DISCOUNTED_TOTAL_WITHOUT_TAX', totals: { netRevenue: 340, unknownRevenueLines: 0 } });
+    expect(r.products).toMatchObject({ productRevenue: 480, refunds: 140, netProductRevenue: 340, contributionBeforeAds: 280, unknownReasons: {} });
+    expect(r.leaderboard.totals).toMatchObject({ netProductRevenue: 340, reason: null });
+    expect(r.collections.current.netProductRevenue).toBeCloseTo(340, 8);
+    expect(r.sales.summary).toMatchObject({ grossSales: '480.00', refundedSales: '140.00', netSales: '340.00' });
+    expect(r.facts.every((f) => f.discountNet && f.withoutTax && !f.taxNotRead)).toBe(true);
+  });
+
+  it('one order whose tax was never read makes the totals Unknown with that reason, and never shows 114', async () => {
+    const r = await readAll([...TAXED_LINES, UNREAD_TAX], true, true);
+    expect(r.money).toEqual([90, 100, 100, 0, 50, null]);
+    expect(r.statement.revenue.netRevenue).toMatchObject({ amount: null, knownAmount: 340, state: 'PARTIAL' });
+    expect(r.statement.revenue.taxInPrices).toMatchObject({ amount: null, knownAmount: 26.6, coverage: { known: 5, total: 6 } });
+    // The tax of the order as a whole is known, so what was collected is: 49 + 14.
+    expect(r.statement.taxCollected).toMatchObject({ amount: 63 });
+    expect(r.summary.products[0]).toMatchObject({ netRevenue: null, netRevenueKnownSubtotal: 340, unknownRevenueLines: 1, unknownReasons: { netRevenue: 'TAX_NOT_READ' } });
+    expect(r.products).toMatchObject({ productRevenue: null, netProductRevenue: null, unknownRevenueLines: 1, unknownReasons: { netProductRevenue: 'TAX_NOT_READ', contributionBeforeAds: 'TAX_NOT_READ' } });
+    expect(r.leaderboard.totals).toMatchObject({ netProductRevenue: null, reason: 'TAX_NOT_READ' });
+    expect(r.leaderboard.totals.current.unknownReasons).toMatchObject({ netProductRevenue: 'TAX_NOT_READ' });
+    expect(r.sales.summary).toMatchObject({ netSales: null, unknownRevenueLines: 1 });
+    expect(r.facts.filter((f) => f.taxNotRead)).toHaveLength(1);
+  });
+
+  it('the switch without the discount rule changes nothing, and the discount rule alone keeps the tax in', async () => {
+    const off = await readAll(TAXED_LINES, false);
+    expect(JSON.stringify(await readAll(TAXED_LINES, false, true))).toBe(JSON.stringify(off));
+    expect(off.statement).not.toHaveProperty('taxCollected');
+    expect(off.statement.revenue).not.toHaveProperty('taxInPrices');
+    // 102.60 + 114 + 100 + 0 + 50.
+    expect((await readAll(TAXED_LINES, true)).money).toEqual([102.6, 114, 100, 0, 50]);
+  });
+});
+
+/** Written by the code before the tax rule (docs/SALES_WITHOUT_TAX.md) and never written again to make a test pass. */
+describe('a store without the tax switch', () => {
+  it('gets every answer it had, to the byte (the stored rows only say, twice, that the tax rule is off)', async () => {
+    const file = new URL('./line-rule.golden.json', import.meta.url);
+    const unreadable = [...LINES, { ...LINES[1]!, allocations: null }, { ...LINES[0]!, refunds: [[1, null]] as Line['refunds'] }];
+    // `statement` is newer than this file: the five amounts it adds up are in `money`.
+    const withoutStamps = (key: string, value: unknown) => (key === 'statement' || ((key === 'withoutTax' || key === 'taxNotRead') && value === false) ? undefined : value);
+    const answers = JSON.parse(JSON.stringify({ off: await readAll(LINES, false), on: await readAll(LINES, true), offUnreadable: await readAll(unreadable, false), onUnreadable: await readAll(unreadable, true) }, withoutStamps)) as unknown;
+    if (process.env.WRITE_GOLDEN_LINE_RULE === 'true') writeFileSync(file, `${JSON.stringify(answers)}\n`);
+    expect(answers).toEqual(JSON.parse(readFileSync(file, 'utf8')));
   });
 });
 

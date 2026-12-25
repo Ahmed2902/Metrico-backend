@@ -40,6 +40,8 @@ export function factRowsForOrder(storeId: string, e: Economics, computedAt: Date
       cogsNet,
       computedAt,
       discountNet: e.order.discountNet,
+      withoutTax: e.order.withoutTax,
+      taxNotRead: line.revenue.reason === 'TAX_NOT_READ',
     };
   });
 }
