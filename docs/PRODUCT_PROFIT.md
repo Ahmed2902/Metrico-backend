@@ -5,12 +5,17 @@ Each product row on the Products list, the product page, the leaderboard and the
 | Field | What it is | Unknown when |
 | --- | --- | --- |
 | `soldUnits`, `refundedUnits`, `netUnits`, `orderCount` | Units and orders in the window | never |
-| `productRevenue`, `refunds`, `netProductRevenue` | Revenue after discounts, less refunds | a line's revenue is Unknown: the display estimate is shown, but it never feeds a profit |
+| `productRevenue`, `refunds`, `netProductRevenue` | Revenue after discounts, less refunds | switch `order-discount-net` off: never; when a line's revenue is Unknown the display estimate is shown, but it never feeds a profit. Switch on: all three are `null` when a line cannot be read |
 | `cogs`, `costCoverage` | Product cost, and the share of sold units that have a cost | any sold unit has no cost, or a line has no row yet |
 | `contributionBeforeAds` | `netProductRevenue - cogs` | cost or revenue is Unknown |
 | `marginPct` | `contributionBeforeAds / netProductRevenue`, as a percent, 2 decimals | the contribution is Unknown, or net revenue is 0 |
+| `unknownRevenueLines` | Lines that cannot be read. Always 0 with the switch off | never |
+| `recalculating` | A line waits for its stored row. Also once for the whole answer | never |
+| `unknownReasons` | One code per `null` amount above: `RECALCULATING`, `UNREADABLE_LINES` or `MISSING_COST`, the first that applies. `{}` when there are none, and for a product that sold nothing | never |
 
 Paid ad spend mapped to a product, and the contribution after it, come from Product × Ads (`/analytics/product-ads/unified`). Shared or unmapped spend is labelled there and is never divided across products.
+
+The leaderboard's `totals` also holds `netProductRevenue`, `reason`, `unknownRevenueLines` and `recalculating` over every product of the filter, not only the rows sent. What the switch does is in [ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md).
 
 ## Rules
 

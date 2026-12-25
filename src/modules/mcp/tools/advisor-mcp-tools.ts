@@ -251,6 +251,8 @@ export async function callAdvisorTool(storeId: string, name: string, args: unkno
                 title: row.product?.title ?? null,
                 ...productVerdict({ advice: row.advice ?? null, contribution: num(row.current?.contributionBeforeAds), marginPct: num(row.current?.marginPct), targetMarginPct: target.targetMarginPercent, soldUnits: num(row.current?.soldUnits) ?? 0 }),
                 numbers: { unitsSold: num(row.current?.soldUnits), netRevenue: num(row.current?.netProductRevenue), marginPct: num(row.current?.marginPct), stockAvailable: num(row.stock?.available), daysOfCover: num(row.stock?.daysOfCover) },
+                // Why an amount above is null: a missing cost, an unreadable order line, or a profit being recalculated.
+                unknownReasons: row.current?.unknownReasons ?? {},
               })),
             );
       const campaigns =

@@ -1,4 +1,4 @@
-import { lineAdjustment } from '../../shopify/index.js';
+import { lineSales } from '../../shopify/index.js';
 import { productEconomics, withMargin } from '../metrics/product-contribution.js';
 import { readLineEconomicsFacts } from '../read/line-economics.read.repository.js';
 import { AppError } from '../../../errors/app-error.js';
@@ -8,9 +8,9 @@ import {
   aggregateProducts,
   aggregateVariantUnits,
   commerceRowDate,
+  compareKnownFirst,
   emptyProductMetrics,
   metricChanges,
-  numeric,
   orderDate,
   totalProductMetrics,
   type CommerceMetrics,
@@ -37,9 +37,11 @@ interface LineMetrics {
   soldUnits: number;
   refundedUnits: number;
   netUnits: number;
-  productRevenue: number;
-  refunds: number;
-  netProductRevenue: number;
+  /** The three amounts are null together when `unknownRevenueLines` is above 0. */
+  productRevenue: number | null;
+  refunds: number | null;
+  netProductRevenue: number | null;
+  unknownRevenueLines: number;
 }
 
 function lineMetrics(rows: CommerceRow[], currency: string): LineMetrics {
@@ -48,21 +50,19 @@ function lineMetrics(rows: CommerceRow[], currency: string): LineMetrics {
   let refundedUnits = 0;
   let productRevenue = 0;
   let refunds = 0;
+  let unknownRevenueLines = 0;
 
   for (const row of rows) {
     if (row.order.currencyCode !== currency) continue;
     orders.add(row.order.id);
     soldUnits += row.quantity;
-    const adjustment = lineAdjustment({
-      quantity: row.quantity,
-      currentQuantity: row.currentQuantity ?? row.quantity,
-      productRevenue: numeric(row.discountedTotal),
-      refundedUnits: row.refundLines.reduce((sum, refund) => sum + refund.quantity, 0),
-      refundedValue: row.refundLines.reduce((sum, refund) => sum + numeric(refund.subtotal), 0),
-    });
-    refundedUnits += adjustment.units;
-    productRevenue += numeric(row.discountedTotal);
-    refunds += adjustment.value;
+    const sales = lineSales({ ...row, currentQuantity: row.currentQuantity ?? row.quantity });
+    refundedUnits += sales.units;
+    if (sales.productRevenue === null || sales.refunds === null) unknownRevenueLines += 1;
+    else {
+      productRevenue += sales.productRevenue;
+      refunds += sales.refunds;
+    }
   }
 
   return {
@@ -70,9 +70,10 @@ function lineMetrics(rows: CommerceRow[], currency: string): LineMetrics {
     soldUnits,
     refundedUnits,
     netUnits: Math.max(0, soldUnits - refundedUnits),
-    productRevenue,
-    refunds,
-    netProductRevenue: Math.max(0, productRevenue - refunds),
+    productRevenue: unknownRevenueLines > 0 ? null : productRevenue,
+    refunds: unknownRevenueLines > 0 ? null : refunds,
+    netProductRevenue: unknownRevenueLines > 0 ? null : Math.max(0, productRevenue - refunds),
+    unknownRevenueLines,
   };
 }
 
@@ -128,8 +129,6 @@ function aggregateOrderFacts(
 }
 
 function productMetricsFromAggregate(row: CommerceProductEconomicsAggregateRow): ProductMetrics {
-  const { netProductRevenue, cogs, costCoverage, contributionBeforeAds } = productEconomics(row);
-
   return {
     orderCount: row.orderCount,
     soldUnits: row.soldUnits,
@@ -137,10 +136,7 @@ function productMetricsFromAggregate(row: CommerceProductEconomicsAggregateRow):
     netUnits: Math.max(0, row.soldUnits - row.refundedUnits),
     productRevenue: row.productRevenue,
     refunds: row.refunds,
-    netProductRevenue,
-    cogs,
-    costCoverage,
-    contributionBeforeAds,
+    ...productEconomics(row),
   };
 }
 
@@ -154,6 +150,9 @@ function productMetricsByPeriod(
       .map((row) => [row.productId, productMetricsFromAggregate(row)] as const),
   );
 }
+
+/** True when any product of the answer waits for its stored rows, in either period. */
+const anyRecalculating = (...periods: Map<string, ProductMetrics>[]) => periods.some((period) => [...period.values()].some((metrics) => metrics.recalculating));
 
 export type FreshenEconomics = (storeId: string, from: Date, to: Date) => Promise<unknown>;
 
@@ -225,6 +224,7 @@ export class CommerceAnalyticsService {
         currency: store.currencyCode,
         methodology: 'SHOPIFY_PRODUCT_ORDER_COHORT_NET_OF_LINKED_REFUNDS',
         pagination: pagination(pageNumber, limit, page.total),
+        recalculating: false,
         items: [],
       };
     }
@@ -243,6 +243,7 @@ export class CommerceAnalyticsService {
         currency: store.currencyCode,
         methodology: 'SHOPIFY_PRODUCT_ORDER_COHORT_NET_OF_LINKED_REFUNDS',
         pagination: pagination(pageNumber, limit, page.total),
+        recalculating: anyRecalculating(current, comparison),
         items: page.items.map((product) => {
           const currentMetrics = current.get(product.id) ?? emptyProductMetrics();
           const comparisonMetrics = comparison.get(product.id) ?? emptyProductMetrics();
@@ -272,6 +273,7 @@ export class CommerceAnalyticsService {
       currency: store.currencyCode,
       methodology: 'SHOPIFY_PRODUCT_ORDER_COHORT_NET_OF_LINKED_REFUNDS',
       pagination: pagination(pageNumber, limit, page.total),
+      recalculating: anyRecalculating(current, comparison),
       items: page.items.map((product) => {
         const currentMetrics = current.get(product.id) ?? emptyProductMetrics();
         const comparisonMetrics = comparison.get(product.id) ?? emptyProductMetrics();
@@ -313,6 +315,7 @@ export class CommerceAnalyticsService {
         ...product,
         collections: product.collections.map((item) => item.collection),
       },
+      recalculating: current.recalculating || comparison.recalculating,
       current: withMargin(current),
       comparison: withMargin(comparison),
       change: metricChanges(current, comparison),
@@ -373,9 +376,10 @@ export class CommerceAnalyticsService {
             orderCount: metrics.orderCount,
             netUnits: metrics.netUnits,
             netRevenue: metrics.netProductRevenue,
+            unknownRevenueLines: metrics.unknownRevenueLines,
           };
         })
-        .sort((a, b) => b.netRevenue - a.netRevenue || a.product.id.localeCompare(b.product.id))
+        .sort((a, b) => compareKnownFirst(a.netRevenue, b.netRevenue) || a.product.id.localeCompare(b.product.id))
         .slice(0, 10),
     };
   }
@@ -531,8 +535,8 @@ export class CommerceAnalyticsService {
       const forPeriod = (period: CommerceOrderPeriod) =>
         rows.filter((row) => row.period === period).map(productMetricsFromAggregate);
       return {
-        current: totalProductMetrics(forPeriod('CURRENT')),
-        comparison: totalProductMetrics(forPeriod('COMPARISON')),
+        current: totalProductMetrics(forPeriod('CURRENT'), { discountNet: rows[0]?.discountNet }),
+        comparison: totalProductMetrics(forPeriod('COMPARISON'), { discountNet: rows[0]?.discountNet }),
       };
     }
 
@@ -545,9 +549,11 @@ export class CommerceAnalyticsService {
     const split = splitCommerce(rows, windows, commerceRowDate);
     const current = totalProductMetrics(
       aggregateProducts(split.current, costs, store.currencyCode).values(),
+      { discountNet: rows[0]?.discountNet },
     );
     const comparison = totalProductMetrics(
       aggregateProducts(split.comparison, costs, store.currencyCode).values(),
+      { discountNet: rows[0]?.discountNet },
     );
     return { current, comparison };
   }

@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetSql } from '../feature-flags/index.js';
 import { MIN_MAPPING_CONFIDENCE } from './break-even.repository.js';
 
 const num = (v: Prisma.Decimal | string | number | bigint | null) => (v === null ? 0 : Number(v));
@@ -65,9 +66,12 @@ export interface ProductSalesRow {
   productId: string;
   title: string;
   match: ProductSalesMatch;
-  sales: number;
+  /** Null when a line behind it waits to be rebuilt after a switch of the line rule, or (switch on) cannot be read. */
+  sales: number | null;
   /** Lines whose net sales are not known yet; not in `sales`. */
   unknownLines: number;
+  /** Of those, the ones that wait to be rebuilt. */
+  recalculatingLines: number;
 }
 
 export interface CampaignTypeRow {
@@ -164,7 +168,8 @@ export class AdsRepository {
 
   /** Net sales per product of the orders `firstPartyResults` credits to an ad, by whether the winning campaign advertises the product (AHM-317). */
   async productSales(storeId: string, from: Date, to: Date, currency: string): Promise<ProductSalesRow[]> {
-    const rows = await prisma.$queryRaw<Array<{ productId: string; title: string; match: ProductSalesMatch; sales: Prisma.Decimal | null; unknownLines: bigint }>>(Prisma.sql`
+    const switchedOn = orderDiscountNetSql(Prisma.sql`${storeId}::uuid`);
+    const rows = await prisma.$queryRaw<Array<{ productId: string; title: string; match: ProductSalesMatch; sales: Prisma.Decimal | null; unknownLines: bigint; recalculatingLines: bigint; discountNet: boolean }>>(Prisma.sql`
       WITH credited AS (
         SELECT e."orderId",
                CASE e."provider" WHEN 'INSTAGRAM' THEN 'META' WHEN 'GOOGLE' THEN 'GOOGLE_ADS' ELSE e."provider" END AS provider,
@@ -183,7 +188,9 @@ export class AdsRepository {
           AND pm."validFrom" <= NOW() AND (pm."validUntil" IS NULL OR pm."validUntil" > NOW())
           AND (pm."isMerchantConfirmed" = TRUE OR pm."confidence" >= ${MIN_MAPPING_CONFIDENCE})
       ), lines AS (
-        SELECT f."productId", f."revenueNet",
+        -- A row of the other line rule is not a figure of today: it is counted as unknown, never added up.
+        SELECT f."productId", f."discountNet" = ${switchedOn} AS is_current,
+               CASE WHEN f."discountNet" = ${switchedOn} THEN f."revenueNet" END AS revenue,
                CASE WHEN cr.campaign IS NULL THEN 'NO_TAG'
                     WHEN EXISTS (SELECT 1 FROM advertised ad WHERE ad.provider = cr.provider AND ad.campaign = cr.campaign AND ad."productId" = f."productId") THEN 'MATCHED'
                     WHEN EXISTS (SELECT 1 FROM advertised ad WHERE ad.provider = cr.provider AND ad.campaign = cr.campaign) THEN 'MISMATCHED'
@@ -192,10 +199,15 @@ export class AdsRepository {
         JOIN "OrderLineEconomics" f ON f."orderId" = cr."orderId" AND f."storeId" = ${storeId}::uuid
         WHERE f."productId" IS NOT NULL
       )
-      SELECT l."productId", p."title", l.match, SUM(l."revenueNet") AS sales, COUNT(*) FILTER (WHERE l."revenueNet" IS NULL) AS "unknownLines"
+      SELECT l."productId", p."title", l.match, SUM(l.revenue) AS sales, COUNT(*) FILTER (WHERE l.revenue IS NULL) AS "unknownLines",
+             COUNT(*) FILTER (WHERE NOT l.is_current) AS "recalculatingLines", ${switchedOn} AS "discountNet"
       FROM lines l JOIN "Product" p ON p."id" = l."productId"
       GROUP BY 1, 2, 3`);
-    return rows.map((r) => ({ productId: r.productId, title: r.title, match: r.match, sales: num(r.sales), unknownLines: num(r.unknownLines) }));
+    return rows.map((r) => {
+      const unknownLines = num(r.unknownLines);
+      const recalculatingLines = num(r.recalculatingLines);
+      return { productId: r.productId, title: r.title, match: r.match, sales: recalculatingLines > 0 || (r.discountNet && unknownLines > 0) ? null : num(r.sales), unknownLines, recalculatingLines };
+    });
   }
 
   /** Ad-level days, for frequency, the funnel steps and the fatigue check. */

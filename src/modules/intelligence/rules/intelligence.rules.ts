@@ -331,6 +331,7 @@ export function underexposedProductRule(
   if (
     evidence.units < 5 ||
     evidence.mappingConfidence < MIN_PRODUCT_MAPPING_CONFIDENCE ||
+    evidence.revenueShare === null ||
     evidence.revenueShare < 0.08 ||
     evidence.mappedSpendShare >= evidence.revenueShare * 0.6
   ) {
@@ -393,6 +394,7 @@ export function paidCommerceMismatchRule(
     (!hasCommerceSupport && !hasPaidSupport) ||
     evidence.mappingConfidence < MIN_PRODUCT_MAPPING_CONFIDENCE ||
     evidence.mappedSpendShare < 0.08 ||
+    evidence.revenueShare === null ||
     evidence.revenueShare > evidence.mappedSpendShare * 0.55
   ) {
     return null;
@@ -462,7 +464,7 @@ export function marginTrapRule(
 
   const limitations = productLimitations(evidence);
   const parts = priorityParts(
-    Math.max(evidence.mappedSpendShare, evidence.revenueShare),
+    Math.max(evidence.mappedSpendShare, evidence.revenueShare ?? 0),
     (0.65 + evidence.costCoverage * 0.25 + evidence.mappingConfidence * 0.1) *
       productCoverageConfidenceFactor(evidence.mappingCoverage),
     0.8,
@@ -516,7 +518,7 @@ export function inventorySpendConflictRule(
 
   const limitations = productLimitations(evidence);
   const parts = priorityParts(
-    Math.max(evidence.revenueShare, evidence.mappedSpendShare),
+    Math.max(evidence.revenueShare ?? 0, evidence.mappedSpendShare),
     0.8 * productCoverageConfidenceFactor(evidence.mappingCoverage),
     state.urgency,
   );

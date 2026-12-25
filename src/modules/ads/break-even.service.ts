@@ -46,6 +46,8 @@ export interface AttributedTrust {
   stillMovingShare?: number | null;
   /** Provider ROAS ÷ Metrico order-value ROAS − 1. Positive means the platform reports more than Metrico can credit. */
   roasGap: number | null;
+  /** Why `roas` is null when the credited orders are known but their revenue is not (docs/ORDER_DISCOUNTS.md). */
+  unknownReason?: 'RECALCULATING' | 'UNREADABLE_LINES' | null;
   note: string;
 }
 
@@ -71,6 +73,8 @@ interface StoreInputs {
   currency: string;
   variable: ReturnType<typeof variableCostRatio>;
   products: Map<string, ProductContribution>;
+  /** Stored rows wait to be rebuilt after a switch of the line rule: every product's break-even is unknown. */
+  recalculating: boolean;
 }
 
 /**
@@ -78,7 +82,7 @@ interface StoreInputs {
  * and what Metrico can credit to the ad itself. Advice only; nothing here acts on an ad platform.
  */
 export class BreakEvenService {
-  private readonly cache = new Map<string, { at: number; value: Promise<StoreInputs> }>();
+  private readonly cache = new Map<string, { at: number; discountNet: boolean; value: Promise<StoreInputs> }>();
 
   constructor(
     private readonly repository: BreakEvenRepository = new BreakEvenRepository(),
@@ -88,20 +92,24 @@ export class BreakEvenService {
   ) {}
 
   /** Store-wide inputs, shared by every entity of a request and kept for a minute. */
-  private storeInputs(storeId: string): Promise<StoreInputs> {
+  private async storeInputs(storeId: string): Promise<StoreInputs> {
     // A demo store reads its own throwaway database, and the same store id can be shown with different data (the courier and
     // no-courier scenarios), so its inputs are never kept.
-    if (isDemoData()) return this.loadStoreInputs(storeId);
+    const discountNet = await this.repository.discountNet(storeId);
+    if (isDemoData()) return this.loadStoreInputs(storeId, discountNet);
     const cached = this.cache.get(storeId);
     const at = this.now().getTime();
-    if (cached && at - cached.at < CACHE_MS) return cached.value;
-    const value = this.loadStoreInputs(storeId);
-    this.cache.set(storeId, { at, value });
-    value.catch(() => this.cache.delete(storeId));
+    // Never the inputs of the other line rule after a switch, and never a "being recalculated" answer once it is done.
+    if (cached && cached.discountNet === discountNet && at - cached.at < CACHE_MS) return cached.value;
+    const value = this.loadStoreInputs(storeId, discountNet);
+    this.cache.set(storeId, { at, discountNet, value });
+    value.then((inputs) => {
+      if (inputs.recalculating) this.cache.delete(storeId);
+    }, () => this.cache.delete(storeId));
     return value;
   }
 
-  private async loadStoreInputs(storeId: string): Promise<StoreInputs> {
+  private async loadStoreInputs(storeId: string, discountNet: boolean): Promise<StoreInputs> {
     const store = await this.stores.storeSettings(storeId);
     if (!store) throw new Error('Store not found');
     const today = storeDate(this.now(), store.ianaTimezone);
@@ -116,10 +124,16 @@ export class BreakEvenService {
     // statement. With no return loss recorded on any product's orders there is nothing to share by, and it is spread evenly.
     const recorded = [...returnLoss.values()].reduce((sum, amount) => sum + amount, 0);
     const perProduct = recorded > 0;
-    const variable = variableCostRatio(statement.total, { returnLossPerProduct: perProduct });
+    const variable = variableCostRatio(statement.total, {
+      returnLossPerProduct: perProduct,
+      unreadableLines: discountNet && statement.total.revenue.netRevenue.state !== 'KNOWN',
+    });
+    // Return loss is shared over all the products together, so one product that waits for its rows makes every product wait.
+    const recalculating = economics.some((row) => (row.recalculatingLines ?? 0) > 0);
+    const rows = recalculating ? economics.map((row) => ({ ...row, recalculatingLines: Math.max(1, row.recalculatingLines ?? 0) })) : economics;
     const statementLoss = statement.total.costs.returnLoss.knownAmount;
     const withLoss = (row: ProductEconomics): ProductEconomics => ({ ...row, returnLoss: perProduct ? statementLoss * ((returnLoss.get(row.productId) ?? 0) / recorded) : 0 });
-    return { currency: store.currencyCode, variable, products: new Map(economics.map((row: ProductEconomics) => [row.productId, productContribution(withLoss(row), variable)])) };
+    return { currency: store.currencyCode, variable, recalculating, products: new Map(rows.map((row: ProductEconomics) => [row.productId, productContribution(withLoss(row), variable)])) };
   }
 
   /** What each product leaves per 1 of its revenue before ads, with the return loss it carries (AHM-266). For tests and for surfaces that rank products. */
@@ -267,8 +281,10 @@ export class BreakEvenService {
     const withRevenue = matches.reduce((sum, row) => sum + row.ordersWithNetRevenue, 0);
     const netRevenue = matches.reduce((sum, row) => sum + (row.netRevenue ?? 0), 0);
     const orderValueRoas = round(orderValue / entity.spend);
-    const roas = orders === 0 ? 0 : withRevenue === 0 ? null : round(netRevenue / entity.spend);
-    const state: AttributedTrust['state'] = orders > 0 && withRevenue < orders ? 'PARTIAL' : 'KNOWN';
+    const unknownRevenue = matches.some((row) => row.unknownRevenue === 'RECALCULATING') ? 'RECALCULATING' : (matches.find((row) => row.unknownRevenue)?.unknownRevenue ?? null);
+    // Part of the revenue over all of the spend would look like a bad ad, so one unknown order makes the ROAS unknown.
+    const roas = unknownRevenue ? null : orders === 0 ? 0 : withRevenue === 0 ? null : round(netRevenue / entity.spend);
+    const state: AttributedTrust['state'] = unknownRevenue ? 'UNKNOWN' : orders > 0 && withRevenue < orders ? 'PARTIAL' : 'KNOWN';
     const gap = entity.providerRoas !== null && orderValueRoas > 0 ? round(entity.providerRoas / orderValueRoas - 1) : null;
     return {
       state,
@@ -279,7 +295,8 @@ export class BreakEvenService {
       returnedOrders,
       stillMovingShare: orders > 0 ? round(movingOrders / orders) : null,
       roasGap: gap,
-      note: 'Metrico counts Shopify orders its own pixel credited to this ad, leaving out parcels the courier brought back. The platform counts what it reports. The two use different attribution, so a gap is expected; a large one lowers confidence.',
+      unknownReason: unknownRevenue,
+      note: unknownRevenue === 'RECALCULATING' ? 'Product revenue is being recalculated after a change in how discounts are counted, so the return on this ad is not known yet.' : unknownRevenue ? 'An order line credited to this ad cannot be read after its discounts and refunds, so the return on it is not known.' : 'Metrico counts Shopify orders its own pixel credited to this ad, leaving out parcels the courier brought back. The platform counts what it reports. The two use different attribution, so a gap is expected; a large one lowers confidence.',
     };
   }
 }

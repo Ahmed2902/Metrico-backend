@@ -1,5 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { orderDiscountNetEnabled } from '../feature-flags/index.js';
+import { largestLine } from './first-product.js';
 
 const CHUNK = 2_000;
 
@@ -11,6 +13,8 @@ export interface OrderCustomerRow {
   channel: string | null;
   /** The product with the largest line on the order. */
   firstProduct: { id: string; name: string } | null;
+  /** The order has products, but a line that cannot be read could be the largest (docs/ORDER_DISCOUNTS.md). */
+  firstProductUnknown: boolean;
   /** The paid campaign Metrico credited the order to, `PROVIDER:platformCampaignId`. Null for organic or unattributed orders. */
   campaign: string | null;
 }
@@ -47,6 +51,7 @@ export class CustomersRepository {
 
   async rows(storeId: string, orderIds: string[]): Promise<Map<string, OrderCustomerRow>> {
     const out = new Map<string, OrderCustomerRow>();
+    const discountNet = await orderDiscountNetEnabled(storeId);
     for (let i = 0; i < orderIds.length; i += CHUNK) {
       const ids = orderIds.slice(i, i + CHUNK);
       const campaigns = await this.campaigns(storeId, ids);
@@ -57,18 +62,25 @@ export class CustomersRepository {
           customerKey: true,
           customerOrderIndex: true,
           journeyTouches: true,
-          lineItems: { where: { productId: { not: null } }, select: { productId: true, title: true, discountedTotal: true }, orderBy: { discountedTotal: 'desc' }, take: 1 },
+          currencyCode: true,
+          lineItems: {
+            where: { productId: { not: null } },
+            select: { productId: true, title: true, originalTotal: true, discountedTotal: true, totalDiscount: discountNet, discountAllocations: discountNet },
+            orderBy: [{ discountedTotal: 'desc' }, ...(discountNet ? [{ id: 'asc' as const }] : [])],
+            ...(discountNet ? {} : { take: 1 }),
+          },
         },
       });
       for (const o of orders) {
         const touches = Array.isArray(o.journeyTouches) ? (o.journeyTouches as Array<Record<string, unknown>>) : [];
-        const top = o.lineItems[0];
+        const top = discountNet ? largestLine(o.lineItems, o.currencyCode) : o.lineItems[0];
         out.set(o.id, {
           orderId: o.id,
           customerKey: o.customerKey,
           customerOrderIndex: o.customerOrderIndex,
           channel: clean(touches[0]?.utmSource),
-          firstProduct: top?.productId ? { id: top.productId, name: top.title.slice(0, 120) } : null,
+          firstProduct: top !== 'UNKNOWN' && top?.productId ? { id: top.productId, name: top.title.slice(0, 120) } : null,
+          firstProductUnknown: top === 'UNKNOWN',
           campaign: campaigns.get(o.id) ?? null,
         });
       }

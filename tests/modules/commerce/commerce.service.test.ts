@@ -3,6 +3,7 @@ const db = vi.hoisted(() => ({
   store: { findUnique: vi.fn() },
   syncRun: { findFirst: vi.fn() },
   order: { findMany: vi.fn() },
+  storeFeatureFlag: { findUnique: vi.fn() },
   productVariant: { findMany: vi.fn() },
   commerceEvaluation: { findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
 }));
@@ -27,6 +28,7 @@ beforeEach(() => {
   });
   db.syncRun.findFirst.mockResolvedValue({ status: 'SUCCEEDED' });
   db.order.findMany.mockResolvedValue([]);
+  db.storeFeatureFlag.findUnique.mockResolvedValue(null);
   db.productVariant.findMany.mockResolvedValue([]);
   db.commerceEvaluation.findUnique.mockResolvedValue(null);
   db.commerceEvaluation.upsert.mockResolvedValue({ generation: 0 });
@@ -73,6 +75,28 @@ describe('commerce persistence and normalization', () => {
     const result = await new CommerceService().evaluate(store, 7, now);
     expect(result.current).toMatchObject({ gross: 200, discounts: 0, net: 200 });
     expect(result.readiness.complete).toBe(true);
+  });
+  describe('with the order-discount-net switch on', () => {
+    const allocated = (amount: string) => ({ allocatedAmountSet: { shopMoney: { amount, currencyCode: 'EGP' } } });
+    const evaluate = (line: Record<string, unknown>) => {
+      db.storeFeatureFlag.findUnique.mockResolvedValue({ enabled: true });
+      db.order.findMany.mockResolvedValue([
+        { id: 'order', processedAt: sale, shopifyCreatedAt: sale, currencyCode: 'EGP', displayFinancialStatus: 'PAID', lineItems: [{ productId: 'p', variantId: 'v', title: 'Product', quantity: 2, currentQuantity: 2, originalTotal: '200', originalUnitPrice: '100', discountedTotal: '200', totalDiscount: '0', discountAllocations: [allocated('40')], refundLines: [], ...line }] },
+      ]);
+      return new CommerceService().evaluate(store, 7, now);
+    };
+    const back = (quantity: number, subtotal: string) => ({ quantity, subtotal, refund: { processedAt: new Date(sale.getTime() + 1000), shopifyCreatedAt: sale, currencyCode: 'EGP' } });
+
+    it('takes the whole-order discount off, and a cent of rounding on a full refund', async () => {
+      expect((await evaluate({})).current).toMatchObject({ gross: 200, discounts: 40, net: 160 });
+      expect((await evaluate({ currentQuantity: 0, refundLines: [back(1, '80'), back(1, '79.99')] })).current).toMatchObject({ refunds: 160, net: 0 });
+    });
+    it('leaves a line it cannot read out of the amounts and says the evaluation is incomplete', async () => {
+      const result = await evaluate({ discountAllocations: null });
+      expect(result.readiness).toMatchObject({ complete: false, reason: '1 order lines could not be read after their discounts and refunds, so they are left out of the amounts.' });
+      expect(result.current.net).toBe(0);
+      expect(result.findings).toEqual([]);
+    });
   });
   it('treats deleted Shopify inventory items as untracked instead of using stale balances', async () => {
     db.productVariant.findMany.mockResolvedValue([

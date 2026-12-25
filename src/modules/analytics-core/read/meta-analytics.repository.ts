@@ -1,4 +1,5 @@
 import { prisma } from '../../../lib/prisma.js';
+import { orderDiscountNetEnabled } from '../../feature-flags/index.js';
 import { connectionFor } from '../../ad-connections/index.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
@@ -121,8 +122,10 @@ export class AnalyticsRepository {
     });
   }
 
-  getCommerceRows(storeId: string, from: Date, to: Date, productIds?: string[]) {
-    return prisma.orderLineItem.findMany({
+  /** Order lines with the store's line-rule switch on each, read once, so `lineSales` values them all the same way. */
+  async getCommerceRows(storeId: string, from: Date, to: Date, productIds?: string[]) {
+    const discountNet = await orderDiscountNetEnabled(storeId);
+    const rows = await prisma.orderLineItem.findMany({
       where: {
         ...(productIds ? { productId: { in: productIds } } : { productId: { not: null } }),
         order: {
@@ -138,7 +141,11 @@ export class AnalyticsRepository {
         variantId: true,
         quantity: true,
         currentQuantity: true,
+        originalTotal: true,
         discountedTotal: true,
+        // Only read by the rule behind the switch.
+        totalDiscount: discountNet,
+        discountAllocations: discountNet,
         order: {
           select: {
             id: true,
@@ -174,6 +181,7 @@ export class AnalyticsRepository {
         },
       },
     });
+    return rows.map((row) => ({ ...row, discountNet }));
   }
 
   async getProductsPage(

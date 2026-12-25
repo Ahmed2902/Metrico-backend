@@ -1,5 +1,7 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { orderDiscountNetSql } from '../../feature-flags/index.js';
+import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 
 export type CommerceOrderPeriod = 'CURRENT' | 'COMPARISON';
 export type CommerceCustomerSegment = 'NEW' | 'RETURNING' | 'UNKNOWN';
@@ -20,8 +22,9 @@ export interface CommerceProductEconomicsAggregateRow {
   orderCount: number;
   soldUnits: number;
   refundedUnits: number;
-  productRevenue: number;
-  refunds: number;
+  /** Null, with `refunds`, when a line cannot be read (docs/ORDER_DISCOUNTS.md). */
+  productRevenue: number | null;
+  refunds: number | null;
   rawCogs: number;
   costCoveredUnits: number;
   costRelevantUnits: number;
@@ -29,6 +32,12 @@ export interface CommerceProductEconomicsAggregateRow {
   factRevenueNet: number;
   /** Lines with no current canonical row, or whose revenue is Unknown. */
   revenueUnknownLines: number;
+  /** Lines whose value or refund cannot be read. Always 0 with the store's switch off. */
+  unknownRevenueLines: number;
+  /** Lines with no current canonical row. */
+  recalculatingLines: number;
+  /** The store's `order-discount-net` switch, as this query read it. */
+  discountNet: boolean;
 }
 
 type RawCommerceOrderAggregateRow = {
@@ -54,6 +63,9 @@ type RawCommerceProductEconomicsAggregateRow = {
   cost_relevant_units: bigint | number | null;
   fact_revenue_net: Prisma.Decimal | string | number | null;
   revenue_unknown_lines: bigint | number | null;
+  unknown_revenue_lines: bigint | number | null;
+  recalculating_lines: bigint | number | null;
+  discount_net: boolean;
 };
 
 function numeric(value: Prisma.Decimal | string | number | bigint | null): number {
@@ -185,7 +197,7 @@ export class CommerceAnalyticsReadRepository {
           li."variantId",
           li."quantity",
           li."currentQuantity",
-          COALESCE(li."discountedTotal", 0) AS product_revenue,
+          ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`li`, currencyCode: Prisma.sql`o."currencyCode"`, before: Prisma.sql`COALESCE(li."discountedTotal", 0)` })} AS product_revenue,
           o."shopifyCreatedAt" AS created_at,
           COALESCE(o."processedAt", o."shopifyCreatedAt") AS order_at,
           CASE
@@ -224,7 +236,8 @@ export class CommerceAnalyticsReadRepository {
           rli."orderLineItemId",
           COALESCE(SUM(rli."quantity"), 0) AS refunded_units,
           COALESCE(SUM(rli."subtotal"), 0) AS refunds,
-          COALESCE(SUM(rli."quantity") FILTER (WHERE rli."restocked" = TRUE), 0) AS restocked_units
+          COALESCE(SUM(rli."quantity") FILTER (WHERE rli."restocked" = TRUE), 0) AS restocked_units,
+          ${refundReadabilitySql(Prisma.sql`rli`)}
         FROM "RefundLineItem" rli
         INNER JOIN scoped_lines scoped ON scoped."id" = rli."orderLineItemId"
         GROUP BY rli."orderLineItemId"
@@ -233,9 +246,14 @@ export class CommerceAnalyticsReadRepository {
         SELECT
           scoped.*,
           LEAST(scoped."quantity", GREATEST(COALESCE(refunds.refunded_units, 0), scoped."quantity" - scoped."currentQuantity", 0)) AS refunded_units,
-          LEAST(scoped.product_revenue, GREATEST(COALESCE(refunds.refunds, 0),
-            scoped.product_revenue * GREATEST(scoped."quantity" - scoped."currentQuantity", 0) / NULLIF(scoped."quantity", 0), 0)) AS refunds,
-          -- The line's canonical economics (AHM-241): the row exists and is not older than the last cost change that reaches it.
+          ${lineRefundSql({
+            storeId: input.storeId, value: Prisma.sql`scoped.product_revenue`, quantity: Prisma.sql`scoped."quantity"`, currentQuantity: Prisma.sql`scoped."currentQuantity"`,
+            refundedUnits: Prisma.sql`refunds.refunded_units`, refundedValue: Prisma.sql`refunds.refunds`, refunds: Prisma.sql`refunds`,
+            before: Prisma.sql`LEAST(scoped.product_revenue, GREATEST(COALESCE(refunds.refunds, 0),
+            scoped.product_revenue * GREATEST(scoped."quantity" - scoped."currentQuantity", 0) / NULLIF(scoped."quantity", 0), 0))`,
+          })} AS refunds,
+          -- The line's canonical economics (AHM-241): the row exists and is not older than the last cost change
+          -- that reaches it, and was worked out with the line rule the store's switch asks for.
           fact.id IS NOT NULL AS has_fact,
           fact."revenueNet" AS fact_revenue_net,
           fact."cogsNet" AS fact_cogs_net
@@ -244,6 +262,7 @@ export class CommerceAnalyticsReadRepository {
         LEFT JOIN "ProductEconomicsState" state ON state."storeId" = ${input.storeId}::uuid
         LEFT JOIN "OrderLineEconomics" fact
           ON fact."orderLineItemId" = scoped."id"
+          AND fact."discountNet" = ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)}
           AND fact."computedAt" >= CASE
             WHEN scoped.created_at >= COALESCE(state."costsAffectedFrom", TIMESTAMP 'infinity') THEN state."costsChangedAt"
             ELSE TIMESTAMP 'epoch'
@@ -261,7 +280,10 @@ export class CommerceAnalyticsReadRepository {
         COALESCE(SUM("quantity") FILTER (WHERE has_fact AND fact_cogs_net IS NOT NULL), 0) AS cost_covered_units,
         COALESCE(SUM("quantity"), 0) AS cost_relevant_units,
         COALESCE(SUM(fact_revenue_net) FILTER (WHERE has_fact AND fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
-        COUNT(*) FILTER (WHERE NOT has_fact OR fact_revenue_net IS NULL) AS revenue_unknown_lines
+        COUNT(*) FILTER (WHERE NOT has_fact OR fact_revenue_net IS NULL) AS revenue_unknown_lines,
+        COUNT(*) FILTER (WHERE product_revenue IS NULL OR refunds IS NULL) AS unknown_revenue_lines,
+        COUNT(*) FILTER (WHERE NOT has_fact) AS recalculating_lines,
+        ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)} AS discount_net
       FROM enriched_lines
       GROUP BY period, "productId"
       ORDER BY period, "productId"
@@ -273,13 +295,17 @@ export class CommerceAnalyticsReadRepository {
       orderCount: numeric(row.order_count),
       soldUnits: numeric(row.sold_units),
       refundedUnits: numeric(row.refunded_units),
-      productRevenue: numeric(row.product_revenue),
-      refunds: numeric(row.refunds),
+      // A sum skips the lines it cannot read, so it is a total only when there are none.
+      productRevenue: numeric(row.unknown_revenue_lines) > 0 ? null : numeric(row.product_revenue),
+      refunds: numeric(row.unknown_revenue_lines) > 0 ? null : numeric(row.refunds),
       rawCogs: numeric(row.raw_cogs),
       costCoveredUnits: numeric(row.cost_covered_units),
       costRelevantUnits: numeric(row.cost_relevant_units),
       factRevenueNet: numeric(row.fact_revenue_net),
       revenueUnknownLines: numeric(row.revenue_unknown_lines),
+      unknownRevenueLines: numeric(row.unknown_revenue_lines),
+      recalculatingLines: numeric(row.recalculating_lines),
+      discountNet: row.discount_net,
     }));
   }
 }

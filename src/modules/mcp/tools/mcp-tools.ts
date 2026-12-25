@@ -205,7 +205,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_get_commerce',
     title: 'Read Shopify commerce intelligence',
     description:
-      'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` returns the same overview as `metrico_get_customers` (new vs returning, repeat rate); use that tool for cohorts and breakdowns. `inventory` exposes its analytical read model. Shopify remains the commerce source of truth.',
+      'Read Metrico’s Shopify-grounded commerce intelligence. `overview` covers revenue/order value, refunds, discounts, customer mix, contribution and same-currency blended MER. `performance` returns the daily commerce/paid-media trend series. `products`/`product` expose product economics, while `product_leaderboard` returns store-wide product ranking/totals. `collections` lists collection analytics and `collection_detail` returns the current Shopify collection and paginated membership snapshot. `customers` returns the same overview as `metrico_get_customers` (new vs returning, repeat rate); use that tool for cohorts and breakdowns. `inventory` exposes its analytical read model. A product amount can be null: `unknownReasons` names why (MISSING_COST, UNREADABLE_LINES for order lines whose discounts or refund cannot be read, RECALCULATING while stored profit is rebuilt), and `unknownRevenueLines` counts the unreadable lines. Shopify remains the commerce source of truth.',
     inputSchema: schema(
       {
         surface: {
@@ -229,7 +229,7 @@ const RAW_MCP_TOOLS: readonly McpToolDefinition[] = [
         sort: {
           enum: ['REVENUE', 'CONTRIBUTION', 'MARGIN_LOW', 'MARGIN_HIGH'],
           description:
-            'Only for surface=product_leaderboard. Defaults to REVENUE. MARGIN_LOW lists the lowest-margin products first; a product whose cost is missing has an Unknown margin and always comes last, never as 0.',
+            'Only for surface=product_leaderboard. Defaults to REVENUE. MARGIN_LOW lists the lowest-margin products first; a product whose cost is missing, whose lines cannot be read or whose profit is being recalculated has an Unknown margin and always comes last, never as 0.',
         },
         ...paginationProperties,
       },

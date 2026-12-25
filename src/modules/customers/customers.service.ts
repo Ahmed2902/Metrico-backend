@@ -51,7 +51,7 @@ export class CustomersService {
     const facts: CustomerOrderFact[] = level.rows.map((r) => {
       const a = attributes.get(r.orderId);
       const values = orderValues(r.money);
-      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, campaign: a?.campaign ?? null };
+      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, firstProductUnknown: a?.firstProductUnknown ?? false, campaign: a?.campaign ?? null };
     });
     return { ...buildRetention(facts, today), currency: store.currencyCode, truncated: level.truncated };
   }
@@ -108,7 +108,7 @@ export class CustomersService {
     const facts: CustomerOrderFact[] = level.rows.map((r) => {
       const a = attributes.get(r.orderId);
       const values = orderValues(r.money);
-      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, campaign: a?.campaign ?? null };
+      return { orderId: r.orderId, customerKey: a?.customerKey ?? null, date: r.date, customerOrderIndex: a?.customerOrderIndex ?? null, netRevenue: values.netRevenue, contribution: values.contribution, channel: a?.channel ?? null, firstProduct: a?.firstProduct ?? null, firstProductUnknown: a?.firstProductUnknown ?? false, campaign: a?.campaign ?? null };
     });
 
     const keyed = facts.filter((f) => f.customerKey !== null).length;

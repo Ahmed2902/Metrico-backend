@@ -7,7 +7,7 @@ missing number is never shown as 0.
 
 | Key | Source | Notes |
 | --- | --- | --- |
-| `order` | `GET /integrations/shopify/orders/:id` | Dates, statuses, money, discount codes, line items, refunds with line items |
+| `order` | `GET /integrations/shopify/orders/:id` | Dates, statuses, money, discount codes, line items (with `netTotal` and `netDiscount`, see [ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md)), refunds with line items |
 | `costs` | `GET /costs/orders/:id` | COGS per line, coverage, Unknown reasons |
 | `shipping` | `GET /costs/shipping/orders/:id` | Shipping cost with its source (courier fee, setting, Unknown) |
 | `paymentFees` | `GET /costs/payment-fees/orders/:id` | Actual vs estimated fees |

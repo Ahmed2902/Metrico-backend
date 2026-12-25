@@ -19,6 +19,7 @@ automation; this document describes the order and the gates.
 | ------------------------ | ------------------------------------------------- |
 | `inventory-read`         | Canonical inventory reads                         |
 | `frontend-read-path`     | UI cutover (Phase 5)                              |
+| `order-discount-net`     | Line value after all discounts ([ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md)). Rebuilds the store's stored profit when switched |
 
 Changes are audited in `StoreFeatureFlagAudit`. `canonical-finance-read` was removed on 2026-12-05; Business Performance and refund-transaction reads are always on.
 

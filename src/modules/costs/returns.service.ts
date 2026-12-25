@@ -65,10 +65,11 @@ export class ReturnsService {
     const store = await this.store(storeId);
     const window = dateWindow(from, to, store.ianaTimezone);
     const out: Array<{ view: Awaited<ReturnType<ReturnsService['assembled']>>[number]; resolvedCosts: ResolvedOrderCosts; orderDate: string; cancelled: boolean }> = [];
+    const discountNet = await this.repository.discountNet(storeId);
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, discountNet);
       if (page.length === 0) break;
       const batch = await this.assembledWithCosts(storeId, store.currencyCode, page);
       batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null }));
@@ -113,7 +114,7 @@ export class ReturnsService {
         quantity: line.quantity,
         currentQuantity: line.currentQuantity,
         originalTotal: toNum(line.originalTotal),
-        discountedTotal: toNum(line.discountedTotal),
+        netTotal: toNum(line.netTotal),
         unitCost: cogs?.unitCost ?? null,
         costSource: cogs?.source ?? null,
         costVersionId: cogs?.versionId ?? null,
@@ -132,6 +133,7 @@ export class ReturnsService {
       currency,
       cancelledAt: order.cancelledAt,
       fulfillmentStatus: order.displayFulfillmentStatus,
+      discountNet: order.discountNet,
       lines,
       refundsWithoutLines: order.refunds.filter((r) => r._count.lineItems === 0).map((r) => ({ refundId: r.id, amount: toNum(r.totalRefunded) })),
     });
@@ -249,10 +251,11 @@ export class ReturnsService {
     const window = dateWindow(from, to, store.ianaTimezone);
 
     const results: Awaited<ReturnType<ReturnsService['assembled']>> = [];
+    const discountNet = await this.repository.discountNet(storeId);
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, discountNet);
       if (page.length === 0) break;
       results.push(...(await this.assembled(storeId, store.currencyCode, page)));
       cursor = page[page.length - 1]!.id;
@@ -311,17 +314,42 @@ export class ReturnsService {
       netRevenue: p.revenueUnknownLines === 0 ? p.revenueNet : null,
       netRevenueKnownSubtotal: p.revenueNet,
       revenueStatus: p.revenueUnknownLines === 0 ? ('KNOWN' as const) : ('INCOMPLETE' as const),
+      unknownRevenueLines: p.revenueUnknownLines,
       netCogs: p.cogsUnknownLines === 0 ? p.cogsNet : null,
       netCogsKnownSubtotal: p.cogsNet,
       cogsStatus: p.cogsUnknownLines === 0 ? ('KNOWN' as const) : ('INCOMPLETE' as const),
       // The order currency when every line was in one currency; null when mixed (then the amounts above are not added).
       currency: p.currencies.size === 1 ? ([...p.currencies][0] ?? null) : null,
       mixedCurrencies: p.currencies.size > 1,
+      // Worked out live from the orders, so an amount here is never "being recalculated".
+      unknownReasons: {
+        ...(p.revenueUnknownLines > 0 ? { netRevenue: 'UNREADABLE_LINES' as const } : {}),
+        ...(p.cogsUnknownLines > 0 ? { netCogs: 'MISSING_COST' as const } : {}),
+      },
     }));
     rows.sort((a, b) => b.netRevenueKnownSubtotal - a.netRevenueKnownSubtotal);
+    const all = [...products.values()];
+    const currencies = new Set(all.flatMap((p) => [...p.currencies]));
+    const mixed = currencies.size > 1;
+    const sum = (pick: (p: Row) => number) => round(all.reduce((total, p) => total + pick(p), 0));
+    const unknownRevenueLines = sum((p) => p.revenueUnknownLines);
+    const unknownCostLines = sum((p) => p.cogsUnknownLines);
+    const netRevenue = sum((p) => p.revenueNet);
+    const netCogs = sum((p) => p.cogsNet);
     return {
       range: { from, to, timezone: store.ianaTimezone },
       basis: 'DISCOUNTED_TOTAL_EX_TAX',
+      /** Every product of the range together. Amounts in different currencies are never added: then they are null. */
+      totals: {
+        netRevenue: mixed || unknownRevenueLines > 0 ? null : netRevenue,
+        netRevenueKnownSubtotal: mixed ? null : netRevenue,
+        unknownRevenueLines,
+        netCogs: mixed || unknownCostLines > 0 ? null : netCogs,
+        netCogsKnownSubtotal: mixed ? null : netCogs,
+        unknownCostLines,
+        currency: currencies.size === 1 ? [...currencies][0]! : null,
+        mixedCurrencies: mixed,
+      },
       orders: results.length,
       products: rows,
       returnLoss: {

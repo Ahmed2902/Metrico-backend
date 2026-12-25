@@ -204,7 +204,7 @@ function dependencies(input?: { comparisonEvidence?: boolean }) {
     ]),
   };
   const compatibility = {
-    netProductRevenueTotals: vi.fn(async () => ({ CURRENT: 1000, COMPARISON: 500 })),
+    netProductRevenueTotals: vi.fn(async () => ({ CURRENT: { netProductRevenue: 1000, unknownRevenueLines: 0 }, COMPARISON: { netProductRevenue: 500, unknownRevenueLines: 0 } })),
   };
   const workspace = new ProductAdsWorkspace(
     analytics as never,

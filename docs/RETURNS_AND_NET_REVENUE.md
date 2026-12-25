@@ -13,6 +13,11 @@ loads rows and calls them. Fixtures FXT-REV-003 (30 cases) and FXT-CST-001 run t
 
 ## Rules
 
+- **Which discounts.** With the store's `order-discount-net` switch off, the line after discounts is Shopify's discounted line
+  total, which leaves out discounts on the whole order. With it on, it is the original total minus every allocation, and the
+  refund follows the shared rule: a full refund within a cent per refund row comes to exactly 0, and a refund above the line's
+  net is Unknown (`UNREADABLE_LINES`), never capped. The rule, and the unproven assumption about refund subtotals, are in
+  [ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md).
 - **Product revenue** is the line after discounts, without customer-paid shipping. Shopify's discounted line total excludes
   tax and the per-line tax is not stored, so `tax` is `null` (Unknown) and the basis is labelled `DISCOUNTED_TOTAL_EX_TAX`.
 - **A return adjusts revenue only by exact refund lines** (quantity and subtotal). A refund line with no subtotal makes that
@@ -43,7 +48,7 @@ loads rows and calls them. Fixtures FXT-REV-003 (30 cases) and FXT-CST-001 run t
 | `GET /returns/orders/:orderId` | member | Line economics, return loss, inspection and cost history for one order |
 | `PUT /returns/orders/:orderId/inspection` | owner/admin | `{ condition: RECOVERABLE \| LOST, note? }` |
 | `POST /returns/orders/:orderId/costs` | owner/admin | Merchant cost. `reference` required. 201 new, 200 replay. Negative amount needs `reverses` |
-| `GET /returns/products?from&to&days` | member | Net revenue and COGS per product, and return-loss totals for the range |
+| `GET /returns/products?from&to&days` | member | Net revenue and COGS per product with `unknownRevenueLines` and `unknownReasons`, `totals` over every product, and return-loss totals for the range |
 
 Courier charges are written by the courier sync through `returnsService.recordCourierCharge` (source `BOSTA_CHARGE`,
 idempotent by event id). No HTTP route accepts them.
@@ -69,4 +74,5 @@ deletes both explicitly.
 
 - Implemented and tested: both engines, the 30 FXT-REV-003 cases, the service against a real database, the routes, the purge.
 - Documented: Shopify refund and restock semantics (from the fixture catalogue).
-- Needs real-account verification: that a live Shopify refund's `restockType` and subtotal match these assumptions.
+- Needs real-account verification: that a live Shopify refund's `restockType` and subtotal match these assumptions. For the
+  subtotal this means a real order with a whole-order discount and a partial refund: no store is switched on before it.

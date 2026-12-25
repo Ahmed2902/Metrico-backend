@@ -4,6 +4,7 @@
  * Rules, by id:
  *  - REV-07: product revenue is the line after discounts, without customer-paid shipping. Shopify's discounted line total
  *    excludes tax and the line's tax is not stored, so `tax` is Unknown here (not zero) and revenue is labelled ex-tax.
+ *    The line after discounts comes from the one shared rule (docs/ORDER_DISCOUNTS.md); this module never works it out.
  *  - REV-08: a return adjusts product revenue only by exact, confirmed quantities and values (a refund line with a
  *    quantity and a subtotal). A refund line with no subtotal leaves the line's net revenue Unknown.
  *  - REV-09: a refund with money but no refund lines cannot be attributed to a product. It stays Unknown at product level
@@ -18,6 +19,9 @@
  *    cross-checked, never subtracted again.
  * Courier returns (project 08) feed this through `courierReturns`, the same reversal path as a Shopify restock.
  */
+
+import { Prisma } from '../../generated/prisma/client.js';
+import { lineRefund } from '../shopify/index.js';
 
 export interface RefundLineInput {
   refundId: string;
@@ -40,8 +44,8 @@ export interface LineInput {
   /** Shopify's current quantity (after removals and refunds); a cross-check only. */
   currentQuantity: number;
   originalTotal: number | null;
-  /** After line and allocated order discounts, without tax. */
-  discountedTotal: number | null;
+  /** The line after discounts, without tax, as the repository read it (docs/ORDER_DISCOUNTS.md). Null when it cannot be read. */
+  netTotal: number | null;
   unitCost: number | null;
   costSource: string | null;
   costVersionId: string | null;
@@ -71,6 +75,8 @@ export interface OrderEconomicsInput {
   currency: string;
   cancelledAt: Date | null;
   fulfillmentStatus: string | null;
+  /** The store's `order-discount-net` switch: refunds follow the shared line rule. Absent or false keeps the earlier subtraction. */
+  discountNet?: boolean;
   lines: LineInput[];
   /** Refunds that carry money but no refund line rows. */
   refundsWithoutLines: Array<{ refundId: string; amount: number | null }>;
@@ -98,7 +104,7 @@ export interface LineEconomics {
     net: number | null;
     /** Not stored per line: Unknown, not zero (REV-07). */
     tax: null;
-    reason?: 'NO_LINE_TOTAL' | 'REFUND_VALUE_UNKNOWN' | 'ORDER_CANCELLED';
+    reason?: 'NO_LINE_TOTAL' | 'REFUND_VALUE_UNKNOWN' | 'ORDER_CANCELLED' | 'UNREADABLE_LINES';
   };
   cogs: {
     status: 'KNOWN' | 'UNKNOWN';
@@ -160,18 +166,21 @@ export function resolveLineEconomics(order: OrderEconomicsInput): {
     // Revenue.
     let revenue: LineEconomics['revenue'];
     const gross = line.originalTotal;
-    const after = line.discountedTotal;
+    const after = line.netTotal;
     const discounts = gross !== null && after !== null ? round(gross - after) : null;
     const refundValueUnknown = line.refunds.some((r) => r.subtotal === null);
     if (order.cancelledAt) {
       revenue = { status: 'KNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded: null, net: 0, tax: null, reason: 'ORDER_CANCELLED' };
     } else if (after === null) {
-      revenue = { status: 'UNKNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: null, refunded: null, net: null, tax: null, reason: 'NO_LINE_TOTAL' };
+      revenue = { status: 'UNKNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: null, refunded: null, net: null, tax: null, reason: order.discountNet ? 'UNREADABLE_LINES' : 'NO_LINE_TOTAL' };
     } else if (refundValueUnknown) {
       revenue = { status: 'UNKNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded: null, net: null, tax: null, reason: 'REFUND_VALUE_UNKNOWN' };
     } else {
-      const refunded = round(line.refunds.reduce((s, r) => s + (r.subtotal ?? 0), 0));
-      revenue = { status: 'KNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded, net: round(after - refunded), tax: null };
+      const refunded = order.discountNet
+        ? (lineRefund({ net: new Prisma.Decimal(after), quantity: line.quantity, refunds: line.refunds })?.toNumber() ?? null)
+        : round(line.refunds.reduce((s, r) => s + (r.subtotal ?? 0), 0));
+      if (refunded === null) revenue = { status: 'UNKNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded: null, net: null, tax: null, reason: 'UNREADABLE_LINES' };
+      else revenue = { status: 'KNOWN', basis: 'DISCOUNTED_TOTAL_EX_TAX', gross, discounts, afterDiscounts: after, refunded, net: round(after - refunded), tax: null };
     }
 
     // COGS.
