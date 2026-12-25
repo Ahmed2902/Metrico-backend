@@ -2,10 +2,12 @@ import { alignSeries, buildMetric, type Metric, type MetricGoodWhen, type Metric
 import type { Line, Statement } from './money-statement.js';
 
 /** The Money lines a card can show, with which direction is good (AHM-315). */
-const LINES: Array<{ key: string; goodWhen: MetricGoodWhen; pick: (s: Statement) => Line; shareOfRevenue: boolean }> = [
+const LINES: Array<{ key: string; goodWhen: MetricGoodWhen; pick: (s: Statement) => Line | undefined; shareOfRevenue: boolean }> = [
   { key: 'grossSales', goodWhen: 'up', pick: (s) => s.revenue.grossSales, shareOfRevenue: false },
   { key: 'refunds', goodWhen: 'down', pick: (s) => s.revenue.refunds, shareOfRevenue: true },
   { key: 'discounts', goodWhen: 'down', pick: (s) => s.revenue.discounts, shareOfRevenue: false },
+  // Only on the statement of a store that counts sales without tax, so that the gross-to-net rows add up.
+  { key: 'taxInPrices', goodWhen: 'down', pick: (s) => s.revenue.taxInPrices, shareOfRevenue: false },
   { key: 'netRevenue', goodWhen: 'up', pick: (s) => s.revenue.netRevenue, shareOfRevenue: false },
   { key: 'shippingCharged', goodWhen: 'up', pick: (s) => s.revenue.shippingCharged, shareOfRevenue: false },
   { key: 'cogs', goodWhen: 'down', pick: (s) => s.costs.cogs, shareOfRevenue: true },
@@ -52,17 +54,18 @@ export function buildMoneyMetrics(input: {
   const previousDates = previous?.days.map((d) => d.from) ?? null;
   const revenue = current.total.revenue.netRevenue.amount;
   const lines = Object.fromEntries(
-    LINES.map(({ key, goodWhen, pick, shareOfRevenue }) => {
+    LINES.flatMap(({ key, goodWhen, pick, shareOfRevenue }) => {
       const line = pick(current.total);
-      const before = previous?.hasData ? pick(previous.total) : null;
+      if (!line) return [];
+      const before = previous?.hasData ? (pick(previous.total) ?? null) : null;
       const series = alignSeries({
         dates,
-        values: new Map(current.days.map((d) => [d.from, pick(d.statement).amount])),
+        values: new Map(current.days.map((d) => [d.from, pick(d.statement)?.amount ?? null])),
         previousDates,
-        previousValues: previous?.hasData ? new Map(previous.days.map((d) => [d.from, pick(d.statement).amount])) : null,
+        previousValues: previous?.hasData ? new Map(previous.days.map((d) => [d.from, pick(d.statement)?.amount ?? null])) : null,
       });
-      const revenueLine = key === 'grossSales' || key === 'netRevenue' || key === 'refunds';
-      return [
+      const revenueLine = key === 'grossSales' || key === 'netRevenue' || key === 'refunds' || key === 'taxInPrices';
+      return [[
         key,
         buildMetric({
           value: line.amount,
@@ -75,7 +78,7 @@ export function buildMoneyMetrics(input: {
           sources: line.sources,
           coverage: line.coverage,
         }),
-      ];
+      ] as const];
     }),
   );
   return { ...lines, ...derivedMetrics(input, dates, previousDates) };
