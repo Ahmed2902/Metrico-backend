@@ -32,13 +32,16 @@ export class ReturnsService {
     return store;
   }
 
-  private async assembled(storeId: string, currency: string, orders: ReturnsOrderRow[]) {
-    return (await this.assembledWithCosts(storeId, currency, orders)).map((r) => r.view);
+  private async assembled(storeId: string, currency: string, orders: ReturnsOrderRow[], setting?: boolean) {
+    return (await this.assembledWithCosts(storeId, currency, orders, setting)).map((r) => r.view);
   }
 
-  private async assembledWithCosts(storeId: string, currency: string, orders: ReturnsOrderRow[]) {
+  /** `setting` is the store's return default, read once by a caller of several pages so one answer never uses both. */
+  private async assembledWithCosts(storeId: string, currency: string, orders: ReturnsOrderRow[], setting?: boolean) {
     if (orders.length === 0) return [];
     const ids = orders.map((o) => o.id);
+    const backInStock = setting ?? (await this.repository.setting(storeId)).backInStockUnlessLost;
+    const feeOpen = backInStock ? await this.repository.unknownReturnFee(storeId, ids) : new Set<string>();
     const [resolved, inspections, costs] = await Promise.all([
       this.costs.resolveBatch(storeId, currency, orders),
       this.repository.inspections(ids),
@@ -47,7 +50,7 @@ export class ReturnsService {
     const byOrder = new Map(resolved.map((r) => [r.orderId, r.costs]));
     return orders.map((order) => {
       const resolvedCosts = byOrder.get(order.id)!;
-      return { view: this.one(order, currency, resolvedCosts, inspections, costs), resolvedCosts };
+      return { view: this.one(order, currency, resolvedCosts, inspections, costs, backInStock && !feeOpen.has(order.id)), resolvedCosts };
     });
   }
 
@@ -66,12 +69,13 @@ export class ReturnsService {
     const window = dateWindow(from, to, store.ianaTimezone);
     const out: Array<{ view: Awaited<ReturnType<ReturnsService['assembled']>>[number]; resolvedCosts: ResolvedOrderCosts; orderDate: string; cancelled: boolean; taxCollected?: number | null }> = [];
     const rule = await this.repository.lineRule(storeId);
+    const { backInStockUnlessLost } = await this.repository.setting(storeId);
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
       if (page.length === 0) break;
-      const batch = await this.assembledWithCosts(storeId, store.currencyCode, page);
+      const batch = await this.assembledWithCosts(storeId, store.currencyCode, page, backInStockUnlessLost);
       batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null, ...(rule.withoutTax ? { taxCollected: toNum(page[i]!.currentTotalTaxAmount) } : {}) }));
       cursor = page[page.length - 1]!.id;
       if (out.length >= MAX_ORDERS) {
@@ -100,7 +104,7 @@ export class ReturnsService {
     return { days, pending };
   }
 
-  private one(order: ReturnsOrderRow, storeCurrency: string, resolved: ResolvedOrderCosts, inspections: Inspections, costs: Costs) {
+  private one(order: ReturnsOrderRow, storeCurrency: string, resolved: ResolvedOrderCosts, inspections: Inspections, costs: Costs, byDefault: boolean) {
     const currency = order.currencyCode ?? storeCurrency;
     const resolvedLines = new Map(resolved.lines.map((l) => [l.lineId, l]));
     const lines: LineInput[] = order.lineItems.map((line) => {
@@ -148,12 +152,14 @@ export class ReturnsService {
     const restockedUnits = returned.reduce((s, l) => s + l.refunds.filter((r) => r.restocked).reduce((u, r) => u + r.quantity, 0), 0);
     const returnedCost = returned.some((l) => l.unitCost === null) ? null : round(returned.reduce((s, l) => s + (l.unitCost ?? 0) * l.refunds.reduce((u, r) => u + r.quantity, 0), 0));
     const hasReturn = returnedUnits > 0 || inspection !== null || entries.length > 0;
+    // The store's statement stands in for an inspection nobody made. It is applied here, never written on the order.
+    const bySetting = byDefault && returnedUnits > 0 && inspection === null && entries.length === 0;
     const returnLoss = hasReturn
       ? resolveReturnLoss({
           unitCost: returnedCost,
           quantity: 1,
           currency,
-          condition: (inspection?.condition ?? 'UNINSPECTED') as ReturnCondition,
+          condition: (inspection?.condition ?? (bySetting ? 'RECOVERABLE' : 'UNINSPECTED')) as ReturnCondition,
           restocked: returnedUnits > 0 && restockedUnits === returnedUnits,
           packagingConfigured: null,
           costs: entries,
@@ -168,6 +174,7 @@ export class ReturnsService {
       returnLoss,
       returnedUnits,
       restockedUnits,
+      ...(bySetting ? { bySetting: true as const } : {}),
       inspection: inspection ? { condition: inspection.condition, note: inspection.note, updatedAt: inspection.updatedAt } : null,
       costs: entries,
     };
@@ -188,17 +195,35 @@ export class ReturnsService {
   async openReturns(storeId: string, query: OpenReturnsQuery) {
     const store = await this.store(storeId);
     const range = query.from && query.to ? dateWindow(query.from, query.to, store.ianaTimezone) : null;
-    const { total, rows } = await this.repository.openReturns(
-      storeId,
-      store.currencyCode,
-      range ? { from: range.instantFrom, to: range.instantTo } : null,
-      (query.page - 1) * query.limit,
-      query.limit,
-    );
+    const window = range ? { from: range.instantFrom, to: range.instantTo } : null;
+    const skip = (query.page - 1) * query.limit;
+    const read = (from: number, take: number, fee?: 'OPEN_FEE' | 'NO_OPEN_FEE') => this.repository.openReturns(storeId, store.currencyCode, window, from, take, fee);
+    const { backInStockUnlessLost } = await this.repository.setting(storeId);
+    let rows: Awaited<ReturnType<typeof read>>['rows'];
+    let counts: { unknown: number; bySetting: number };
+    const states = new Map<string, 'NOT_CHECKED' | 'COURIER_FEE_NOT_KNOWN' | 'BY_SETTING'>();
+    if (!backInStockUnlessLost) {
+      const all = await read(skip, query.limit);
+      rows = all.rows;
+      counts = { unknown: all.total, bySetting: 0 };
+      const feeOpen = await this.repository.unknownReturnFee(storeId, rows.map((row) => row.id));
+      for (const row of rows) states.set(row.id, feeOpen.has(row.id) ? 'COURIER_FEE_NOT_KNOWN' : 'NOT_CHECKED');
+    } else {
+      // The orders that still need an answer come first; the ones that count by the setting stay listed, to be marked as lost.
+      const open = await read(skip, query.limit, 'OPEN_FEE');
+      const rest = await read(Math.max(0, skip - open.total), query.limit - open.rows.length, 'NO_OPEN_FEE');
+      rows = [...open.rows, ...rest.rows];
+      counts = { unknown: open.total, bySetting: rest.total };
+      for (const row of open.rows) states.set(row.id, 'COURIER_FEE_NOT_KNOWN');
+      for (const row of rest.rows) states.set(row.id, 'BY_SETTING');
+    }
+    const total = counts.unknown + counts.bySetting;
     const day = (at: Date) => storeDate(at, store.ianaTimezone);
     return {
       range: range ? { from: query.from!, to: query.to!, timezone: store.ianaTimezone } : null,
       total,
+      /** `unknown` is above 0 exactly when returns keep Money's return line Unknown. */
+      counts,
       page: query.page,
       limit: query.limit,
       hasMore: query.page * query.limit < total,
@@ -213,6 +238,7 @@ export class ReturnsService {
         const refunded = order.refunds.map((r) => toNum(r.totalRefunded));
         return {
           orderId: order.id,
+          state: states.get(order.id)!,
           name: order.name,
           orderDate: day(order.shopifyCreatedAt),
           /** The store day of the last refund. Null when Shopify gave no date. */
@@ -226,6 +252,15 @@ export class ReturnsService {
         };
       }),
     };
+  }
+
+  returnSetting(storeId: string) {
+    return this.repository.setting(storeId);
+  }
+
+  async setReturnSetting(storeId: string, userId: string | null, backInStockUnlessLost: boolean) {
+    await this.repository.saveSetting(storeId, userId, backInStockUnlessLost);
+    return this.repository.setting(storeId);
   }
 
   async setInspection(storeId: string, userId: string | null, orderId: string, input: InspectionInput) {
@@ -301,12 +336,13 @@ export class ReturnsService {
 
     const results: Awaited<ReturnType<ReturnsService['assembled']>> = [];
     const rule = await this.repository.lineRule(storeId);
+    const { backInStockUnlessLost } = await this.repository.setting(storeId);
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
       if (page.length === 0) break;
-      results.push(...(await this.assembled(storeId, store.currencyCode, page)));
+      results.push(...(await this.assembled(storeId, store.currencyCode, page, backInStockUnlessLost)));
       cursor = page[page.length - 1]!.id;
       if (results.length >= MAX_ORDERS) {
         truncated = true;

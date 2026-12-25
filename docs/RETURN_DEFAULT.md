@@ -1,6 +1,6 @@
 # Returned items count as back in stock unless marked as lost
 
-Contract v0.1, a proposal. Nothing is built. Ahmed approved the setting on 25 December 2026; one question is open (below).
+Contract v1.0 (AHM-328), accepted on 25 December 2026. Ahmed approved the setting the same day.
 
 ## Why
 Without a courier, one returned order that nobody checked makes "Return loss" and net profit Unknown for its month. A merchant whose returned goods normally go back on the shelf can say so once.
@@ -15,10 +15,10 @@ A store setting, off by default. On: a returned order that nobody checked counts
 - It says nothing about stock quantities and never changes them.
 - Saved and sent reports never change.
 
-## The open question: a connected courier
+## A connected courier
 A courier can report that the parcel came back without saying what it charged. Today that order is Unknown. The setting would turn an unknown courier fee into 0.
 
-**Proposal:** the setting does not apply to an order with a courier return parcel whose fee is not known. It stays Unknown with reason `COURIER_FEE_NOT_KNOWN`. The setting is a statement about the goods, not about what the courier took. Once the fee arrives it is recorded as a cost and the order is known. The merchant can still answer for the order by hand, as today.
+The setting does not apply to an order with a courier return parcel whose fee is not known. It stays Unknown with reason `COURIER_FEE_NOT_KNOWN`. The setting is a statement about the goods, not about what the courier took. Once the fee arrives it is recorded as a cost and the order is known. The merchant can still answer for the order by hand, as today, and that answer makes it known.
 
 ## One place
 `ReturnsService` decides the condition of an order. Money, cost per delivered order, break-even, what-if, the overview, exports, reports and the connected AI all take the return loss from there. Stored profit rows hold revenue and product cost only, never return loss, so nothing is rebuilt; cached answers of the store are dropped on a switch.
@@ -29,6 +29,8 @@ A courier can report that the parcel came back without saying what it charged. T
 | `GET /costs/returns/setting` | may see money | `{ backInStockUnlessLost, updatedAt }` |
 | `PUT /costs/returns/setting` | may edit costs | `{ backInStockUnlessLost: boolean }`. Audit log: "Changed a return inspection or return cost" gets its own summary |
 | `GET /costs/returns/open` | may see money | as today, and each order gets `state` |
+
+With the setting off the list keeps today's fields and meaning: `total` is the number of orders that need an answer. With it on, `total` also counts `BY_SETTING` orders, so a page reads `counts.unknown` for "need an answer", and the unknown ones come first.
 
 `state` is `NOT_CHECKED`, `COURIER_FEE_NOT_KNOWN` or `BY_SETTING`. With the setting on, orders that count by it stay in the list, so they can still be marked as lost. The answer gets `counts: { unknown, bySetting }`; Money is Unknown because of returns exactly when `unknown` is above 0.
 

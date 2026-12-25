@@ -54,4 +54,6 @@ export const openReturnsQuerySchema = analyticsRangeQuerySchema.and(
 );
 export type OpenReturnsQuery = Pick<z.infer<typeof openReturnsQuerySchema>, 'from' | 'to' | 'page' | 'limit'>;
 
+export const returnSettingSchema = z.object({ backInStockUnlessLost: z.boolean() }).strict();
+
 export const orderIdParamsSchema = z.object({ orderId: z.uuid() });

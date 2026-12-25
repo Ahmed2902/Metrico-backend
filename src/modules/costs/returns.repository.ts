@@ -37,6 +37,17 @@ const orderSelect = (rule: LineRule) => ({
 type StoredOrder = Prisma.OrderGetPayload<{ select: ReturnType<typeof orderSelect> }>;
 export type ReturnsOrderRow = ReturnType<typeof withNetTotals<StoredOrder>>;
 
+/**
+ * A courier parcel on its way back, or back, with a fee that is not known, or known and not yet recorded as a cost. Only a fee of
+ * exactly 0 leaves nothing to wait for.
+ */
+const RETURN_FEE_OPEN: Prisma.CourierShipmentWhereInput = {
+  kind: { in: ['RETURN_TO_SENDER', 'CUSTOMER_RETURN'] },
+  status: { not: 'CANCELLED' },
+  successorShipmentId: null,
+  OR: [{ shippingFeeAmount: null }, { currencyCode: null }, { shippingFeeAmount: { not: 0 } }],
+};
+
 export class ReturnsRepository {
   storeInfo(storeId: string) {
     return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
@@ -66,7 +77,7 @@ export class ReturnsRepository {
   }
 
   /** Orders whose return cost Money cannot state yet: units came back and there is no inspection and no recorded cost. A recorded cost always has an amount and evidence, so it never leaves the return loss unknown. */
-  async openReturns(storeId: string, currencyCode: string, window: { from: Date; to: Date } | null, skip: number, take: number) {
+  async openReturns(storeId: string, currencyCode: string, window: { from: Date; to: Date } | null, skip: number, take: number, fee?: 'OPEN_FEE' | 'NO_OPEN_FEE') {
     const where: Prisma.OrderWhereInput = {
       storeId,
       isTest: false,
@@ -76,6 +87,8 @@ export class ReturnsRepository {
       lineItems: { some: { refundLines: { some: { quantity: { gt: 0 } } } } },
       returnInspection: { is: null },
       returnLossCosts: { none: {} },
+      ...(fee === 'OPEN_FEE' ? { courierShipments: { some: RETURN_FEE_OPEN } } : {}),
+      ...(fee === 'NO_OPEN_FEE' ? { courierShipments: { none: RETURN_FEE_OPEN } } : {}),
     };
     const [total, rows] = await Promise.all([
       prisma.order.count({ where }),
@@ -98,6 +111,26 @@ export class ReturnsRepository {
       }),
     ]);
     return { total, rows };
+  }
+
+  async setting(storeId: string) {
+    const row = await prisma.returnSetting.findUnique({ where: { storeId }, select: { backInStockUnlessLost: true, updatedAt: true } });
+    return { backInStockUnlessLost: row?.backInStockUnlessLost === true, updatedAt: row?.updatedAt ?? null };
+  }
+
+  /** Saves the setting and drops the store's cached answers, together: they were worked out with the other value. */
+  async saveSetting(storeId: string, userId: string | null, backInStockUnlessLost: boolean) {
+    await prisma.$transaction(async (tx) => {
+      await tx.returnSetting.upsert({ where: { storeId }, create: { storeId, backInStockUnlessLost, updatedByUserId: userId }, update: { backInStockUnlessLost, updatedByUserId: userId } });
+      await tx.storeDataRevision.upsert({ where: { storeId }, create: { storeId, revision: 1 }, update: { revision: { increment: 1 } } });
+      await tx.analyticsReadCache.deleteMany({ where: { storeId } });
+    });
+  }
+
+  /** Which of these orders have a courier return whose fee is not a known 0: the setting never stands in for that fee. */
+  async unknownReturnFee(storeId: string, orderIds: string[]) {
+    const rows = await prisma.order.findMany({ where: { storeId, id: { in: orderIds }, courierShipments: { some: RETURN_FEE_OPEN } }, select: { id: true } });
+    return new Set(rows.map((row) => row.id));
   }
 
   async inspections(orderIds: string[]) {

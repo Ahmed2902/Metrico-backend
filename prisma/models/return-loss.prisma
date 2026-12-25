@@ -60,3 +60,13 @@ model ReturnLossCost {
   @@unique([storeId, eventId])
   @@index([orderId])
 }
+
+/// The store's default for a returned order nobody checked (docs/RETURN_DEFAULT.md). No row means off.
+model ReturnSetting {
+  storeId               String   @id @db.Uuid
+  backInStockUnlessLost Boolean  @default(false)
+  updatedByUserId       String?
+  updatedAt             DateTime @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
