@@ -1,3 +1,4 @@
+import type { PnlOrder } from '../business-performance/index.js';
 import type { ExpenseAnswer } from '../costs/index.js';
 import type { Column } from './table.js';
 
@@ -159,4 +160,19 @@ export const PROFIT_AND_LOSS_COLUMNS: ReadonlyArray<Column<ProfitAndLossExportRo
   { header: 'State', value: (r) => r.state },
   { header: 'Month before', value: (r) => r.previous, kind: 'number', blank: '' },
   { header: 'Change', value: (r) => r.change, kind: 'number', blank: '' },
+];
+
+/** Every order behind a month's profit and loss. An amount that is not known is an empty cell, and `Not known` says why. */
+export type ProfitAndLossOrderExportRow = PnlOrder & { name: string | null };
+type PnlOrderAmountKey = keyof PnlOrder['amounts'];
+const orderAmount = (key: PnlOrderAmountKey) => (r: ProfitAndLossOrderExportRow) => r.amounts[key] ?? null;
+const ORDER_AMOUNTS: ReadonlyArray<[string, PnlOrderAmountKey]> = [
+  ['Gross sales', 'grossSales'], ['Discounts', 'discounts'], ['Refunds', 'refunds'], ['VAT in prices', 'taxInPrices'], ['Net sales', 'netSales'], ['Product costs', 'productCosts'],
+  ['Shipping charged', 'shippingCharged'], ['Shipping cost', 'shippingCost'], ['Payment fees', 'paymentFees'], ['Other order costs', 'otherOrderCosts'], ['Profit of the order', 'profit'],
+];
+export const PROFIT_AND_LOSS_ORDER_COLUMNS: ReadonlyArray<Column<ProfitAndLossOrderExportRow>> = [
+  { header: 'Order', value: (r) => r.name },
+  { header: 'Date', value: (r) => r.date, width: 12 },
+  ...ORDER_AMOUNTS.map(([header, key]) => ({ header, value: orderAmount(key), kind: 'number' as const, blank: '' })),
+  { header: 'Not known', value: (r) => [...r.missing, ...(r.returnNotChecked ? ['RETURN_NOT_CHECKED'] : [])].join(' '), blank: '', width: 30 },
 ];

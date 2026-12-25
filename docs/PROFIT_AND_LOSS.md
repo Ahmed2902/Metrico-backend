@@ -1,6 +1,6 @@
 # Monthly profit and loss
 
-Contract v1.0 for AHM-325, accepted on 25 December 2026. Built: the three calls below and the connected AI. Not yet: the report template.
+Contract v1.0 for AHM-325, accepted on 25 December 2026. Built: the calls below, the connected AI, the report template (`docs/REPORTS.md`) and the two pages behind the statement.
 
 One month on one page, from gross sales down to net profit, the way an accountant reads it. It is another view of the Money statement (`docs/MONEY_IN_OUT.md`). There is no second calculation: the lines come from the same statement builder and the same expense reads, and a test proves that every line Money also shows is equal to Money for the same days.
 
@@ -13,7 +13,10 @@ All need `viewMoney` and an active plan. Nothing is written.
 | --- | --- |
 | `GET /v1/stores/:storeId/business-performance/profit-and-loss?month=2026-03` | The statement. Without `month`: the current month of the store |
 | `GET .../profit-and-loss/lines/:key?month=2026-03` | What one line is made of |
+| `GET .../profit-and-loss/months?from=2025-10&to=2026-03` | Up to 12 months beside each other, see "Over time" |
+| `GET .../profit-and-loss/orders?month=2026-03` | Every order the month counts, see "The orders behind it" |
 | `GET /v1/stores/:storeId/exports/profit-and-loss?month=2026-03&format=csv` | The same lines as a file. Needs `exportData` too |
+| `GET /v1/stores/:storeId/exports/profit-and-loss-orders?month=2026-03&format=xlsx` | Every order of the month as a file, with the same `show`, `sort` and `direction`. Needs `exportData` too |
 
 A month before the store's first order or after the current one: 400 `PROFIT_AND_LOSS_BAD_MONTH`.
 
@@ -153,6 +156,45 @@ For a small form in the app, the detail of `returnLosses` lists the open ones: `
 | `otherOrderCosts` | category |
 | `expense:<group>` | expense, with the days of the month it covers |
 | Totals | no detail (`hasDetail: false`), 404 `PROFIT_AND_LOSS_NO_DETAIL` |
+
+## Over time
+`from` and `to` are months. Without `to`: the current month. Without `from`: six months in all. More than 12: 400 `PROFIT_AND_LOSS_TOO_MANY_MONTHS`. Months before the first order are left out, so `months[0]` can be later than `from`.
+```
+{
+  currency, timezone, firstMonth, currentMonth,
+  months: [{ month, range: { from, to }, complete, orders }],     // the oldest first
+  revenue: { basis: 'ORDER_PLACED', assumed: true },
+  lines: [{
+    key, label, section, kind, sign, id, category,                // as in the statement, in its order
+    cells: [{ amount, state, shareOfNetSales, missing }],         // one per month, same order as `months`
+    total: { amount, state, shareOfNetSales }
+  }]
+}
+```
+- Each month is the statement of that month, worked out now with the rules in force now.
+- `total` is null when one month is not known. A screen shows Unknown, never the sum of the others.
+- `shareOfNetSales` is percent of the net sales of the same month (or of all months, in `total`). Null when net sales are not known, 0 or below.
+- A channel or group that a month did not have was 0 that month. The current month counts up to today (`complete: false`).
+
+## The orders behind it
+One row per order the month counts. Cancelled orders and orders in another currency are not in it, only in `counts`.
+
+Query: `month`, `show` = `all` | `missing` | `loss` | `refunded`, `sort` = `date` | `netSales` | `profit`, `direction` = `desc` | `asc`, `page`, `limit` (50, at most 100). An order without the figure it is sorted by comes last both ways.
+```
+{
+  month, currency, timezone, firstMonth, currentMonth, range, complete,
+  truncated: boolean,                       // too many orders for one read: no orders and totals null
+  counts: { total, counted, cancelled, otherCurrency, missing, loss, refunded },
+  totals: { grossSales, discounts, refunds, taxInPrices?, netSales, productCosts, shippingCharged, shippingCost, paymentFees, otherOrderCosts, profit } | null,
+  pagination: { page, limit, total, pages },
+  orders: [{ orderId, name, date, amounts: { the same keys }, missing: [code], returnNotChecked }]
+}
+```
+- `totals` are of the whole month, whatever is shown. Each one equals its line on the statement, and is null exactly when that line is.
+- `profit` is the order's own profit: before return losses, ads and expenses, which do not belong to one order. So `totals.profit` less the statement's return losses is `profitBeforeAds`.
+- `taxInPrices` is there only with the tax rule on.
+- `missing` uses the codes of the statement. `returnNotChecked`: units came back and nobody answered. The order's profit is known; the month's return losses are not.
+- No customer name, email, phone or address.
 
 ## Report, export, connected AI
 - The report template `MONTHLY_PROFIT_AND_LOSS` uses this statement when the flag is on, and the money summary when it is off. Reports already saved or sent never change, and a schedule made before this keeps its own report type until the merchant edits it (`docs/REPORTS.md`).

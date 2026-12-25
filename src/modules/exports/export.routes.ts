@@ -25,7 +25,7 @@ exportRouter.get('/reports/:reportId', exportLimit, async (req, res) => {
 
 // Expenses and the profit and loss are money figures, whatever else a role may export. Checked on the decoded name.
 const viewMoney = requireCapability('viewMoney');
-exportRouter.get('/:dataset', (req, res, next) => (['expenses', 'profit-and-loss'].includes(String(req.params.dataset)) ? viewMoney(req, res, next) : next()), exportLimit, async (req, res) => {
+exportRouter.get('/:dataset', (req, res, next) => (['expenses', 'profit-and-loss', 'profit-and-loss-orders'].includes(String(req.params.dataset)) ? viewMoney(req, res, next) : next()), exportLimit, async (req, res) => {
   const { dataset } = z.object({ dataset: z.string().max(40) }).parse(req.params);
   const { format, ...filters } = req.query as Record<string, unknown>;
   const file = await exportService.table(req.context.storeId!, dataset, formatSchema.parse(format), filters);

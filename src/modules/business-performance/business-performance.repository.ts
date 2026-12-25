@@ -39,6 +39,14 @@ export class BusinessPerformanceRepository {
     return out;
   }
 
+  /** Order names, as Shopify shows them. */
+  async orderNames(storeId: string, orderIds: string[]) {
+    const names = new Map<string, string>();
+    for (let i = 0; i < orderIds.length; i += ORDER_PAGE)
+      for (const row of await prisma.order.findMany({ where: { storeId, id: { in: orderIds.slice(i, i + ORDER_PAGE) } }, select: { id: true, name: true } })) names.set(row.id, row.name);
+    return names;
+  }
+
   /** The store's live courier connection, if any. Its creation date is the switch date from Assumed to courier-confirmed. */
   courierConnection(storeId: string) {
     return prisma.courierConnection.findFirst({

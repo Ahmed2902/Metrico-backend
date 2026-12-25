@@ -7,23 +7,38 @@ import { featureFlagService, lineRuleOf } from '../feature-flags/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { buildMoneyStatement } from './money-statement.js';
 import { moneyService, type MoneyService } from './money.service.js';
+import { orderTotals, PNL_ORDER_FILTERS, PNL_ORDER_SORTS, profitAndLossMonths, profitAndLossOrder, selectOrders } from './profit-and-loss-pages.js';
 import { capDetail, compareProfitAndLoss, monthRanges, profitAndLossDetail, PROFIT_AND_LOSS_CONTRACT_VERSION, profitAndLossFigures, type PnlFigure } from './profit-and-loss.js';
 
 export const PROFIT_AND_LOSS_FLAG = 'profit-and-loss';
 
 export const profitAndLossKeySchema = z.object({ key: z.string().min(1).max(80) });
 
-export const profitAndLossQuerySchema = z.object({
-  month: z.string().regex(/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/, 'Use a month such as 2026-03').optional(),
+const monthSchema = z.string().regex(/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/, 'Use a month such as 2026-03');
+export const profitAndLossQuerySchema = z.object({ month: monthSchema.optional() });
+
+export const PNL_MAX_MONTHS = 12;
+const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1;
+const monthAt = (index: number) => `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+/** `to`: the current month when left out. `from`: five months before it. */
+export const profitAndLossMonthsQuerySchema = z.object({ from: monthSchema.optional(), to: monthSchema.optional() });
+
+export const profitAndLossOrdersQuerySchema = z.object({
+  month: monthSchema.optional(),
+  show: z.enum(PNL_ORDER_FILTERS).default('all'),
+  sort: z.enum(PNL_ORDER_SORTS).default('date'),
+  direction: z.enum(['asc', 'desc']).default('desc'),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 /** The monthly profit and loss (AHM-325, docs/PROFIT_AND_LOSS.md). Two reads of the Money statement; nothing is written. */
 export class ProfitAndLossService {
   constructor(
-    private readonly money: Pick<MoneyService, 'period'> = moneyService,
+    private readonly money: Pick<MoneyService, 'period' | 'orderLevel'> = moneyService,
     private readonly operating: Pick<OperatingCostService, 'groups' | 'groupItems'> = operatingCostService,
     private readonly expenses: Pick<ExpenseReadService, 'cashOnly'> = expenseReadService,
-    private readonly repository: Pick<BusinessPerformanceRepository, 'storeSettings' | 'firstOrderAt'> = new BusinessPerformanceRepository(),
+    private readonly repository: Pick<BusinessPerformanceRepository, 'storeSettings' | 'firstOrderAt' | 'orderNames'> = new BusinessPerformanceRepository(),
     private readonly flags: Pick<typeof featureFlagService, 'isEnabledOrThrow'> = featureFlagService,
     private readonly lineRule: typeof lineRuleOf = lineRuleOf,
     private readonly now: () => Date = () => new Date(),
@@ -114,6 +129,76 @@ export class ProfitAndLossService {
       lines: compareProfitAndLoss(current.lines, previous?.lines ?? null),
       dataQuality: current.quality,
     };
+  }
+
+  /** Up to twelve months beside each other, each one the statement of that month. */
+  async months(storeId: string, query: z.infer<typeof profitAndLossMonthsQuerySchema>) {
+    const { store, today, currentMonth, firstMonth, month: to } = await this.scope(storeId, { month: query.to });
+    const last = monthIndex(to);
+    const asked = query.from ? monthIndex(query.from) : last - 5;
+    if (asked > last) throw new AppError('The first month must not be after the last one', 400, 'PROFIT_AND_LOSS_BAD_MONTH');
+    if (last - asked >= PNL_MAX_MONTHS) throw new AppError(`Pick at most ${PNL_MAX_MONTHS} months`, 400, 'PROFIT_AND_LOSS_TOO_MANY_MONTHS');
+    // The months before the store's first order are left out, not shown as months without sales.
+    const list = Array.from({ length: last - Math.max(asked, monthIndex(firstMonth)) + 1 }, (_, i) => monthAt(Math.max(asked, monthIndex(firstMonth)) + i));
+    const read: Array<Awaited<ReturnType<ProfitAndLossService['month']>>> = [];
+    // Two at a time: a year must not take every database connection.
+    for (let i = 0; i < list.length; i += 2) read.push(...(await Promise.all(list.slice(i, i + 2).map((month) => this.month(storeId, month, monthRanges(month, today).range, today, store)))));
+    return {
+      currency: store.currencyCode,
+      timezone: store.ianaTimezone,
+      firstMonth,
+      currentMonth,
+      months: list.map((month, i) => {
+        const { range, complete } = monthRanges(month, today);
+        return { month, range, complete, orders: read[i]!.counts.counted };
+      }),
+      revenue: { basis: 'ORDER_PLACED' as const, assumed: true },
+      lines: profitAndLossMonths(read.map((m) => m.lines)),
+    };
+  }
+
+  /** Every order the month counts, each with its own part of the lines, so the statement can be checked order by order. */
+  async orders(storeId: string, query: z.infer<typeof profitAndLossOrdersQuerySchema>) {
+    const { all, ...answer } = await this.orderList(storeId, query);
+    const page = all.slice((query.page - 1) * query.limit, query.page * query.limit);
+    return {
+      ...answer,
+      pagination: { page: query.page, limit: query.limit, total: all.length, pages: Math.ceil(all.length / query.limit) },
+      orders: await this.named(storeId, page),
+    };
+  }
+
+  /** The same list, whole, for the file. */
+  async allOrders(storeId: string, query: z.infer<typeof profitAndLossOrdersQuerySchema>) {
+    const { all, truncated } = await this.orderList(storeId, query);
+    if (truncated) throw new AppError('This month has more orders than one read allows', 413, 'PROFIT_AND_LOSS_TOO_MANY_ORDERS');
+    return this.named(storeId, all);
+  }
+
+  private async orderList(storeId: string, query: z.infer<typeof profitAndLossOrdersQuerySchema>) {
+    const { store, today, currentMonth, firstMonth, month } = await this.scope(storeId, query);
+    const { range, complete } = monthRanges(month, today);
+    const level = await this.money.orderLevel(storeId, range.from, range.to, store.currencyCode);
+    const every = level.truncated ? [] : level.rows.map(profitAndLossOrder);
+    return {
+      month, currency: store.currencyCode, timezone: store.ianaTimezone, firstMonth, currentMonth, range, complete,
+      /** More orders than one read allows: no list, rather than a part that looks like all of it. */
+      truncated: level.truncated,
+      counts: {
+        ...level.counts,
+        missing: every.filter((o) => o.missing.length > 0 || o.returnNotChecked).length,
+        loss: every.filter((o) => o.amounts.profit != null && o.amounts.profit < 0).length,
+        refunded: every.filter((o) => o.amounts.refunds !== 0).length,
+      },
+      /** Of the whole month, whatever is shown: each one equals its line on the statement. */
+      totals: level.truncated ? null : orderTotals(every),
+      all: selectOrders(every, query),
+    };
+  }
+
+  private async named<T extends { orderId: string }>(storeId: string, orders: T[]) {
+    const names = await this.repository.orderNames(storeId, orders.map((o) => o.orderId));
+    return orders.map((order) => ({ ...order, name: names.get(order.orderId) ?? null }));
   }
 
   private async month(storeId: string, month: string, range: { from: string; to: string }, today: string, store: { currencyCode: string; ianaTimezone: string }) {

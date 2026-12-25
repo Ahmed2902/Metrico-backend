@@ -17,7 +17,7 @@ import { explainQuerySchema, metricExplainService } from './metric-explain.servi
 import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
-import { profitAndLossKeySchema, profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
+import { profitAndLossKeySchema, profitAndLossMonthsQuerySchema, profitAndLossOrdersQuerySchema, profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
 import { priceChangesQuerySchema, priceChangesService } from './price-changes.service.js';
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
@@ -42,6 +42,14 @@ businessPerformanceRouter.get('/profit-and-loss', async (req, res) => {
 businessPerformanceRouter.get('/profit-and-loss/lines/:key', async (req, res) => {
   const { key } = profitAndLossKeySchema.parse(req.params);
   res.json(await profitAndLossService.detail(req.context.storeId!, key, profitAndLossQuerySchema.parse(req.query)));
+});
+
+businessPerformanceRouter.get('/profit-and-loss/months', async (req, res) => {
+  res.json(await profitAndLossService.months(req.context.storeId!, profitAndLossMonthsQuerySchema.parse(req.query)));
+});
+
+businessPerformanceRouter.get('/profit-and-loss/orders', async (req, res) => {
+  res.json(await profitAndLossService.orders(req.context.storeId!, profitAndLossOrdersQuerySchema.parse(req.query)));
 });
 
 // Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).

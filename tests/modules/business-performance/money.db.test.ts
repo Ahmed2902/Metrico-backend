@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../../src/lib/prisma.js';
 import { UnifiedAdvertisingRepository } from '../../../src/modules/advertising/index.js';
 import { BusinessPerformanceRepository } from '../../../src/modules/business-performance/business-performance.repository.js';
+import { profitAndLossOrdersQuerySchema, ProfitAndLossService } from '../../../src/modules/business-performance/profit-and-loss.service.js';
 import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
 import { CostService } from '../../../src/modules/costs/cost.service.js';
 import { OperatingCostService } from '../../../src/modules/costs/operating-cost.service.js';
@@ -181,6 +182,23 @@ describeDatabase('Money in & out with a real database (AHM-184)', () => {
     // 120 + 70 + 16.2 + 0 + 35.5 + 20 + 20, and the 15 returned-parcel loss stays apart.
     expect(res.buckets[0]!.totalCosts).toBeCloseTo(281.7, 5);
     expect(res.metrics.totalCosts!.value).toBeCloseTo(281.7, 5);
+  });
+
+  it('the list of orders behind the profit and loss adds up to its lines, with a cost missing and without', async () => {
+    for (const costForB of [false, true]) {
+      const s = await setup({ costForB });
+      const pnl = new ProfitAndLossService(service(accountsOf(s.account.id, s.storeId)), undefined, undefined, undefined, undefined, undefined, () => NOW);
+      const statement = new Map((await pnl.read(s.storeId, { month: '2026-03' })).lines.map((l) => [l.key, l.amount]));
+      const list = await pnl.orders(s.storeId, profitAndLossOrdersQuerySchema.parse({ month: '2026-03', sort: 'netSales', direction: 'asc' }));
+      for (const key of ['grossSales', 'discounts', 'refunds', 'netSales', 'productCosts', 'shippingCharged', 'shippingCost', 'paymentFees', 'otherOrderCosts'] as const) {
+        const line = statement.get(key)!;
+        if (line === null) expect(list.totals![key]).toBeNull();
+        else expect(list.totals![key]).toBeCloseTo(line, 5);
+      }
+      expect(list.orders).toHaveLength(2);
+      expect(list.orders.every((o) => o.name?.startsWith('#'))).toBe(true);
+      expect(list.counts.missing).toBe(costForB ? 0 : 1);
+    }
   });
 
   it('compares with the previous period of the same length', async () => {
