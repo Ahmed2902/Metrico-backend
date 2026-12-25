@@ -20,7 +20,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # On main the full suite, the container build and its smoke tests take 10 to 15 minutes, by how fast the runner is.
+    timeout-minutes: 30
     env:
       NODE_ENV: test
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shopify_intelligence_test
