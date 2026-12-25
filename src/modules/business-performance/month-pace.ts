@@ -14,9 +14,16 @@ export interface PaceDay {
   date: string;
   netRevenue: number | null;
   adSpend: number | null;
+  /** Per ad channel, when `unreadAds` is given. */
+  adSpendByChannel?: Record<string, number | null>;
   contributionAfterAds: number | null;
   fixedCosts: number | null;
   oneOffExpenses: number | null;
+}
+/** An ad channel still being read, and the last full day whose spend was read. */
+export interface UnreadAds {
+  provider: string;
+  knownThrough: string;
 }
 type DayKey = 'netRevenue' | 'adSpend' | 'contributionAfterAds';
 
@@ -52,18 +59,27 @@ export function dailyPace<T extends { date: string }>(completed: readonly T[], h
   return (date) => average * factors[weekday(date)]!;
 }
 
-function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: string[], adsKnownThrough: string | null) {
+function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: string[], channels: readonly UnreadAds[]) {
   const actual = sum(monthDays.map((d) => d[key]));
-  // Ad spend of a full day that was not read yet: it is left out of the pace and expected at the pace, never taken as 0.
+  // Ad spend of a full day that was not read yet: the day is left out of the pace, and what the unread channel still misses of its own pace is expected, never 0.
+  const adsKnownThrough = channels.map((c) => c.knownThrough).sort()[0] ?? null;
   const readOnly = (days: PaceDay[]) => (adsKnownThrough === null || key === 'netRevenue' ? days : days.filter((d) => d.date <= adsKnownThrough));
   const read = readOnly(completed);
   const unread = completed.filter((d) => !read.includes(d));
   const enough = unread.length === 0 || read.length >= PACE_CONFIG.minDays;
   const pace = enough ? dailyPace(read, readOnly(history), (d) => d[key]) : null;
-  const adPace = unread.length === 0 ? null : dailyPace(read, readOnly(history), (d) => d.adSpend);
-  if (actual === null || pace === null || (unread.length > 0 && adPace === null)) return { actual, projected: null };
+  let missingAds: number | null = 0;
+  for (const { provider, knownThrough } of unread.length === 0 ? [] : channels) {
+    const spentOn = (d: PaceDay) => d.adSpendByChannel?.[provider] ?? null;
+    const channelPace = dailyPace(read, readOnly(history), spentOn);
+    for (const day of unread.filter((d) => d.date > knownThrough)) {
+      // The day of the last read can hold a part of its spend already.
+      const known = spentOn(day);
+      missingAds = missingAds === null || channelPace === null || known === null ? null : missingAds + Math.max(0, channelPace(day.date) - known);
+    }
+  }
+  if (actual === null || pace === null || missingAds === null) return { actual, projected: null };
   const rest = remaining.reduce((s, date) => s + pace(date), 0);
-  const missingAds = unread.reduce((s, d) => s + adPace!(d.date), 0);
   return { actual, projected: round(actual + rest + (key === 'adSpend' ? missingAds : -missingAds)) };
 }
 
@@ -73,8 +89,8 @@ const status = (projected: number, target: number): { status: PaceStatus; gap: n
   return { status: Math.abs(gap) <= target * PACE_CONFIG.onPaceTolerance ? 'ON_PACE' : gap > 0 ? 'AHEAD' : 'BEHIND', gap };
 };
 
-/** `adsKnownThrough`: the last full day whose ad spend was read, when a later full day of the month was not. Null: every full day is known. */
-export function monthPace(input: { today: string; days: PaceDay[]; adsKnownThrough?: string | null; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
+/** `unreadAds`: the ad channels still being read and how far. Left out: every full day is known. */
+export function monthPace(input: { today: string; days: PaceDay[]; unreadAds?: readonly UnreadAds[]; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
   const month = input.today.slice(0, 7);
   const first = `${month}-01`;
   const total = daysInMonth(month);
@@ -90,9 +106,9 @@ export function monthPace(input: { today: string; days: PaceDay[]; adsKnownThrou
   if (completed.length < PACE_CONFIG.minDays) return { ...base, state: 'TOO_EARLY' as const, reason: `Too early to project: ${PACE_CONFIG.minDays} full days of the month are needed.` };
 
   const weekdayShaped = history.length >= PACE_CONFIG.weekdayHistoryDays;
-  const sales = project('netRevenue', monthDays, completed, history, remaining, null);
-  const adSpend = project('adSpend', monthDays, completed, history, remaining, input.adsKnownThrough ?? null);
-  const contribution = project('contributionAfterAds', monthDays, completed, history, remaining, input.adsKnownThrough ?? null);
+  const sales = project('netRevenue', monthDays, completed, history, remaining, []);
+  const adSpend = project('adSpend', monthDays, completed, history, remaining, input.unreadAds ?? []);
+  const contribution = project('contributionAfterAds', monthDays, completed, history, remaining, input.unreadAds ?? []);
   const fixedSoFar = sum(monthDays.map((d) => d.fixedCosts));
   const oneOff = sum(monthDays.map((d) => d.oneOffExpenses));
   // Fixed costs are charged per day, so the whole month is what they are so far over the days so far, times the days in the month.

@@ -13,7 +13,8 @@ import {
   type UnifiedPaidEntityKind,
   type UnifiedPaidEntityService,
 } from '../advertising/index.js';
-import { AD_PROVIDERS, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
+import { adFreshnessNotes, adSpendDays, buildMoneyStatement, type DayMoney } from '../business-performance/index.js';
+import { featureFlagService } from '../feature-flags/index.js';
 import { deliveredRoasDrivers, roasDrivers } from '../analytics-core/index.js';
 import { EGYPT_GOVERNORATES, UNKNOWN_REGION } from '../regions/index.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, providerLabel, type AdsProvider } from './ads-labels.js';
@@ -87,6 +88,7 @@ export class AdsService {
     private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
     private readonly now: () => Date = () => new Date(),
     private readonly breakEven: Pick<BreakEvenService, 'forEntities'> = breakEvenService,
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
   ) {}
 
   private async window(storeId: string, range: AdsRange) {
@@ -106,17 +108,11 @@ export class AdsService {
   async overview(storeId: string, rawRange: AdsRange) {
     const range = adsRangeSchema.parse(rawRange);
     const { store, from, to, window } = await this.window(storeId, range);
-    const spendRead = await this.advertising.dailySpend(storeId, from, to);
-
-    const days: DayMoney[] = [];
-    const byDate = new Map<string, DayMoney['adSpend']>();
-    for (const d of spendRead.days) byDate.set(d.date, [...(byDate.get(d.date) ?? []), { provider: d.provider, amount: d.amount, unavailable: d.unavailable }]);
-    for (let d = from; d <= to; d = addDateDays(d, 1)) {
-      days.push({ date: d, adSpend: byDate.get(d) ?? [], fixed: 0, oneOff: 0, returnLoss: 0, returnLossPending: 0, fixedUnavailable: 0, oneOffUnavailable: 0, returnLossUnknown: 0 });
-    }
-    // An ad channel the plan will not let us read leaves spend Unknown on every day, not zero (same rule as Money).
-    if (spendRead.blocked) for (const d of days) d.adSpend = AD_PROVIDERS.map((provider) => ({ provider, amount: 0, unavailable: 1 }));
-    const statement = buildMoneyStatement({ from, to, groupBy: 'month', orders: [], days, noAdChannels: spendRead.connectedProviders.length === 0, connectedChannels: spendRead.blocked ? null : spendRead.connectedProviders }).total;
+    const known = await adSpendDays({ advertising: this.advertising, flags: this.flags }, storeId, { from, to, today: storeDate(this.now(), store.ianaTimezone), timeZone: store.ianaTimezone });
+    const spendRead = known.read;
+    const days: DayMoney[] = [...known.byDate].map(([day, adSpend]) => ({ date: day, adSpend, fixed: 0, oneOff: 0, returnLoss: 0, returnLossPending: 0, fixedUnavailable: 0, oneOffUnavailable: 0, returnLossUnknown: 0 }));
+    const statement = buildMoneyStatement({ from, to, groupBy: 'month', orders: [], days, noAdChannels: known.noAdChannels, connectedChannels: known.connectedChannels }).total;
+    const freshness = adFreshnessNotes(known.channels ?? [], to);
 
     let evidence: Awaited<ReturnType<UnifiedAdvertisingService['read']>> | null = null;
     if (!spendRead.blocked) {
@@ -147,6 +143,8 @@ export class AdsService {
       const accounts = evidence?.accounts.filter((a) => a.provider === provider) ?? [];
       const connected = spendRead.connectedProviders.includes(provider);
       const line = statement.adSpend.byChannel[provider];
+      // A disconnected channel still has the spend it had: its line is the Money line, not Unknown.
+      const counted = connected || (known.channels?.some((c) => c.provider === provider) ?? false);
       const providerEvidenceRow = evidence?.providerEvidence.filter((p) => p.provider === provider && p.currency === store.currencyCode).at(0) ?? null;
       const providerEvidence = providerEvidenceRow?.current ?? null;
       const roasInputs = (m: NonNullable<typeof providerEvidence>) => ({ sourceRows: m.sourceRows, spend: m.spend, impressions: m.impressions, clicks: m.clicks, purchases: m.providerConversions, purchaseValue: m.providerConversionValue });
@@ -161,7 +159,7 @@ export class AdsService {
       return {
         ...providerLabel(provider),
         connected,
-        spend: { amount: spend, knownAmount: line.knownAmount, state: connected ? line.state : ('UNKNOWN' as const), coverage: line.coverage, currency: store.currencyCode },
+        spend: { amount: spend, knownAmount: line.knownAmount, state: counted ? line.state : ('UNKNOWN' as const), coverage: line.coverage, currency: store.currencyCode },
         providerReported: {
           label: 'Reported by the platform',
           note: 'The platform counts its own conversions and values. They are not Shopify orders or revenue and can overlap across platforms.',
@@ -228,7 +226,10 @@ export class AdsService {
             accountCurrencies: currencies.filter((c): c is string => c !== null),
             note: 'Spend in another currency is not converted and is left out of spend, never summed at a guessed rate.',
           },
-          items: (evidence?.dataQuality.items ?? []).filter((i) => i.provider === provider),
+          items: [
+            ...(evidence?.dataQuality.items ?? []).filter((i) => i.provider === provider),
+            ...freshness.filter((n) => n.provider === provider).map((n) => ({ code: n.code, status: n.severity === 'WARNING' ? ('WARNING' as const) : ('HEALTHY' as const), surface: 'PAID_MEDIA', message: n.message, provider })),
+          ],
         },
       };
     });
@@ -238,7 +239,7 @@ export class AdsService {
       contractVersion: ADS_CONTRACT_VERSION,
       range: { from, to, timezone: store.ianaTimezone },
       currency: store.currencyCode,
-      state: spendRead.blocked ? ('BLOCKED' as const) : spendRead.connectedProviders.length === 0 ? ('NO_AD_ACCOUNT' as const) : ('OK' as const),
+      state: spendRead.blocked ? ('BLOCKED' as const) : known.noAdChannels ? ('NO_AD_ACCOUNT' as const) : ('OK' as const),
       blocked: spendRead.blocked,
       spend: { amount: total.amount, knownAmount: total.knownAmount, state: total.state, coverage: total.coverage, matchesMoneyLine: true as const },
       channels,

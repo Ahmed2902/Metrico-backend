@@ -23,19 +23,21 @@ export class MonthPaceService {
       date: b.from,
       netRevenue: b.statement.revenue.netRevenue.amount,
       adSpend: b.statement.adSpend.amount,
+      adSpendByChannel: Object.fromEntries(Object.entries(b.statement.adSpend.byChannel).map(([provider, line]) => [provider, line.amount])),
       contributionAfterAds: b.statement.contributionAfterAds.amount,
       fixedCosts: b.statement.fixedCosts.amount,
       oneOffExpenses: b.statement.oneOffExpenses.amount,
     }));
     const goals = (brainRead.sections as unknown as Record<string, { value: { monthlyRevenueTarget?: number | null; targetMarginPercent?: number | null } }>).GOALS?.value;
-    // The oldest of the channels still being read. A stopped channel already makes its days Unknown.
-    const adsKnownThrough = (statement.adChannels ?? []).flatMap((c) => (c.state === 'CURRENT' && c.knownThrough !== null ? [c.knownThrough] : [])).sort()[0] ?? null;
+    // The channels still being read. A stopped channel already makes its days Unknown.
+    const unreadAds = (statement.adChannels ?? []).flatMap((c) => (c.state === 'CURRENT' && c.knownThrough !== null ? [{ provider: c.provider, knownThrough: c.knownThrough }] : []));
+    const adsKnownThrough = unreadAds.map((c) => c.knownThrough).sort()[0] ?? null;
     return {
       currency: statement.currency,
       /** Set when ad spend of a full day of this month is not read yet. */
       adSpendKnownThrough: adsKnownThrough !== null && adsKnownThrough < addDateDays(today, -1) ? adsKnownThrough : null,
       courier: { connected: statement.courier.mode !== 'NO_COURIER', note: statement.courier.mode === 'NO_COURIER' ? 'Sales are assumed at order creation.' : undefined },
-      ...monthPace({ today, days, adsKnownThrough, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
+      ...monthPace({ today, days, unreadAds, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
     };
   }
 }
