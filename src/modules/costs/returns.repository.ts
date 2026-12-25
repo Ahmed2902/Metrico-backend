@@ -62,6 +62,41 @@ export class ReturnsRepository {
     return readWithNetTotals(storeId, prisma.order.findMany({ where: { storeId, id: { in: ids }, isTest: false }, select: orderSelect }));
   }
 
+  /** Orders whose return cost Money cannot state yet: units came back and there is no inspection and no recorded cost. A recorded cost always has an amount and evidence, so it never leaves the return loss unknown. */
+  async openReturns(storeId: string, currencyCode: string, window: { from: Date; to: Date } | null, skip: number, take: number) {
+    const where: Prisma.OrderWhereInput = {
+      storeId,
+      isTest: false,
+      cancelledAt: null,
+      currencyCode,
+      ...(window ? { shopifyCreatedAt: { gte: window.from, lte: window.to } } : {}),
+      lineItems: { some: { refundLines: { some: { quantity: { gt: 0 } } } } },
+      returnInspection: { is: null },
+      returnLossCosts: { none: {} },
+    };
+    const [total, rows] = await Promise.all([
+      prisma.order.count({ where }),
+      prisma.order.findMany({
+        where,
+        orderBy: [{ shopifyCreatedAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take,
+        select: {
+          id: true,
+          name: true,
+          shopifyCreatedAt: true,
+          currencyCode: true,
+          lineItems: {
+            where: { refundLines: { some: { quantity: { gt: 0 } } } },
+            select: { title: true, sku: true, refundLines: { select: { quantity: true, restocked: true } } },
+          },
+          refunds: { select: { totalRefunded: true, shopifyCreatedAt: true } },
+        },
+      }),
+    ]);
+    return { total, rows };
+  }
+
   async inspections(orderIds: string[]) {
     const rows = await prisma.returnInspection.findMany({ where: { orderId: { in: orderIds } } });
     return new Map(rows.map((r) => [r.orderId, r]));

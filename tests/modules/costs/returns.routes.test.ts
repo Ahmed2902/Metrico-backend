@@ -7,6 +7,7 @@ import type * as BillingServiceModule from '../../../src/modules/billing/billing
 const mocks = vi.hoisted(() => ({
   requireActive: vi.fn(),
   orderReturn: vi.fn(),
+  openReturns: vi.fn(),
   setInspection: vi.fn(),
   addCost: vi.fn(),
   productSummary: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
 }));
 vi.mock('../../../src/modules/costs/cost.service.js', () => ({ costService: {} }));
 vi.mock('../../../src/modules/costs/returns.service.js', () => ({
-  returnsService: { orderReturn: mocks.orderReturn, setInspection: mocks.setInspection, addCost: mocks.addCost, productSummary: mocks.productSummary },
+  returnsService: { openReturns: mocks.openReturns, orderReturn: mocks.orderReturn, setInspection: mocks.setInspection, addCost: mocks.addCost, productSummary: mocks.productSummary },
 }));
 
 import { app } from '../../../src/app.js';
@@ -32,6 +33,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireActive.mockResolvedValue({ accessActive: true });
   mocks.orderReturn.mockResolvedValue({ orderId });
+  mocks.openReturns.mockResolvedValue({ total: 0, orders: [] });
   mocks.setInspection.mockResolvedValue({ orderId });
   mocks.addCost.mockResolvedValue({ created: true, orderId });
   mocks.productSummary.mockResolvedValue({ products: [] });
@@ -40,6 +42,7 @@ beforeEach(() => {
 describe('returns routes (AHM-183)', () => {
   it.each([
     ['get', 'returns/products'],
+    ['get', 'returns/open'],
     ['get', `returns/orders/${orderId}`],
     ['put', `returns/orders/${orderId}/inspection`],
     ['post', `returns/orders/${orderId}/costs`],
@@ -57,6 +60,17 @@ describe('returns routes (AHM-183)', () => {
     expect(cost.status).toBe(403);
     expect(mocks.setInspection).not.toHaveBeenCalled();
     expect(mocks.addCost).not.toHaveBeenCalled();
+  });
+
+  it('lists open returns for a member, bounded, and refuses half a range', async () => {
+    const auth = `Bearer ${await token(store, 'MEMBER')}`;
+    const url = `/v1/stores/${store}/costs/returns/open`;
+    expect((await request(app).get(url).set('authorization', auth)).status).toBe(200);
+    expect(mocks.openReturns).toHaveBeenCalledWith(store, expect.objectContaining({ page: 1, limit: 50 }));
+    for (const bad of ['from=2026-03-01', 'limit=101', 'page=0', 'from=2026-02-30&to=2026-03-01'])
+      expect((await request(app).get(`${url}?${bad}`).set('authorization', auth)).status).toBe(400);
+    expect(mocks.openReturns).toHaveBeenCalledTimes(1);
+    expect((await request(app).get(`/v1/stores/${randomUUID()}/costs/returns/open`).set('authorization', auth)).status).toBe(404);
   });
 
   it('records an inspection and a cost for an admin, 201 when new and 200 on a replay', async () => {
