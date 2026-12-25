@@ -81,7 +81,7 @@ const statement = (storeId: string) =>
     new ShippingCostService(undefined, () => NOW),
     new PaymentFeeService(undefined, () => NOW),
     new OperatingCostService(undefined, () => NOW),
-    { dailySpend: async () => ({ connectedProviders: [], accountCount: 0, days: [], blocked: null }) } as never,
+    { dailySpend: async () => ({ channels: [], connectedProviders: [], accountCount: 0, days: [], blocked: null }) } as never,
     () => NOW,
   ).read(storeId, { from: '2026-03-05', to: '2026-03-06', days: 2, groupBy: 'day', compare: false });
 

@@ -13,10 +13,10 @@ function setup(rows = [] as Array<{ key: string; enabled: boolean }>) {
 }
 
 describe('FeatureFlagService', () => {
-  it('lists every registered key, disabled by default', async () => {
+  it('lists every registered key, off by default but for the ad spend check', async () => {
     const flags = await setup().service.list('s1');
     expect(Object.keys(flags)).toEqual([...ROLLOUT_KEYS]);
-    expect(Object.values(flags).every((v) => v === false)).toBe(true);
+    expect(ROLLOUT_KEYS.filter((key) => flags[key])).toEqual(['ad-spend-freshness']);
   });
 
   it('reports only the store override that is on', async () => {
@@ -25,11 +25,13 @@ describe('FeatureFlagService', () => {
     expect(await service.isEnabled('s1', 'frontend-read-path')).toBe(false);
   });
 
-  it('fails closed on unknown keys and unreadable state', async () => {
+  it('uses the default on unreadable state, and is off for unknown keys', async () => {
     const { service, repository } = setup();
     expect(await service.isEnabled('s1', 'made-up')).toBe(false);
     (repository.list as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('db'));
     expect(await service.isEnabled('s1', 'inventory-read')).toBe(false);
+    // On for every store, so a failed read must not bring the wrong zeros back.
+    expect(await service.isEnabled('s1', 'ad-spend-freshness')).toBe(true);
   });
 
   it('the strict check throws when the state cannot be read, and otherwise answers the same', async () => {

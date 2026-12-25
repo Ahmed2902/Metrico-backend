@@ -86,7 +86,7 @@ const revision = async (storeId: string) => (await prisma.storeDataRevision.find
 async function readers(storeId: string, productId: string) {
   const costs = new CostService(undefined, () => NOW);
   const returns = new ReturnsService(undefined, costs, () => NOW);
-  const money = await new MoneyService(new BusinessPerformanceRepository(), returns, new ShippingCostService(undefined, () => NOW), new PaymentFeeService(undefined, () => NOW), new OperatingCostService(undefined, () => NOW), { dailySpend: async () => ({ connectedProviders: [], accountCount: 0, days: [], blocked: null }) } as never, () => NOW).read(storeId, { ...range, groupBy: 'day', compare: false });
+  const money = await new MoneyService(new BusinessPerformanceRepository(), returns, new ShippingCostService(undefined, () => NOW), new PaymentFeeService(undefined, () => NOW), new OperatingCostService(undefined, () => NOW), { dailySpend: async () => ({ channels: [], connectedProviders: [], accountCount: 0, days: [], blocked: null }) } as never, () => NOW).read(storeId, { ...range, groupBy: 'day', compare: false });
   const aggregate = { storeId, currency: 'EGP', currentFrom: windows.current.instantFrom, currentTo: windows.current.instantTo, comparisonFrom: windows.comparison.instantFrom, comparisonTo: windows.comparison.instantTo };
   const store = { id: storeId, currencyCode: 'EGP', ianaTimezone: 'UTC' } as never;
   const products = new CommerceAnalyticsService(new AnalyticsRepository(), new CommerceAnalyticsReadRepository());

@@ -89,6 +89,18 @@ export async function adSpendState({ advertising, flags }: { advertising: Pick<U
   return `ads:${states.sort().join(',')}`;
 }
 
+/** Whether a period holds days a stopped channel was not read for. The same rule as `withUnreadDays`. */
+export function hasUnreadDays(channel: AdChannelFreshness | undefined, to: string, today: string): boolean {
+  return channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < (to < today ? to : today));
+}
+
+/** For a read with its own ad facts: how each channel stands, and the accounts of disconnected channels that keep their spend. Null while the store flag is off. */
+export async function adSpendChannels({ advertising, flags }: { advertising: Pick<UnifiedAdvertisingService, 'adChannels'> } & Pick<Readers, 'flags'>, storeId: string, today: string) {
+  if (!(await flags.isEnabled(storeId, AD_SPEND_FRESHNESS_FLAG))) return null;
+  const { channels, timeZone, disconnectedAccounts } = await advertising.adChannels(storeId);
+  return { freshness: adChannelFreshness(channels, today, timeZone), disconnectedAccounts };
+}
+
 const NAMES: Record<AdChannelRead['provider'], string> = { META: 'Meta', TIKTOK: 'TikTok', GOOGLE_ADS: 'Google Ads' };
 
 /** What to say about a period that ends after the last day known. Nothing for one that ends before it. */
