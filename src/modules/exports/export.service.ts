@@ -1,10 +1,12 @@
+import type { z } from 'zod';
+
 import { AppError } from '../../errors/app-error.js';
 import { storeDate } from '../../lib/store-dates.js';
 import { reportService } from '../reports/index.js';
-import { profitAndLossQuerySchema, profitAndLossService } from '../business-performance/index.js';
+import { profitAndLossOrdersQuerySchema, profitAndLossQuerySchema, profitAndLossService } from '../business-performance/index.js';
 import { expenseListQuerySchema, expenseService, type ExpenseAnswer } from '../costs/index.js';
 import { shopifyOrdersQuerySchema, shopifyProductsQuerySchema, shopifyReadService } from '../shopify/index.js';
-import { EXPENSE_COLUMNS, LOST_STUCK_COLUMNS, ORDER_COLUMNS, PRODUCT_COLUMNS, PROFIT_AND_LOSS_COLUMNS, type ProfitAndLossExportRow, type LostStuckExportRow, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
+import { EXPENSE_COLUMNS, LOST_STUCK_COLUMNS, ORDER_COLUMNS, PRODUCT_COLUMNS, PROFIT_AND_LOSS_COLUMNS, PROFIT_AND_LOSS_ORDER_COLUMNS, type ProfitAndLossExportRow, type ProfitAndLossOrderExportRow, type LostStuckExportRow, type OrderExportRow, type ProductExportRow } from './export.datasets.js';
 import { lostStuckService } from '../shipments/index.js';
 import { ExportRepository } from './export.repository.js';
 import { renderReportPdf, type ReportForPdf } from './report-pdf.js';
@@ -76,7 +78,18 @@ function datasets(): Record<string, Dataset<never>> {
       return { items: lines, total: lines.length, hasMore: false };
     },
   };
-  return { orders: orders as never, products: products as never, 'lost-stuck': lostStuck as never, expenses: expenses as never, 'profit-and-loss': profitAndLoss as never };
+  const profitAndLossOrders: Dataset<ProfitAndLossOrderExportRow> = {
+    key: 'profit-and-loss-orders',
+    title: 'Profit and loss, orders',
+    columns: PROFIT_AND_LOSS_ORDER_COLUMNS,
+    parse: (q) => profitAndLossOrdersQuerySchema.parse({ month: q.month, show: q.show, sort: q.sort, direction: q.direction }),
+    // Whole at once: every page would work the month out again.
+    page: async (storeId, filters) => {
+      const items = await profitAndLossService.allOrders(storeId, filters as z.infer<typeof profitAndLossOrdersQuerySchema>);
+      return { items, total: items.length, hasMore: false };
+    },
+  };
+  return { orders: orders as never, products: products as never, 'lost-stuck': lostStuck as never, expenses: expenses as never, 'profit-and-loss': profitAndLoss as never, 'profit-and-loss-orders': profitAndLossOrders as never };
 }
 export const EXPORT_DATASETS = Object.keys(datasets());
 

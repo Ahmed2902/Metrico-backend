@@ -154,7 +154,7 @@ describe('the service', () => {
   const setup = (on = true, firstOrder: string | null = '2026-02-10T10:00:00Z') => {
     const period = vi.fn().mockResolvedValue({ total: statement([order()]), rows: [], quality: [], counts: { counted: 1, cancelled: 0, otherCurrency: 0 }, truncated: false, taxNotRead: 0, ads: { blocked: null }, adChannels: null, pendingReturnLoss: 0, shipping: { courierConnected: false } });
     const service = new ProfitAndLossService(
-      { period } as never,
+      { period, orderLevel: vi.fn() } as never,
       { groups: async () => [] },
       { cashOnly: async () => null },
       { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), firstOrderAt: async () => (firstOrder ? new Date(firstOrder) : null) } as never,
@@ -193,7 +193,7 @@ describe('the detail of a group', () => {
     const period = vi.fn().mockResolvedValue({ total: statement([order()]), days: [day()], moneyOrders: [order()], truncated: false, noAdChannels: false, connectedChannels: [], withoutTax: false });
     const item = (id: string, amount: number | null, knownAmount: number) => ({ id, name: id, amount, knownAmount, days: 31 });
     const service = new ProfitAndLossService(
-      { period } as never,
+      { period, orderLevel: vi.fn() } as never,
       { groups: async () => [], groupItems: async () => [item('a', null, 40), item('b', null, 0), item('c', 5, 5)] },
       { cashOnly: async () => null },
       { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), firstOrderAt: async () => null } as never,
