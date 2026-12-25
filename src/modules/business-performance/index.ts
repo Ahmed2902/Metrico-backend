@@ -13,7 +13,7 @@ export type { OrderMoney } from './money-statement.js';
 export { adSpendDays } from './ad-spend-days.js';
 export { buildMoneyStatement, AD_PROVIDERS } from './money-statement.js';
 export type { AdProvider, DayMoney, Line, Statement } from './money-statement.js';
-export { variableCostRatio, productContribution, rollUpBreakEven, MIN_ORDERS_FOR_COST_RATIO, KNOWN_COVERED_SPEND_SHARE, MIN_COVERED_SPEND_SHARE } from './break-even.js';
+export { taxNotReadIn, variableCostRatio, productContribution, rollUpBreakEven, MIN_ORDERS_FOR_COST_RATIO, KNOWN_COVERED_SPEND_SHARE, MIN_COVERED_SPEND_SHARE } from './break-even.js';
 export type { BreakEven, BreakEvenMissing, ProductContribution, ProductEconomics, RollUpInput, StoreVariableCosts } from './break-even.js';
 export { costPerDeliveredOrderService, CostPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
 export { buildCostPerDeliveredOrder, costChange, COST_MIN_GROUP_DELIVERED } from './cost-per-delivered-order.js';
@@ -30,6 +30,7 @@ export { guardrailsService, GuardrailsService, guardrailsQuerySchema } from './g
 export { evaluateGuardrails, CHANNEL_LIMITS, NO_LIMITS } from './guardrails.js';
 export type { Guardrail, GuardrailKey, Guardrails, GuardrailLimits } from './guardrails.js';
 export { cashFindingSource, createCashFindingSource } from './cash-findings.source.js';
+export { CASH_FORECAST_FLAG, requireCashForecast } from './cash-forecast-switch.js';
 export { cashForecastService, CashForecastService } from './cash-forecast.service.js';
 export type { CashForecast } from './cash-forecast.service.js';
 export { cashForecastQuerySchema } from './cash-settings.schema.js';

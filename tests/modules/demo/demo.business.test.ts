@@ -14,6 +14,8 @@ import { PriceChangesService, priceChangesQuerySchema, priceChangesService } fro
 import { UnifiedProductAdsRepository } from '../../../src/modules/intelligence/index.js';
 import { whatIfService } from '../../../src/modules/business-performance/what-if.service.js';
 import { guardrailsService } from '../../../src/modules/business-performance/guardrails.service.js';
+import { cashFindingSource } from '../../../src/modules/business-performance/cash-findings.source.js';
+import { requireCashForecast } from '../../../src/modules/business-performance/cash-forecast-switch.js';
 import { cashForecastService } from '../../../src/modules/business-performance/cash-forecast.service.js';
 import { cashSettingsService } from '../../../src/modules/business-performance/cash-settings.service.js';
 import { monthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
@@ -114,6 +116,13 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(payments.some((p) => p.supplierName === 'Nile Textiles' && p.label === 'BALANCE' && !p.suggested)).toBe(true);
         expect(forecast.courier.connected).toBe(scenario === 'courier');
         expect((await cashSettingsService.balances(storeId)).items.map((b) => b.note)).toEqual(['Bank and wallet', null]);
+      }), 120_000);
+
+    it('the cash forecast is hidden in the demo too: no page, no finding, nothing told to the AI', async () =>
+      demo(async () => {
+        await expect(requireCashForecast(storeId)).rejects.toMatchObject({ statusCode: 404, code: 'CASH_FORECAST_NOT_ENABLED' });
+        expect(await cashFindingSource(storeId, new Date())).toEqual([]);
+        expect(await dataset.client.finding.count({ where: { storeId, ruleId: 'cash_runs_low' } })).toBe(0);
       }), 120_000);
 
     it('two price changes, one that went better and one that went worse, with ad spend named beside them', async () =>

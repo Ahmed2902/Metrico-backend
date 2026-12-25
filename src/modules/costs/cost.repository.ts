@@ -1,5 +1,7 @@
 import type { CostScopeType, Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import type { LineRule } from '../feature-flags/index.js';
+import { lineTaxSelect, orderTaxSelect } from '../shopify/index.js';
 import { readWithNetTotals } from './net-totals.repository.js';
 import type { CostLine, ItemRow, OverrideRow, ShopifyCostRow } from './cost-resolver.js';
 import { orderLineEconomicsRepository } from './order-line-economics.repository.js';
@@ -40,14 +42,21 @@ const overrideRow = (row: Prisma.CogsOverrideGetPayload<object>): OverrideDetail
   createdByUserId: row.createdByUserId,
 });
 
-const orderLinesSelect = {
+const REFUND_AMOUNTS = { select: { quantity: true, subtotal: true, tax: true } } as const;
+const orderLinesSelect = (rule: LineRule) => ({
   id: true,
   shopifyCreatedAt: true,
   currencyCode: true,
+  ...orderTaxSelect(rule),
   lineItems: {
-    select: { id: true, variantId: true, productId: true, quantity: true, currentQuantity: true, discountedTotal: true, originalTotal: true, totalDiscount: true, discountAllocations: true },
+    select: {
+      id: true, variantId: true, productId: true, quantity: true, currentQuantity: true, discountedTotal: true, originalTotal: true, totalDiscount: true, discountAllocations: true,
+      ...lineTaxSelect(rule),
+      // Only the tax rule reads the refunds here. Typed as always there, so these rows and those of the returns read are one kind.
+      refundLines: (rule.withoutTax ? REFUND_AMOUNTS : false) as typeof REFUND_AMOUNTS,
+    },
   },
-} as const;
+}) as const;
 
 export class CostRepository {
   storeCurrency(storeId: string) {
@@ -149,20 +158,20 @@ export class CostRepository {
   // --- resolver inputs --------------------------------------------------------------------------------------------
 
   async orderWithLines(storeId: string, orderId: string) {
-    return (await readWithNetTotals(storeId, prisma.order.findMany({ where: { id: orderId, storeId }, select: orderLinesSelect, take: 1 })))[0] ?? null;
+    return (await readWithNetTotals(storeId, (rule) => prisma.order.findMany({ where: { id: orderId, storeId }, select: orderLinesSelect(rule), take: 1 })))[0] ?? null;
   }
 
   ordersWithLinesByIds(storeId: string, ids: string[]) {
-    return readWithNetTotals(storeId, prisma.order.findMany({ where: { storeId, id: { in: ids } }, select: orderLinesSelect }));
+    return readWithNetTotals(storeId, (rule) => prisma.order.findMany({ where: { storeId, id: { in: ids } }, select: orderLinesSelect(rule) }));
   }
 
   async ordersWithLines(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
-    return readWithNetTotals(storeId, prisma.order.findMany({
+    return readWithNetTotals(storeId, (rule) => prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
       orderBy: { id: 'asc' },
       take,
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
-      select: orderLinesSelect,
+      select: orderLinesSelect(rule),
     }));
   }
 

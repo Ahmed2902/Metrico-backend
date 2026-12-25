@@ -31,7 +31,12 @@ export interface OutcomeSnapshot {
   values: Record<string, number | null>;
   /** Things that make the comparison unsafe (another change in the window, too little data). Each is a plain sentence. */
   caveats: string[];
+  /** The amounts were worked out from sales without the tax inside prices (docs/SALES_WITHOUT_TAX.md). Absent means with it. */
+  salesWithoutTax?: true;
 }
+
+/** The two snapshots count sales differently, so no change between them means anything. */
+export const taxRuleChanged = (before: OutcomeSnapshot, after: OutcomeSnapshot) => (before.salesWithoutTax === true) !== (after.salesWithoutTax === true);
 
 export interface OutcomeMeasureInput {
   storeId: string;
@@ -103,6 +108,8 @@ const inconclusive = (summary: string, note: string | null = null): OutcomeJudge
  * data or another big change in the window gives INCONCLUSIVE with the reason.
  */
 export function judgeOutcome(action: OutcomeAction, target: OutcomeTarget, before: OutcomeSnapshot, after: OutcomeSnapshot): OutcomeJudgement {
+  if (action !== 'RESTOCK' && taxRuleChanged(before, after))
+    return inconclusive('Sales were counted with VAT in one period and without it in the other, so the two cannot be compared.', 'TAX_RULE_CHANGED');
   const disturbed = after.caveats[0];
   if (disturbed) return inconclusive(`Too early to say: ${disturbed}`, disturbed);
   if (action === 'CUT') return judgeCut(target, before, after);

@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetEnabled } from '../feature-flags/index.js';
+import { lineTaxSelect, orderTaxSelect } from '../shopify/index.js';
+import { lineRuleOf, type LineRule } from '../feature-flags/index.js';
 
 const variantSelect = {
   id: true,
@@ -81,9 +82,9 @@ export class CommerceRepository {
     });
   }
 
-  /** Which line rule the evaluation uses (docs/ORDER_DISCOUNTS.md), read once so every page of orders follows the same one. */
-  discountNet(storeId: string) {
-    return orderDiscountNetEnabled(storeId);
+  /** Which line rule the evaluation uses (docs/ORDER_DISCOUNTS.md, docs/SALES_WITHOUT_TAX.md), read once so every page of orders follows the same one. */
+  lineRule(storeId: string) {
+    return lineRuleOf(storeId);
   }
 
   findOrderBatch(input: {
@@ -92,6 +93,7 @@ export class CommerceRepository {
     from: Date;
     cursor?: string;
     take: number;
+    rule: LineRule;
   }) {
     return prisma.order.findMany({
       where: {
@@ -118,6 +120,7 @@ export class CommerceRepository {
         shopifyCreatedAt: true,
         currencyCode: true,
         displayFinancialStatus: true,
+        ...orderTaxSelect(input.rule),
         lineItems: {
           select: {
             productId: true,
@@ -130,10 +133,12 @@ export class CommerceRepository {
             discountedTotal: true,
             totalDiscount: true,
             discountAllocations: true,
+            ...lineTaxSelect(input.rule),
             refundLines: {
               select: {
                 quantity: true,
                 subtotal: true,
+                tax: input.rule.withoutTax,
                 refund: {
                   select: { processedAt: true, shopifyCreatedAt: true, currencyCode: true },
                 },

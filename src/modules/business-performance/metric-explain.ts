@@ -70,8 +70,11 @@ function build(metric: ExplainMetric, s: Statement, courier: CourierFlow | null)
   const c = s.costs;
   switch (metric) {
     case 'sales': {
-      const inputs = [fromLine('grossSales', 'Product sales before discounts', 1, r.grossSales, 'MONEY'), fromLine('discounts', 'Discounts', -1, r.discounts, 'MONEY'), fromLine('refunds', 'Refunds', -1, r.refunds, 'MONEY')];
-      return { label: 'Sales', formula: 'Sales = product sales before discounts − discounts − refunds (ex-tax; customer-paid shipping is its own line).', unit: 'AMOUNT', headline: r.netRevenue, inputs, computed: summed(inputs) };
+      const inputs = [fromLine('grossSales', 'Product sales before discounts', 1, r.grossSales, 'MONEY'), fromLine('discounts', 'Discounts', -1, r.discounts, 'MONEY'), fromLine('refunds', 'Refunds', -1, r.refunds, 'MONEY'), ...(r.taxInPrices ? [fromLine('taxInPrices', 'VAT collected from customers', -1, r.taxInPrices, 'MONEY')] : [])];
+      const formula = r.taxInPrices
+        ? 'Sales = product sales before discounts − discounts − refunds − the VAT inside those prices (customer-paid shipping is its own line).'
+        : 'Sales = product sales before discounts − discounts − refunds, at your Shopify prices: VAT is included when your prices include it (customer-paid shipping is its own line).';
+      return { label: 'Sales', formula, unit: 'AMOUNT', headline: r.netRevenue, inputs, computed: summed(inputs) };
     }
     case 'contributionAfterAds': {
       const inputs = [

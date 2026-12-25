@@ -95,7 +95,7 @@ export class CollectionAnalyticsReadRepository {
           refund_line."orderLineItemId" AS line_id,
           COALESCE(SUM(refund_line."quantity"), 0) AS refunded_units,
           COALESCE(SUM(refund_line."subtotal"), 0) AS refunds,
-          ${refundReadabilitySql(Prisma.sql`refund_line`)}
+          ${refundReadabilitySql(input.storeId, Prisma.sql`refund_line`)}
         FROM "RefundLineItem" refund_line
         INNER JOIN (SELECT DISTINCT line_id FROM scoped_lines) scoped ON scoped.line_id = refund_line."orderLineItemId"
         GROUP BY refund_line."orderLineItemId"

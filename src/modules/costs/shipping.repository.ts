@@ -1,4 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
+import { lineRuleOf, type LineRule } from '../feature-flags/index.js';
+import { orderTaxSelect, shippingWithoutTax } from '../shopify/index.js';
 import type { ShippingSettingRow } from './shipping-resolver.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
@@ -19,13 +21,16 @@ const toRow = (row: SettingWithRates): ShippingSettingRow & { createdAt: Date; c
   createdByUserId: row.createdByUserId,
 });
 
-const orderSelect = {
+/** With the store's tax rule, `currentShippingAmount` is what the customer paid for shipping without its tax. Null when that tax is not read. */
+const orderSelect = (rule: { withoutTax: boolean }) => ({
   id: true,
   shopifyCreatedAt: true,
   currencyCode: true,
   currentShippingAmount: true,
   region: { select: { regionKey: true } },
-} as const;
+  ...orderTaxSelect(rule),
+  currentShippingTaxAmount: rule.withoutTax,
+}) as const;
 
 export class ShippingCostRepository {
   storeCurrency(storeId: string) {
@@ -72,18 +77,26 @@ export class ShippingCostRepository {
     });
   }
 
-  order(storeId: string, orderId: string) {
-    return prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderSelect });
+  /** Read once for a report of several pages. */
+  lineRule(storeId: string) {
+    return lineRuleOf(storeId);
   }
 
-  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
-    return prisma.order.findMany({
+  async order(storeId: string, orderId: string) {
+    const rule = await lineRuleOf(storeId);
+    const order = await prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderSelect(rule) });
+    return order && rule.withoutTax ? { ...order, currentShippingAmount: shippingWithoutTax(order) } : order;
+  }
+
+  async orders(storeId: string, from: Date, to: Date, take: number, afterId: string | undefined, rule: LineRule) {
+    const orders = await prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
       orderBy: { id: 'asc' },
       take,
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
-      select: orderSelect,
+      select: orderSelect(rule),
     });
+    return rule.withoutTax ? orders.map((order) => ({ ...order, currentShippingAmount: shippingWithoutTax(order) })) : orders;
   }
 }
 

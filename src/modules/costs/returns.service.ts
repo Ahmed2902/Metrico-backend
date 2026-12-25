@@ -7,7 +7,7 @@ import { costService, type CostService } from './cost.service.js';
 import { resolveLineEconomics, type LineInput } from './line-economics.js';
 import { resolveReturnLoss, type ReturnCondition } from './return-loss.js';
 import { ReturnsRepository, type ReturnsOrderRow } from './returns.repository.js';
-import type { CourierReturnChargeInput, InspectionInput, ReturnCostInput } from './returns.schema.js';
+import type { CourierReturnChargeInput, InspectionInput, OpenReturnsQuery, ReturnCostInput } from './returns.schema.js';
 
 const PAGE = 500;
 const MAX_ORDERS = 20_000;
@@ -64,15 +64,15 @@ export class ReturnsService {
   async rangeOrders(storeId: string, from: string, to: string) {
     const store = await this.store(storeId);
     const window = dateWindow(from, to, store.ianaTimezone);
-    const out: Array<{ view: Awaited<ReturnType<ReturnsService['assembled']>>[number]; resolvedCosts: ResolvedOrderCosts; orderDate: string; cancelled: boolean }> = [];
-    const discountNet = await this.repository.discountNet(storeId);
+    const out: Array<{ view: Awaited<ReturnType<ReturnsService['assembled']>>[number]; resolvedCosts: ResolvedOrderCosts; orderDate: string; cancelled: boolean; taxCollected?: number | null }> = [];
+    const rule = await this.repository.lineRule(storeId);
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, discountNet);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
       if (page.length === 0) break;
       const batch = await this.assembledWithCosts(storeId, store.currencyCode, page);
-      batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null }));
+      batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null, ...(rule.withoutTax ? { taxCollected: toNum(page[i]!.currentTotalTaxAmount) } : {}) }));
       cursor = page[page.length - 1]!.id;
       if (out.length >= MAX_ORDERS) {
         truncated = true;
@@ -80,7 +80,7 @@ export class ReturnsService {
       }
       if (page.length < PAGE) break;
     }
-    return { store, rows: out, truncated };
+    return { store, rows: out, truncated, withoutTax: rule.withoutTax };
   }
 
   /** Return-loss costs recognised (confirmed) in a window, by store-local day. Pending ones are listed separately, never summed in. */
@@ -115,6 +115,7 @@ export class ReturnsService {
         currentQuantity: line.currentQuantity,
         originalTotal: toNum(line.originalTotal),
         netTotal: toNum(line.netTotal),
+        ...(order.withoutTax && line.worth ? { worth: line.worth } : {}),
         unitCost: cogs?.unitCost ?? null,
         costSource: cogs?.source ?? null,
         costVersionId: cogs?.versionId ?? null,
@@ -134,6 +135,7 @@ export class ReturnsService {
       cancelledAt: order.cancelledAt,
       fulfillmentStatus: order.displayFulfillmentStatus,
       discountNet: order.discountNet,
+      withoutTax: order.withoutTax,
       lines,
       refundsWithoutLines: order.refunds.filter((r) => r._count.lineItems === 0).map((r) => ({ refundId: r.id, amount: toNum(r.totalRefunded) })),
     });
@@ -177,6 +179,53 @@ export class ReturnsService {
     if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
     const [result] = await this.assembled(storeId, store.currencyCode, [order]);
     return result!;
+  }
+
+  /**
+   * The returned orders nobody checked yet, newest order first. The same orders make "Return loss" Unknown on the Money screen:
+   * units came back, no inspection, no recorded cost, not cancelled, in the store currency. An inspection or a cost closes one.
+   */
+  async openReturns(storeId: string, query: OpenReturnsQuery) {
+    const store = await this.store(storeId);
+    const range = query.from && query.to ? dateWindow(query.from, query.to, store.ianaTimezone) : null;
+    const { total, rows } = await this.repository.openReturns(
+      storeId,
+      store.currencyCode,
+      range ? { from: range.instantFrom, to: range.instantTo } : null,
+      (query.page - 1) * query.limit,
+      query.limit,
+    );
+    const day = (at: Date) => storeDate(at, store.ianaTimezone);
+    return {
+      range: range ? { from: query.from!, to: query.to!, timezone: store.ianaTimezone } : null,
+      total,
+      page: query.page,
+      limit: query.limit,
+      hasMore: query.page * query.limit < total,
+      orders: rows.map((order) => {
+        const items = order.lineItems.map((line) => ({
+          title: line.title,
+          sku: line.sku,
+          returnedUnits: line.refundLines.reduce((s, r) => s + r.quantity, 0),
+          restockedUnits: line.refundLines.reduce((s, r) => s + (r.restocked ? r.quantity : 0), 0),
+        }));
+        const refundDays = order.refunds.flatMap((r) => (r.shopifyCreatedAt ? [r.shopifyCreatedAt.getTime()] : []));
+        const refunded = order.refunds.map((r) => toNum(r.totalRefunded));
+        return {
+          orderId: order.id,
+          name: order.name,
+          orderDate: day(order.shopifyCreatedAt),
+          /** The store day of the last refund. Null when Shopify gave no date. */
+          lastRefundDate: refundDays.length > 0 ? day(new Date(Math.max(...refundDays))) : null,
+          currency: order.currencyCode,
+          /** Money given back on the order. Null when one refund has no amount. */
+          refundedAmount: refunded.includes(null) ? null : round(refunded.reduce<number>((s, v) => s + (v ?? 0), 0)),
+          returnedUnits: items.reduce((s, i) => s + i.returnedUnits, 0),
+          restockedUnits: items.reduce((s, i) => s + i.restockedUnits, 0),
+          items,
+        };
+      }),
+    };
   }
 
   async setInspection(storeId: string, userId: string | null, orderId: string, input: InspectionInput) {
@@ -251,11 +300,11 @@ export class ReturnsService {
     const window = dateWindow(from, to, store.ianaTimezone);
 
     const results: Awaited<ReturnType<ReturnsService['assembled']>> = [];
-    const discountNet = await this.repository.discountNet(storeId);
+    const rule = await this.repository.lineRule(storeId);
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, discountNet);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
       if (page.length === 0) break;
       results.push(...(await this.assembled(storeId, store.currencyCode, page)));
       cursor = page[page.length - 1]!.id;
@@ -274,6 +323,7 @@ export class ReturnsService {
       unitsRestocked: number;
       revenueNet: number;
       revenueUnknownLines: number;
+      taxNotReadLines: number;
       cogsNet: number;
       cogsUnknownLines: number;
       currencies: Set<string>;
@@ -285,13 +335,16 @@ export class ReturnsService {
       unallocatedRefunds += r.economics.unallocatedRefunds.length;
       for (const l of r.economics.lines) {
         const key = l.productId ?? `line:${l.lineId}`;
-        const row = products.get(key) ?? { productId: l.productId, title: l.title, unitsSold: 0, unitsRefunded: 0, unitsRestocked: 0, revenueNet: 0, revenueUnknownLines: 0, cogsNet: 0, cogsUnknownLines: 0, currencies: new Set<string>() };
+        const row = products.get(key) ?? { productId: l.productId, title: l.title, unitsSold: 0, unitsRefunded: 0, unitsRestocked: 0, revenueNet: 0, revenueUnknownLines: 0, taxNotReadLines: 0, cogsNet: 0, cogsUnknownLines: 0, currencies: new Set<string>() };
         row.currencies.add(r.currency);
         row.unitsSold += l.units.sold;
         row.unitsRefunded += l.units.refunded;
         row.unitsRestocked += l.units.restocked + l.units.courierReturned;
         if (l.revenue.status === 'KNOWN') row.revenueNet = round(row.revenueNet + (l.revenue.net ?? 0));
-        else row.revenueUnknownLines += 1;
+        else {
+          row.revenueUnknownLines += 1;
+          if (l.revenue.reason === 'TAX_NOT_READ') row.taxNotReadLines += 1;
+        }
         if (l.cogs.status === 'KNOWN') row.cogsNet = round(row.cogsNet + (l.cogs.net ?? 0));
         else row.cogsUnknownLines += 1;
         products.set(key, row);
@@ -323,7 +376,7 @@ export class ReturnsService {
       mixedCurrencies: p.currencies.size > 1,
       // Worked out live from the orders, so an amount here is never "being recalculated".
       unknownReasons: {
-        ...(p.revenueUnknownLines > 0 ? { netRevenue: 'UNREADABLE_LINES' as const } : {}),
+        ...(p.revenueUnknownLines > 0 ? { netRevenue: p.taxNotReadLines > 0 ? ('TAX_NOT_READ' as const) : ('UNREADABLE_LINES' as const) } : {}),
         ...(p.cogsUnknownLines > 0 ? { netCogs: 'MISSING_COST' as const } : {}),
       },
     }));
@@ -338,7 +391,7 @@ export class ReturnsService {
     const netCogs = sum((p) => p.cogsNet);
     return {
       range: { from, to, timezone: store.ianaTimezone },
-      basis: 'DISCOUNTED_TOTAL_EX_TAX',
+      basis: rule.withoutTax ? ('DISCOUNTED_TOTAL_WITHOUT_TAX' as const) : ('DISCOUNTED_TOTAL_EX_TAX' as const),
       /** Every product of the range together. Amounts in different currencies are never added: then they are null. */
       totals: {
         netRevenue: mixed || unknownRevenueLines > 0 ? null : netRevenue,

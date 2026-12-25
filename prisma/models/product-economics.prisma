@@ -25,6 +25,10 @@ model OrderLineEconomics {
   /// The rule `revenueNet` was worked out with: true after all discounts (docs/ORDER_DISCOUNTS.md), false the earlier one.
   /// A row is current only when this equals the store's `order-discount-net` flag, so a switch hides every old row at once.
   discountNet     Boolean  @default(false)
+  /// Whether the tax inside the price is taken out of `revenueNet` (docs/SALES_WITHOUT_TAX.md). Part of the same "is this row current".
+  withoutTax      Boolean  @default(false)
+  /// `revenueNet` is null because the line's tax is not read, and for no other reason.
+  taxNotRead      Boolean  @default(false)
 
   store         Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
   orderLineItem OrderLineItem @relation(fields: [orderLineItemId], references: [id], onDelete: Cascade)

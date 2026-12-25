@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetSql } from '../feature-flags/index.js';
+import { currentLineRuleSql, orderDiscountNetSql } from '../feature-flags/index.js';
 import { MIN_MAPPING_CONFIDENCE } from './break-even.repository.js';
 
 const num = (v: Prisma.Decimal | string | number | bigint | null) => (v === null ? 0 : Number(v));
@@ -169,6 +169,7 @@ export class AdsRepository {
   /** Net sales per product of the orders `firstPartyResults` credits to an ad, by whether the winning campaign advertises the product (AHM-317). */
   async productSales(storeId: string, from: Date, to: Date, currency: string): Promise<ProductSalesRow[]> {
     const switchedOn = orderDiscountNetSql(Prisma.sql`${storeId}::uuid`);
+    const current = currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${storeId}::uuid`);
     const rows = await prisma.$queryRaw<Array<{ productId: string; title: string; match: ProductSalesMatch; sales: Prisma.Decimal | null; unknownLines: bigint; recalculatingLines: bigint; discountNet: boolean }>>(Prisma.sql`
       WITH credited AS (
         SELECT e."orderId",
@@ -189,8 +190,8 @@ export class AdsRepository {
           AND (pm."isMerchantConfirmed" = TRUE OR pm."confidence" >= ${MIN_MAPPING_CONFIDENCE})
       ), lines AS (
         -- A row of the other line rule is not a figure of today: it is counted as unknown, never added up.
-        SELECT f."productId", f."discountNet" = ${switchedOn} AS is_current,
-               CASE WHEN f."discountNet" = ${switchedOn} THEN f."revenueNet" END AS revenue,
+        SELECT f."productId", ${current} AS is_current,
+               CASE WHEN ${current} THEN f."revenueNet" END AS revenue,
                CASE WHEN cr.campaign IS NULL THEN 'NO_TAG'
                     WHEN EXISTS (SELECT 1 FROM advertised ad WHERE ad.provider = cr.provider AND ad.campaign = cr.campaign AND ad."productId" = f."productId") THEN 'MATCHED'
                     WHEN EXISTS (SELECT 1 FROM advertised ad WHERE ad.provider = cr.provider AND ad.campaign = cr.campaign) THEN 'MISMATCHED'

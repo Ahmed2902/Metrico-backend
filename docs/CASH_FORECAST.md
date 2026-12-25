@@ -1,5 +1,7 @@
 # Cash forecast
 
+**Hidden for now.** It stays hidden until it has a real forecasting model (AHM-327). The store flag `cash-forecast` is off by default. Off: `GET cash-forecast` answers 404 `CASH_FORECAST_NOT_ENABLED`, there is no `cash_runs_low` finding (the next daily run closes an open one), and the connected AI is not told about the tool. Settings and balances can still be read and saved, and nothing stored is removed.
+
 Money in and out of the merchant's account per week, and the balance at the end of each week. The request and answer shapes, and every fixed meaning, are in section B of `docs/CASH_PLAN_CONTRACT.md`. This page says how the numbers are made.
 
 | Call | Needs | What |

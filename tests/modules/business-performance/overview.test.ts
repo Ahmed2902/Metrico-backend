@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { healthDelta, healthGroups, healthLabel, strongestAndRisk, type HealthPart } from '../../../src/modules/business-performance/health-score.js';
 import type { Line, Statement, ValueState } from '../../../src/modules/business-performance/money-statement.js';
-import { cumulative, marginWarning, platformClaim, profitBreakdown, roasSeries, rtoLine } from '../../../src/modules/business-performance/overview.js';
+import { cumulative, marginWarning, platformClaim, profitBreakdown, roasSeries, rtoLine, salesWithVat } from '../../../src/modules/business-performance/overview.js';
 
 const line = (amount: number | null, state: ValueState = amount === null ? 'UNKNOWN' : 'KNOWN'): Line => ({ amount, knownAmount: amount ?? 0, state, coverage: null, sources: [], notes: [] });
 const statement = (o: { net?: number | null; profit?: number | null; spend?: number | null } = {}): Statement =>
@@ -87,4 +87,15 @@ describe('platform claim', () => {
     expect(platformClaim({ storeCurrency: 'USD', storeSales: 1000, providers: [{ provider: 'META', currency: 'EUR', claimedValue: 5 }] })).toMatchObject({ claimed: null, percentOfStoreSales: null });
     expect(platformClaim({ storeCurrency: 'USD', storeSales: null, providers: [{ provider: 'META', currency: 'USD', claimedValue: 5 }] })).toMatchObject({ claimed: 5, percentOfStoreSales: null });
   });
+});
+
+it('compares what platforms claim with sales with VAT, also for a store that counts without it (docs/SALES_WITHOUT_TAX.md)', () => {
+  const statement = (netRevenue: number | null, taxInPrices?: number | null) => ({ revenue: { netRevenue: { amount: netRevenue }, ...(taxInPrices === undefined ? {} : { taxInPrices: { amount: taxInPrices } }) } }) as never;
+  // 100,000 without VAT and 14,000 of VAT: a claim of 105,000 is under the 114,000 the customers paid.
+  expect(salesWithVat(statement(100_000, 14_000))).toBe(114_000);
+  expect(salesWithVat(statement(100_000))).toBe(100_000);
+  expect(salesWithVat(statement(100_000, null))).toBeNull();
+  expect(salesWithVat(statement(null, 14_000))).toBeNull();
+  const claim = platformClaim({ storeCurrency: 'EGP', storeSales: 114_000, vatAddedBack: true, providers: [{ provider: 'META', currency: 'EGP', claimedValue: 105_000 }] });
+  expect(claim).toMatchObject({ percentOfStoreSales: 92.1, overClaim: false, note: expect.stringContaining('added back') });
 });

@@ -12,7 +12,7 @@ const add = (a: Measure, b: Measure): Measure => ({ amount: a.amount + b.amount,
 const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
 
 export interface EconomicsLine {
-  revenue: { status: 'KNOWN' | 'UNKNOWN'; gross: number | null; afterDiscounts: number | null; refunded: number | null };
+  revenue: { status: 'KNOWN' | 'UNKNOWN'; gross: number | null; afterDiscounts: number | null; refunded: number | null; tax?: number | null };
   cogs: { status: 'KNOWN' | 'UNKNOWN'; net: number | null };
 }
 
@@ -20,6 +20,8 @@ export function orderMoney(input: {
   date: string;
   lines: EconomicsLine[];
   unallocatedRefunds: number;
+  /** Only for a store that counts sales without the tax inside prices: Shopify's tax of the order now, on products and shipping. Null when not read. */
+  taxCollected?: number | null;
   costs: ResolvedOrderCosts;
   shipping: Pick<ResolvedShipping, 'charged' | 'cost' | 'status' | 'source'> | null;
   fees: Pick<ResolvedPaymentFees, 'lines'> | null;
@@ -27,6 +29,8 @@ export function orderMoney(input: {
   let gross = measure();
   let discounts = measure();
   let refunds = measure();
+  const withoutTax = input.taxCollected !== undefined;
+  let taxInPrices = measure();
   let cogsUnit = measure();
   for (const line of input.lines) {
     const complete = line.revenue.status === 'KNOWN' && line.revenue.gross !== null && line.revenue.afterDiscounts !== null;
@@ -34,10 +38,12 @@ export function orderMoney(input: {
       gross = add(gross, knownValue(line.revenue.gross!));
       discounts = add(discounts, knownValue(round(line.revenue.gross! - line.revenue.afterDiscounts!)));
       refunds = add(refunds, knownValue(line.revenue.refunded ?? 0));
+      taxInPrices = add(taxInPrices, knownValue(line.revenue.tax ?? 0));
     } else {
       gross = add(gross, unknownValue());
       discounts = add(discounts, unknownValue());
       refunds = add(refunds, unknownValue());
+      taxInPrices = add(taxInPrices, unknownValue());
     }
     cogsUnit = add(cogsUnit, line.cogs.status === 'KNOWN' && line.cogs.net !== null ? knownValue(line.cogs.net) : unknownValue());
   }
@@ -83,6 +89,7 @@ export function orderMoney(input: {
     grossSales: gross,
     discounts,
     refunds,
+    ...(withoutTax ? { taxInPrices, taxCollected: input.taxCollected === null ? unknownValue() : knownValue(input.taxCollected!) } : {}),
     shippingCharged,
     shippingCost,
     shippingSource: input.shipping?.source ?? 'UNKNOWN',
@@ -104,8 +111,8 @@ const complete = (m: Measure) => m.total > 0 && m.known === m.total;
  * Each is null unless every input behind it is known: a missing cost never makes an order look more profitable.
  */
 export function orderValues(o: OrderMoney): { netRevenue: number | null; contribution: number | null } {
-  if (!complete(o.grossSales) || !complete(o.discounts) || !complete(o.refunds)) return { netRevenue: null, contribution: null };
-  const netRevenue = round(o.grossSales.amount - o.discounts.amount - o.refunds.amount);
+  if (!complete(o.grossSales) || !complete(o.discounts) || !complete(o.refunds) || (o.taxInPrices && !complete(o.taxInPrices))) return { netRevenue: null, contribution: null };
+  const netRevenue = round(o.grossSales.amount - o.discounts.amount - o.refunds.amount - (o.taxInPrices?.amount ?? 0));
   const fees = add(o.paymentFeesActual, o.paymentFeesEstimated);
   const cogs = add(o.cogsUnit, o.cogsCustom);
   const costsKnown = complete(o.shippingCharged) && complete(o.shippingCost) && complete(fees) && complete(o.cogsUnit) && (o.cogsCustom.total === 0 || complete(o.cogsCustom)) && o.otherCostsUnknown === 0;

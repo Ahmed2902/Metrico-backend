@@ -28,7 +28,7 @@ export const MIN_COVERED_SPEND_SHARE = 0.5;
 export const MIN_USABLE_RATIO = 0.01;
 
 export interface BreakEvenMissing {
-  code: 'NO_MAPPED_PRODUCTS' | 'NO_SALES' | 'PRODUCT_COST_MISSING' | 'VARIABLE_COSTS_MISSING' | 'FEW_ORDERS' | 'UNMAPPED_SPEND' | 'AD_SPEND_BY_AD_UNAVAILABLE' | 'MARGIN_NOT_POSITIVE' | 'NO_REVENUE' | 'RECALCULATING' | 'UNREADABLE_LINES';
+  code: 'NO_MAPPED_PRODUCTS' | 'NO_SALES' | 'PRODUCT_COST_MISSING' | 'VARIABLE_COSTS_MISSING' | 'FEW_ORDERS' | 'UNMAPPED_SPEND' | 'AD_SPEND_BY_AD_UNAVAILABLE' | 'MARGIN_NOT_POSITIVE' | 'NO_REVENUE' | 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES';
   message: string;
 }
 
@@ -61,9 +61,10 @@ function lineParts(statement: Statement) {
 /**
  * The store-wide variable cost ratio from the Money statement of a window. With `returnLossPerProduct` the return-loss
  * amount is left out of the ratio (each product carries its own), but its Known / Partial state still counts. With
- * `unreadableLines` the statement's revenue leaves out lines that cannot be read, so the ratio is Partial at best.
+ * `unreadableLines` the statement's revenue leaves out lines that cannot be read, so the ratio is Partial at best. `taxNotRead`
+ * says the same for orders whose tax is missing (`taxNotReadIn`), and is the reason given when both apply.
  */
-export function variableCostRatio(statement: Statement, options: { returnLossPerProduct?: boolean; unreadableLines?: boolean } = {}): StoreVariableCosts {
+export function variableCostRatio(statement: Statement, options: { returnLossPerProduct?: boolean; unreadableLines?: boolean; taxNotRead?: boolean } = {}): StoreVariableCosts {
   const returnLossPerProduct = options.returnLossPerProduct === true;
   const netRevenue = statement.revenue.netRevenue.knownAmount;
   const orders = statement.orders;
@@ -79,7 +80,10 @@ export function variableCostRatio(statement: Statement, options: { returnLossPer
   }
   if (statement.revenue.shippingCharged.state !== 'KNOWN') states.push(statement.revenue.shippingCharged.state);
   // The costs of an order whose revenue cannot be read are in the ratio and its revenue is not, so the ratio is an estimate.
-  if (options.unreadableLines) {
+  if (options.taxNotRead) {
+    states.push('PARTIAL');
+    missing.push({ code: 'TAX_NOT_READ', message: 'The tax in the prices or the shipping of some orders is not read from Shopify yet, so the cost ratio is an estimate.' });
+  } else if (options.unreadableLines) {
     states.push('PARTIAL');
     missing.push({ code: 'UNREADABLE_LINES', message: 'Some order lines cannot be read after their discounts and refunds, so the cost ratio is an estimate.' });
   }
@@ -103,6 +107,9 @@ export function variableCostRatio(statement: Statement, options: { returnLossPer
   };
 }
 
+/** Whether a Money answer has orders whose tax, on lines or shipping, is not read (docs/SALES_WITHOUT_TAX.md). */
+export const taxNotReadIn = (statement: { dataQuality?: ReadonlyArray<{ code: string }> }) => statement.dataQuality?.some((item) => item.code === 'TAX_NOT_READ') === true;
+
 /** One product's sums over a window, from the canonical per-line economics. Sums count only lines with revenue AND cost known. */
 export interface ProductEconomics {
   productId: string;
@@ -119,6 +126,8 @@ export interface ProductEconomics {
   recalculatingLines?: number;
   /** Lines whose net revenue cannot be read (docs/ORDER_DISCOUNTS.md). */
   unreadableLines?: number;
+  /** Of `unreadableLines`, those whose tax is not read (docs/SALES_WITHOUT_TAX.md). */
+  taxNotReadLines?: number;
 }
 
 export interface ProductContribution {
@@ -133,12 +142,12 @@ export interface ProductContribution {
   /** Lines with a missing revenue or cost. */
   unknownLines: number;
   /** Why the ratios are null when it is not a missing cost. */
-  unknownReason: 'RECALCULATING' | 'UNREADABLE_LINES' | null;
+  unknownReason: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null;
 }
 
 export function productContribution(row: ProductEconomics, variable: Pick<StoreVariableCosts, 'ratio' | 'state'>): ProductContribution {
   const unknownLines = row.lines - row.knownLines;
-  const unknownReason = (row.recalculatingLines ?? 0) > 0 ? ('RECALCULATING' as const) : (row.unreadableLines ?? 0) > 0 ? ('UNREADABLE_LINES' as const) : null;
+  const unknownReason = (row.recalculatingLines ?? 0) > 0 ? ('RECALCULATING' as const) : (row.taxNotReadLines ?? 0) > 0 ? ('TAX_NOT_READ' as const) : (row.unreadableLines ?? 0) > 0 ? ('UNREADABLE_LINES' as const) : null;
   const gross = unknownReason === null && row.knownLines > 0 && row.revenue > 0 ? round((row.revenue - row.cogs) / row.revenue) : null;
   const returnLossRatio = row.revenue > 0 && row.returnLoss ? round(row.returnLoss / row.revenue) : 0;
   const ratio = gross !== null && variable.ratio !== null ? round(gross - variable.ratio - returnLossRatio) : null;
@@ -206,18 +215,21 @@ export function rollUpBreakEven(input: RollUpInput): BreakEven {
   const usable = input.products.filter((p) => p.contributionRatio !== null && p.weight > 0);
   // Being recalculated is the store's state for a moment, not something to fill in: nothing else is said beside it.
   if (input.products.some((p) => p.unknownReason === 'RECALCULATING')) {
-    return unknownBreakEven([{ code: 'RECALCULATING', message: 'Product revenue is being recalculated after a change in how discounts are counted. Break-even comes back when it is done.' }], covered, 'Break-even waits for the recalculated product revenue.');
+    return unknownBreakEven([{ code: 'RECALCULATING', message: 'Product revenue is being recalculated after a change in how sales are counted. Break-even comes back when it is done.' }], covered, 'Break-even waits for the recalculated product revenue.');
   }
   const unreadable = input.products.filter((p) => p.unknownReason === 'UNREADABLE_LINES').length;
+  const taxNotRead = input.products.filter((p) => p.unknownReason === 'TAX_NOT_READ').length;
   const noCost = input.products.filter((p) => p.grossRatio === null && p.unknownReason === null && p.unknownLines > 0).length;
   const noSales = input.mappedProductCount - input.products.length;
   if (noSales > 0) missing.push({ code: 'NO_SALES', message: `${noSales} linked product${noSales === 1 ? ' has' : 's have'} no sales in the window.` });
   if (noCost > 0) missing.push({ code: 'PRODUCT_COST_MISSING', message: `Product cost is missing for ${noCost} linked product${noCost === 1 ? '' : 's'}.` });
-  if (unreadable > 0) {
-    const lines: BreakEvenMissing = { code: 'UNREADABLE_LINES', message: `The sales of ${unreadable} linked product${unreadable === 1 ? '' : 's'} cannot be read after discounts and refunds.` };
+  if (taxNotRead + unreadable > 0) {
+    const lines: BreakEvenMissing[] = [];
+    if (taxNotRead > 0) lines.push({ code: 'TAX_NOT_READ', message: `The tax in the prices of ${taxNotRead} linked product${taxNotRead === 1 ? '' : 's'} is not read from Shopify yet, so their sales without tax are not known.` });
+    if (unreadable > 0) lines.push({ code: 'UNREADABLE_LINES', message: `The sales of ${unreadable} linked product${unreadable === 1 ? '' : 's'} cannot be read after discounts and refunds.` });
     // When that alone is the reason, asking for costs or links would not help.
-    if (usable.length === 0 && noCost === 0 && noSales <= 0) return unknownBreakEven([lines], covered, 'No linked product has both revenue and cost known in the window.');
-    missing.push(lines);
+    if (usable.length === 0 && noCost === 0 && noSales <= 0) return unknownBreakEven(lines, covered, 'No linked product has both revenue and cost known in the window.');
+    missing.push(...lines);
   }
   if (usable.length === 0) {
     return unknownBreakEven(missing.length ? missing : [{ code: 'NO_SALES', message: 'The linked products have no sales in the window.' }], covered, 'No linked product has both revenue and cost known in the window.');

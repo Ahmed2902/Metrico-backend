@@ -17,7 +17,7 @@ function measurer(items: ReturnType<typeof item>[], results: Record<string, Retu
   const entities = { list: vi.fn(async () => ({ items, pagination: { total: items.length } })) };
   const breakEven = { forEntities: vi.fn(async () => new Map(Object.entries(results))) };
   const stores = { storeSettings: vi.fn(async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' })) };
-  return { entities, breakEven, instance: createAdsOutcomeMeasurer({ entities: entities as never, breakEven: breakEven as never, stores: stores as never }) };
+  return { entities, breakEven, instance: createAdsOutcomeMeasurer({ entities: entities as never, breakEven: breakEven as never, stores: stores as never, lineRule: async () => ({ discountNet: false, withoutTax: false }) }) };
 }
 const window = { from: '2026-12-11', to: '2026-12-17' };
 const target = { type: 'CAMPAIGN', id: 'a', name: 'Summer sale' };

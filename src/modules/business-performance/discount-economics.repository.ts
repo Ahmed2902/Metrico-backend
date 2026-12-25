@@ -1,7 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderDiscountNetSql } from '../feature-flags/index.js';
-import { lineNetTotalSql } from '../shopify/index.js';
+import { currentLineRuleSql, orderDiscountNetSql, salesWithoutTaxSql } from '../feature-flags/index.js';
+import { lineNetTotalSql, lineNetWithoutTaxSql } from '../shopify/index.js';
 
 /** Orders a code must have on one product before it is judged. */
 export const MIN_DISCOUNT_ORDERS = 10;
@@ -36,10 +36,13 @@ export class DiscountEconomicsRepository {
   async groups(storeId: string, currency: string, from: Date, to: Date): Promise<DiscountGroup[]> {
     const switchedOn = orderDiscountNetSql(Prisma.sql`${storeId}::uuid`);
     // A group with a line that waits to be rebuilt after a switch of the line rule is left out: the lines that are done are only a part of it.
-    const waiting = Prisma.sql`f."discountNet" <> ${switchedOn}`;
+    const waiting = Prisma.sql`NOT ${currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${storeId}::uuid`)}`;
     // A line counts when its revenue and its cost are both known. The discount is what the line's own net value leaves off the price, so revenue plus discount is the list price again.
     const known = Prisma.sql`f."cogsNet" IS NOT NULL AND f."revenueNet" IS NOT NULL`;
-    const discount = Prisma.sql`CASE WHEN ${switchedOn} THEN li."originalTotal" - ${lineNetTotalSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`)} ELSE COALESCE(li."totalDiscount", 0) END`;
+    // Without tax the revenue is, so the discount is taken without it too, in the share the line itself has. A line that was given away has no share: its whole price was the discount.
+    const paid = lineNetTotalSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`);
+    const share = Prisma.sql`CASE WHEN ${salesWithoutTaxSql(Prisma.sql`${storeId}::uuid`)} THEN COALESCE(${lineNetWithoutTaxSql(Prisma.sql`li`, Prisma.sql`o."currencyCode"`)} / NULLIF(${paid}, 0), 1) ELSE 1 END`;
+    const discount = Prisma.sql`CASE WHEN ${switchedOn} THEN (li."originalTotal" - ${paid}) * ${share} ELSE COALESCE(li."totalDiscount", 0) END`;
     const rows = await prisma.$queryRaw<
       Array<{ code: string; productId: string; productName: string | null; orders: bigint; units: bigint | null; revenue: Prisma.Decimal | null; cogs: Prisma.Decimal | null; discount: Prisma.Decimal | null; knownLines: bigint; unknownLines: bigint; unreadableLines: bigint }>
     >(Prisma.sql`

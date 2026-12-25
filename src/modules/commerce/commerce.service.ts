@@ -3,7 +3,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { SyncReadCache } from '../../lib/sync-read-cache.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
-import { lineNetTotal, lineRefund, type LineRefundInput, type LineValueInput } from '../shopify/index.js';
+import { lineWorth, type TaxedLineInput } from '../shopify/index.js';
 import {
   analyzeCommerce,
   type CommerceOrder,
@@ -23,13 +23,21 @@ const number = (value: unknown) =>
       ? Number(value)
       : null;
 
-/** The line's discount and the rounding of a full refund, from the shared rule (docs/ORDER_DISCOUNTS.md). */
-function netLine(line: LineValueInput & { quantity: number; refundLines: LineRefundInput[] }, currencyCode: string) {
-  const net = lineNetTotal(line, currencyCode);
-  const refunded = lineRefund({ net, quantity: line.quantity, refunds: line.refundLines });
-  if (net === null || refunded === null) return 'UNREADABLE' as const;
-  const raw = line.refundLines.reduce((sum, refund) => sum + (number(refund.subtotal) ?? 0), 0);
-  return { discount: (number(line.originalTotal) ?? 0) - net.toNumber(), refundRounding: refunded.toNumber() - raw };
+/**
+ * The line's discount, the tax inside its price and the rounding of a full refund, from the shared rule (docs/ORDER_DISCOUNTS.md,
+ * docs/SALES_WITHOUT_TAX.md). The evaluation has no line for tax, so price and discount are both taken without it, in the share
+ * the line itself has: price less discount less refunds is then the same net as in Money, and the discount rate does not move.
+ * The tax is 0 while the store counts sales with tax.
+ */
+function netLine(line: TaxedLineInput, withoutTax: boolean) {
+  const { paid, net, refunded } = lineWorth(line, withoutTax);
+  if (paid === null || net === null || refunded === null) return 'UNREADABLE' as const;
+  const refundTax = (refund: TaxedLineInput['refundLines'][number]) => (withoutTax && line.order.taxesIncluded === true ? (number(refund.tax) ?? 0) : 0);
+  const raw = line.refundLines.reduce((sum, refund) => sum + (number(refund.subtotal) ?? 0) - refundTax(refund), 0);
+  const original = number(line.originalTotal) ?? 0;
+  const given = original - paid.toNumber();
+  const discount = withoutTax && paid.gt(0) ? given * net.div(paid).toNumber() : given;
+  return { tax: withoutTax ? original - net.toNumber() - discount : 0, discount, refundRounding: refunded.toNumber() - raw, refundTax };
 }
 
 export class CommerceService {
@@ -122,7 +130,8 @@ export class CommerceService {
     let cursor: string | undefined;
     let invalidLines = 0;
     let unreadableLines = 0;
-    const discountNet = await this.repository.discountNet(storeId);
+    const rule = await this.repository.lineRule(storeId);
+    const { discountNet, withoutTax } = rule;
     while (orders.length <= ORDER_LIMIT) {
       const batch = await this.repository.findOrderBatch({
         storeId,
@@ -130,6 +139,7 @@ export class CommerceService {
         from,
         cursor,
         take: BATCH,
+        rule,
       });
       for (const order of batch)
         orders.push({
@@ -139,7 +149,7 @@ export class CommerceService {
             order.displayFinancialStatus ?? '',
           ),
           lines: order.lineItems.map((line) => {
-            const lineRule = discountNet ? netLine(line, order.currencyCode) : null;
+            const lineRule = discountNet ? netLine({ ...line, order }, withoutTax) : null;
             if (lineRule === 'UNREADABLE') unreadableLines++;
             else if (line.refundLines.some((r) => r.quantity > 0 && r.subtotal === null)) invalidLines++;
             const allRefunded = line.refundLines.reduce((sum, r) => sum + r.quantity, 0);
@@ -147,7 +157,7 @@ export class CommerceService {
             const quantity = Math.max(0, line.quantity - removed);
             const grossOriginal =
               // The money of a line that cannot be read stays out of the amounts, and the evaluation says it is incomplete.
-              lineRule === 'UNREADABLE' ? 0 : number(line.originalTotal) ?? (number(line.originalUnitPrice) ?? 0) * line.quantity;
+              lineRule === 'UNREADABLE' ? 0 : (number(line.originalTotal) ?? (number(line.originalUnitPrice) ?? 0) * line.quantity) - (lineRule?.tax ?? 0);
             if (!discountNet && line.originalTotal === null && line.originalUnitPrice === null) invalidLines++;
             const allocations = Array.isArray(line.discountAllocations)
               ? line.discountAllocations
@@ -178,7 +188,7 @@ export class CommerceService {
                 // A cent of rounding on a full refund goes to its last row, so the line comes to exactly 0 as it does in Money.
                 .map((r, index) => ({
                   ...r,
-                  amount: lineRule === 'UNREADABLE' ? 0 : (number(r.subtotal) ?? 0) + (lineRule && index === line.refundLines.length - 1 ? lineRule.refundRounding : 0),
+                  amount: lineRule === 'UNREADABLE' ? 0 : (number(r.subtotal) ?? 0) - (lineRule ? lineRule.refundTax(r) : 0) + (lineRule && index === line.refundLines.length - 1 ? lineRule.refundRounding : 0),
                 }))
                 .filter(
                   (r) => !r.refund.currencyCode || r.refund.currencyCode === store.currencyCode,
@@ -206,7 +216,7 @@ export class CommerceService {
     }
     if (unreadableLines) {
       complete = false;
-      reason = `${unreadableLines} order lines could not be read after their discounts and refunds, so they are left out of the amounts.`;
+      reason = `${unreadableLines} order lines could not be read after their discounts and refunds${withoutTax ? ', or have tax that is not read from Shopify yet' : ''}, so they are left out of the amounts.`;
     }
     const variants: CommerceVariant[] = [];
     cursor = undefined;
