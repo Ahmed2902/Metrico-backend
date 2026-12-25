@@ -9,7 +9,7 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
   ...(await importOriginal<typeof BillingServiceModule>()),
   billingService: { requireActive: mocks.requireActive, requireEntitlement: mocks.requireActive },
 }));
-vi.mock('../../../src/modules/feature-flags/feature-flags.service.js', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), featureFlagService: { isEnabled: mocks.enabled } }));
+vi.mock('../../../src/modules/feature-flags/feature-flags.service.js', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), featureFlagService: { isEnabled: mocks.enabled, useRefundTaxCheck: () => undefined } }));
 vi.mock('../../../src/modules/business-performance/cash-forecast.service.js', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), cashForecastService: { read: mocks.forecast } }));
 vi.mock('../../../src/modules/business-performance/cash-settings.service.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

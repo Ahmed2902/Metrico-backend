@@ -18,14 +18,10 @@ export const ORDER_DISCOUNT_NET = 'order-discount-net' satisfies (typeof ROLLOUT
 export const SALES_WITHOUT_TAX = 'sales-without-tax' satisfies (typeof ROLLOUT_KEYS)[number];
 
 /**
- * Keys nobody can switch on through the API yet, with the reason. Switching off always works. The entry of
- * `order-discount-net` goes away when a real discounted and partly refunded order has proven the refund assumption, the one of
- * `sales-without-tax` when such an order with tax in its prices has.
+ * Keys nobody can switch on through the API yet, with the reason. Switching off always works. Empty since the discount rule was
+ * confirmed against Shopify's refund calculation and sales without tax got a check of the store's own refunds.
  */
-export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> = {
-  [ORDER_DISCOUNT_NET]: 'How Shopify reports refunds on discounted orders is not proven yet, so this cannot be switched on.',
-  [SALES_WITHOUT_TAX]: 'How Shopify reports refunds when prices include tax is not proven yet, so this cannot be switched on.',
-};
+export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> = {};
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 

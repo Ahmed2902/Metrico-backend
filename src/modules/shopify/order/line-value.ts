@@ -14,6 +14,11 @@ type Amount = { toString(): string } | null | undefined;
 /** The largest difference that counts as rounding, for each refund row of a line. */
 export const REFUND_ROUNDING_PER_ROW = '0.01';
 
+/** Currencies whose smallest unit is not a hundredth. The SQL side reads the same two lists. */
+export const WHOLE_UNIT_CURRENCIES = ['BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
+export const THOUSANDTH_CURRENCIES = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
+const smallestUnit = (currencyCode: string) => new Prisma.Decimal(WHOLE_UNIT_CURRENCIES.includes(currencyCode) ? '1' : THOUSANDTH_CURRENCIES.includes(currencyCode) ? '0.001' : '0.01');
+
 /** Shopify sends money as a plain decimal string. Anything else (a sign, an exponent, text, a JSON number) is not read. */
 const PLAIN_AMOUNT = /^[0-9]{1,14}([.][0-9]{1,6})?$/;
 
@@ -59,9 +64,9 @@ export interface LineRefundInput {
 /**
  * How much of a line's net value its refunds took back.
  *
- * UNPROVEN ASSUMPTION, held only here (and in `lineRefundRule` of line-value.sql.ts): a refund line's `subtotal` already has
- * the order-level discount taken off. Shopify only says "the subtotal price of a refunded line item". No store may be
- * switched on before a real discounted and partly refunded order proves it.
+ * ASSUMPTION, held only here (and in `lineRefundRule` of line-value.sql.ts): a refund line's `subtotal` already has the
+ * order-level discount taken off. Shopify only says "the subtotal price of a refunded line item". Seen on 25 December 2026 in
+ * Shopify's calculation for a refund (`suggestedRefund`), not on a stored refund. A partial refund has no check per line.
  *
  * That is why a refund above the net value is Unknown and not capped: it is the very case that would prove the assumption wrong.
  */
@@ -152,8 +157,10 @@ function taxInside(line: TaxedLineInput): Decimal | null {
 /**
  * Whether Shopify's own figures contradict ours.
  *  1. More tax went back than the line had.
- *  2. The refund is worth exactly the units' share without tax although it reports tax: then `subtotal` does not hold the tax.
- *     This is the UNPROVEN ASSUMPTION of the tax rule, and this is what proves it wrong on a real line.
+ *  2. The refund is at least as close to the units' share without tax as to their share with it, although it reports tax: then
+ *     `subtotal` does not hold the tax. This is the UNPROVEN ASSUMPTION of the tax rule, and this is what proves it wrong on a
+ *     real line. No tolerance, so no rounding of a currency or of a split discount hides it. Where the tax of those units is
+ *     within two smallest units of the currency per refund row, the two shares cannot be told apart and only rounding is at stake.
  *  3. The units that are left are worth something else than Shopify says. Skipped where the two do not speak of the same units:
  *     Shopify counts more units left than were sold less refunded.
  * A refund whose amount was changed by hand is not a contradiction: its money is what it is.
@@ -162,7 +169,12 @@ function contradicted(line: TaxedLineInput, net: Decimal, tax: Decimal, refunds:
   const { quantity, currentQuantity } = line;
   const rounding = cents(refunds.rows + 1);
   if (refunds.tax.gt(tax.plus(rounding))) return true;
-  if (refunds.tax.gt(rounding) && refunds.units > 0 && refunds.units <= quantity && refunds.subtotal.minus(net.times(refunds.units).div(quantity)).abs().lte(rounding)) return true;
+  const noise = smallestUnit(line.order.currencyCode).times(2 * refunds.rows);
+  if (refunds.units > 0 && refunds.units <= quantity && refunds.tax.gt(noise) && tax.times(refunds.units).gt(noise.times(quantity))) {
+    // Both sides are times the quantity, so nothing is divided.
+    const value = refunds.subtotal.times(quantity);
+    if (value.minus(net.times(refunds.units)).abs().lte(value.minus(net.plus(tax).times(refunds.units)).abs())) return true;
+  }
   const shopify = decimal(line.priceAfterDiscountsBeforeTax);
   if (shopify === null || quantity <= 0 || currentQuantity > quantity - refunds.units) return false;
   const removed = currentQuantity < quantity - refunds.units ? 1 : 0;

@@ -8,6 +8,8 @@ export const taxLine = (amount: unknown, currencyCode: unknown = 'EGP') => ({ pr
 
 export interface LineTaxCase {
   name: string;
+  /** The order's shop currency; EGP when not said. */
+  currencyCode?: string;
   taxesIncluded: boolean | null;
   /** Shopify's tax of the order as it is now. */
   currentTotalTaxAmount: string | null;
@@ -32,6 +34,8 @@ const line = (c: Partial<LineTaxCase> & Pick<LineTaxCase, 'name'>): LineTaxCase 
   taxesIncluded: true, currentTotalTaxAmount: '25.20', originalTotal: '228.00', discountAllocations: [allocation('22.80')], taxLines: [taxLine('25.20')],
   quantity: 2, currentQuantity: 2, refunds: [], otherRefund: false, shopifyLeft: null, net: '180', refunded: '0', taxInPrice: '25.2', reason: null, ...c,
 });
+const yen = (c: Partial<LineTaxCase> & Pick<LineTaxCase, 'name'>): LineTaxCase =>
+  line({ currencyCode: 'JPY', originalTotal: '1101', discountAllocations: [], taxLines: [taxLine('100', 'JPY')], currentTotalTaxAmount: '100', quantity: 3, currentQuantity: 2, net: '1001', ...c });
 const notRead = { net: null, refunded: null, taxInPrice: null, reason: 'TAX_NOT_READ' as const };
 const oneBack = [{ quantity: 1, subtotal: '102.60', tax: '12.60' }];
 
@@ -89,8 +93,27 @@ export const LINE_TAX_CASES: LineTaxCase[] = [
   line({ name: 'three cents away after one refund', currentQuantity: 1, refunds: oneBack, shopifyLeft: '90.03', ...notRead }),
   // Shopify counts both units although one was refunded: not the same units, so there is nothing to compare.
   line({ name: 'Shopify counts other units', refunds: oneBack, shopifyLeft: '180.00', refunded: '90', taxInPrice: '12.6' }),
-  // The merchant gave 50.00 back for a unit of 102.60, 6.14 of it tax: 43.86 off, 25.20 - 6.14 = 19.06 of tax stays.
-  line({ name: 'a refund changed by hand', currentQuantity: 1, refunds: [{ quantity: 1, subtotal: '50.00', tax: '6.14' }], shopifyLeft: '90.00', refunded: '43.86', taxInPrice: '19.06' }),
+  // 50.00 for a unit of 102.60 sits nearer 90.00, the share without tax, than 102.60: nothing is guessed. Shopify works out a
+  // refund line's value itself; an amount typed by hand goes to the money transaction, not to the line.
+  line({ name: 'a refund line worth less than its share without tax', currentQuantity: 1, refunds: [{ quantity: 1, subtotal: '50.00', tax: '6.14' }], shopifyLeft: '90.00', ...notRead }),
+  // Halfway between 90.00 and 102.60 is 96.30: from there down the refund does not hold its tax.
+  line({ name: 'just above halfway', currentQuantity: 1, refunds: [{ quantity: 1, subtotal: '96.31', tax: '11.83' }], refunded: '84.48', taxInPrice: '13.37' }),
+  line({ name: 'halfway', currentQuantity: 1, refunds: [{ quantity: 1, subtotal: '96.30', tax: '11.83' }], ...notRead }),
+
+  // Whole yen: 3 for 1101, 100 of it tax. One back is 367 with its tax, 334 without: further apart than any rounding tolerance.
+  yen({ name: 'yen, a refund that holds its tax', refunds: [{ quantity: 1, subtotal: '367', tax: '33' }], refunded: '334', taxInPrice: '67' }),
+  yen({ name: 'yen, a refund that does not', refunds: [{ quantity: 1, subtotal: '334', tax: '33' }], ...notRead }),
+  // 1 yen of tax per unit is within 2 yen: the two shares cannot be told apart and the line stays known, right or wrong.
+  yen({ name: 'yen, tax too small to test, holding it', originalTotal: '33', taxLines: [taxLine('3', 'JPY')], refunds: [{ quantity: 1, subtotal: '11', tax: '1' }], net: '30', refunded: '10', taxInPrice: '2' }),
+  yen({ name: 'yen, tax too small to test, not holding it', originalTotal: '33', taxLines: [taxLine('3', 'JPY')], refunds: [{ quantity: 1, subtotal: '10', tax: '1' }], net: '30', refunded: '9', taxInPrice: '2' }),
+  // The same in cents: 0.02 of tax per unit is not more than 0.02.
+  line({ name: 'cents, tax too small to test, holding it', originalTotal: '0.42', discountAllocations: [], taxLines: [taxLine('0.06')], quantity: 3, currentQuantity: 2,
+    refunds: [{ quantity: 1, subtotal: '0.14', tax: '0.02' }], net: '0.36', refunded: '0.12', taxInPrice: '0.04' }),
+  line({ name: 'cents, tax too small to test, not holding it', originalTotal: '0.42', discountAllocations: [], taxLines: [taxLine('0.06')], quantity: 3, currentQuantity: 2,
+    refunds: [{ quantity: 1, subtotal: '0.12', tax: '0.02' }], net: '0.36', refunded: '0.1', taxInPrice: '0.04' }),
+  // 100 units at 10.00 with 0.50 off the order, all of it on the 50 that came back: 499.50, not half of 999.50.
+  line({ name: 'a discount split unevenly over many units', originalTotal: '1000.00', discountAllocations: [allocation('0.50')], taxLines: [taxLine('122.75')], quantity: 100, currentQuantity: 50,
+    refunds: [{ quantity: 50, subtotal: '499.50', tax: '61.34' }], net: '876.75', refunded: '438.16', taxInPrice: '61.41' }),
   line({ name: 'returned for nothing', currentQuantity: 0, refunds: [{ quantity: 2, subtotal: '0.00', tax: '0.00' }], shopifyLeft: '0.00' }),
   line({ name: 'one unit removed, nothing refunded', currentQuantity: 1, shopifyLeft: '90.00' }),
   // 114.00 for three, 14.00 tax. Back one by one: 3 x (38.00 - 4.67) = 99.99 of 100.00. The cent is rounding: all of it went back.
@@ -102,5 +125,5 @@ export const LINE_TAX_CASES: LineTaxCase[] = [
 export const taxRow = (c: LineTaxCase) => ({
   originalTotal: c.originalTotal, discountedTotal: c.originalTotal, totalDiscount: '0', discountAllocations: c.discountAllocations, taxLines: c.taxLines, priceAfterDiscountsBeforeTax: c.shopifyLeft,
   quantity: c.quantity, currentQuantity: c.currentQuantity, refundLines: c.refunds,
-  order: { currencyCode: 'EGP', taxesIncluded: c.taxesIncluded, currentTotalTaxAmount: c.currentTotalTaxAmount, _count: { refunds: c.refunds.length + (c.otherRefund ? 1 : 0) } },
+  order: { currencyCode: c.currencyCode ?? 'EGP', taxesIncluded: c.taxesIncluded, currentTotalTaxAmount: c.currentTotalTaxAmount, _count: { refunds: c.refunds.length + (c.otherRefund ? 1 : 0) } },
 });
