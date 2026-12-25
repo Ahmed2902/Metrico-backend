@@ -68,9 +68,14 @@ const NAMING_FIELDS = ['key', 'metric', 'label', 'series', 'measure', 'name'];
 
 const FINDING_MONEY_RULE = /value|refund|discount|margin|cost|fee|loss|roas|spend|ltv|efficiency|revenue|profit|price|exposure|winner|cash_runs/i;
 
+/** Commerce findings have a category in place of a rule. These three are about sales, refunds and discounts. */
+const COMMERCE_MONEY_CATEGORY = /^(SALES|REFUNDS|DISCOUNTS)$/;
+
 /** A Finding about money: a Viewer does not get it, since its title and reasons say the figures in words. */
 export function isMoneyFinding(value: unknown): boolean {
-  if (!isRecord(value) || typeof value.ruleId !== 'string') return false;
+  if (!isRecord(value)) return false;
+  if (typeof value.category === 'string' && COMMERCE_MONEY_CATEGORY.test(value.category) && isRecord(value.evidence)) return true;
+  if (typeof value.ruleId !== 'string') return false;
   return value.area === 'MONEY' || value.area === 'ADS' || FINDING_MONEY_RULE.test(value.ruleId) || (typeof value.category === 'string' && FINDING_MONEY_RULE.test(value.category));
 }
 
@@ -100,6 +105,8 @@ function scrub(value: unknown, options: ScrubOptions, inCash: boolean): unknown 
   const unit = value.unit ?? value.currency ?? value.currencyCode;
   // A `total` beside a currency is a sum of money, unless the object is a page of rows and it counts them.
   const sum = 'total' in value && !('page' in value || 'items' in value || 'rows' in value);
+  // A change in sales split into its causes: `change` and `quantityEffect` are amounts, and only this field says so.
+  const salesChange = 'quantityEffect' in value;
   const inMoney = inCash || namesMoney || (typeof unit === 'string' && CURRENCY_UNIT.test(unit) && (sum || 'value' in value || 'amount' in value || 'current' in value));
 
   const out: Record<string, unknown> = {};
@@ -107,6 +114,7 @@ function scrub(value: unknown, options: ScrubOptions, inCash: boolean): unknown 
     if (options.dropKeys?.has(key)) out[key] = null;
     else if (isCashSection(key, item)) out[key] = scrub(item, options, true);
     else if (isMoneyKey(key)) out[key] = null;
+    else if (salesChange && !isRecord(item) && (key === 'quantityEffect' || FIGURE_FIELDS.includes(key))) out[key] = null;
     else if (inMoney && FIGURE_FIELDS.includes(key)) out[key] = null;
     else out[key] = scrub(item, options, inCash);
   }
