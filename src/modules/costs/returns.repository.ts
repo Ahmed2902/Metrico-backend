@@ -66,7 +66,7 @@ export class ReturnsRepository {
   }
 
   /** Orders whose return cost Money cannot state yet: units came back and there is no inspection and no recorded cost. A recorded cost always has an amount and evidence, so it never leaves the return loss unknown. */
-  async openReturns(storeId: string, currencyCode: string, window: { from: Date; to: Date } | null, skip: number, take: number) {
+  async openReturns(storeId: string, currencyCode: string, window: { from: Date; to: Date } | null, skip: number, take: number, oldestFirst = false) {
     const where: Prisma.OrderWhereInput = {
       storeId,
       isTest: false,
@@ -81,7 +81,7 @@ export class ReturnsRepository {
       prisma.order.count({ where }),
       prisma.order.findMany({
         where,
-        orderBy: [{ shopifyCreatedAt: 'desc' }, { id: 'desc' }],
+        orderBy: oldestFirst ? [{ shopifyCreatedAt: 'asc' }, { id: 'asc' }] : [{ shopifyCreatedAt: 'desc' }, { id: 'desc' }],
         skip,
         take,
         select: {

@@ -12,6 +12,7 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
   const { storeId, currencyCode, today, now, id, averagePrice } = input;
   // The demo store has the feature, whatever the store's own flag says.
   await client.storeFeatureFlag.create({ data: { storeId, key: 'expenses', enabled: true } });
+  await client.storeFeatureFlag.create({ data: { storeId, key: 'profit-and-loss', enabled: true } });
 
   const groups = [
     { key: 'SALARIES', name: 'Salaries', category: 'OPERATIONS' as const },
