@@ -7,6 +7,7 @@ import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoPurchases } from './demo.purchases.js';
+import { addDemoVat, demoShareWithoutVat, seedDemoVatInvoices } from './demo.vat.js';
 import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
 
 // Only explicitly selected catalog fields cross from live storage into the simulation.
@@ -170,6 +171,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   };
   // Product margins differ so the Products screen has something to sort (AHM-267): the best sellers and the low-stock product keep the
   // 65% margin the ad decisions are written against, the second best seller leaves about 45%, and the fifth (slow-moving stock) about 20%.
+  // The courier store counts sales without VAT, so there the cost is a share of the price without it.
   // The fourth has no cost at all, so its margin is Unknown. The ad stories do not depend on the second and fifth margins staying put.
   const costShareFor = (index: number) => (index === 1 ? 0.55 : index === 4 ? 0.8 : 0.35);
   const variants: Array<{
@@ -228,7 +230,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         await client.variantCost.create({
           data: {
             variantId: v.id,
-            amount: round(price * costShareFor(index)),
+            amount: round(price * costShareFor(index) * (scenario === 'courier' ? demoShareWithoutVat(index) : 1)),
             currency: s.currencyCode,
             source: 'MANUAL',
             effectiveFrom: start,
@@ -317,11 +319,14 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     const first = variantsOf(index)[0]!;
     return { productId: first.productId, variantId: first.variantId, title: first.title, unitCost: round(first.price * costShareFor(index)) };
   };
-  if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2) });
+  if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2), scenario });
   await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice, courier: scenario === 'courier' });
   // Stands for the person who closed a month in the demo (docs/MONTH_CLOSING.md). It cannot sign in: this database is temporary.
   await client.user.create({ data: { id: demoId('demo-owner'), name: 'Demo owner', email: 'owner@demo.invalid' } });
-  await seedDemoExpenses(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice });
+  await seedDemoExpenses(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice, scenario });
+  await seedDemoVatInvoices(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, averagePrice });
+  // Metrico sets these two itself once it has read the tax of every order. Without a courier a few orders are not read yet.
+  if (scenario === 'courier') for (const key of ['order-discount-net', 'sales-without-tax']) await client.storeFeatureFlag.create({ data: { storeId: s.id, key, enabled: true } });
   // One campaign per story. `ordersPerDay` is per ad; spend follows from it and the ROAS the story needs (0 ROAS means it sells nothing).
   const scenarios: Array<{
     name: string;
@@ -931,6 +936,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await client.advertisingAccount.update({ where: { id: accountId }, data: { providerData: { balance } } });
   await client.tikTokAdvertiser.update({ where: { id: accountId }, data: { balance } });
   assignDemoCustomers(orders);
+  addDemoVat(orders, lines, { scenario, productIndexOf, now });
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
   await batches(gateways, (data) => client.orderPaymentGateway.createMany({ data }));

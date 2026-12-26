@@ -20,6 +20,7 @@ import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
 import { profitAndLossKeySchema, profitAndLossMonthsQuerySchema, profitAndLossOrdersQuerySchema, profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
 import { priceChangesQuerySchema, priceChangesService } from './price-changes.service.js';
+import { vatInvoiceParamsSchema, vatInvoiceSchema, vatMonthsQuerySchema, vatQuerySchema, vatService } from './vat.service.js';
 import { owedOrdersQuerySchema, paidUpToSchema, whoOwesWhatService } from './who-owes-what.service.js';
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
@@ -74,6 +75,21 @@ businessPerformanceRouter.get('/who-owes-what/orders', async (req, res) => {
 });
 businessPerformanceRouter.put('/who-owes-what/paid-up-to', requireCapability('editCosts'), async (req, res) => {
   res.json(await whoOwesWhatService.markPaidUpTo(req.context.storeId!, req.context.userId ?? null, paidUpToSchema.parse(req.body)));
+});
+
+// VAT collected, VAT paid and the difference (AHM-330). Behind the store flag `vat-report`.
+businessPerformanceRouter.get('/vat', async (req, res) => {
+  res.json(await vatService.read(req.context.storeId!, vatQuerySchema.parse(req.query)));
+});
+businessPerformanceRouter.get('/vat/months', async (req, res) => {
+  res.json(await vatService.months(req.context.storeId!, vatMonthsQuerySchema.parse(req.query)));
+});
+businessPerformanceRouter.post('/vat/invoices', requireCapability('editCosts'), async (req, res) => {
+  const { invoice, created } = await vatService.addInvoice(req.context.storeId!, req.context.userId ?? null, vatInvoiceSchema.parse(req.body));
+  res.status(created ? 201 : 200).json(invoice);
+});
+businessPerformanceRouter.delete('/vat/invoices/:id', requireCapability('editCosts'), async (req, res) => {
+  res.json(await vatService.removeInvoice(req.context.storeId!, req.context.userId ?? null, vatInvoiceParamsSchema.parse(req.params).id));
 });
 
 // Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).

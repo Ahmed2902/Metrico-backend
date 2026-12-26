@@ -113,7 +113,8 @@ type Payment = { expenseId: string; name: string; kind: 'EXPENSE'|'CASH_ONLY'; p
 type ExpenseInput = { name: string; kind: 'EXPENSE'|'CASH_ONLY'; amount: number; currencyCode?: string;
   groupId: string|null; departmentId: string|null; paidTo: string|null; notes: string|null;
   repeat: 'ONCE'|'WEEKLY'|'BIWEEKLY'|'MONTHLY'|'QUARTERLY'|'YEARLY';
-  payDay: number|null; coversMonth: 'SAME'|'BEFORE'; startDate: string; endDate: string|null; trackPayments: boolean };
+  payDay: number|null; coversMonth: 'SAME'|'BEFORE'; startDate: string; endDate: string|null; trackPayments: boolean;
+  vatPercent?: number|null };                                                // docs/VAT.md; always in an answer, null: not said
 // "Last salary: March, paid on 1 April". lastCoveredMonth is null for ONCE, WEEKLY, BIWEEKLY and CASH_ONLY.
 type LastPayment = { date: string; lastCoveredMonth: string|null };
 type Expense = ExpenseInput & { id: string; currencyCode: string; category: 'OPERATIONS'|'MARKETING'|'OTHER'|null;

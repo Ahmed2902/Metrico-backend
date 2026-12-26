@@ -80,3 +80,5 @@ The business brief and findings remain driven by the existing analytics and dete
 `npm test` includes a PGlite integration suite that runs production repositories and HTTP handlers, checks overview/hierarchy/monitor parity for an identical date range, evaluates real recommendation rules, verifies Shopify identity links and absence of billing/delivery records, and checks authorization and mutation rejection.
 
 The frontend `demo-data.spec.ts` covers the toggle, scoped request headers, cache replacement, persistence across navigation, reversal and the missing-catalog state. Deploy the backend before the frontend.
+
+VAT (docs/VAT.md, `src/modules/demo/demo.vat.ts`): prices hold 14% VAT, product 3 holds 5% and product 4 none. Orders older than 45 days have no rate, so they are not split. With a courier, sales are counted without VAT, every bill of this month says its VAT and the difference is known. Without one, a few older orders have no tax read, and the electricity bill and the packaging purchase do not say their VAT. The bills that came late last month say nothing in both. Two invoices were added by hand: ads and customs.

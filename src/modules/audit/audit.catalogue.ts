@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = {
   'cost.cash_changed': { category: 'COSTS', label: 'Changed the cash forecast settings or balance', owner: 'business-performance cash-settings.service' },
   'cost.month_closing_changed': { category: 'COSTS', label: 'Closed a month or opened it again', owner: 'business-performance month-closing.service' },
   'cost.payout_mark_changed': { category: 'COSTS', label: 'Changed up to which day a courier or payment company has paid', owner: 'business-performance who-owes-what.service' },
+  'cost.vat_invoice_changed': { category: 'COSTS', label: 'Added or removed a VAT invoice', owner: 'business-performance vat.service' },
   'brain.edited': { category: 'BRAIN', label: 'Edited the Business Brain', owner: 'brain.service' },
   'team.member_invited': { category: 'TEAM', label: 'Invited someone', owner: 'team.service' },
   'team.invitation_cancelled': { category: 'TEAM', label: 'Cancelled an invitation', owner: 'team.service' },
@@ -116,6 +117,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases$/, pick: ['status'], summary: () => 'Added a stock purchase' },
   { action: 'cost.stock_purchase_changed', method: 'PUT', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)$/, target: { type: 'stock_purchase', group: 'id' }, summary: () => 'Edited a stock purchase' },
   { action: 'cost.stock_purchase_changed', method: 'PUT', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/payments$/, target: { type: 'stock_purchase', group: 'id' }, summary: () => 'Edited the payments of a stock purchase' },
+  { action: 'cost.stock_purchase_changed', method: 'PUT', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/vat$/, target: { type: 'stock_purchase', group: 'id' }, summary: () => 'Changed the VAT of a stock purchase' },
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/status$/, target: { type: 'stock_purchase', group: 'id' }, pick: ['status'], summary: (c) => `Marked a stock purchase ${(text(c.body.status) ?? 'with a new status').toLowerCase()}` },
   { action: 'cost.stock_purchase_changed', method: 'POST', pattern: /^\/inventory\/purchases\/(?<id>[^/]+)\/payments\/(?<paymentId>[^/]+)\/paid$/, target: { type: 'stock_purchase', group: 'id' }, summary: (c) => (c.body.paidDate === null ? 'Marked a supplier payment unpaid' : 'Marked a supplier payment paid') },
 
@@ -129,6 +131,10 @@ export const ROUTE_RULES: readonly RouteRule[] = [
 
   // Who owes what. The company and the day are the whole change.
   { action: 'cost.payout_mark_changed', method: 'PUT', pattern: /^\/business-performance\/who-owes-what\/paid-up-to$/, pick: ['party', 'paidUpTo'], summary: (c) => (c.body.paidUpTo === null ? 'Removed a “paid up to” day' : 'Said up to which day a courier or payment company has paid') },
+
+  // VAT invoices. No name, amount or date is copied.
+  { action: 'cost.vat_invoice_changed', method: 'POST', pattern: /^\/business-performance\/vat\/invoices$/, summary: () => 'Added a VAT invoice' },
+  { action: 'cost.vat_invoice_changed', method: 'DELETE', pattern: /^\/business-performance\/vat\/invoices\/(?<id>[^/]+)$/, target: { type: 'vat_invoice', group: 'id' }, summary: () => 'Removed a VAT invoice' },
 
   // Business Brain
   { action: 'brain.edited', method: 'PUT', pattern: /^\/business-brain\/(?<section>[^/]+)$/, target: { type: 'brain_section', group: 'section' }, summary: (c) => `Edited the Brain section ${c.groups.section?.toLowerCase().replace(/[-_]/g, ' ')}` },

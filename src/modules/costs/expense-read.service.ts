@@ -16,6 +16,21 @@ export interface CostContext {
   /** Minor units in one unit of the store currency. */
   unit: number;
 }
+/** One bill and the VAT rate the merchant says is inside it. The costs from before expenses have nowhere to say it. */
+export interface Bill {
+  source: 'EXPENSE' | 'OLD_MONTHLY_COST' | 'OLD_ONE_OFF_COST';
+  id: string;
+  name: string;
+  group: string | null;
+  /** Wages carry no VAT. Only a hint: the merchant still says so. */
+  usuallyNoVat: boolean;
+  /** `YYYY-MM-DD`, or the month of an old monthly cost. */
+  date: string;
+  /** In the store currency, null without an exchange rate. */
+  amount: number | null;
+  /** 0: no VAT on it. Null: not said. */
+  vatPercent: number | null;
+}
 /** The first payment comes up to a month after the start and can cover the month before it. A payment covers at most a year. */
 const startedBy = (date: string) => addDateDays(date, 62);
 const notEndedBefore = (date: string) => addDateDays(date, -366);
@@ -89,6 +104,22 @@ export class ExpenseReadService {
     if (!(await this.enabled(storeId))) return null;
     const [expenses, names, moved] = await Promise.all([this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from)), this.names(storeId), this.repository.movedCosts(storeId)]);
     return { charges: await this.profitCharges(expenses, range, context, names), moved };
+  }
+
+  /** The bills of a range by the day they are due, for the VAT inside them (docs/VAT.md). A skipped one is no bill. Null while the flag is off. */
+  async bills(storeId: string, range: { from: string; to: string }, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<{ bills: Bill[]; moved: Map<string, string> } | null> {
+    if (!(await this.enabled(storeId))) return null;
+    const [expenses, names, moved] = await Promise.all([this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from)), this.names(storeId), this.repository.movedCosts(storeId)]);
+    const byId = new Map(expenses.map((expense) => [expense.id, expense]));
+    const payments = expenses
+      .filter((expense) => expense.kind === 'EXPENSE')
+      .flatMap((expense) => paymentsUntil(expense, range.to, range.from).filter((p) => p.date >= range.from && p.date <= range.to && !p.stored?.skipped).map((payment) => ({ expense, payment })));
+    const bills = (await this.value(payments, context)).map((p): Bill => {
+      const { groupId } = p.payment.version;
+      const group = groupId === null ? undefined : names.groups.get(groupId);
+      return { source: 'EXPENSE', id: p.expense.id, name: p.expense.name, group: group?.name ?? null, usuallyNoVat: group?.starterKey === 'SALARIES', date: p.payment.date, amount: (p.paid ?? p.planned).storeAmount, vatPercent: byId.get(p.expense.id)!.vatPercent };
+    });
+    return { bills, moved };
   }
 
   /**

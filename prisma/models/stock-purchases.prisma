@@ -60,6 +60,8 @@ model StockPurchase {
   paymentsDeclined    Boolean             @default(false)
   /// The part of the total the merchant decided to have no payment for, by removing or lowering one. It never comes back by itself.
   paymentsLeftOut     Decimal             @default(0) @db.Decimal(20, 6)
+  /// The VAT on the supplier's invoice, in the currency of the purchase (docs/VAT.md). It changes no total. Null: not said, never 0.
+  vatAmount           Decimal?            @db.Decimal(20, 6)
   /// When a balance is due, copied from the supplier's terms at creation. Null without terms, or when the deposit is everything.
   balanceDueRule      SupplierBalanceDue?
   balanceDueDays      Int?

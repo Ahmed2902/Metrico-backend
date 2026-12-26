@@ -211,6 +211,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'Payouts are worked out from the merchant’s own payout days or “paid up to” day, never from the bank. A null amount is Unknown: use knownAmount as “at least”, and give the reason. Tax, ad platform bills and refunds not made yet are not in it.',
     courier: 'With a courier, only delivered cash orders are owed. Without one, cash orders are assumed delivered: say so.',
   },
+  metrico_get_vat: {
+    answers: 'How much VAT customers paid in a month, per rate, how much the business paid on what it bought, and the difference.',
+    states: 'A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad, courier and customs invoices count only when added by hand, and an accountant files the return.',
+    courier: 'None. An order counts until it is cancelled or refunded in Shopify, also when a parcel came back.',
+  },
   metrico_get_health_score: {
     answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
     states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',

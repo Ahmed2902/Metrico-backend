@@ -265,6 +265,7 @@ model Store {
   returnSetting                   ReturnSetting?
   monthClosings                   MonthClosing[]
   payoutMarks                     PayoutMark[]
+  vatInvoices                     VatInvoice[]
   shippingCostSettings            ShippingCostSetting[]
   courierRateCards                CourierRateCard[]
   paymentGatewayConnections       PaymentGatewayConnection[]

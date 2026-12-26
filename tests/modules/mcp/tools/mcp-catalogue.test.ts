@@ -67,7 +67,7 @@ describe('the MCP catalogue (AHM-222)', () => {
     );
     const listed = ((body as { result: { tools: Array<{ name: string }> } }).result.tools).map((t) => t.name);
     expect(isEnabled).toHaveBeenCalledWith('store', 'cash-forecast');
-    expect(listed).toEqual([...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name).filter((name) => on || !['metrico_get_cash_forecast', 'metrico_get_profit_and_loss', 'metrico_get_who_owes_what'].includes(name)));
+    expect(listed).toEqual([...MCP_TOOLS, ...ADVISOR_MCP_TOOLS, ...MEMORY_MCP_TOOLS].map((t) => t.name).filter((name) => on || !['metrico_get_cash_forecast', 'metrico_get_profit_and_loss', 'metrico_get_who_owes_what', 'metrico_get_vat'].includes(name)));
     expect(isEnabled).toHaveBeenCalledWith('store', 'profit-and-loss');
   });
 });

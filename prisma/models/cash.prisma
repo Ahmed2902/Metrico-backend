@@ -53,3 +53,27 @@ model PayoutMark {
 
   @@id([storeId, party])
 }
+
+/// VAT on an invoice Metrico has no other record of, such as ads, courier fees or customs, entered by the merchant (AHM-330,
+/// docs/VAT.md). Never deleted: a removed one counts nowhere.
+model VatInvoice {
+  id              String    @id @default(uuid()) @db.Uuid
+  storeId         String    @db.Uuid
+  /// The id the client made for this request, so a repeated create returns the first entry.
+  clientRequestId String?   @db.Uuid
+  /// Store-local `YYYY-MM-DD` on the invoice.
+  date            String
+  name            String
+  vatAmount       Decimal   @db.Decimal(20, 6)
+  /// The store currency when it was entered.
+  currencyCode    String
+  createdByUserId String?   @db.Uuid
+  createdAt       DateTime  @default(now())
+  voidedAt        DateTime?
+  voidedByUserId  String?   @db.Uuid
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, clientRequestId])
+  @@index([storeId, voidedAt, date])
+}

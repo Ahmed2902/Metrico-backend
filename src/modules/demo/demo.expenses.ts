@@ -5,11 +5,12 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * What a merchant would have entered as expenses (AHM-324): the pay of two departments, rent, software once a year, a loan that is
- * cash only, and an electricity bill that is three days late because its payments are marked by hand. Every expense starts on the
+ * cash only, and an electricity bill that is three days late because its payments are marked by hand. Each says its VAT, but without a
+ * courier the electricity bill does not. Every expense starts on the
  * first day of a month, so that day is also its first period. The amounts follow the prices of the store.
  */
-export async function seedDemoExpenses(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; now: Date; id: (key: string) => string; averagePrice: number }) {
-  const { storeId, currencyCode, today, now, id, averagePrice } = input;
+export async function seedDemoExpenses(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; now: Date; id: (key: string) => string; averagePrice: number; scenario: 'courier' | 'no-courier' }) {
+  const { storeId, currencyCode, today, now, id, averagePrice, scenario } = input;
   // The demo store has the feature, whatever the store's own flag says.
   await client.storeFeatureFlag.create({ data: { storeId, key: 'expenses', enabled: true } });
   await client.storeFeatureFlag.create({ data: { storeId, key: 'profit-and-loss', enabled: true } });
@@ -30,17 +31,17 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
   const twoMonthsAgo = firstOfMonth(addDateDays(today, -60));
   const late = addDateDays(today, -3);
   const expenses = [
-    { name: 'Packing team', repeat: 'MONTHLY' as const, payDay: 28, share: 2, group: 'SALARIES', department: 'Packing' },
-    { name: 'Customer care team', repeat: 'MONTHLY' as const, payDay: 28, share: 1.5, group: 'SALARIES', department: 'Customer care' },
-    { name: 'Warehouse rent', repeat: 'MONTHLY' as const, payDay: 1, share: 1.5, group: 'RENT', department: null },
-    { name: 'Accounting software', repeat: 'YEARLY' as const, payDay: 10, share: 1.2, group: 'SOFTWARE', department: null },
+    { name: 'Packing team', repeat: 'MONTHLY' as const, payDay: 28, share: 2, group: 'SALARIES', department: 'Packing', vatPercent: 0 },
+    { name: 'Customer care team', repeat: 'MONTHLY' as const, payDay: 28, share: 1.5, group: 'SALARIES', department: 'Customer care', vatPercent: 0 },
+    { name: 'Warehouse rent', repeat: 'MONTHLY' as const, payDay: 1, share: 1.5, group: 'RENT', department: null, vatPercent: 14 },
+    { name: 'Accounting software', repeat: 'YEARLY' as const, payDay: 10, share: 1.2, group: 'SOFTWARE', department: null, vatPercent: 14 },
     { name: 'Van loan', repeat: 'MONTHLY' as const, payDay: 15, share: 0.5, group: null, department: null },
-    { name: 'Electricity', repeat: 'MONTHLY' as const, payDay: Number(late.slice(8)), share: 0.3, group: 'UTILITIES', department: null, startDate: firstOfMonth(late), tracked: true },
+    { name: 'Electricity', repeat: 'MONTHLY' as const, payDay: Number(late.slice(8)), share: 0.3, group: 'UTILITIES', department: null, startDate: firstOfMonth(late), tracked: true, vatPercent: scenario === 'courier' ? 14 : null },
   ];
   for (const e of expenses) {
     const startDate = e.startDate ?? twoMonthsAgo;
     const expenseId = id(`expense:${e.name}`);
-    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, trackPaymentsFrom: e.tracked ? startDate : null, createdAt: now } });
+    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, trackPaymentsFrom: e.tracked ? startDate : null, vatPercent: e.vatPercent ?? null, createdAt: now } });
     await client.expenseVersion.create({
       data: { id: id(`expense-version:${e.name}`), storeId, expenseId, version: 1, fromDate: startDate, fromPeriodStart: startDate, amount: round(averagePrice * e.share), currencyCode, payDay: e.payDay, groupId: e.group && id(`expense-group:${e.group}`), departmentId: e.department && id(`expense-department:${e.department}`), createdAt: now },
     });

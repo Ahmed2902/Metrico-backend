@@ -16,9 +16,9 @@ export interface DemoPurchaseVariant {
 
 /**
  * One supplier (30% deposit, the rest on arrival) with an order on its way, whose balance is due this week, and a purchase
- * that is only planned. A second supplier delivered packaging ten days ago and its balance is two days late. The rows are the ones the purchase service would have written for the same requests.
+ * that is only planned. A second supplier delivered packaging ten days ago and its balance is two days late; its VAT is entered only with a courier. The rows are the ones the purchase service would have written for the same requests.
  */
-export async function seedDemoPurchases(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; ordered: DemoPurchaseVariant; planned: DemoPurchaseVariant }) {
+export async function seedDemoPurchases(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; ordered: DemoPurchaseVariant; planned: DemoPurchaseVariant; scenario: 'courier' | 'no-courier' }) {
   const { storeId, today, id } = input;
   await client.supplierTerms.create({ data: { id: id('supplier-terms'), storeId, supplierKey: SUPPLIER_KEY, supplierName: SUPPLIER, depositPercent: DEPOSIT_PERCENT, balanceDue: 'ON_ARRIVAL' } });
   // Only the supplier is set, so the lead time and safety buffer of the store keep applying. A small catalogue can have one product for both.
@@ -48,7 +48,7 @@ export async function seedDemoPurchases(client: PrismaClient, input: { storeId: 
   }
 }
 
-async function seedLateBill(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; ordered: DemoPurchaseVariant }) {
+async function seedLateBill(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; ordered: DemoPurchaseVariant; scenario: 'courier' | 'no-courier' }) {
   const { storeId, currencyCode, today, id } = input;
   const supplier = { supplierKey: 'delta packaging', supplierName: 'Delta Packaging' };
   await client.supplierTerms.create({ data: { id: id('supplier-terms:packaging'), storeId, ...supplier, depositPercent: 50, balanceDue: 'DAYS_AFTER_ARRIVAL', balanceDays: 8 } });
@@ -58,7 +58,7 @@ async function seedLateBill(client: PrismaClient, input: { storeId: string; curr
   const total = round(100 * unitCost);
   const deposit = round(total / 2);
   await client.stockPurchase.create({
-    data: { id: purchaseId, storeId, ...supplier, status: 'RECEIVED', orderDate, expectedArrivalDate: receivedDate, receivedDate, currencyCode, balanceDueRule: 'DAYS_AFTER_ARRIVAL', balanceDueDays: 8 },
+    data: { id: purchaseId, storeId, ...supplier, status: 'RECEIVED', orderDate, expectedArrivalDate: receivedDate, receivedDate, currencyCode, vatAmount: input.scenario === 'courier' ? round((total * 14) / 114) : null, balanceDueRule: 'DAYS_AFTER_ARRIVAL', balanceDueDays: 8 },
   });
   await client.stockPurchaseLine.create({ data: { id: id('purchase-line:packaging'), storeId, purchaseId, variantId: null, position: 0, title: 'Printed boxes', units: 100, unitCost } });
   await client.stockPurchasePayment.createMany({

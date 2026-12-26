@@ -160,6 +160,7 @@ export class ShopifyPrivacyPurgeRepository {
         await tx.returnSetting.deleteMany({ where: { storeId } });
         await tx.monthClosing.deleteMany({ where: { storeId } });
         await tx.payoutMark.deleteMany({ where: { storeId } });
+        await tx.vatInvoice.deleteMany({ where: { storeId } });
         // Business Brain context references the store with a restrictive FK, so it is removed explicitly.
         await tx.businessBrainHistory.deleteMany({ where: { storeId } });
         await tx.businessBrainSection.deleteMany({ where: { storeId } });

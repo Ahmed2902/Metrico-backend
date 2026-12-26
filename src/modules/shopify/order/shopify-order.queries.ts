@@ -66,7 +66,7 @@ export const ORDER_HISTORY_BULK_QUERY = `#graphql
                 discountAllocations {
                   allocatedAmountSet { ...MoneyBagFields }
                 }
-                taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
+                taxLines { title ratePercentage priceSet { shopMoney { amount currencyCode } } channelLiable }
                 priceAfterAllDiscountsBeforeTaxesSet { ...MoneyBagFields }
               }
             }
@@ -77,7 +77,7 @@ export const ORDER_HISTORY_BULK_QUERY = `#graphql
               node {
                 id
                 isRemoved
-                taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
+                taxLines { title ratePercentage priceSet { shopMoney { amount currencyCode } } channelLiable }
               }
             }
           }
@@ -168,7 +168,7 @@ export const ORDER_DETAILS_QUERY = `#graphql
           discountedUnitPriceAfterAllDiscountsSet { ...MoneyBagFields }
           totalDiscountSet { ...MoneyBagFields }
           discountAllocations { allocatedAmountSet { ...MoneyBagFields } }
-          taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
+          taxLines { title ratePercentage priceSet { shopMoney { amount currencyCode } } channelLiable }
           priceAfterAllDiscountsBeforeTaxesSet { ...MoneyBagFields }
         }
         pageInfo { hasNextPage endCursor }
@@ -177,7 +177,7 @@ export const ORDER_DETAILS_QUERY = `#graphql
         nodes {
           id
           isRemoved
-          taxLines { priceSet { shopMoney { amount currencyCode } } channelLiable }
+          taxLines { title ratePercentage priceSet { shopMoney { amount currencyCode } } channelLiable }
         }
         pageInfo { hasNextPage }
       }

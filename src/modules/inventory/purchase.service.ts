@@ -31,6 +31,7 @@ export function purchaseView(row: PurchaseRow) {
     expectedArrivalDate: row.expectedArrivalDate,
     receivedDate: row.receivedDate,
     notes: row.notes,
+    vatAmount: row.vatAmount,
     currency: row.currencyCode,
     lines: row.lines.map((l) => ({ ...l, lineCost: lineCost(l) })),
     total: purchaseTotal(row.lines),
@@ -138,6 +139,7 @@ export class StockPurchaseService {
     }
     const { currency, today } = await this.store(storeId);
     if (input.status === 'ORDERED') this.notAfterToday(input.orderDate, today, 'order');
+    this.vatFits(input.vatAmount ?? null, purchaseTotal(input.lines));
     await this.checkVariants(storeId, input.lines);
     const supplierKey = supplierKeyOf(input.supplierName);
     const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: null };
@@ -151,6 +153,7 @@ export class StockPurchaseService {
       orderDate: input.orderDate,
       expectedArrivalDate: input.expectedArrivalDate,
       notes: input.notes || null,
+      vatAmount: input.vatAmount ?? null,
       currencyCode: currency,
       createdByUserId: userId,
       paymentsDeclined: input.payments?.length === 0,
@@ -190,10 +193,12 @@ export class StockPurchaseService {
       if (!isOpen(current.status)) throw new AppError('A received or cancelled purchase can no longer be edited, only its payments', 409, 'PURCHASE_CLOSED');
       if (current.status === 'ORDERED') this.notAfterToday(input.orderDate, today, 'order');
       const total = purchaseTotal(lines);
+      const vatAmount = input.vatAmount === undefined ? current.vatAmount : input.vatAmount;
+      this.vatFits(vatAmount, total);
       const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: current.receivedDate };
       const edited = input.payments ? this.editPayments(current, input.payments, total, dates) : { payments: followPurchase(current.payments, total, dates, current.plan), header: {} };
       return {
-        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null, ...edited.header },
+        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null, vatAmount, ...edited.header },
         lines,
         payments: edited.payments,
       };
@@ -207,6 +212,24 @@ export class StockPurchaseService {
       if (current.status === 'CANCELLED') throw new AppError('The payments of a cancelled purchase can no longer be edited', 409, 'PURCHASE_CLOSED');
       return this.editPayments(current, input.payments, purchaseTotal(current.lines), datesOf(current));
     });
+  }
+
+  /** VAT is never more than what the goods cost. An unknown cost says nothing. */
+  private vatFits(vatAmount: number | null, total: number | null) {
+    if (vatAmount !== null && total !== null && vatAmount > total) throw new AppError('The VAT cannot be more than the total of the purchase', 400, 'PURCHASE_VAT_TOO_HIGH');
+  }
+
+  /** The VAT on the invoice, also of a received purchase: invoices often come after the goods. */
+  async setVat(storeId: string, id: string, vatAmount: number | null): Promise<PurchaseView> {
+    return this.change(storeId, id, (current) => {
+      if (current.status === 'CANCELLED') throw new AppError('A cancelled purchase has no VAT', 409, 'PURCHASE_CLOSED');
+      this.vatFits(vatAmount, purchaseTotal(current.lines));
+      return { header: { vatAmount } };
+    });
+  }
+
+  received(storeId: string, from: string, to: string): Promise<PurchaseRow[]> {
+    return this.repository.received(storeId, from, to);
   }
 
   async setStatus(storeId: string, id: string, input: PurchaseStatusInput): Promise<PurchaseView> {
