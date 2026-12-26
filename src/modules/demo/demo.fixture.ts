@@ -45,6 +45,9 @@ const DEMO_BANK_GATEWAY_KEY = 'bank_transfer';
 /** Days ago with one order by bank transfer that the customer has not paid. The last one was paid in part, only without a courier. */
 const DEMO_UNPAID_DAYS = [2, 6, 13];
 const DEMO_PAID_IN_PART_DAY = 40;
+const DEMO_WALLET_GATEWAY_KEY = 'wallet';
+/** Days ago with one order paid through two companies, only without a courier: nobody can say what each of them holds. */
+const DEMO_TWO_COMPANIES_DAY = 4;
 /** One purchase in this many has its visits materialized (35 each); the rest are orders and ad results only. */
 const SESSION_EVERY = 8;
 /**
@@ -281,18 +284,21 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     data: { storeId: s.id, gatewayKey: DEMO_BANK_GATEWAY_KEY, displayName: 'Bank transfer', version: 1, percent: 0, fixedAmount: 0, currencyCode: s.currencyCode, effectiveFrom: start },
   });
   // Cash on delivery moves no card money: the courier charges its own collection fee, which sits on the shipment.
-  if (scenario === 'courier')
+  await client.paymentFeeRule.create({
+    data: {
+      storeId: s.id,
+      gatewayKey: DEMO_COD_GATEWAY_KEY,
+      displayName: 'Cash on delivery',
+      version: 1,
+      percent: 0,
+      fixedAmount: 0,
+      currencyCode: s.currencyCode,
+      effectiveFrom: start,
+    },
+  });
+  if (scenario !== 'courier')
     await client.paymentFeeRule.create({
-      data: {
-        storeId: s.id,
-        gatewayKey: DEMO_COD_GATEWAY_KEY,
-        displayName: 'Cash on delivery',
-        version: 1,
-        percent: 0,
-        fixedAmount: 0,
-        currencyCode: s.currencyCode,
-        effectiveFrom: start,
-      },
+      data: { storeId: s.id, gatewayKey: DEMO_WALLET_GATEWAY_KEY, displayName: 'Wallet payments', version: 1, percent: 2, fixedAmount: 0, currencyCode: s.currencyCode, effectiveFrom: start },
     });
   // Two price changes on the same day (day 31, so 28 days of orders fit on each side): the best seller went up, the second best seller
   // was cut. Order counts do not depend on the price, so the first leaves more profit a day since and the second leaves less.
@@ -521,6 +527,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const courierOrders: DemoCourierOrder[] = [];
   const productIndexOf = new Map(catalog.products.map((product, index) => [product.id, index]));
   let orderSequence = 0;
+  let twoCompaniesLeft = scenario !== 'courier';
   const unpaidDays = new Map(DEMO_UNPAID_DAYS.map((daysAgo) => [daysAgo, 'PENDING']));
   if (scenario !== 'courier') unpaidDays.set(DEMO_PAID_IN_PART_DAY, 'PARTIALLY_PAID');
   let organicSequence = 0;
@@ -670,14 +677,19 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           sourceName: 'web',
           rawJson: { demo: true },
         });
-        // With a courier most customers pay on delivery, as they do in the markets couriers like Bosta serve.
-        const cod = !unpaid && scenario === 'courier' && sequence % 10 < 7;
+        // With a courier most customers pay on delivery, as they do in the markets couriers like Bosta serve. Without one a few do.
+        const cod = !unpaid && sequence % 10 < (scenario === 'courier' ? 7 : 1);
+        const twoCompanies = twoCompaniesLeft && !unpaid && !cod && day === DEMO_TWO_COMPANIES_DAY;
+        if (twoCompanies) {
+          twoCompaniesLeft = false;
+          gateways.push({ storeId: s.id, orderId, gatewayKey: DEMO_WALLET_GATEWAY_KEY, gatewayName: 'Wallet payments', amount: round(price / 2) });
+        }
         gateways.push({
           storeId: s.id,
           orderId,
           gatewayKey: unpaid ? DEMO_BANK_GATEWAY_KEY : cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY,
           gatewayName: unpaid ? 'Bank transfer' : cod ? 'Cash on delivery' : 'Card payments',
-          amount: price,
+          amount: twoCompanies ? round(price - round(price / 2)) : price,
         });
         if (scenario === 'courier')
           courierOrders.push({

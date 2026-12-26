@@ -127,10 +127,10 @@ for (const scenario of ['no-courier', 'courier'] as const) {
           expect(cod!.notCollectedYet!.orders).toBeGreaterThan(0);
           const orders = await whoOwesWhatService.ordersOf(storeId, { party: 'cod', page: 1, limit: 100 });
           expect(new Set(orders.items.map((o) => o.state))).toEqual(new Set(['LATE', 'EXPECTED', 'NOT_COLLECTED_YET']));
-        } else expect(cod).toBeUndefined();
+        } else expect(cod).toMatchObject({ name: 'Cash on delivery', assumed: true, basis: null, amount: null, reason: 'PAYOUT_DAYS_NOT_SET' });
         // Without a courier one order was paid in part, so the total is not known: at least the known part.
         expect(answer.owedToYou.customers).toMatchObject(scenario === 'courier' ? { orders: 3, unknownOrders: 0 } : { orders: 4, unknownOrders: 1, amount: null });
-        expect(answer.owedToYou.unclearOrders).toBe(0);
+        expect(answer.owedToYou.unclearOrders).toBe(scenario === 'courier' ? 0 : 1);
         expect(answer.totals.owedToYou.amount === null).toBe(scenario !== 'courier');
         expect(answer.youOwe.suppliers.map((s) => [s.name, (s.lateAmount ?? 0) > 0]).sort()).toEqual([['Delta Packaging', true], ['Nile Textiles', false]]);
         expect(answer.youOwe.expenses.items.map((e) => e.name)).toEqual(['Electricity']);
@@ -143,6 +143,13 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         const forecast = await cashForecastService.read(storeId, { weeks: 13, includeSuggested: true, adSpendChangePercent: 0 });
         expect(forecast.weeks).toHaveLength(13);
         expect(forecast.balance).toMatchObject({ ageDays: 0 });
+        if (scenario === 'no-courier') {
+          // How long cash on delivery takes was never entered here, so the balance is Unknown and the reason is named.
+          expect(forecast.missing.map((m) => m.key)).toContain('cod_payout_delay');
+          expect(forecast.warning.state).toBe('UNKNOWN');
+          expect(forecast.weeks.some((w) => w.closing === null)).toBe(true);
+          return;
+        }
         // Some suggested orders have no terms or cost, so with them "OK" would be too much to say. Without them it is known.
         expect(forecast.missing.map((m) => m.key)).toEqual(expect.arrayContaining(['supplier_terms', 'suggested_cost']));
         expect(forecast.warning).toMatchObject({ state: 'UNKNOWN', message: expect.stringMatching(/^On what is known, cash stays/) });
@@ -156,10 +163,10 @@ for (const scenario of ['no-courier', 'courier'] as const) {
           balance = week.closing!;
         }
         expect(forecast.weeks[0]!.in.card! + forecast.weeks[1]!.in.card!).toBeGreaterThan(0);
-        expect(forecast.weeks.some((w) => w.in.cod! > 0)).toBe(scenario === 'courier');
+        expect(forecast.weeks.some((w) => w.in.cod! > 0)).toBe(true);
         const payments = forecast.weeks.flatMap((w) => w.stockPayments);
         expect(payments.some((p) => p.supplierName === 'Nile Textiles' && p.label === 'BALANCE' && !p.suggested)).toBe(true);
-        expect(forecast.courier.connected).toBe(scenario === 'courier');
+        expect(forecast.courier.connected).toBe(true);
         expect((await cashSettingsService.balances(storeId)).items.map((b) => b.note)).toEqual(['Bank and wallet', null]);
       }), 120_000);
 
