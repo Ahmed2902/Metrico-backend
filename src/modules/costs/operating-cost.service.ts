@@ -169,7 +169,7 @@ export class OperatingCostService {
     const old = await this.oldCharges(storeId, from, to, store.currencyCode, today, added?.moved ?? new Map());
     return [
       ...(added?.bills ?? []),
-      ...old.map((c): Bill => ({ source: c.kind === 'FIXED' ? 'OLD_MONTHLY_COST' : 'OLD_ONE_OFF_COST', id: c.id, name: c.name, group: null, usuallyNoVat: false, date: c.when, amount: c.amount, vatPercent: null })),
+      ...old.map((c): Bill => ({ source: c.kind === 'FIXED' ? 'OLD_MONTHLY_COST' : 'OLD_ONE_OFF_COST', id: c.id, name: c.name, group: null, usuallyNoVat: false, date: c.when, amount: c.amount, vatPercent: null, vatOnTop: false })),
     ];
   }
 

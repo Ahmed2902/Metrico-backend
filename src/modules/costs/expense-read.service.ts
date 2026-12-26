@@ -16,7 +16,7 @@ export interface CostContext {
   /** Minor units in one unit of the store currency. */
   unit: number;
 }
-/** One bill and the VAT rate the merchant says is inside it. The costs from before expenses have nowhere to say it. */
+/** One bill and the VAT rate the merchant says it has. The costs from before expenses have nowhere to say it. */
 export interface Bill {
   source: 'EXPENSE' | 'OLD_MONTHLY_COST' | 'OLD_ONE_OFF_COST';
   id: string;
@@ -30,6 +30,8 @@ export interface Bill {
   amount: number | null;
   /** 0: no VAT on it. Null: not said. */
   vatPercent: number | null;
+  /** The amount was entered without the VAT. */
+  vatOnTop: boolean;
 }
 /** The first payment comes up to a month after the start and can cover the month before it. A payment covers at most a year. */
 const startedBy = (date: string) => addDateDays(date, 62);
@@ -117,7 +119,7 @@ export class ExpenseReadService {
     const bills = (await this.value(payments, context)).map((p): Bill => {
       const { groupId } = p.payment.version;
       const group = groupId === null ? undefined : names.groups.get(groupId);
-      return { source: 'EXPENSE', id: p.expense.id, name: p.expense.name, group: group?.name ?? null, usuallyNoVat: group?.starterKey === 'SALARIES', date: p.payment.date, amount: (p.paid ?? p.planned).storeAmount, vatPercent: byId.get(p.expense.id)!.vatPercent };
+      return { source: 'EXPENSE', id: p.expense.id, name: p.expense.name, group: group?.name ?? null, usuallyNoVat: group?.starterKey === 'SALARIES', date: p.payment.date, amount: (p.paid ?? p.planned).storeAmount, vatPercent: byId.get(p.expense.id)!.vatPercent, vatOnTop: byId.get(p.expense.id)!.vatOnTop };
     });
     return { bills, moved };
   }

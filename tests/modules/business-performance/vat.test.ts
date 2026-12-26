@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Bill } from '../../../src/modules/costs/index.js';
-import { vatByRate, vatDifference, vatInside, vatPaidItems, vatPaidTotal, type VatOrder, type VatOrderLine } from '../../../src/modules/business-performance/vat.js';
+import { vatByRate, vatDifference, vatOfBill, vatPaidItems, vatPaidTotal, type VatOrder, type VatOrderLine } from '../../../src/modules/business-performance/vat.js';
 
 const tax = (amount: string, ratePercentage: number | undefined = 14, title = 'VAT') => ({ title, ...(ratePercentage === undefined ? {} : { ratePercentage }), priceSet: { shopMoney: { amount, currencyCode: 'EGP' } } });
 const line = (price: number, taxLines: unknown, over: Partial<VatOrderLine> = {}): VatOrderLine => ({
@@ -63,12 +63,12 @@ describe('VAT collected per rate', () => {
   });
 });
 
-const bill = (over: Partial<Bill> = {}): Bill => ({ source: 'EXPENSE', id: 'rent', name: 'Rent', group: 'Rent', usuallyNoVat: false, date: '2026-03-01', amount: 1140, vatPercent: 14, ...over });
+const bill = (over: Partial<Bill> = {}): Bill => ({ source: 'EXPENSE', id: 'rent', name: 'Rent', group: 'Rent', usuallyNoVat: false, date: '2026-03-01', amount: 1140, vatPercent: 14, vatOnTop: false, ...over });
 const paid = (input: Partial<Parameters<typeof vatPaidItems>[0]>) => vatPaidItems({ bills: [], purchases: [], invoices: [], ...input }, 100);
 
 describe('VAT paid', () => {
-  it('is the VAT inside the amount', () => {
-    expect([vatInside(114, 14, 100), vatInside(100, 14, 100), vatInside(100, 0, 100), vatInside(114, 14, 1)]).toEqual([14, 12.28, 0, 14]);
+  it('is the VAT inside the amount, or on top of one entered without it', () => {
+    expect([vatOfBill(114, 14, false, 100), vatOfBill(100, 14, false, 100), vatOfBill(100, 0, false, 100), vatOfBill(114, 14, false, 1), vatOfBill(100, 14, true, 100)]).toEqual([14, 12.28, 0, 14, 14]);
   });
 
   it('adds the bills of one expense, purchases and invoices', () => {

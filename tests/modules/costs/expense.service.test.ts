@@ -78,7 +78,7 @@ describe('creating and previewing', () => {
     const t = setup();
     const answer = await t.add({ departmentId: 'd-x', paidTo: 'Sara', notes: 'n' });
     expect(answer).toEqual({
-      id: expect.any(String), name: 'Team X', kind: 'EXPENSE', amount: 5000, currencyCode: 'EGP', groupId: SALARIES, departmentId: 'd-x', paidTo: 'Sara', notes: 'n', vatPercent: null, repeat: 'MONTHLY', payDay: 28, coversMonth: 'SAME', startDate: '2026-01-01', endDate: null, trackPayments: false,
+      id: expect.any(String), name: 'Team X', kind: 'EXPENSE', amount: 5000, currencyCode: 'EGP', groupId: SALARIES, departmentId: 'd-x', paidTo: 'Sara', notes: 'n', vatPercent: null, vatOnTop: false, repeat: 'MONTHLY', payDay: 28, coversMonth: 'SAME', startDate: '2026-01-01', endDate: null, trackPayments: false,
       category: 'OPERATIONS', groupName: 'Salaries', departmentName: 'X', state: 'ACTIVE', nextChange: null, canRemove: true, lastPayment: null, hints: [],
       nextPayment: { expenseId: answer.id, name: 'Team X', kind: 'EXPENSE', periodStart: '2026-03-01', date: '2026-03-28', covers: { from: '2026-03-01', to: '2026-03-31' }, planned: { amount: 5000, currency: 'EGP', storeAmount: 5000, reason: null }, paid: null, paidAssumed: false, changed: false, status: 'UPCOMING' },
     });

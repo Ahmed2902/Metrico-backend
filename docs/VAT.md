@@ -25,7 +25,7 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
 
 | From | VAT | Month |
 | --- | --- | --- |
-| Expenses | `vatPercent` of the expense, inside its amount: 114 at 14% has 14 | The day the bill is due, up to today. Skipped ones and cash-only ones are not in it |
+| Expenses | `vatPercent` of the expense: inside its amount (114 at 14% has 14), or on top of it with `vatOnTop` (100 at 14% has 14) | The day the bill is due, up to today. Skipped ones and cash-only ones are not in it |
 | Stock purchases | `vatAmount`, typed from the invoice, in the currency of the purchase | The day it was received |
 | Other invoices | `VatInvoice`, entered by hand: ads, courier, customs, payment companies | The date on the invoice |
 
@@ -36,7 +36,8 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
   one-off cost again as an expense.
 - `usuallyNoVat` is a hint on salaries. The merchant still says it.
 - `notIncluded` names the bills Metrico never sees. Their VAT is only here when added as an invoice.
-- An expense's `vatPercent` holds for all its payments, earlier ones too.
+- Who gets VAT back enters an expense without it and says `vatOnTop`: then profit counts the cost without VAT and this page still has the VAT.
+- An expense's `vatPercent` and `vatOnTop` hold for all its payments, earlier ones too.
 
 Nothing here changes a cost, a purchase total or profit: costs still count as they were entered (docs/SALES_WITHOUT_TAX.md).
 
@@ -53,7 +54,7 @@ Under `/v1/stores/:storeId`. Reading needs `viewMoney`, writing `editCosts`. 404
 - `GET /business-performance/vat/months?from=2026-01&to=2026-03`: at most twelve months (six when left out) with their `total`.
 - `POST /business-performance/vat/invoices` with `{ clientRequestId?, date, name, vatAmount }` in the store currency: 201, or 200 for a repeated
   request. 400 `VAT_INVOICE_IN_FUTURE`. `DELETE /business-performance/vat/invoices/:id`: the row stays as history and counts nowhere.
-- `vatPercent` (0 to 100, or null) on `POST /costs/expenses`, its preview, `PATCH /costs/expenses/:id` and in every answer.
+- `vatPercent` (0 to 100, or null) and `vatOnTop` (false when left out of a new one) on `POST /costs/expenses`, its preview, `PATCH /costs/expenses/:id` and in every answer.
 - `vatAmount` on `POST` and `PUT /inventory/purchases`, in every answer, and `PUT /inventory/purchases/:id/vat` with `{ vatAmount }`, also for a
   received purchase. 400 `PURCHASE_VAT_TOO_HIGH` above the total.
 
@@ -61,5 +62,5 @@ MCP: `metrico_get_vat`, without the names of single expenses.
 
 ## Rollout and recovery
 
-Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`). To go back, switch the flag off or deploy the
+Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`), `20270111000000_expense_vat_on_top` one column. To go back, switch the flag off or deploy the
 version before; nothing else reads them.

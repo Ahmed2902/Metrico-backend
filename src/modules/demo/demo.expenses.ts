@@ -34,14 +34,14 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
     { name: 'Packing team', repeat: 'MONTHLY' as const, payDay: 28, share: 2, group: 'SALARIES', department: 'Packing', vatPercent: 0 },
     { name: 'Customer care team', repeat: 'MONTHLY' as const, payDay: 28, share: 1.5, group: 'SALARIES', department: 'Customer care', vatPercent: 0 },
     { name: 'Warehouse rent', repeat: 'MONTHLY' as const, payDay: 1, share: 1.5, group: 'RENT', department: null, vatPercent: 14 },
-    { name: 'Accounting software', repeat: 'YEARLY' as const, payDay: 10, share: 1.2, group: 'SOFTWARE', department: null, vatPercent: 14 },
+    { name: 'Accounting software', repeat: 'YEARLY' as const, payDay: 10, share: 1.2, group: 'SOFTWARE', department: null, vatPercent: 14, vatOnTop: true },
     { name: 'Van loan', repeat: 'MONTHLY' as const, payDay: 15, share: 0.5, group: null, department: null },
     { name: 'Electricity', repeat: 'MONTHLY' as const, payDay: Number(late.slice(8)), share: 0.3, group: 'UTILITIES', department: null, startDate: firstOfMonth(late), tracked: true, vatPercent: scenario === 'courier' ? 14 : null },
   ];
   for (const e of expenses) {
     const startDate = e.startDate ?? twoMonthsAgo;
     const expenseId = id(`expense:${e.name}`);
-    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, trackPaymentsFrom: e.tracked ? startDate : null, vatPercent: e.vatPercent ?? null, createdAt: now } });
+    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, trackPaymentsFrom: e.tracked ? startDate : null, vatPercent: e.vatPercent ?? null, vatOnTop: e.vatOnTop ?? false, createdAt: now } });
     await client.expenseVersion.create({
       data: { id: id(`expense-version:${e.name}`), storeId, expenseId, version: 1, fromDate: startDate, fromPeriodStart: startDate, amount: round(averagePrice * e.share), currencyCode, payDay: e.payDay, groupId: e.group && id(`expense-group:${e.group}`), departmentId: e.department && id(`expense-department:${e.department}`), createdAt: now },
     });

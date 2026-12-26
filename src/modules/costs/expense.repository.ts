@@ -21,6 +21,7 @@ export interface ExpenseRow extends ExpenseRecord {
   paidTo: string | null;
   notes: string | null;
   vatPercent: number | null;
+  vatOnTop: boolean;
   clientRequestId: string | null;
   replacesFixedCostKey: string | null;
   replacesFromMonth: string | null;
@@ -42,6 +43,7 @@ const toExpense = (row: Row): ExpenseRow => ({
   paidTo: row.paidTo,
   notes: row.notes,
   vatPercent: num(row.vatPercent),
+  vatOnTop: row.vatOnTop,
   clientRequestId: row.clientRequestId,
   replacesFixedCostKey: row.replacesFixedCostKey,
   replacesFromMonth: row.replacesFromMonth,
@@ -71,6 +73,7 @@ export interface NewExpense {
   paidTo: string | null;
   notes: string | null;
   vatPercent: number | null;
+  vatOnTop: boolean;
   startDate: string;
   endDate: string | null;
   trackPaymentsFrom: string | null;
@@ -85,7 +88,7 @@ export interface OldCostRead {
   history: ReadonlyArray<{ id: string; endMonth: string | null }>;
 }
 export interface ExpenseChange {
-  header?: Partial<Pick<NewExpense, 'name' | 'paidTo' | 'notes' | 'vatPercent' | 'endDate' | 'trackPaymentsFrom'>> & { voidedAt?: Date; voidedByUserId?: string | null };
+  header?: Partial<Pick<NewExpense, 'name' | 'paidTo' | 'notes' | 'vatPercent' | 'vatOnTop' | 'endDate' | 'trackPaymentsFrom'>> & { voidedAt?: Date; voidedByUserId?: string | null };
   /** The full list. It takes the place of what is stored; a version is known by its number. */
   versions?: PlanVersion[];
   /** What is stored about one payment from now on. */
