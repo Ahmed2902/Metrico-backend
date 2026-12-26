@@ -5,6 +5,8 @@ import { prisma } from '../../../src/lib/prisma.js';
 import { UnifiedAdvertisingRepository } from '../../../src/modules/advertising/index.js';
 import { BusinessPerformanceRepository } from '../../../src/modules/business-performance/business-performance.repository.js';
 import { profitAndLossOrdersQuerySchema, ProfitAndLossService } from '../../../src/modules/business-performance/profit-and-loss.service.js';
+import { MonthClosingRepository } from '../../../src/modules/business-performance/month-closing.repository.js';
+import { MonthClosingService } from '../../../src/modules/business-performance/month-closing.service.js';
 import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
 import { CostService } from '../../../src/modules/costs/cost.service.js';
 import { OperatingCostService } from '../../../src/modules/costs/operating-cost.service.js';
@@ -199,6 +201,41 @@ describeDatabase('Money in & out with a real database (AHM-184)', () => {
       expect(list.orders.every((o) => o.name?.startsWith('#'))).toBe(true);
       expect(list.counts.missing).toBe(costForB ? 0 : 1);
     }
+  });
+
+  it('a closed month keeps its figures, shows a late cost as a change, and has a new version after it was opened again', async () => {
+    const s = await setup({ costForB: true });
+    const other = await setup();
+    const APRIL = d('2026-04-03');
+    const pnl = new ProfitAndLossService(service(accountsOf(s.account.id, s.storeId)), undefined, undefined, undefined, undefined, undefined, () => APRIL);
+    const closing = new MonthClosingService(pnl, undefined, undefined, () => APRIL);
+    const month = { month: '2026-03' };
+    const net = async () => (await pnl.read(s.storeId, month)).lines.find((l) => l.key === 'netProfit')!.amount!;
+    const before = await net();
+    const open = await closing.read(s.storeId, month);
+    expect(open).toMatchObject({ status: 'OPEN', needsAccept: true, netProfit: { amount: before } }); // Shopify was never read here
+    const input = { ...month, fingerprint: open.fingerprint!, acceptMissing: true };
+    // Two people press Close at once: one closing.
+    const both = await Promise.allSettled([closing.close(s.storeId, randomUUID(), input), closing.close(s.storeId, null, input)]);
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(await prisma.monthClosing.count({ where: { storeId: s.storeId } })).toBe(1);
+    expect((await pnl.read(s.storeId, month)).closing).toMatchObject({ version: 1, rulesChanged: false, changes: [] });
+
+    await prisma.oneOffExpense.create({ data: { storeId: s.storeId, name: 'Late bill', category: 'MARKETING', amount: 40, currencyCode: 'EGP', expenseDate: '2026-03-20' } });
+    expect(await net()).toBe(before);
+    expect((await pnl.read(s.storeId, month)).closing!.changes.find((c) => c.key === 'netProfit')).toMatchObject({ closed: before, difference: -40 });
+
+    // The other store sees and touches nothing.
+    const repository = new MonthClosingRepository();
+    expect([(await repository.inForce(other.storeId, ['2026-03'])).size, (await repository.history(other.storeId, '2026-03')).length, await repository.reopen(other.storeId, '2026-03', null, 'x', APRIL)]).toEqual([0, 0, false]);
+
+    const again = await closing.reopen(s.storeId, null, { ...month, reason: 'Late bill' });
+    expect(await net()).toBeCloseTo(before - 40, 5);
+    const second = await closing.close(s.storeId, null, { ...month, fingerprint: again.fingerprint!, acceptMissing: true });
+    expect(second.history.map((h) => [h.version, h.reopenReason])).toEqual([[2, null], [1, 'Late bill']]);
+    expect(second.history[1]!.netProfit.amount).toBe(before);
+    // The database itself allows one in force.
+    await expect(prisma.monthClosing.create({ data: { storeId: s.storeId, month: '2026-03', version: 9, currencyCode: 'EGP', figures: {}, acceptedMissing: false } })).rejects.toThrow();
   });
 
   it('compares with the previous period of the same length', async () => {

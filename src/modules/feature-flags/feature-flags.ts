@@ -9,6 +9,7 @@ export const ROLLOUT_KEYS = [
   'cash-forecast',
   'sales-without-tax',
   'profit-and-loss',
+  'month-closing',
 ] as const;
 
 /** Line value after all discounts (docs/ORDER_DISCOUNTS.md). Every reader of that value follows this one key. */
@@ -28,8 +29,8 @@ export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> =
 
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 
-/** Keys that are on for every store (decided 2026-12-25). A store's own row still wins, so one store can be switched off. */
-const ON_BY_DEFAULT: ReadonlySet<RolloutKey> = new Set(['ad-spend-freshness', 'profit-and-loss']);
+/** Keys that are on for every store (decided 2026-12-25). `month-closing` changes nothing until someone closes a month. A store's own row still wins, so one store can be switched off. */
+const ON_BY_DEFAULT: ReadonlySet<RolloutKey> = new Set(['ad-spend-freshness', 'profit-and-loss', 'month-closing']);
 
 export function isRolloutKey(key: string): key is RolloutKey {
   return (ROLLOUT_KEYS as readonly string[]).includes(key);

@@ -306,6 +306,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   };
   if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2) });
   await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice });
+  // Stands for the person who closed a month in the demo (docs/MONTH_CLOSING.md). It cannot sign in: this database is temporary.
+  await client.user.create({ data: { id: demoId('demo-owner'), name: 'Demo owner', email: 'owner@demo.invalid' } });
   await seedDemoExpenses(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice });
   // One campaign per story. `ordersPerDay` is per ad; spend follows from it and the ROAS the story needs (0 ROAS means it sells nothing).
   const scenarios: Array<{

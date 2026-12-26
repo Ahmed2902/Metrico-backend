@@ -2,6 +2,8 @@
  * The words of a saved monthly profit and loss (AHM-325), for its email and PDF. Pure: the stored `profitAndLoss` section goes in,
  * lines of text come out in the server's order. No amount is worked out here.
  */
+import { storeDate } from '../../lib/store-dates.js';
+
 type Raw = Record<string, unknown>;
 const isRecord = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 const records = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter(isRecord) : []);
@@ -20,6 +22,8 @@ export interface ProfitAndLossRow {
 export interface ProfitAndLossView {
   currency: string;
   assumed: string | null;
+  /** The month was closed: the figures are as they were on that day. */
+  closed: string | null;
   sections: Array<{ title: string; rows: ProfitAndLossRow[] }>;
   /** Labels of the totals that are Unknown. */
   unknownTotals: string[];
@@ -60,6 +64,15 @@ function formatter(lines: Raw[]) {
   return (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace(/^-(?=[0.]+$)/, '');
 }
 const signed = (n: number, text: string) => (n > 0 ? `+${text}` : text);
+
+/** The day in the store's time zone. */
+function localDate(iso: string, timezone: unknown): string {
+  try {
+    return storeDate(new Date(iso), typeof timezone === 'string' ? timezone : 'UTC');
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
 
 export function isProfitAndLossSnapshot(content: unknown): boolean {
   return isRecord(content) && isRecord(content.profitAndLoss) && Array.isArray(content.profitAndLoss.lines);
@@ -105,5 +118,10 @@ export function profitAndLossView(section: unknown): ProfitAndLossView {
     else sections.push({ title, rows: [row] });
   }
   const revenue = isRecord(statement.revenue) ? statement.revenue : {};
-  return { currency, assumed: revenue.assumed === true && typeof revenue.note === 'string' ? revenue.note : null, sections, unknownTotals };
+  const closing = isRecord(statement.closing) && typeof statement.closing.closedAt === 'string' ? statement.closing : null;
+  const changed = records(closing?.changes).length;
+  const closed = closing
+    ? `This month was closed on ${localDate(String(closing.closedAt), statement.timezone)}. The figures are as they were then.${changed > 0 ? ` ${many(changed, 'line has', 'lines have', '')} changed since. Metrico shows which.` : ''}`
+    : null;
+  return { currency, closed, assumed: revenue.assumed === true && typeof revenue.note === 'string' ? revenue.note : null, sections, unknownTotals };
 }

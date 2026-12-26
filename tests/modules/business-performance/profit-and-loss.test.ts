@@ -200,6 +200,8 @@ describe('the detail of a group', () => {
       { isEnabledOrThrow: async () => true },
       async () => ({ discountNet: false, withoutTax: false }),
       () => new Date('2026-03-15T12:00:00Z'),
+      undefined,
+      { inForce: async () => new Map() },
     );
     const answer = await service.detail('s', 'expense:g', {});
     expect(answer.total).toBeNull();

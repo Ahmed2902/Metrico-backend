@@ -28,6 +28,8 @@ The cash forecast has a balance from today and one from last week, payout delays
 
 Expenses (`src/modules/demo/demo.expenses.ts`) are on in the demo, whatever the store's own flag says: the pay of two departments on day 28, rent on day 1, software once a year, a loan that is cash only, and an electricity bill three days late, which raises `expense_payment_late`. They are read only: `POST /costs/expenses/preview` is the one call besides the reads that is allowed, because it saves nothing.
 
+Months of the profit and loss: the last finished month is closed for the second time and has a change since; earlier ones are open (docs/MONTH_CLOSING.md).
+
 ### Two scenarios: without and with a courier
 
 `X-Metrico-Demo-Scenario: no-courier` (the default) is a store with Shopify and ads. Shipping cost comes from the merchant's flat rule, and every order paid by card.

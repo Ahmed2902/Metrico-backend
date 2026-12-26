@@ -5,6 +5,8 @@ import { storeDate } from '../../lib/store-dates.js';
 import { expenseReadService, EXPENSES_FLAG, minorDigits, operatingCostService, returnsService, type ExpenseReadService, type OperatingCostService, type ReturnsService } from '../costs/index.js';
 import { featureFlagService, lineRuleOf } from '../feature-flags/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
+import { closingChanges, MONTH_CLOSING_FLAG, sameRules, type ClosedFigures, type PnlVersions } from './month-closing.js';
+import { MonthClosingRepository, type ClosedMonth } from './month-closing.repository.js';
 import { buildMoneyStatement } from './money-statement.js';
 import { moneyService, type MoneyService } from './money.service.js';
 import { orderTotals, PNL_ORDER_FILTERS, PNL_ORDER_SORTS, profitAndLossMonths, profitAndLossOrder, selectOrders } from './profit-and-loss-pages.js';
@@ -14,8 +16,9 @@ export const PROFIT_AND_LOSS_FLAG = 'profit-and-loss';
 
 export const profitAndLossKeySchema = z.object({ key: z.string().min(1).max(80) });
 
-const monthSchema = z.string().regex(/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/, 'Use a month such as 2026-03');
-export const profitAndLossQuerySchema = z.object({ month: monthSchema.optional() });
+export const monthSchema = z.string().regex(/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/, 'Use a month such as 2026-03');
+/** `figures=now`: a closed month worked out again, instead of its figures as they were closed. */
+export const profitAndLossQuerySchema = z.object({ month: monthSchema.optional(), figures: z.enum(['closed', 'now']).optional() });
 
 export const PNL_MAX_MONTHS = 12;
 const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1;
@@ -32,7 +35,10 @@ export const profitAndLossOrdersQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-/** The monthly profit and loss (AHM-325, docs/PROFIT_AND_LOSS.md). Two reads of the Money statement; nothing is written. */
+/**
+ * The monthly profit and loss (AHM-325, docs/PROFIT_AND_LOSS.md). Two reads of the Money statement; nothing is written. A month the
+ * merchant closed is shown as it was closed (docs/MONTH_CLOSING.md).
+ */
 export class ProfitAndLossService {
   constructor(
     private readonly money: Pick<MoneyService, 'period' | 'orderLevel'> = moneyService,
@@ -43,6 +49,7 @@ export class ProfitAndLossService {
     private readonly lineRule: typeof lineRuleOf = lineRuleOf,
     private readonly now: () => Date = () => new Date(),
     private readonly returns: Pick<ReturnsService, 'oldestOpenReturns'> = returnsService,
+    private readonly closings: Pick<MonthClosingRepository, 'inForce'> = new MonthClosingRepository(),
   ) {}
 
   /** The switch, the store and the month asked for, refused outside the months the store has. */
@@ -61,6 +68,32 @@ export class ProfitAndLossService {
     return { store, today, currentMonth, firstMonth, month };
   }
 
+  /** The first and the current month of the store. */
+  async range(storeId: string) {
+    const { firstMonth, currentMonth } = await this.scope(storeId, {});
+    return { firstMonth, currentMonth };
+  }
+
+  /** The closed ones of these months. One closed in a currency the store no longer has cannot stand beside the others. */
+  private async closed(storeId: string, months: string[], currency: string): Promise<Map<string, ClosedMonth>> {
+    if (!(await this.flags.isEnabledOrThrow(storeId, MONTH_CLOSING_FLAG))) return new Map();
+    const found = await this.closings.inForce(storeId, months);
+    return new Map([...found].filter(([, row]) => row.currencyCode === currency));
+  }
+
+  private async versions(storeId: string): Promise<PnlVersions> {
+    const [rule, expenses, freshness] = await Promise.all([this.lineRule(storeId), this.flags.isEnabledOrThrow(storeId, EXPENSES_FLAG), this.flags.isEnabledOrThrow(storeId, 'ad-spend-freshness')]);
+    return { contract: PROFIT_AND_LOSS_CONTRACT_VERSION, orderDiscountNet: rule.discountNet, salesWithoutTax: rule.withoutTax, adSpendFreshness: freshness, expenses };
+  }
+
+  /** One month worked out now, whether it is closed or not: what closing a month keeps. */
+  async live(storeId: string, query: { month: string }) {
+    const { store, today, month } = await this.scope(storeId, query);
+    const { range, complete } = monthRanges(month, today);
+    const [current, versions] = await Promise.all([this.month(storeId, month, range, today, store), this.versions(storeId)]);
+    return { currency: store.currencyCode, timezone: store.ianaTimezone, range, complete, figures: figuresOf(current, versions) };
+  }
+
   /** What one line is made of. Totals have no detail. */
   async detail(storeId: string, key: string, query: z.infer<typeof profitAndLossQuerySchema>) {
     const { store, today, month } = await this.scope(storeId, query);
@@ -75,6 +108,10 @@ export class ProfitAndLossService {
         ...(item.amount !== null ? { state: 'KNOWN' as const } : item.knownAmount === 0 ? { state: 'UNKNOWN' as const } : { state: 'PARTIAL' as const, knownAmount: item.knownAmount }),
       })) };
     }
+    // The rows are always of now; the line of a closed month is not. The answer says both.
+    const closing = (await this.closed(storeId, [month], store.currencyCode)).get(month);
+    const closedLine = closing?.figures.lines.find((line) => line.key === key && line.kind === 'LINE');
+    if (!detail && closedLine) detail = { by: key.startsWith('ads:') ? 'day' : 'expense', rows: [] };
     if (!detail) throw new AppError('This line has no detail', 404, 'PROFIT_AND_LOSS_NO_DETAIL');
     // Ads and expenses are not read from the orders, so too many orders does not cut them.
     const cut = period.truncated && !key.startsWith('ads:') && !key.startsWith('expense:');
@@ -87,6 +124,7 @@ export class ProfitAndLossService {
       // A part of the orders is not the month: no rows rather than a part that looks like all of it.
       rows: cut ? [] : capDetail(detail.rows),
       total: known ? Math.round(detail.rows.reduce((sum, row) => sum + row.amount!, 0) * 1_000_000) / 1_000_000 : null,
+      closed: closing ? { amount: closedLine ? closedLine.amount : 0, state: closedLine?.state ?? ('KNOWN' as const) } : null,
       ...(key === 'returnLosses' ? await this.returns.oldestOpenReturns(storeId, range, 100) : {}),
     };
   }
@@ -95,13 +133,22 @@ export class ProfitAndLossService {
     const { store, today, currentMonth, firstMonth, month } = await this.scope(storeId, query);
 
     const { range, complete, previousMonth, previousRange } = monthRanges(month, today);
-    const [current, previous, rule, expensesOn, freshness] = await Promise.all([
+    const closings = query.figures === 'now' ? new Map<string, ClosedMonth>() : await this.closed(storeId, [month, previousMonth], store.currencyCode);
+    const closing = closings.get(month);
+    // The running month stands beside the same days of the month before, which are not the closed month.
+    const wholeBefore = previousRange.to === monthRanges(previousMonth, today).range.to;
+    const closedBefore = wholeBefore ? closings.get(previousMonth) : undefined;
+    const [current, before, versions] = await Promise.all([
       this.month(storeId, month, range, today, store),
-      previousMonth >= firstMonth ? this.month(storeId, previousMonth, previousRange, today, store) : null,
-      this.lineRule(storeId),
-      this.flags.isEnabledOrThrow(storeId, EXPENSES_FLAG),
-      this.flags.isEnabledOrThrow(storeId, 'ad-spend-freshness'),
+      closedBefore || previousMonth < firstMonth ? null : this.month(storeId, previousMonth, previousRange, today, store),
+      this.versions(storeId),
     ]);
+    const now = figuresOf(current, versions);
+    const shown = closing?.figures ?? now;
+    const previous = closedBefore?.figures.lines ?? before?.lines ?? null;
+    // Figures of different rules stand beside each other without a change between them.
+    const comparable = previous === null || sameRules(shown.versions, closedBefore?.figures.versions ?? versions);
+    const changes = closing ? closingChanges(closing.figures.lines, now.lines, 10 ** minorDigits(store.currencyCode)) : [];
     return {
       month,
       currency: store.currencyCode,
@@ -111,23 +158,18 @@ export class ProfitAndLossService {
       range,
       complete,
       previousRange,
-      revenue: {
-        basis: 'ORDER_PLACED' as const,
-        assumed: true,
-        note: current.courierConnected
-          ? 'Sales are counted when the order is placed. Courier outcomes do not feed this page yet, so they are assumed.'
-          : 'Sales are assumed when the order is placed. No courier is connected to confirm delivery.',
-      },
-      orders: { counted: current.counts.counted, cancelled: current.counts.cancelled, otherCurrency: current.counts.otherCurrency },
-      versions: {
-        contract: PROFIT_AND_LOSS_CONTRACT_VERSION,
-        orderDiscountNet: rule.discountNet,
-        salesWithoutTax: rule.withoutTax,
-        adSpendFreshness: freshness,
-        expenses: expensesOn,
-      },
-      lines: compareProfitAndLoss(current.lines, previous?.lines ?? null),
-      dataQuality: current.quality,
+      /** The month before is closed too, and its column is its closed figures. */
+      previousClosed: closedBefore !== undefined,
+      comparison: comparable ? ('SAME_RULES' as const) : ('RULES_CHANGED' as const),
+      /** Null: the month is not closed, and every figure is of now. */
+      closing: closing
+        ? { version: closing.version, closedAt: closing.closedAt.toISOString(), acceptedMissing: closing.acceptedMissing, rulesChanged: !sameRules(closing.figures.versions, versions), changes }
+        : null,
+      revenue: shown.revenue,
+      orders: shown.orders,
+      versions: shown.versions,
+      lines: compareProfitAndLoss(shown.lines, previous).map((line) => (comparable ? line : { ...line, change: null, changePercent: null })),
+      dataQuality: shown.dataQuality,
     };
   }
 
@@ -140,20 +182,29 @@ export class ProfitAndLossService {
     if (last - asked >= PNL_MAX_MONTHS) throw new AppError(`Pick at most ${PNL_MAX_MONTHS} months`, 400, 'PROFIT_AND_LOSS_TOO_MANY_MONTHS');
     // The months before the store's first order are left out, not shown as months without sales.
     const list = Array.from({ length: last - Math.max(asked, monthIndex(firstMonth)) + 1 }, (_, i) => monthAt(Math.max(asked, monthIndex(firstMonth)) + i));
-    const read: Array<Awaited<ReturnType<ProfitAndLossService['month']>>> = [];
+    const [closings, versions] = await Promise.all([this.closed(storeId, list, store.currencyCode), this.versions(storeId)]);
+    const read = new Map([...closings].map(([month, row]) => [month, { lines: row.figures.lines, orders: row.figures.orders.counted }]));
+    const open = list.filter((month) => !closings.has(month));
     // Two at a time: a year must not take every database connection.
-    for (let i = 0; i < list.length; i += 2) read.push(...(await Promise.all(list.slice(i, i + 2).map((month) => this.month(storeId, month, monthRanges(month, today).range, today, store)))));
+    for (let i = 0; i < open.length; i += 2)
+      await Promise.all(open.slice(i, i + 2).map(async (month) => {
+        const { lines, counts } = await this.month(storeId, month, monthRanges(month, today).range, today, store);
+        read.set(month, { lines, orders: counts.counted });
+      }));
+    const rules = [...[...closings.values()].map((row) => row.figures.versions), ...(open.length > 0 ? [versions] : [])];
     return {
       currency: store.currencyCode,
       timezone: store.ianaTimezone,
       firstMonth,
       currentMonth,
-      months: list.map((month, i) => {
+      months: list.map((month) => {
         const { range, complete } = monthRanges(month, today);
-        return { month, range, complete, orders: read[i]!.counts.counted };
+        return { month, range, complete, closed: closings.has(month), orders: read.get(month)!.orders };
       }),
       revenue: { basis: 'ORDER_PLACED' as const, assumed: true },
-      lines: profitAndLossMonths(read.map((m) => m.lines)),
+      /** Months were worked out with different rules, for example one closed before VAT was taken off. */
+      rulesDiffer: rules.some((rule) => !sameRules(rule, rules[0]!)),
+      lines: profitAndLossMonths(list.map((month) => read.get(month)!.lines)),
     };
   }
 
@@ -178,10 +229,12 @@ export class ProfitAndLossService {
   private async orderList(storeId: string, query: z.infer<typeof profitAndLossOrdersQuerySchema>) {
     const { store, today, currentMonth, firstMonth, month } = await this.scope(storeId, query);
     const { range, complete } = monthRanges(month, today);
-    const level = await this.money.orderLevel(storeId, range.from, range.to, store.currencyCode);
+    const [level, closings] = await Promise.all([this.money.orderLevel(storeId, range.from, range.to, store.currencyCode), this.closed(storeId, [month], store.currencyCode)]);
     const every = level.truncated ? [] : level.rows.map(profitAndLossOrder);
     return {
       month, currency: store.currencyCode, timezone: store.ianaTimezone, firstMonth, currentMonth, range, complete,
+      /** The orders are always as they are now, so in a closed month they can differ from its statement. */
+      closed: closings.has(month),
       /** More orders than one read allows: no list, rather than a part that looks like all of it. */
       truncated: level.truncated,
       counts: {
@@ -234,6 +287,23 @@ export class ProfitAndLossService {
     });
     return { lines, counts: period.counts, quality: period.quality, courierConnected: period.shipping.courierConnected };
   }
+}
+
+/** The parts of a statement that closing a month keeps. */
+function figuresOf(month: { lines: PnlFigure[]; counts: { counted: number; cancelled: number; otherCurrency: number }; quality: unknown[]; courierConnected: boolean }, versions: PnlVersions): ClosedFigures {
+  return {
+    lines: month.lines,
+    orders: { counted: month.counts.counted, cancelled: month.counts.cancelled, otherCurrency: month.counts.otherCurrency },
+    revenue: {
+      basis: 'ORDER_PLACED',
+      assumed: true,
+      note: month.courierConnected
+        ? 'Sales are counted when the order is placed. Courier outcomes do not feed this page yet, so they are assumed.'
+        : 'Sales are assumed when the order is placed. No courier is connected to confirm delivery.',
+    },
+    versions,
+    dataQuality: month.quality,
+  };
 }
 
 export const profitAndLossService = new ProfitAndLossService();

@@ -124,6 +124,7 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
 function writeProfitAndLoss(doc: PdfDocument, section: Record<string, unknown>) {
   const view = profitAndLossView(section);
   doc.text(`Amounts in ${view.currency}`, { size: 9, color: MUTED, gapAfter: 4 });
+  if (view.closed) doc.text(view.closed, { size: 9, color: MUTED, gapAfter: 4 });
   doc.row('', [...PROFIT_AND_LOSS_COLUMNS], { color: MUTED, size: 8.5 });
   for (const part of view.sections) {
     doc.space(6);

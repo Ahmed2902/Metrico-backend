@@ -101,7 +101,7 @@ describe('the service', () => {
     const service = new ProfitAndLossService(
       { period, orderLevel } as never, { groups: async () => [] } as never, { cashOnly: async () => null } as never,
       { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), firstOrderAt: async () => new Date('2025-11-10T10:00:00Z'), orderNames } as never,
-      { isEnabledOrThrow: async () => true }, async () => ({ discountNet: false, withoutTax: false }), () => new Date('2026-03-15T12:00:00Z'),
+      { isEnabledOrThrow: async () => true }, async () => ({ discountNet: false, withoutTax: false }), () => new Date('2026-03-15T12:00:00Z'), undefined, { inForce: async () => new Map() },
     );
     return { service, period, orderNames };
   };
