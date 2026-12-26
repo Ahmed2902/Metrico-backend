@@ -18,6 +18,7 @@ export function buildProfitAndLossEmail(input: EmailInput) {
     `${period} (${snapshot.period.timezone}), in ${view.currency}, version ${snapshot.version}`,
     '',
     ...(partial ? [`PARTIAL REPORT. ${missing.length ? missing.join(' | ') : 'Some sources were not ready.'}`, ''] : []),
+    ...(view.closed ? [view.closed, ''] : []),
     ...(unknown ? [unknown, ''] : []),
     ...view.sections.flatMap((s) => [
       s.title,
@@ -46,7 +47,7 @@ export function buildProfitAndLossEmail(input: EmailInput) {
 <tr><td style="padding:8px 32px 28px;">
 <h1 style="margin:0 0 4px;font-size:22px;letter-spacing:-0.02em;">${escapeHtml(snapshot.title)}</h1>
 <p style="margin:0 0 14px;color:#6b7280;font-size:13px;">${escapeHtml(period)} (${escapeHtml(snapshot.period.timezone)}), in ${escapeHtml(view.currency)}, version ${snapshot.version}</p>
-${partial ? box(`<strong>Partial report.</strong> ${missing.length ? missing.map(escapeHtml).join('<br>') : 'Some sources were not ready.'}`) : ''}${unknown ? box(escapeHtml(unknown)) : ''}
+${partial ? box(`<strong>Partial report.</strong> ${missing.length ? missing.map(escapeHtml).join('<br>') : 'Some sources were not ready.'}`) : ''}${unknown ? box(escapeHtml(unknown)) : ''}${view.closed ? `<p style="margin:0 0 12px;font-size:13px;color:#6b7280;">${escapeHtml(view.closed)}</p>` : ''}
 <table cellspacing="0" cellpadding="0" style="width:100%;font-size:13px;border-collapse:collapse;">${head}${sections}</table>
 ${view.assumed ? `<p style="margin:16px 0 0;font-size:12px;color:#6b7280;">${escapeHtml(view.assumed)}</p>` : ''}
 <p style="margin:22px 0 0;font-size:13px;">${input.pdfAttached ? 'The full report is attached as a PDF.' : ''}${input.linkUrl ? `<a href="${escapeHtml(input.linkUrl)}" style="color:#4f56c9;">Open the full report</a> (link valid for 30 days).` : ''}</p>

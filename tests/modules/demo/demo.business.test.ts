@@ -3,11 +3,13 @@ import { billingService } from '../../../src/modules/billing/billing.service.js'
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 
 import '../../../src/demo-dataset-steps.js';
+import { addDateDays } from '../../../src/lib/store-dates.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { businessOverviewService } from '../../../src/modules/business-performance/overview.service.js';
 import { healthScoreService } from '../../../src/modules/business-performance/health-score.service.js';
+import { MonthClosingService, profitAndLossService } from '../../../src/modules/business-performance/index.js';
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
 import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
 import { PriceChangesService, priceChangesQuerySchema, priceChangesService } from '../../../src/modules/business-performance/price-changes.service.js';
@@ -79,7 +81,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
       demo(async () => {
         await expenseService.requireEnabled(storeId);
         const list = await expenseService.list(storeId, { page: 1, limit: 50 });
-        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Packing team', 'Van loan', 'Warehouse rent']);
+        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Extra packing help', 'Packing team', 'Van loan', 'Warehouse rent', 'Water bill']);
         expect(list.items.find((e) => e.name === 'Packing team')).toMatchObject({ groupName: 'Salaries', departmentName: 'Packing', category: 'OPERATIONS', state: 'ACTIVE' });
         expect(list.withoutPaymentDay).toEqual([]);
         const late = await expenseService.payments(storeId, { status: 'LATE', page: 1, limit: 50 });
@@ -91,6 +93,23 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(month.cashOnly.total).toBeGreaterThan(0);
         const draft = { name: 'x', kind: 'EXPENSE' as const, amount: 5, groupId: list.items.find((e) => e.groupId)!.groupId, departmentId: null, paidTo: null, notes: null, repeat: 'MONTHLY' as const, payDay: 3, coversMonth: 'SAME' as const, startDate: '2026-01-01', endDate: null, trackPayments: false };
         expect((await expenseService.preview(storeId, draft)).payments).toHaveLength(6);
+      }), 60_000);
+
+    it('the last month is closed for the second time, with a bill that came after it (AHM-330)', async () =>
+      demo(async () => {
+        const { currentMonth, firstMonth } = await profitAndLossService.range(storeId);
+        const month = addDateDays(`${currentMonth}-01`, -1).slice(0, 7);
+        const statement = await profitAndLossService.read(storeId, { month });
+        expect(statement.closing).toMatchObject({ version: 2, rulesChanged: false });
+        expect(statement.closing!.changes.map((c) => c.label)).toContain('Utilities');
+        expect(statement.closing!.changes.every((c) => c.section === 'EXPENSES')).toBe(true);
+        const service = new MonthClosingService();
+        const { status, history } = await service.read(storeId, { month });
+        expect(status).toBe('CLOSED');
+        expect(history.map((h) => [h.version, h.closedBy, h.reopenReason !== null])).toEqual([[2, 'Demo owner', false], [1, 'Demo owner', true]]);
+        // An earlier month is open, with its checklist. The demo has 60 days, so now and then there is none.
+        const earlier = addDateDays(`${month}-01`, -1).slice(0, 7);
+        if (earlier >= firstMonth) expect(await service.read(storeId, { month: earlier })).toMatchObject({ status: 'OPEN', checklist: expect.any(Array) });
       }), 60_000);
 
     it('the cash forecast has a balance, settings, stock payments and every week worked out', async () =>

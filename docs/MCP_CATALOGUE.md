@@ -347,7 +347,7 @@ What the business pays in one month beside product, shipping, payment fees and a
 
 ### `metrico_get_profit_and_loss`
 
-One month from gross sales to net profit, line by line, beside the month before. A null amount is Unknown, never 0: `missing` says why and how many. Lines with sign 1 add and sign -1 take away; totals and the lines outside the profit have sign 0. Sales are assumed at order creation. Expenses are totals per group; single expenses are not named. Read-only. Value states: A null amount is Unknown, never 0, and a total with an Unknown part is null. Say what is missing instead of adding the known parts up. Courier: Sales are assumed at order creation; shipping cost is the courier’s fee where the store chose that.
+One month from gross sales to net profit, line by line, beside the month before. When `closing` is set the merchant closed the month: the figures are as closed, and `closing.changes` lists the lines that would be different now. A null amount is Unknown, never 0: `missing` says why and how many. Lines with sign 1 add and sign -1 take away; totals and the lines outside the profit have sign 0. Sales are assumed at order creation. Expenses are totals per group; single expenses are not named. Read-only. Value states: A null amount is Unknown, never 0, and a total with an Unknown part is null. Say what is missing instead of adding the known parts up. Courier: Sales are assumed at order creation; shipping cost is the courier’s fee where the store chose that.
 
 **Only listed and answered for a store with the switch `profit-and-loss` on.** It is off by default.
 

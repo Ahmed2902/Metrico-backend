@@ -15,6 +15,7 @@ import { monthPaceService } from './month-pace.service.js';
 import { healthScoreService } from './health-score.service.js';
 import { explainQuerySchema, metricExplainService } from './metric-explain.service.js';
 import { guardrailsQuerySchema, guardrailsService } from './guardrails.service.js';
+import { closeMonthSchema, monthClosingQuerySchema, monthClosingService, reopenMonthSchema } from './month-closing.service.js';
 import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
 import { profitAndLossKeySchema, profitAndLossMonthsQuerySchema, profitAndLossOrdersQuerySchema, profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
@@ -50,6 +51,17 @@ businessPerformanceRouter.get('/profit-and-loss/months', async (req, res) => {
 
 businessPerformanceRouter.get('/profit-and-loss/orders', async (req, res) => {
   res.json(await profitAndLossService.orders(req.context.storeId!, profitAndLossOrdersQuerySchema.parse(req.query)));
+});
+
+// Closing a finished month keeps its statement as it was (AHM-330). Behind the store flag `month-closing`.
+businessPerformanceRouter.get('/profit-and-loss/closing', async (req, res) => {
+  res.json(await monthClosingService.read(req.context.storeId!, monthClosingQuerySchema.parse(req.query)));
+});
+businessPerformanceRouter.post('/profit-and-loss/closing', requireCapability('editCosts'), async (req, res) => {
+  res.status(201).json(await monthClosingService.close(req.context.storeId!, req.context.userId ?? null, closeMonthSchema.parse(req.body)));
+});
+businessPerformanceRouter.post('/profit-and-loss/closing/reopen', requireCapability('editCosts'), async (req, res) => {
+  res.json(await monthClosingService.reopen(req.context.storeId!, req.context.userId ?? null, reopenMonthSchema.parse(req.body)));
 });
 
 // Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).

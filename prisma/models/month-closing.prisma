@@ -1,0 +1,25 @@
+/// A month of the profit and loss that the merchant closed (AHM-330, docs/MONTH_CLOSING.md). The figures never change after that:
+/// opening the month again ends this row, and closing it once more is a new row with the next version. A database constraint
+/// allows one row in force per month.
+model MonthClosing {
+  id               String    @id @default(uuid()) @db.Uuid
+  storeId          String    @db.Uuid
+  /// `YYYY-MM`, in the store's time zone.
+  month            String
+  /// 1 for the first closing of a month, then 2, 3 ...
+  version          Int
+  currencyCode     String
+  /// The statement as it was: lines, order counts, revenue basis, rules in force and data quality.
+  figures          Json
+  /// The merchant closed it knowing that something was missing. What was missing is in `figures`.
+  acceptedMissing  Boolean
+  closedByUserId   String?   @db.Uuid
+  closedAt         DateTime  @default(now())
+  reopenedByUserId String?   @db.Uuid
+  reopenedAt       DateTime?
+  reopenReason     String?
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, month, version])
+}

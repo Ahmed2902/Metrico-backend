@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = {
   'cost.supplier_terms_changed': { category: 'COSTS', label: 'Changed a supplier’s payment terms', owner: 'inventory purchase.service' },
   'cost.stock_purchase_changed': { category: 'COSTS', label: 'Changed a stock purchase', owner: 'inventory purchase.service' },
   'cost.cash_changed': { category: 'COSTS', label: 'Changed the cash forecast settings or balance', owner: 'business-performance cash-settings.service' },
+  'cost.month_closing_changed': { category: 'COSTS', label: 'Closed a month or opened it again', owner: 'business-performance month-closing.service' },
   'brain.edited': { category: 'BRAIN', label: 'Edited the Business Brain', owner: 'brain.service' },
   'team.member_invited': { category: 'TEAM', label: 'Invited someone', owner: 'team.service' },
   'team.invitation_cancelled': { category: 'TEAM', label: 'Cancelled an invitation', owner: 'team.service' },
@@ -120,6 +121,10 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   // Cash forecast. No amount, date or note is copied.
   { action: 'cost.cash_changed', method: 'PUT', pattern: /^\/business-performance\/cash-settings$/, summary: () => 'Changed the cash forecast settings' },
   { action: 'cost.cash_changed', method: 'POST', pattern: /^\/business-performance\/cash-balances$/, summary: () => 'Entered a cash balance' },
+
+  // Closing a month. The reason for opening it again stays in the closing itself.
+  { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing$/, pick: ['month'], summary: (c) => `Closed the month ${text(c.body.month) ?? ''}`.trim() },
+  { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing\/reopen$/, pick: ['month'], summary: (c) => `Opened the month ${text(c.body.month) ?? ''} again` },
 
   // Business Brain
   { action: 'brain.edited', method: 'PUT', pattern: /^\/business-brain\/(?<section>[^/]+)$/, target: { type: 'brain_section', group: 'section' }, summary: (c) => `Edited the Brain section ${c.groups.section?.toLowerCase().replace(/[-_]/g, ' ')}` },

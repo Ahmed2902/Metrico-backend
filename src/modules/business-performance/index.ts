@@ -1,3 +1,5 @@
+export { MonthClosingService } from './month-closing.service.js';
+export { MONTH_CLOSING_FLAG } from './month-closing.js';
 export { businessPerformanceRouter } from './business-performance.routes.js';
 export { businessPerformanceService } from './business-performance.service.js';
 export type { BusinessPerformanceRange } from './business-performance.service.js';

@@ -98,7 +98,7 @@ A total is null when one of its parts is not fully known. Its `missing` is the l
 - A complete month is compared with the whole month before, also when that one is shorter. The current month is compared with the same days of the month before: 1 to 15 March with 1 to 15 February. On 30 March that is all of February, and `previousRange` says so.
 - In the current month a cost that repeats counts by day, as in Money: on 10 March, 10 of the 31 days of rent. A screen can say "rent so far this month". A cost paid once counts whole on its day.
 - Today is not over, so the current month's last day is a part of a day. The answer says `complete: false`; no number is stretched to a full day.
-- A refund lowers the month the order was placed in, as in Money. So a closed month can still change. The page says it.
+- A refund lowers the month the order was placed in, as in Money. So a month that is over can still change. A month the merchant closed keeps its figures: docs/MONTH_CLOSING.md.
 - **Different rules.** Both months are always worked out now, with the rules in force now, so they can be compared. A stored figure from before a switch is another matter: a saved report keeps its `versions`, and when they differ from now, no change is worked out against it (`change: null`, code `RULES_CHANGED`).
 
 ## What can be missing
