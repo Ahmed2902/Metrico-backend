@@ -9,7 +9,7 @@ import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { businessOverviewService } from '../../../src/modules/business-performance/overview.service.js';
 import { healthScoreService } from '../../../src/modules/business-performance/health-score.service.js';
-import { MonthClosingService, profitAndLossService, whoOwesWhatService } from '../../../src/modules/business-performance/index.js';
+import { MonthClosingService, profitAndLossService, vatService, whoOwesWhatService } from '../../../src/modules/business-performance/index.js';
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
 import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
 import { PriceChangesService, priceChangesQuerySchema, priceChangesService } from '../../../src/modules/business-performance/price-changes.service.js';
@@ -136,6 +136,35 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(answer.youOwe.expenses.items.map((e) => e.name)).toEqual(['Electricity']);
         expect(answer.youOwe.plannedPurchases).toBe(1);
         expect(answer.totals.youOwe.amount).toBeGreaterThan(0);
+      }), 60_000);
+
+    it('VAT: rates, sales without VAT, older orders that are not split, and bills that do not say (AHM-330)', async () =>
+      demo(async () => {
+        const { currentMonth, months } = await vatService.months(storeId, {});
+        const answers = await Promise.all(months.map((m) => vatService.read(storeId, { month: m.month })));
+        for (const [i, answer] of answers.entries()) {
+          const { byRate, knownAmount } = answer.collected;
+          expect([...byRate!.rates.map((r) => r.vat), byRate!.notSplit?.vat ?? 0].reduce((a, b) => a + b, 0)).toBeCloseTo(knownAmount, 2);
+          expect(months[i]).toMatchObject({ collected: { knownAmount }, paid: { knownAmount: answer.paid.knownAmount }, difference: answer.difference });
+        }
+        const rates = new Set(answers.flatMap((a) => a.collected.byRate!.rates.map((r) => r.rate)));
+        expect(rates).toEqual(new Set([14, 5]));
+        expect(answers.some((a) => a.collected.byRate!.withoutVat.sales > 0)).toBe(true);
+        expect(answers.some((a) => a.collected.byRate!.notSplit !== null)).toBe(true);
+        expect(answers.some((a) => a.collected.amount === null)).toBe(scenario !== 'courier');
+        const now = answers.find((a) => a.month === currentMonth)!;
+        expect(now.paid.invoices.items.map((i) => i.name)).toContain('TikTok ads invoice');
+        const items = answers.flatMap((a) => [...a.paid.expenses.items, ...a.paid.purchases.items]);
+        // The bill that came late does not say its VAT in either store.
+        expect(items.find((i) => i.name === 'Water bill')).toMatchObject({ vat: null, missing: 'NOT_SAID', canSay: true });
+        expect(items.filter((i) => i.name === 'Packing team').every((i) => i.vat === 0 && i.usuallyNoVat)).toBe(true);
+        expect(items.find((i) => i.name === 'Delta Packaging')!.vat === null).toBe(scenario !== 'courier');
+        // With a courier this month is complete, so the difference can be looked at. The same VAT is on the profit and loss.
+        if (scenario === 'courier') {
+          expect(now.difference).not.toBeNull();
+          const statement = await profitAndLossService.read(storeId, { month: currentMonth });
+          expect(statement.lines.find((l) => l.key === 'taxCollected')!.amount).toBeCloseTo(now.collected.amount!, 2);
+        }
       }), 60_000);
 
     it('the cash forecast has a balance, settings, stock payments and every week worked out', async () =>

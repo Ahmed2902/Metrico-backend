@@ -1,0 +1,65 @@
+# VAT (AHM-330)
+
+VAT customers paid, VAT the business paid on what it bought, and the difference, per store-local month. Store flag `vat-report`: on for
+every store. Everything is read from records Metrico has; no provider is called. It is a help for the person who files the return, not a
+tax return: the difference is never called "VAT you owe".
+
+## VAT collected
+
+Shopify's own tax of each order as it is now (`Order.currentTotalTaxAmount`, shipping included), summed over the orders placed in the month:
+not tests, not cancelled, in the store currency. These are the orders and the amount of the profit and loss line "All VAT customers paid",
+and it does not depend on the switch `sales-without-tax`. So:
+
+- A refund lowers the month the order was placed in, also when it is made later.
+- An order counts until it is cancelled or refunded in Shopify, also when its parcel came back.
+- An order whose tax is not read makes `amount` null, with `knownAmount` ("at least") and `unreadOrders`. Never 0.
+- Orders in another currency are left out and counted in `otherCurrencyOrders`.
+
+**Per rate** (`byRate`): `rates` (name and percent as Shopify gives them), `shipping`, `withoutVat` and `notSplit`. Sales are without the VAT.
+The VAT of all rows adds up to `knownAmount`. An order is split only when its lines and shipping add up to Shopify's tax of the order; a
+cent of rounding goes to its largest part. Any other order is in `notSplit` with its whole VAT, never spread by a guess. That is so for
+orders read before 27 December 2026: Metrico did not store the rate then, and does not read old orders again for it. Two taxes on one line
+have the same sales in both rows, and a refund comes off both in proportion. `byRate` is null above 20,000 orders in a month.
+
+## VAT paid
+
+| From | VAT | Month |
+| --- | --- | --- |
+| Expenses | `vatPercent` of the expense, inside its amount: 114 at 14% has 14 | The day the bill is due, up to today. Skipped ones and cash-only ones are not in it |
+| Stock purchases | `vatAmount`, typed from the invoice, in the currency of the purchase | The day it was received |
+| Other invoices | `VatInvoice`, entered by hand: ads, courier, customs, payment companies | The date on the invoice |
+
+- `vatPercent` and `vatAmount` null mean "not said", 0 means "no VAT". One item that is not said makes `amount` null, with `knownAmount`
+  ("at least") and `notSaid`. Without any record at all it is null too (`NOTHING_RECORDED`).
+- `missing`: `NOT_SAID`, `NO_EXCHANGE_RATE`, `NOTHING_RECORDED`.
+- The monthly and one-off costs from before expenses have no field for VAT (`canSay: false`). Give a monthly cost a payment day, or enter a
+  one-off cost again as an expense.
+- `usuallyNoVat` is a hint on salaries. The merchant still says it.
+- `notIncluded` names the bills Metrico never sees. Their VAT is only here when added as an invoice.
+- An expense's `vatPercent` holds for all its payments, earlier ones too.
+
+Nothing here changes a cost, a purchase total or profit: costs still count as they were entered (docs/SALES_WITHOUT_TAX.md).
+
+`difference` is collected less paid, and null when one of the two is. Below 0: more was paid than collected.
+
+A closed month (docs/MONTH_CLOSING.md) shows the VAT of now. `closing.collected` is what its profit and loss said when it was closed (null when
+VAT was not taken out of sales then), and `closing.changed` whether that differs.
+
+## API
+
+Under `/v1/stores/:storeId`. Reading needs `viewMoney`, writing `editCosts`. 404 `VAT_REPORT_NOT_ENABLED` when off.
+
+- `GET /business-performance/vat?month=2026-03`: one month, the current one when left out. 400 `VAT_BAD_MONTH`.
+- `GET /business-performance/vat/months?from=2026-01&to=2026-03`: at most twelve months (six when left out) with their `total`.
+- `POST /business-performance/vat/invoices` with `{ clientRequestId?, date, name, vatAmount }` in the store currency: 201, or 200 for a repeated
+  request. 400 `VAT_INVOICE_IN_FUTURE`. `DELETE /business-performance/vat/invoices/:id`: the row stays as history and counts nowhere.
+- `vatPercent` (0 to 100, or null) on `POST /costs/expenses`, its preview, `PATCH /costs/expenses/:id` and in every answer.
+- `vatAmount` on `POST` and `PUT /inventory/purchases`, in every answer, and `PUT /inventory/purchases/:id/vat` with `{ vatAmount }`, also for a
+  received purchase. 400 `PURCHASE_VAT_TOO_HIGH` above the total.
+
+MCP: `metrico_get_vat`, without the names of single expenses.
+
+## Rollout and recovery
+
+Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`). To go back, switch the flag off or deploy the
+version before; nothing else reads them.

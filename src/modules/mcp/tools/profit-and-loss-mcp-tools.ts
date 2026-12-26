@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { profitAndLossQuerySchema, profitAndLossService, whoOwesWhatService, type ProfitAndLossService, type WhoOwesWhatService } from '../../business-performance/index.js';
+import { profitAndLossQuerySchema, profitAndLossService, vatQuerySchema, vatService, whoOwesWhatService, type ProfitAndLossService, type VatService, type WhoOwesWhatService } from '../../business-performance/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
 /** The books for the connected AI (AHM-325, AHM-330): the same reads as the pages. Single expenses are never named. */
@@ -30,6 +30,19 @@ export const PROFIT_AND_LOSS_MCP_TOOLS: readonly McpToolDefinition[] = [
     outputSchema,
     annotations,
   },
+  {
+    name: 'metrico_get_vat',
+    title: 'VAT of a month',
+    description:
+      'VAT customers paid (Shopify’s tax, after returns), per rate, VAT paid on expenses, stock purchases and other invoices, and the difference. A null amount is Unknown, never 0: `knownAmount` is what is known, so “at least”. paid.notSaid counts what does not say its VAT yet. paid.notIncluded names bills Metrico never sees. It is not a tax return and not what is owed to the tax office: an accountant decides that.',
+    inputSchema: {
+      type: 'object',
+      properties: { month: { type: 'string', pattern: '^20\\d{2}-(0[1-9]|1[0-2])$', description: 'A month such as 2026-03. The current month of the store when left out.' } },
+      additionalProperties: false,
+    },
+    outputSchema,
+    annotations,
+  },
 ] as const;
 
 const names = new Set(PROFIT_AND_LOSS_MCP_TOOLS.map((t) => t.name));
@@ -38,6 +51,7 @@ export class ProfitAndLossMcpToolExecutor {
   constructor(
     private readonly service: Pick<ProfitAndLossService, 'read'> = profitAndLossService,
     private readonly owed: Pick<WhoOwesWhatService, 'read'> = whoOwesWhatService,
+    private readonly vat: Pick<VatService, 'read'> = vatService,
   ) {}
 
   has(name: string) {
@@ -51,6 +65,11 @@ export class ProfitAndLossMcpToolExecutor {
       // A single expense can be one person's salary: the AI gets the total.
       const { items: _single, ...expenses } = answer.youOwe.expenses;
       return { ...answer, youOwe: { ...answer.youOwe, expenses } };
+    }
+    if (name === 'metrico_get_vat') {
+      const answer = await this.vat.read(storeId, vatQuerySchema.strict().parse(raw ?? {}));
+      const { items: _single, ...expenses } = answer.paid.expenses;
+      return { ...answer, paid: { ...answer.paid, expenses } };
     }
     if (name !== 'metrico_get_profit_and_loss') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     return this.service.read(storeId, profitAndLossQuerySchema.pick({ month: true }).strict().parse(raw ?? {}));

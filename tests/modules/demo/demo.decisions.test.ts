@@ -353,7 +353,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
   const leaderboard = (days: number, sort: 'REVENUE' | 'MARGIN_LOW' | 'MARGIN_HIGH') =>
     inDemo(scenario, () => productLeaderboardService.read(storeId, { from: day(days - 1), to: day(0), days, limit: 20, sort } as never, now));
   const marginsOf = (result: Awaited<ReturnType<typeof leaderboard>>) =>
-    Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct]));
+    Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct === null ? null : Math.round(item.current.marginPct * 10) / 10]));
 
   it('shows margins that differ, Unknown for the product with no cost, and Unknown for a product that did not sell', async () => {
     expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null });

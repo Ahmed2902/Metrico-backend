@@ -17,7 +17,7 @@ describe('FeatureFlagService', () => {
   it('lists every registered key, off by default but for the ad spend check', async () => {
     const flags = await setup().service.list('s1');
     expect(Object.keys(flags)).toEqual([...ROLLOUT_KEYS]);
-    expect(ROLLOUT_KEYS.filter((key) => flags[key])).toEqual(['ad-spend-freshness', 'profit-and-loss', 'month-closing', 'who-owes-what']);
+    expect(ROLLOUT_KEYS.filter((key) => flags[key])).toEqual(['ad-spend-freshness', 'profit-and-loss', 'month-closing', 'who-owes-what', 'vat-report']);
   });
 
   it('reports only the store override that is on', async () => {

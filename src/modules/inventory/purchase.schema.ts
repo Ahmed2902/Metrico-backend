@@ -34,6 +34,8 @@ const fields = {
   orderDate: date,
   expectedArrivalDate: date.nullable(),
   notes: z.string().trim().max(1000).nullable(),
+  /** The VAT on the invoice (docs/VAT.md). Null: not said. Left out of an edit: unchanged. */
+  vatAmount: money.nullable().optional(),
   lines: z.array(line).min(1).max(200),
 };
 const arrivalAfterOrder = (v: { orderDate: string; expectedArrivalDate: string | null }) => v.expectedArrivalDate === null || v.expectedArrivalDate >= v.orderDate;
@@ -67,6 +69,7 @@ export type PurchaseUpdateInput = z.infer<typeof purchaseUpdateSchema>;
 export const purchaseStatusSchema = z.object({ status: z.enum(PURCHASE_STATUSES), date: date.optional() }).strict();
 export type PurchaseStatusInput = z.infer<typeof purchaseStatusSchema>;
 export const paymentPaidSchema = z.object({ paidDate: date.nullable() }).strict();
+export const purchaseVatSchema = z.object({ vatAmount: money.nullable() }).strict();
 export const purchaseParamsSchema = z.object({ id: z.uuid() });
 export const purchasePaymentParamsSchema = z.object({ id: z.uuid(), paymentId: z.uuid() });
 export const purchaseListQuerySchema = z.object({ status: z.enum(PURCHASE_STATUSES).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(25) });

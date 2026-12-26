@@ -13,6 +13,8 @@ const payDay = z.number().int().min(1).max(31);
 const name = z.string().trim().min(1).max(80);
 const paidTo = z.string().trim().max(120).nullable().transform((v) => v || null);
 const notes = z.string().trim().max(500).nullable().transform((v) => v || null);
+/** The VAT rate inside the amount (docs/VAT.md). 0: no VAT on it. Null: not said. */
+const vatPercent = z.number().finite().min(0).max(100).transform((v) => Math.round(v * 100) / 100).nullable();
 const groupName = z.string().trim().min(1).max(60).transform((v) => v.replace(/\s+/g, ' '));
 
 const fields = z
@@ -31,6 +33,7 @@ const fields = z
     startDate: date,
     endDate: date.nullable(),
     trackPayments: z.boolean(),
+    vatPercent: vatPercent.optional(),
   })
   .strict();
 const check = <T extends z.ZodType<z.infer<typeof fields>>>(schema: T) =>
@@ -47,7 +50,7 @@ export const expenseCreateSchema = check(fields.extend({ clientRequestId: z.uuid
 export type ExpenseCreateInput = ExpenseInput & { clientRequestId?: string | undefined };
 
 const something = (v: object) => Object.values(v).some((x) => x !== undefined);
-export const expensePatchSchema = z.object({ name: name.optional(), paidTo: paidTo.optional(), notes: notes.optional(), trackPayments: z.boolean().optional() }).strict().refine(something, { message: 'Nothing to change' });
+export const expensePatchSchema = z.object({ name: name.optional(), paidTo: paidTo.optional(), notes: notes.optional(), trackPayments: z.boolean().optional(), vatPercent: vatPercent.optional() }).strict().refine(something, { message: 'Nothing to change' });
 export type ExpensePatchInput = z.infer<typeof expensePatchSchema>;
 export const expenseChangeSchema = z
   .object({ fromDate: date, amount: amount.optional(), currencyCode: currency.optional(), payDay: payDay.optional(), groupId: z.uuid().optional(), departmentId: z.uuid().nullable().optional() })

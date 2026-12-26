@@ -169,6 +169,7 @@ export const MONEY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'metrico_get_expenses',
   'metrico_get_profit_and_loss',
   'metrico_get_who_owes_what',
+  'metrico_get_vat',
   'metrico_get_price_changes',
   'metrico_explain_metric',
   'metrico_what_if',

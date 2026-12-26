@@ -22,6 +22,7 @@ const toPurchase = (row: PurchaseRecord) => ({
   expectedArrivalDate: row.expectedArrivalDate,
   receivedDate: row.receivedDate,
   notes: row.notes,
+  vatAmount: numOrNull(row.vatAmount),
   currencyCode: row.currencyCode,
   /** The merchant said there is nothing to pay. False with no payments means what is owed is not known. */
   paymentsDeclined: row.paymentsDeclined,
@@ -42,6 +43,7 @@ export interface PurchaseHeader {
   orderDate: string;
   expectedArrivalDate: string | null;
   notes: string | null;
+  vatAmount: number | null;
 }
 export interface NewPurchase extends PurchaseHeader {
   clientRequestId: string | null;
@@ -242,6 +244,12 @@ export class StockPurchaseRepository {
       include: INCLUDE,
       orderBy: [{ orderDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
+    return rows.map(toPurchase);
+  }
+
+  /** Purchases received in a range of days, for the VAT on their invoices. */
+  async received(storeId: string, from: string, to: string): Promise<PurchaseRow[]> {
+    const rows = await prisma.stockPurchase.findMany({ where: { storeId, status: 'RECEIVED', receivedDate: { gte: from, lte: to } }, include: INCLUDE, orderBy: [{ receivedDate: 'asc' }, { id: 'asc' }] });
     return rows.map(toPurchase);
   }
 

@@ -23,7 +23,15 @@ const discountAllocationSchema = z
 
 /** Shopify's exact tax amounts, in shop money. Missing stays missing (stored as null): an empty list says "no tax". */
 const taxLinesSchema = z
-  .array(z.object({ priceSet: z.object({ shopMoney: shopifyMoneySchema }), channelLiable: z.boolean().nullable().optional() }))
+  .array(
+    z.object({
+      priceSet: z.object({ shopMoney: shopifyMoneySchema }),
+      channelLiable: z.boolean().nullable().optional(),
+      // The name and rate of the tax, for the VAT page (docs/VAT.md). Orders read before 27 December 2026 have neither.
+      title: z.string().nullable().optional(),
+      ratePercentage: z.number().nullable().optional(),
+    }),
+  )
   .nullable()
   .optional();
 

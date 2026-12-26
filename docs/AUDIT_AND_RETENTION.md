@@ -17,7 +17,7 @@ Every change that matters to a store writes one row to `AuditEntry`: who did it,
 | Category | Actions |
 | --- | --- |
 | CONNECTIONS | connected, accounts chosen, disconnected (Shopify, Meta, TikTok, Google Ads, Bosta, pixel), courier webhook replaced, Shopify app uninstalled (system) |
-| COSTS | product cost, shipping cost source, payment fee rule, fixed and one-off cost, return inspection and cost, supplier payment terms, stock purchase (its status only, never the supplier, prices or notes), cash forecast settings and balance (never the amount, date or note), expenses, their payments, groups and departments (never a name, amount, date or note), closing a month and opening it again (the month only, never the reason), up to which day a courier or payment company has paid (the company and the day) |
+| COSTS | product cost, shipping cost source, payment fee rule, fixed and one-off cost, return inspection and cost, supplier payment terms, stock purchase (its status only, never the supplier, prices or notes), cash forecast settings and balance (never the amount, date or note), expenses, their payments, groups and departments (never a name, amount, date or note), VAT invoices added and removed (never the name, amount or date), closing a month and opening it again (the month only, never the reason), up to which day a courier or payment company has paid (the company and the day) |
 | BRAIN | Business Brain section edited |
 | TEAM | invited, invitation cancelled, role changed, removed, restored, seats chosen |
 | SHIPMENTS | shipment linked or unlinked by hand |

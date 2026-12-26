@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { convertCost, inStoreCurrency, type CostConverter } from './cost-currency.js';
-import { expenseReadService, stillCounts, type ExpenseReadService } from './expense-read.service.js';
+import { expenseReadService, stillCounts, type Bill, type ExpenseReadService } from './expense-read.service.js';
 import { OperatingCostRepository, type FixedCostRow, type OneOffRow } from './operating-cost.repository.js';
 import type { FixedCostChangeInput, FixedCostCreateInput, OneOffCreateInput } from './operating-cost.schema.js';
 import { addMonths, chargeGroups, daysInMonth, fixedActiveInMonth, minorDigits, monthOf, monthsBetween, spreadCharges, type Charge } from './operating-costs.js';
@@ -25,7 +25,7 @@ export class OperatingCostService {
     private readonly repository: OperatingCostRepository = new OperatingCostRepository(),
     private readonly now: () => Date = () => new Date(),
     private readonly convert: CostConverter = convertCost,
-    private readonly expenses: Pick<ExpenseReadService, 'enabled' | 'charges' | 'cash' | 'isMoved'> = expenseReadService,
+    private readonly expenses: Pick<ExpenseReadService, 'enabled' | 'charges' | 'cash' | 'isMoved' | 'bills'> = expenseReadService,
   ) {}
 
   private async store(storeId: string) {
@@ -160,6 +160,17 @@ export class OperatingCostService {
       charges.push({ kind: 'ONE_OFF', id: row.id, name: row.name, category: row.category, when: row.expenseDate, ...converted });
     }
     return charges;
+  }
+
+  /** Every bill of a range, old costs included, for the VAT inside them (docs/VAT.md). An old monthly cost counts whole in each of its months. */
+  async bills(storeId: string, range: { from: string; to: string }): Promise<Bill[]> {
+    const { store, today, from, to } = await this.window(storeId, { ...range, days: 1 });
+    const added = await this.expenses.bills(storeId, { from, to }, { currency: store.currencyCode, today, unit: 10 ** minorDigits(store.currencyCode) });
+    const old = await this.oldCharges(storeId, from, to, store.currencyCode, today, added?.moved ?? new Map());
+    return [
+      ...(added?.bills ?? []),
+      ...old.map((c): Bill => ({ source: c.kind === 'FIXED' ? 'OLD_MONTHLY_COST' : 'OLD_ONE_OFF_COST', id: c.id, name: c.name, group: null, usuallyNoVat: false, date: c.when, amount: c.amount, vatPercent: null })),
+    ];
   }
 
   /** A monthly cost is converted at the last day of its month. */

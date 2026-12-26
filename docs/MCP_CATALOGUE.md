@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (65)
+## Tools (66)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -47,6 +47,7 @@ Start with `metrico_start_here`.
 | `metrico_get_expenses` | What the business pays in a month for salaries, rent and other expenses, per group and per department, and what is still to pay. | `month` |
 | `metrico_get_profit_and_loss` | What the business made or lost in a month, from gross sales to net profit, beside the month before. Only with its store switch on. | `month` |
 | `metrico_get_who_owes_what` | Who still owes the business money (courier, payment companies, customers) and what it owes suppliers and for late expenses, today. Only with its store switch on. | none |
+| `metrico_get_vat` | How much VAT customers paid in a month, per rate, how much the business paid on what it bought, and the difference. Only with its store switch on. | `month` |
 | `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
 | `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
@@ -365,6 +366,16 @@ Money owed to the business and by it, today. owedToYou.payouts: cash on delivery
 - **Value states:** Payouts are worked out from the merchant’s own payout days or “paid up to” day, never from the bank. A null amount is Unknown: use knownAmount as “at least”, and give the reason. Tax, ad platform bills and refunds not made yet are not in it.
 - **Courier mode:** With a courier, only delivered cash orders are owed. Without one, cash orders are assumed delivered: say so.
 - **Inputs:** none
+
+### `metrico_get_vat`
+
+VAT customers paid (Shopify’s tax, after returns), per rate, VAT paid on expenses, stock purchases and other invoices, and the difference. A null amount is Unknown, never 0: `knownAmount` is what is known, so “at least”. paid.notSaid counts what does not say its VAT yet. paid.notIncluded names bills Metrico never sees. It is not a tax return and not what is owed to the tax office: an accountant decides that. Value states: A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad, courier and customs invoices count only when added by hand, and an accountant files the return. Courier: None. An order counts until it is cancelled or refunded in Shopify, also when a parcel came back.
+
+**Only listed and answered for a store with the switch `vat-report` on.** It is off by default.
+
+- **Value states:** A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad, courier and customs invoices count only when added by hand, and an accountant files the return.
+- **Courier mode:** None. An order counts until it is cancelled or refunded in Shopify, also when a parcel came back.
+- **Inputs:** `month`
 
 ### `metrico_explain_metric`
 

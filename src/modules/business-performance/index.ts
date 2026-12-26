@@ -1,3 +1,5 @@
+export { vatService, VatService, vatQuerySchema } from './vat.service.js';
+export { VAT_REPORT_FLAG } from './vat.js';
 export { whoOwesWhatService, WhoOwesWhatService } from './who-owes-what.service.js';
 export { WHO_OWES_WHAT_FLAG } from './who-owes-what.js';
 export { MonthClosingService } from './month-closing.service.js';
