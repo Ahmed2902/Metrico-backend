@@ -1,5 +1,7 @@
+import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import type { CashOrderRow } from './cash-orders.js';
+import { isCodGateway } from '../costs/index.js';
+import type { OwedOrderRow } from './who-owes-what.js';
 
 const num = (value: { toString(): string } | null) => (value === null ? null : Number(value.toString()));
 
@@ -16,11 +18,29 @@ export class CashForecastRepository {
     return row?.shopifyCreatedAt ?? null;
   }
 
-  async orders(storeId: string, currency: string, from: Date, to: Date): Promise<{ rows: CashOrderRow[]; truncated: boolean }> {
-    const rows: CashOrderRow[] = [];
+  orders(storeId: string, currency: string, from: Date, to: Date): Promise<{ rows: OwedOrderRow[]; truncated: boolean }> {
+    return this.every({ storeId, currencyCode: currency, isTest: false, cancelledAt: null, shopifyCreatedAt: { gte: from, lte: to } });
+  }
+
+  /**
+   * Orders with one of these payment states, however old, but for cash on delivery and orders without any gateway (company orders
+   * stay). In a cash on delivery store nearly every order stays pending in Shopify, so those must not be read at all.
+   */
+  async notPaid(storeId: string, currency: string, states: string[]): Promise<{ rows: OwedOrderRow[]; truncated: boolean }> {
+    const keys = await prisma.orderPaymentGateway.groupBy({ by: ['gatewayKey'], where: { storeId } });
+    const cod = keys.map((row) => row.gatewayKey).filter(isCodGateway);
+    return this.every({
+      storeId, currencyCode: currency, isTest: false, cancelledAt: null, displayFinancialStatus: { in: states },
+      paymentGateways: { none: { gatewayKey: { in: cod } } },
+      OR: [{ isB2B: true }, { paymentGateways: { some: {} } }],
+    });
+  }
+
+  private async every(where: Prisma.OrderWhereInput): Promise<{ rows: OwedOrderRow[]; truncated: boolean }> {
+    const rows: OwedOrderRow[] = [];
     let cursor: string | undefined;
     for (;;) {
-      const page = await this.ordersPage(storeId, currency, from, to, cursor);
+      const page = await this.ordersPage(where, cursor);
       rows.push(...page);
       if (page.length < PAGE) return { rows, truncated: false };
       if (rows.length >= CASH_ORDER_LIMIT) return { rows, truncated: true };
@@ -28,18 +48,20 @@ export class CashForecastRepository {
     }
   }
 
-  private async ordersPage(storeId: string, currency: string, from: Date, to: Date, cursor: string | undefined): Promise<CashOrderRow[]> {
+  private async ordersPage(where: Prisma.OrderWhereInput, cursor: string | undefined): Promise<OwedOrderRow[]> {
     const rows = await prisma.order.findMany({
-      where: { storeId, currencyCode: currency, isTest: false, cancelledAt: null, shopifyCreatedAt: { gte: from, lte: to } },
+      where,
       orderBy: [{ shopifyCreatedAt: 'asc' }, { id: 'asc' }],
       take: PAGE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: {
         id: true,
+        name: true,
+        isB2B: true,
         shopifyCreatedAt: true,
         displayFinancialStatus: true,
         currentTotalAmount: true,
-        paymentGateways: { select: { gatewayKey: true } },
+        paymentGateways: { select: { gatewayKey: true, gatewayName: true } },
         refunds: { select: { transactions: { where: { status: 'SUCCESS' }, select: { amount: true, currencyCode: true } } } },
         courierShipments: {
           select: {
@@ -60,11 +82,14 @@ export class CashForecastRepository {
     });
     return rows.map((row) => ({
       orderId: row.id,
+      name: row.name,
+      isB2B: row.isB2B,
       createdAt: row.shopifyCreatedAt,
       financialStatus: row.displayFinancialStatus,
       total: num(row.currentTotalAmount),
       refunds: row.refunds.flatMap((r) => r.transactions.map((t) => ({ amount: num(t.amount), currency: t.currencyCode }))),
       gatewayKeys: row.paymentGateways.map((g) => g.gatewayKey),
+      gatewayNames: Object.fromEntries(row.paymentGateways.map((g) => [g.gatewayKey, g.gatewayName])),
       shipments: row.courierShipments.map((s) => ({
         shipmentId: s.id,
         provider: s.provider,

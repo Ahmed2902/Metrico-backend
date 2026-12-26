@@ -206,6 +206,11 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
     states: 'A null amount is Unknown, never 0, and a total with an Unknown part is null. Say what is missing instead of adding the known parts up.',
     courier: 'Sales are assumed at order creation; shipping cost is the courier’s fee where the store chose that.',
   },
+  metrico_get_who_owes_what: {
+    answers: 'Who still owes the business money (courier, payment companies, customers) and what it owes suppliers and for late expenses, today.',
+    states: 'Payouts are worked out from the merchant’s own payout days or “paid up to” day, never from the bank. A null amount is Unknown: use knownAmount as “at least”, and give the reason. Tax, ad platform bills and refunds not made yet are not in it.',
+    courier: 'With a courier, only delivered cash orders are owed. Without one, cash orders are assumed delivered: say so.',
+  },
   metrico_get_health_score: {
     answers: 'How the business is doing in one number, which part pulls it down and what to open to fix it.',
     states: 'A part with Unknown inputs is left out and the score says how many parts it is based on; it is never scored as 0.',

@@ -14,6 +14,7 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
   await client.storeFeatureFlag.create({ data: { storeId, key: 'expenses', enabled: true } });
   await client.storeFeatureFlag.create({ data: { storeId, key: 'profit-and-loss', enabled: true } });
   await client.storeFeatureFlag.create({ data: { storeId, key: 'month-closing', enabled: true } });
+  await client.storeFeatureFlag.create({ data: { storeId, key: 'who-owes-what', enabled: true } });
 
   const groups = [
     { key: 'SALARIES', name: 'Salaries', category: 'OPERATIONS' as const },

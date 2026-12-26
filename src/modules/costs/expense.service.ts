@@ -40,6 +40,10 @@ export class ExpenseService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  enabled(storeId: string): Promise<boolean> {
+    return this.reader.enabled(storeId);
+  }
+
   async requireEnabled(storeId: string): Promise<void> {
     if (!(await this.reader.enabled(storeId))) throw new AppError('Expenses are not switched on for this store', 404, 'EXPENSES_NOT_ENABLED');
   }

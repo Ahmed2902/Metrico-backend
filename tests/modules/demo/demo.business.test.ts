@@ -9,7 +9,7 @@ import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { businessOverviewService } from '../../../src/modules/business-performance/overview.service.js';
 import { healthScoreService } from '../../../src/modules/business-performance/health-score.service.js';
-import { MonthClosingService, profitAndLossService } from '../../../src/modules/business-performance/index.js';
+import { MonthClosingService, profitAndLossService, whoOwesWhatService } from '../../../src/modules/business-performance/index.js';
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
 import { PriceChangesRepository } from '../../../src/modules/business-performance/price-changes.repository.js';
 import { PriceChangesService, priceChangesQuerySchema, priceChangesService } from '../../../src/modules/business-performance/price-changes.service.js';
@@ -110,6 +110,32 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         // An earlier month is open, with its checklist. The demo has 60 days, so now and then there is none.
         const earlier = addDateDays(`${month}-01`, -1).slice(0, 7);
         if (earlier >= firstMonth) expect(await service.read(storeId, { month: earlier })).toMatchObject({ status: 'OPEN', checklist: expect.any(Array) });
+      }), 60_000);
+
+    it('who owes what: every state can be looked at (AHM-330)', async () =>
+      demo(async () => {
+        const answer = await whoOwesWhatService.read(storeId);
+        const cod = answer.owedToYou.payouts.find((p) => p.key === 'cod');
+        const card = answer.owedToYou.payouts.find((p) => p.key === 'card')!;
+        expect(card).toMatchObject({ kind: 'PAYMENT_COMPANY', basis: 'PAYOUT_DAYS', payoutDays: 3, late: null, reason: null });
+        expect(card.amount).toBeGreaterThan(0);
+        expect(card.amountAfterFees).toBeLessThan(card.amount!);
+        if (scenario === 'courier') {
+          expect(cod).toMatchObject({ kind: 'COURIER', name: 'Bosta', basis: 'PAID_UP_TO', payoutDays: 7, assumed: false });
+          expect(cod!.late!.amount).toBeGreaterThan(0);
+          expect(cod!.amount).toBeGreaterThan(cod!.late!.amount!);
+          expect(cod!.notCollectedYet!.orders).toBeGreaterThan(0);
+          const orders = await whoOwesWhatService.ordersOf(storeId, { party: 'cod', page: 1, limit: 100 });
+          expect(new Set(orders.items.map((o) => o.state))).toEqual(new Set(['LATE', 'EXPECTED', 'NOT_COLLECTED_YET']));
+        } else expect(cod).toBeUndefined();
+        // Without a courier one order was paid in part, so the total is not known: at least the known part.
+        expect(answer.owedToYou.customers).toMatchObject(scenario === 'courier' ? { orders: 3, unknownOrders: 0 } : { orders: 4, unknownOrders: 1, amount: null });
+        expect(answer.owedToYou.unclearOrders).toBe(0);
+        expect(answer.totals.owedToYou.amount === null).toBe(scenario !== 'courier');
+        expect(answer.youOwe.suppliers.map((s) => [s.name, (s.lateAmount ?? 0) > 0]).sort()).toEqual([['Delta Packaging', true], ['Nile Textiles', false]]);
+        expect(answer.youOwe.expenses.items.map((e) => e.name)).toEqual(['Electricity']);
+        expect(answer.youOwe.plannedPurchases).toBe(1);
+        expect(answer.totals.youOwe.amount).toBeGreaterThan(0);
       }), 60_000);
 
     it('the cash forecast has a balance, settings, stock payments and every week worked out', async () =>
