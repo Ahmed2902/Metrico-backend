@@ -185,6 +185,8 @@ export interface VatPaidItem {
   /** What was bought, in the store currency. Null: not known. An invoice entered for its VAT alone has none. */
   amount: number | null;
   vatPercent: number | null;
+  /** `amount` is without the VAT. */
+  vatOnTop: boolean;
   vat: number | null;
   missing: VatMissing | null;
   /** The old costs have no field for it. */
@@ -207,20 +209,20 @@ export interface VatInvoiceRow {
   vat: number | null;
 }
 
-/** The VAT inside an amount that holds it: 114 at 14% has 14. */
-export const vatInside = (amount: number, percent: number, unit: number) => Math.round(((amount * percent) / (100 + percent)) * unit) / unit;
+/** The VAT of a bill: 114 at 14% has 14 inside, 100 at 14% has 14 on top. */
+export const vatOfBill = (amount: number, percent: number, onTop: boolean, unit: number) => Math.round(((amount * percent) / (onTop ? 100 : 100 + percent)) * unit) / unit;
 
 export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonly VatPurchase[]; invoices: readonly VatInvoiceRow[] }, unit: number): VatPaidItem[] {
   const byBill = new Map<string, VatPaidItem>();
   for (const bill of input.bills) {
     const { vatPercent } = bill;
     const missing = vatPercent === null ? 'NOT_SAID' : vatPercent > 0 && bill.amount === null ? 'NO_EXCHANGE_RATE' : null;
-    const vat = missing !== null ? null : vatPercent === 0 ? 0 : vatInside(bill.amount!, vatPercent!, unit);
+    const vat = missing !== null ? null : vatPercent === 0 ? 0 : vatOfBill(bill.amount!, vatPercent!, bill.vatOnTop, unit);
     const key = `${bill.source}:${bill.id}`;
     const row = byBill.get(key);
     const add = (a: number | null, b: number | null) => (a === null || b === null ? null : Math.round((a + b) * unit) / unit);
     byBill.set(key, {
-      source: bill.source, id: bill.id, name: bill.name, group: bill.group, usuallyNoVat: bill.usuallyNoVat, vatPercent, canSay: bill.source === 'EXPENSE',
+      source: bill.source, id: bill.id, name: bill.name, group: bill.group, usuallyNoVat: bill.usuallyNoVat, vatPercent, vatOnTop: bill.vatOnTop, canSay: bill.source === 'EXPENSE',
       date: row && row.date > bill.date ? row.date : bill.date,
       bills: (row?.bills ?? 0) + 1,
       amount: row ? add(row.amount, bill.amount) : bill.amount,
@@ -229,10 +231,10 @@ export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonl
     });
   }
   const purchases = input.purchases.map((p): VatPaidItem => ({
-    source: 'PURCHASE', id: p.id, name: p.name, group: null, usuallyNoVat: false, date: p.date, bills: 1, amount: p.amount, vatPercent: null, vat: p.vat, missing: p.vat !== null ? null : p.said ? 'NO_EXCHANGE_RATE' : 'NOT_SAID', canSay: true,
+    source: 'PURCHASE', id: p.id, name: p.name, group: null, usuallyNoVat: false, date: p.date, bills: 1, amount: p.amount, vatPercent: null, vatOnTop: false, vat: p.vat, missing: p.vat !== null ? null : p.said ? 'NO_EXCHANGE_RATE' : 'NOT_SAID', canSay: true,
   }));
   const invoices = input.invoices.map((i): VatPaidItem => ({
-    source: 'INVOICE', id: i.id, name: i.name, group: null, usuallyNoVat: false, date: i.date, bills: 1, amount: null, vatPercent: null, vat: i.vat, missing: i.vat === null ? 'NO_EXCHANGE_RATE' : null, canSay: false,
+    source: 'INVOICE', id: i.id, name: i.name, group: null, usuallyNoVat: false, date: i.date, bills: 1, amount: null, vatPercent: null, vatOnTop: false, vat: i.vat, missing: i.vat === null ? 'NO_EXCHANGE_RATE' : null, canSay: false,
   }));
   return [...byBill.values(), ...purchases, ...invoices];
 }

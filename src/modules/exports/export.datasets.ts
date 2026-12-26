@@ -142,7 +142,8 @@ export const EXPENSE_COLUMNS: ReadonlyArray<Column<ExpenseAnswer>> = [
   { header: 'Marked paid by hand', value: (r) => r.trackPayments },
   { header: 'Next payment', value: (r) => r.nextPayment?.date ?? null, blank: '', width: 12 },
   { header: 'Next payment status', value: (r) => r.nextPayment?.status ?? null, blank: '', width: 16 },
-  { header: 'VAT % in the amount', kind: 'number', value: (r) => r.vatPercent, blank: 'Not said' },
+  { header: 'VAT %', kind: 'number', value: (r) => r.vatPercent, blank: 'Not said' },
+  { header: 'VAT on top of the amount', value: (r) => (r.vatPercent ? r.vatOnTop : null), blank: '' },
 ];
 
 /** The lines of a month's profit and loss, in the page's order (docs/PROFIT_AND_LOSS.md). An unknown amount is an empty cell beside its state. */

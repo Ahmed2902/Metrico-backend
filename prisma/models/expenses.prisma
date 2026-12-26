@@ -78,8 +78,10 @@ model Expense {
   endDate              String?
   /// Payments from this day on are marked paid by hand. Null: every payment is taken as paid on its day.
   trackPaymentsFrom    String?
-  /// The VAT rate inside the amount, as on the bill (docs/VAT.md). 0: it has no VAT. Null: the merchant has not said.
+  /// The VAT rate on the bill (docs/VAT.md). 0: it has no VAT. Null: the merchant has not said.
   vatPercent           Decimal?           @db.Decimal(5, 2)
+  /// True: the amount was entered without the VAT, which comes on top. False: the VAT is inside the amount.
+  vatOnTop             Boolean            @default(false)
   /// Set when it came from an old monthly cost: that cost no longer counts from `replacesFromMonth` (`YYYY-MM`) on.
   replacesFixedCostKey String?            @db.Uuid
   replacesFromMonth    String?

@@ -78,6 +78,8 @@ describeDatabase('VAT with a real database', () => {
     await expect(stockPurchaseService.setVat(storeId, purchase.id, 115)).rejects.toMatchObject({ code: 'PURCHASE_VAT_TOO_HIGH' });
     await expect(stockPurchaseService.setVat(other, purchase.id, 1)).rejects.toMatchObject({ code: 'PURCHASE_NOT_FOUND' });
     expect((await stockPurchaseService.setVat(storeId, purchase.id, 14)).vatAmount).toBe(14);
+    expect((await expenseService.patch(storeId, null, power.id, { vatPercent: 10, vatOnTop: true })).vatOnTop).toBe(true);
+    expect((await service.read(storeId, {})).paid.expenses.items.find((i) => i.name === 'Power')).toMatchObject({ amount: 57, vat: 5.7, vatOnTop: true });
     await expenseService.patch(storeId, null, power.id, { vatPercent: 0 });
     const requestId = randomUUID();
     const input = { clientRequestId: requestId, date: '2026-03-03', name: 'Ads', vatAmount: 2.5 };

@@ -160,6 +160,7 @@ export class ExpenseService {
         ...(input.paidTo === undefined ? {} : { paidTo: input.paidTo }),
         ...(input.notes === undefined ? {} : { notes: input.notes }),
         ...(input.vatPercent === undefined ? {} : { vatPercent: input.vatPercent }),
+        ...(input.vatOnTop === undefined ? {} : { vatOnTop: input.vatOnTop }),
         // Switching it on makes nothing late from before today. It stays as it was when it is on already.
         ...(input.trackPayments === undefined ? {} : { trackPaymentsFrom: input.trackPayments ? (row.trackPaymentsFrom ?? today) : null }),
       },
@@ -283,7 +284,7 @@ export class ExpenseService {
     });
     const result = await this.repository.create(
       storeId,
-      { clientRequestId: null, kind: 'EXPENSE', repeat: 'MONTHLY', coversMonth: 'SAME', name: last.name, paidTo: null, notes: last.notes, vatPercent: null, startDate, endDate: last.endMonth === null ? null : dayOfMonth(last.endMonth, 31), trackPaymentsFrom: input.trackPayments ? context.today : null, replacesFixedCostKey: costKey, replacesFromMonth: from, createdByUserId: userId, versions },
+      { clientRequestId: null, kind: 'EXPENSE', repeat: 'MONTHLY', coversMonth: 'SAME', name: last.name, paidTo: null, notes: last.notes, vatPercent: null, vatOnTop: false, startDate, endDate: last.endMonth === null ? null : dayOfMonth(last.endMonth, 31), trackPaymentsFrom: input.trackPayments ? context.today : null, replacesFixedCostKey: costKey, replacesFromMonth: from, createdByUserId: userId, versions },
       context.today,
       this.starterOf(names, input.groupId),
       { costKey, history },
@@ -378,6 +379,7 @@ export class ExpenseService {
       paidTo: input.paidTo,
       notes: input.notes,
       vatPercent: input.vatPercent ?? null,
+      vatOnTop: input.vatOnTop ?? false,
       clientRequestId: null,
       replacesFixedCostKey: null,
       replacesFromMonth: null,
@@ -389,8 +391,8 @@ export class ExpenseService {
   }
 
   private header(row: ExpenseRow): Omit<NewExpense, 'clientRequestId' | 'createdByUserId'> {
-    const { kind, repeat, coversMonth, name, paidTo, notes, vatPercent, startDate, endDate, trackPaymentsFrom, replacesFixedCostKey, replacesFromMonth, versions } = row;
-    return { kind, repeat, coversMonth, name, paidTo, notes, vatPercent, startDate, endDate, trackPaymentsFrom, replacesFixedCostKey, replacesFromMonth, versions: [...versions] };
+    const { kind, repeat, coversMonth, name, paidTo, notes, vatPercent, vatOnTop, startDate, endDate, trackPaymentsFrom, replacesFixedCostKey, replacesFromMonth, versions } = row;
+    return { kind, repeat, coversMonth, name, paidTo, notes, vatPercent, vatOnTop, startDate, endDate, trackPaymentsFrom, replacesFixedCostKey, replacesFromMonth, versions: [...versions] };
   }
 
   /** What an expense costs in each month before the current one. Null: it could not be converted. */
@@ -444,6 +446,7 @@ export class ExpenseService {
           paidTo: row.paidTo,
           notes: row.notes,
           vatPercent: row.vatPercent,
+          vatOnTop: row.vatOnTop,
           repeat: row.repeat,
           payDay: version.payDay,
           coversMonth: row.coversMonth,
