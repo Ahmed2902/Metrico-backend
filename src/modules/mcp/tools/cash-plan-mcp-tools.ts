@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CASH_FORECAST_FLAG, PROFIT_AND_LOSS_FLAG, cashForecastQuerySchema, cashForecastService, requireCashForecast, type CashForecastService } from '../../business-performance/index.js';
+import { CASH_FORECAST_FLAG, PROFIT_AND_LOSS_FLAG, WHO_OWES_WHAT_FLAG, cashForecastQuerySchema, cashForecastService, requireCashForecast, type CashForecastService } from '../../business-performance/index.js';
 import { buyingPlanQuerySchema, buyingPlanService, type BuyingPlanService } from '../../inventory/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
@@ -45,7 +45,7 @@ export const CASH_PLAN_MCP_TOOLS: readonly McpToolDefinition[] = [
 ] as const;
 
 /** Tools of a part of Metrico that is hidden unless its store flag is on, and the flag. They are not in the list then. */
-export const HIDDEN_TOOLS = { metrico_get_cash_forecast: CASH_FORECAST_FLAG, metrico_get_profit_and_loss: PROFIT_AND_LOSS_FLAG } as const;
+export const HIDDEN_TOOLS = { metrico_get_cash_forecast: CASH_FORECAST_FLAG, metrico_get_profit_and_loss: PROFIT_AND_LOSS_FLAG, metrico_get_who_owes_what: WHO_OWES_WHAT_FLAG } as const;
 
 const names = new Set(CASH_PLAN_MCP_TOOLS.map((t) => t.name));
 const forecastSchema = z

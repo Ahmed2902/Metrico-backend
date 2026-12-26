@@ -22,7 +22,7 @@ export type { ReturnsService } from './returns.service.js';
 export type { ShippingCostService } from './shipping.service.js';
 export { orderLineEconomicsService } from './order-line-economics.service.js';
 export type { OrderLineEconomicsService } from './order-line-economics.service.js';
-export { isCodGateway, resolveCourierReturnFee } from './courier-fee-resolver.js';
+export { courierLabel, isCodGateway, resolveCourierCodFee, resolveCourierReturnFee, resolveCourierShippingFee } from './courier-fee-resolver.js';
 export type { CourierFeeShipment } from './courier-fee-resolver.js';
 export { courierRateCardService, CourierRateCardService } from './courier-rate-card.service.js';
 export { courierFeeCheckService, CourierFeeCheckService } from './courier-fee-check.service.js';

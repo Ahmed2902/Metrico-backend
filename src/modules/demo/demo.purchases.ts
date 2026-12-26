@@ -16,7 +16,7 @@ export interface DemoPurchaseVariant {
 
 /**
  * One supplier (30% deposit, the rest on arrival) with an order on its way, whose balance is due this week, and a purchase
- * that is only planned. The rows are the ones the purchase service would have written for the same requests.
+ * that is only planned. A second supplier delivered packaging ten days ago and its balance is two days late. The rows are the ones the purchase service would have written for the same requests.
  */
 export async function seedDemoPurchases(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; ordered: DemoPurchaseVariant; planned: DemoPurchaseVariant }) {
   const { storeId, today, id } = input;
@@ -24,6 +24,8 @@ export async function seedDemoPurchases(client: PrismaClient, input: { storeId: 
   // Only the supplier is set, so the lead time and safety buffer of the store keep applying. A small catalogue can have one product for both.
   for (const productId of new Set([input.ordered.productId, input.planned.productId]))
     await client.inventoryPlanningOverride.create({ data: { id: id(`supplier-override:${productId}`), storeId, productId, supplierName: SUPPLIER } });
+
+  await seedLateBill(client, input);
 
   const purchases = [
     { key: 'ordered', variant: input.ordered, status: 'ORDERED' as const, units: 20, orderDate: addDateDays(today, -9), arrival: addDateDays(today, 5) },
@@ -44,4 +46,25 @@ export async function seedDemoPurchases(client: PrismaClient, input: { storeId: 
       ],
     });
   }
+}
+
+async function seedLateBill(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; ordered: DemoPurchaseVariant }) {
+  const { storeId, currencyCode, today, id } = input;
+  const supplier = { supplierKey: 'delta packaging', supplierName: 'Delta Packaging' };
+  await client.supplierTerms.create({ data: { id: id('supplier-terms:packaging'), storeId, ...supplier, depositPercent: 50, balanceDue: 'DAYS_AFTER_ARRIVAL', balanceDays: 8 } });
+  const purchaseId = id('purchase:packaging');
+  const [orderDate, receivedDate] = [addDateDays(today, -17), addDateDays(today, -10)];
+  const unitCost = round(input.ordered.unitCost * 0.05) || 0.01;
+  const total = round(100 * unitCost);
+  const deposit = round(total / 2);
+  await client.stockPurchase.create({
+    data: { id: purchaseId, storeId, ...supplier, status: 'RECEIVED', orderDate, expectedArrivalDate: receivedDate, receivedDate, currencyCode, balanceDueRule: 'DAYS_AFTER_ARRIVAL', balanceDueDays: 8 },
+  });
+  await client.stockPurchaseLine.create({ data: { id: id('purchase-line:packaging'), storeId, purchaseId, variantId: null, position: 0, title: 'Printed boxes', units: 100, unitCost } });
+  await client.stockPurchasePayment.createMany({
+    data: [
+      { id: id('purchase-deposit:packaging'), storeId, purchaseId, position: 0, label: 'DEPOSIT', dueDate: orderDate, amount: deposit, paidDate: orderDate, fromTerms: true, dueRule: 'ON_ORDER', depositPercent: 50 },
+      { id: id('purchase-balance:packaging'), storeId, purchaseId, position: 1, label: 'BALANCE', dueDate: addDateDays(today, -2), amount: round(total - deposit), fromTerms: true, dueRule: 'DAYS_AFTER_ARRIVAL', dueOffsetDays: 8 },
+    ],
+  });
 }

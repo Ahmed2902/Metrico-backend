@@ -8,7 +8,7 @@ A longer answer has its longest lists shortened and says which; one that cannot 
 
 Start with `metrico_start_here`.
 
-## Tools (64)
+## Tools (65)
 
 | Tool | Answers | Inputs |
 | --- | --- | --- |
@@ -46,6 +46,7 @@ Start with `metrico_start_here`.
 | `metrico_get_cash_forecast` | Whether cash runs low in the coming weeks, when and by how much, and whether a restock or more ads can be afforded. Only with its store switch on. | `weeks`, `includeSuggested`, `adSpendChangePercent` |
 | `metrico_get_expenses` | What the business pays in a month for salaries, rent and other expenses, per group and per department, and what is still to pay. | `month` |
 | `metrico_get_profit_and_loss` | What the business made or lost in a month, from gross sales to net profit, beside the month before. Only with its store switch on. | `month` |
+| `metrico_get_who_owes_what` | Who still owes the business money (courier, payment companies, customers) and what it owes suppliers and for late expenses, today. Only with its store switch on. | none |
 | `metrico_explain_metric` | How one headline number (sales, net profit, ad spend, ROAS, break-even ROAS, delivery rate, cash on delivery) is made from its inputs. | `metric` (required), `days`, `from`, `to` |
 | `metrico_get_needs_attention` | Which open orders have waited too long to be fulfilled, so the merchant can act in Shopify. | none |
 | `metrico_what_if` | What break-even ROAS, profit per order and break-even CPA become if the merchant changes price, a cost or the delivery rate. | `days`, `from`, `to`, `price`, `productCost`, `shippingCost`, `paymentFees`, `otherCosts`, `shippingCharged`, `deliveryRate` |
@@ -354,6 +355,16 @@ One month from gross sales to net profit, line by line, beside the month before.
 - **Value states:** A null amount is Unknown, never 0, and a total with an Unknown part is null. Say what is missing instead of adding the known parts up.
 - **Courier mode:** Sales are assumed at order creation; shipping cost is the courier’s fee where the store chose that.
 - **Inputs:** `month`
+
+### `metrico_get_who_owes_what`
+
+Money owed to the business and by it, today. owedToYou.payouts: cash on delivery at the courier and card payments at payment companies, with what is late, what is expected when, and their fees. owedToYou.customers: orders customers have not paid. youOwe: open supplier bills and late expenses as a total. No bank is read: a payout counts as owed until its usual payout day, or from the day after the merchant said it was paid up to. A null amount is Unknown, never 0; knownAmount is the part that is known. Read-only. Value states: Payouts are worked out from the merchant’s own payout days or “paid up to” day, never from the bank. A null amount is Unknown: use knownAmount as “at least”, and give the reason. Tax, ad platform bills and refunds not made yet are not in it. Courier: With a courier, only delivered cash orders are owed. Without one, cash orders are assumed delivered: say so.
+
+**Only listed and answered for a store with the switch `who-owes-what` on.** It is off by default.
+
+- **Value states:** Payouts are worked out from the merchant’s own payout days or “paid up to” day, never from the bank. A null amount is Unknown: use knownAmount as “at least”, and give the reason. Tax, ad platform bills and refunds not made yet are not in it.
+- **Courier mode:** With a courier, only delivered cash orders are owed. Without one, cash orders are assumed delivered: say so.
+- **Inputs:** none
 
 ### `metrico_explain_metric`
 

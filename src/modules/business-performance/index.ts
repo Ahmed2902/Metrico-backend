@@ -1,3 +1,5 @@
+export { whoOwesWhatService, WhoOwesWhatService } from './who-owes-what.service.js';
+export { WHO_OWES_WHAT_FLAG } from './who-owes-what.js';
 export { MonthClosingService } from './month-closing.service.js';
 export { MONTH_CLOSING_FLAG } from './month-closing.js';
 export { businessPerformanceRouter } from './business-performance.routes.js';

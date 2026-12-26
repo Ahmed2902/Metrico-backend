@@ -1,7 +1,9 @@
-import { profitAndLossQuerySchema, profitAndLossService, type ProfitAndLossService } from '../../business-performance/index.js';
+import { z } from 'zod';
+
+import { profitAndLossQuerySchema, profitAndLossService, whoOwesWhatService, type ProfitAndLossService, type WhoOwesWhatService } from '../../business-performance/index.js';
 import type { McpToolDefinition } from './brain-mcp-tools.js';
 
-/** The monthly profit and loss for the connected AI (AHM-325): the same read as the page. Expenses are group totals only. */
+/** The books for the connected AI (AHM-325, AHM-330): the same reads as the pages. Single expenses are never named. */
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 const outputSchema = { type: 'object', properties: { data: {} }, required: ['data'], additionalProperties: false };
 
@@ -19,18 +21,37 @@ export const PROFIT_AND_LOSS_MCP_TOOLS: readonly McpToolDefinition[] = [
     outputSchema,
     annotations,
   },
+  {
+    name: 'metrico_get_who_owes_what',
+    title: 'Who owes what',
+    description:
+      'Money owed to the business and by it, today. owedToYou.payouts: cash on delivery at the courier and card payments at payment companies, with what is late, what is expected when, and their fees. owedToYou.customers: orders customers have not paid. youOwe: open supplier bills and late expenses as a total. No bank is read: a payout counts as owed until its usual payout day, or from the day after the merchant said it was paid up to. A null amount is Unknown, never 0; knownAmount is the part that is known. Read-only.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema,
+    annotations,
+  },
 ] as const;
 
 const names = new Set(PROFIT_AND_LOSS_MCP_TOOLS.map((t) => t.name));
 
 export class ProfitAndLossMcpToolExecutor {
-  constructor(private readonly service: Pick<ProfitAndLossService, 'read'> = profitAndLossService) {}
+  constructor(
+    private readonly service: Pick<ProfitAndLossService, 'read'> = profitAndLossService,
+    private readonly owed: Pick<WhoOwesWhatService, 'read'> = whoOwesWhatService,
+  ) {}
 
   has(name: string) {
     return names.has(name);
   }
 
   async call(storeId: string, name: string, raw: unknown) {
+    if (name === 'metrico_get_who_owes_what') {
+      z.object({}).strict().parse(raw ?? {});
+      const answer = await this.owed.read(storeId);
+      // A single expense can be one person's salary: the AI gets the total.
+      const { items: _single, ...expenses } = answer.youOwe.expenses;
+      return { ...answer, youOwe: { ...answer.youOwe, expenses } };
+    }
     if (name !== 'metrico_get_profit_and_loss') throw new Error(`Unknown Metrico MCP tool: ${name}`);
     return this.service.read(storeId, profitAndLossQuerySchema.pick({ month: true }).strict().parse(raw ?? {}));
   }

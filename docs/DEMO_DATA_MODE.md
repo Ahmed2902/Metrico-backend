@@ -30,6 +30,8 @@ Expenses (`src/modules/demo/demo.expenses.ts`) are on in the demo, whatever the 
 
 Months of the profit and loss: the last finished month is closed for the second time and has a change since; earlier ones are open (docs/MONTH_CLOSING.md).
 
+Who owes what (docs/WHO_OWES_WHAT.md): with a courier, Bosta is marked as having paid up to nine days ago, so some cash is late, some is expected and some is not collected yet; card payments follow their usual three days. Three orders by bank transfer are not paid (2, 6 and 13 days ago); without a courier a fourth, 40 days ago, was paid in part, so that total is Unknown. A second supplier, Delta Packaging, delivered ten days ago and its balance is two days late.
+
 ### Two scenarios: without and with a courier
 
 `X-Metrico-Demo-Scenario: no-courier` (the default) is a store with Shopify and ads. Shipping cost comes from the merchant's flat rule, and every order paid by card.

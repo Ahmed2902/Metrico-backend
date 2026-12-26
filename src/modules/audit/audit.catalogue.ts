@@ -26,6 +26,7 @@ export const AUDIT_ACTIONS = {
   'cost.stock_purchase_changed': { category: 'COSTS', label: 'Changed a stock purchase', owner: 'inventory purchase.service' },
   'cost.cash_changed': { category: 'COSTS', label: 'Changed the cash forecast settings or balance', owner: 'business-performance cash-settings.service' },
   'cost.month_closing_changed': { category: 'COSTS', label: 'Closed a month or opened it again', owner: 'business-performance month-closing.service' },
+  'cost.payout_mark_changed': { category: 'COSTS', label: 'Changed up to which day a courier or payment company has paid', owner: 'business-performance who-owes-what.service' },
   'brain.edited': { category: 'BRAIN', label: 'Edited the Business Brain', owner: 'brain.service' },
   'team.member_invited': { category: 'TEAM', label: 'Invited someone', owner: 'team.service' },
   'team.invitation_cancelled': { category: 'TEAM', label: 'Cancelled an invitation', owner: 'team.service' },
@@ -125,6 +126,9 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   // Closing a month. The reason for opening it again stays in the closing itself.
   { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing$/, pick: ['month'], summary: (c) => `Closed the month ${text(c.body.month) ?? ''}`.trim() },
   { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing\/reopen$/, pick: ['month'], summary: (c) => `Opened the month ${text(c.body.month) ?? ''} again` },
+
+  // Who owes what. The company and the day are the whole change.
+  { action: 'cost.payout_mark_changed', method: 'PUT', pattern: /^\/business-performance\/who-owes-what\/paid-up-to$/, pick: ['party', 'paidUpTo'], summary: (c) => (c.body.paidUpTo === null ? 'Removed a “paid up to” day' : 'Said up to which day a courier or payment company has paid') },
 
   // Business Brain
   { action: 'brain.edited', method: 'PUT', pattern: /^\/business-brain\/(?<section>[^/]+)$/, target: { type: 'brain_section', group: 'section' }, summary: (c) => `Edited the Brain section ${c.groups.section?.toLowerCase().replace(/[-_]/g, ' ')}` },

@@ -36,3 +36,20 @@ model CashBalance {
 
   @@index([storeId, asOfDate, createdAt])
 }
+
+/// The merchant says a courier or payment company has paid out everything up to a day (AHM-330, docs/WHO_OWES_WHAT.md). No connected
+/// source gives real payout dates. One row per party; without one the usual payout days count.
+model PayoutMark {
+  storeId         String   @db.Uuid
+  /// `cod` for cash on delivery, `online` for a payment without a named company, otherwise the gateway key of the orders.
+  party           String
+  /// Store-local `YYYY-MM-DD`: the delivery day for cash on delivery, the order day for the rest.
+  paidUpTo        String
+  updatedByUserId String?  @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, party])
+}

@@ -41,6 +41,10 @@ export function demoId(key: string) {
 const round = (n: number) => Math.round(n * 100) / 100;
 const DEMO_GATEWAY_KEY = 'card';
 const DEMO_COD_GATEWAY_KEY = 'cash_on_delivery';
+const DEMO_BANK_GATEWAY_KEY = 'bank_transfer';
+/** Days ago with one order by bank transfer that the customer has not paid. The last one was paid in part, only without a courier. */
+const DEMO_UNPAID_DAYS = [2, 6, 13];
+const DEMO_PAID_IN_PART_DAY = 40;
 /** One purchase in this many has its visits materialized (35 each); the rest are orders and ad results only. */
 const SESSION_EVERY = 8;
 /**
@@ -273,6 +277,9 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       effectiveFrom: start,
     },
   });
+  await client.paymentFeeRule.create({
+    data: { storeId: s.id, gatewayKey: DEMO_BANK_GATEWAY_KEY, displayName: 'Bank transfer', version: 1, percent: 0, fixedAmount: 0, currencyCode: s.currencyCode, effectiveFrom: start },
+  });
   // Cash on delivery moves no card money: the courier charges its own collection fee, which sits on the shipment.
   if (scenario === 'courier')
     await client.paymentFeeRule.create({
@@ -305,7 +312,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     return { productId: first.productId, variantId: first.variantId, title: first.title, unitCost: round(first.price * costShareFor(index)) };
   };
   if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2) });
-  await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice });
+  await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice, courier: scenario === 'courier' });
   // Stands for the person who closed a month in the demo (docs/MONTH_CLOSING.md). It cannot sign in: this database is temporary.
   await client.user.create({ data: { id: demoId('demo-owner'), name: 'Demo owner', email: 'owner@demo.invalid' } });
   await seedDemoExpenses(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice });
@@ -514,6 +521,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const courierOrders: DemoCourierOrder[] = [];
   const productIndexOf = new Map(catalog.products.map((product, index) => [product.id, index]));
   let orderSequence = 0;
+  const unpaidDays = new Map(DEMO_UNPAID_DAYS.map((daysAgo) => [daysAgo, 'PENDING']));
+  if (scenario !== 'courier') unpaidDays.set(DEMO_PAID_IN_PART_DAY, 'PARTIALLY_PAID');
   let organicSequence = 0;
   for (let day = oldestDay; day >= 0; day--) {
     const dateText = addDateDays(today, -day);
@@ -632,6 +641,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       for (let n = 0; n < conversions; n++) {
         const sequence = orderSequence++;
         const orderId = id(`order:${dateText}:${i}:${n}`);
+        const unpaid = unpaidDays.get(day);
+        unpaidDays.delete(day);
         // Midday in the store's timezone, but never later than now: an order cannot be placed in the future.
         const processedAt = new Date(
           Math.min(
@@ -653,19 +664,19 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           // The demo store ships free, so what customers paid for shipping is known to be nothing.
           currentShippingAmount: 0,
           currentSubtotalLineItemsQuantity: 1,
-          displayFinancialStatus: 'PAID',
+          displayFinancialStatus: unpaid ?? 'PAID',
           displayFulfillmentStatus: 'FULFILLED',
           customerOrderIndex: sequence % 6 === 0 ? 2 : 1,
           sourceName: 'web',
           rawJson: { demo: true },
         });
         // With a courier most customers pay on delivery, as they do in the markets couriers like Bosta serve.
-        const cod = scenario === 'courier' && sequence % 10 < 7;
+        const cod = !unpaid && scenario === 'courier' && sequence % 10 < 7;
         gateways.push({
           storeId: s.id,
           orderId,
-          gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY,
-          gatewayName: cod ? 'Cash on delivery' : 'Card payments',
+          gatewayKey: unpaid ? DEMO_BANK_GATEWAY_KEY : cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY,
+          gatewayName: unpaid ? 'Bank transfer' : cod ? 'Cash on delivery' : 'Card payments',
           amount: price,
         });
         if (scenario === 'courier')

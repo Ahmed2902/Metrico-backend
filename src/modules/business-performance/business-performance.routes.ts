@@ -20,6 +20,7 @@ import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
 import { profitAndLossKeySchema, profitAndLossMonthsQuerySchema, profitAndLossOrdersQuerySchema, profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
 import { priceChangesQuerySchema, priceChangesService } from './price-changes.service.js';
+import { owedOrdersQuerySchema, paidUpToSchema, whoOwesWhatService } from './who-owes-what.service.js';
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
 export const businessPerformanceRouter = Router({ mergeParams: true });
@@ -62,6 +63,17 @@ businessPerformanceRouter.post('/profit-and-loss/closing', requireCapability('ed
 });
 businessPerformanceRouter.post('/profit-and-loss/closing/reopen', requireCapability('editCosts'), async (req, res) => {
   res.json(await monthClosingService.reopen(req.context.storeId!, req.context.userId ?? null, reopenMonthSchema.parse(req.body)));
+});
+
+// Who owes the business money and what the business owes, today (AHM-330). Behind the store flag `who-owes-what`.
+businessPerformanceRouter.get('/who-owes-what', async (req, res) => {
+  res.json(await whoOwesWhatService.read(req.context.storeId!));
+});
+businessPerformanceRouter.get('/who-owes-what/orders', async (req, res) => {
+  res.json(await whoOwesWhatService.ordersOf(req.context.storeId!, owedOrdersQuerySchema.parse(req.query)));
+});
+businessPerformanceRouter.put('/who-owes-what/paid-up-to', requireCapability('editCosts'), async (req, res) => {
+  res.json(await whoOwesWhatService.markPaidUpTo(req.context.storeId!, req.context.userId ?? null, paidUpToSchema.parse(req.body)));
 });
 
 // Month-to-date pace: where the month is heading for sales, ad spend and profit (AHM-295).
