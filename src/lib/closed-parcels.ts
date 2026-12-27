@@ -19,6 +19,21 @@ export function closedParcelWhere(storeId: string, closedIn: ClosedIn | undefine
 }
 
 /**
+ * `where` for the orders whose sale is dated in those days: by the day the courier closed the parcel, and by the day the order was
+ * placed when no parcel of it was closed on another day. A store without parcels gets its orders by the day they were placed.
+ */
+export function datedInWhere(storeId: string, window: { from: Date; to: Date }) {
+  const { from, to } = window;
+  const closed = { storeId, status: { in: ['DELIVERED' as const, 'RETURNED' as const, 'CANCELLED' as const] } };
+  return {
+    OR: [
+      { courierShipments: { some: { ...closed, statusOccurredAt: { gte: from, lte: to } } } },
+      { shopifyCreatedAt: { gte: from, lte: to }, courierShipments: { none: { ...closed, OR: [{ statusOccurredAt: { lt: from } }, { statusOccurredAt: { gt: to } }] } } },
+    ],
+  };
+}
+
+/**
  * `where` for the orders a statement reads. Without `trips`: the ones not cancelled in Shopify. With it also a cancelled one whose parcel
  * came back: a refused order is often cancelled afterwards, and the courier still charged for the trip (REV-16).
  */

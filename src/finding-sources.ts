@@ -1,7 +1,7 @@
 import { adFundsFindingSource, adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
-import { adsTrendFindingSource } from './modules/analytics/index.js';
+import { adsTrendFindingSource, productFindingSource } from './modules/analytics/index.js';
 import { urgentFindingSource } from './modules/business-alerts/index.js';
-import { cashFindingSource, discountFindingSource, moneyFindingSource, priceChangeFindingSource } from './modules/business-performance/index.js';
+import { cashFindingSource, discountFindingSource, moneyFindingSource, monthTargetFindingSource, priceChangeFindingSource } from './modules/business-performance/index.js';
 import { courierFeeFindingSource, expenseFindingSource } from './modules/costs/index.js';
 import { creativeFindingSource } from './modules/creatives/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
@@ -18,6 +18,10 @@ import { funnelChainFindingSource, storefrontFindingSource } from './modules/sto
  */
 // Money findings read the Money in & out statement, which lives above the intelligence layer, so they plug in here.
 findingsService.registerSource(moneyFindingSource);
+// The month heading below the sales target the merchant set, from the pace the Home card shows.
+findingsService.registerSource(monthTargetFindingSource);
+// Products sold below their cost, refunded far more than the others, or in stock and no longer selling.
+findingsService.registerSource(productFindingSource);
 // Discount codes that cost more than the sale earns, from orders that used one code (AHM-255).
 findingsService.registerSource(discountFindingSource);
 // Cash going below zero or below the merchant's own level, from the cash forecast and the balance they entered.

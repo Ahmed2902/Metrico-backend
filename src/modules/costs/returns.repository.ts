@@ -1,5 +1,5 @@
 import { Prisma } from '../../generated/prisma/client.js';
-import type { ClosedParcelWhere } from '../../lib/closed-parcels.js';
+import { datedInWhere, type ClosedParcelWhere } from '../../lib/closed-parcels.js';
 import { prisma } from '../../lib/prisma.js';
 import { lineRuleOf, type LineRule } from '../feature-flags/index.js';
 import { lineTaxSelect, orderTaxSelect } from '../shopify/index.js';
@@ -84,7 +84,8 @@ export class ReturnsRepository {
       isTest: false,
       cancelledAt: null,
       currencyCode,
-      ...(window ? { shopifyCreatedAt: { gte: window.from, lte: window.to } } : {}),
+      // The same day the statement counts the sale on, so a month lists every return it shows. A parcel sent back later can list the order in both months (docs/COURIER_PROFIT.md).
+      ...(window ? { AND: [datedInWhere(storeId, window)] } : {}),
       lineItems: { some: { refundLines: { some: { quantity: { gt: 0 } } } } },
       returnInspection: { is: null },
       returnLossCosts: { none: {} },

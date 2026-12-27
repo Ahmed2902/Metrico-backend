@@ -19,7 +19,7 @@ import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
 import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
 import { adFundsService, adsService, breakEvenService } from '../../../src/modules/ads/index.js';
-import { moneyQuerySchema, moneyService } from '../../../src/modules/business-performance/index.js';
+import { moneyQuerySchema, moneyService, monthPaceService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
 import { storefrontService } from '../../../src/modules/storefront/index.js';
 import { productLeaderboardService } from '../../../src/modules/analytics/index.js';
@@ -87,6 +87,21 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(await inDemo(scenario, () => reportScheduleService.emails(storeId))).toMatchObject({ emails: ['owner@example.com'], weekly: { on: true }, monthly: { on: true } });
   });
 
+  it('says which product loses money, which is refunded most and which stopped selling', async () => {
+    const found = await active(scenario);
+    const one = (ruleId: string) => found.filter((f) => f.ruleId === ruleId).map((f) => f.subject?.name);
+    expect(one('product_sold_at_loss')).toEqual(['Demo · Clearance mug']);
+    expect(one('product_refunds_high')).toEqual(['Demo · Slim-fit shirt']);
+    expect(one('product_stopped_selling')).toEqual(['Product 5']);
+  });
+
+  it('warns about the sales target exactly when the Home card says the month is behind', async () => {
+    const pace = await inDemo(scenario, () => monthPaceService.read(storeId));
+    expect(pace.state === 'PROJECTED' ? pace.target : 'early').not.toBeNull();
+    const due = pace.state === 'PROJECTED' && pace.target?.status === 'BEHIND' && pace.daysElapsed > 7 && pace.daysLeft > 0;
+    expect((await active(scenario)).some((f) => f.ruleId === 'money_month_behind_target')).toBe(due);
+  });
+
   it('the monthly review says what to do next, and its profit is the one on the Money page', async () => {
     const today = storeDate(now, 'Africa/Cairo');
     const to = addDateDays(`${today.slice(0, 7)}-01`, -1);
@@ -110,7 +125,6 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(email.text).toContain('What to do next');
     expect(email.text).toContain('What you kept');
     expect(await inDemo(scenario, () => datasets[scenario].client.reportSnapshot.count())).toBe(0);
-    if (process.env.REVIEW_OUT) (await import('node:fs')).writeFileSync(`${process.env.REVIEW_OUT}/${scenario}.html`, email.html);
   });
 
   it('raises the price cut after which the second product makes less profit, and not the rise that went well', async () => {
@@ -153,12 +167,13 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(cut?.decision?.because.map((b) => b.domain)).toEqual(expect.arrayContaining(['STOCK', 'ADS']));
   });
 
-  it('suggests a test budget for the product that stopped selling and has no ads, with the cash tied up as the amount (AHM-258)', async () => {
-    const push = decisionFor(await active(scenario), 'stock_ads_overstock_push', 'Product 5');
-    expect(push?.decision?.action).toBe('SCALE');
-    expect(push?.decision?.target?.type).toBe('PRODUCT');
-    expect(push?.decision?.moneyAtStake?.state).toBe('KNOWN');
-    expect(push?.decision?.moneyAtStake?.basis).toContain('cash tied up');
+  it('says to check the page of the product that stopped selling first, and keeps the ad test as the other option (AHM-258)', async () => {
+    const found = await active(scenario);
+    expect(found.some((f) => f.ruleId === 'stock_ads_overstock_push' && f.subject?.name === 'Product 5')).toBe(true);
+    const first = decisionFor(found, 'product_stopped_selling', 'Product 5');
+    expect(first?.decision?.action).toBe('FIX_LANDING');
+    expect(first?.decision?.moneyAtStake?.state).toBe('KNOWN');
+    expect(first?.decision?.alsoConsidered).toContainEqual(expect.objectContaining({ action: 'SCALE', ruleId: 'stock_ads_overstock_push' }));
   });
 
   it('fixes the opening of the re-cut whose hook collapsed, against its own earlier weeks, and says what that rests on (AHM-263)', async () => {
@@ -415,7 +430,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
     Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct === null ? null : Math.round(item.current.marginPct * 10) / 10]));
 
   it('shows margins that differ, Unknown for the product with no cost, and Unknown for a product that did not sell', async () => {
-    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null });
+    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60 });
   });
 
   it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {
@@ -424,7 +439,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
 
   it('sorts lowest margin first with Unknown always last, and highest margin first the same way', async () => {
     const low = await leaderboard(90, 'MARGIN_LOW');
-    expect(low.items.map((item) => item.product.title).slice(0, 2)).toEqual(['Product 5', 'Product 2']);
+    expect(low.items.map((item) => item.product.title).slice(0, 3)).toEqual(['Demo · Clearance mug', 'Product 5', 'Product 2']);
     expect(low.items.at(-1)?.current.marginPct).toBeNull();
     const high = await leaderboard(90, 'MARGIN_HIGH');
     expect(high.items[0]?.current.marginPct).toBe(65);

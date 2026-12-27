@@ -7,6 +7,7 @@ Five rules in the Advisor, area `MONEY`. They read the **same Money in & out sta
 | Rule | Fires when | Silent when |
 | --- | --- | --- |
 | `money_cost_per_order_above_target` | Ad spend per order is more than 10% above the Brain `targetCostPerOrder`. | No target set, ad spend not fully KNOWN, or fewer than 20 orders. |
+| `money_month_behind_target` | The month pace of the Home card is BEHIND the Brain `monthlyRevenueTarget` (more than 3% under it) after 7 full days. | No target set, the projection is Unknown, or the last day of the month. |
 | `money_margin_below_target` | Net margin is below the Brain `targetMarginPercent`. | No target set, net profit not fully KNOWN, or no revenue. |
 | `money_shipping_loss_rising` | Shipping costs more than customers pay, the loss grew 20% or more against the previous period (or is new), and it is at least 1% of revenue. | No comparison period, or either shipping figure is not KNOWN. |
 | `money_payment_fees_unknown` | 10% or more of the payment-fee lines could not be worked out. | Fees fully known, or under 10% unknown. |

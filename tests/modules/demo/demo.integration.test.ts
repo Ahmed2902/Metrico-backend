@@ -28,6 +28,9 @@ import { tiktokMonitorService } from '../../../src/modules/analytics/tiktok-moni
 import { DashboardReadRepository } from '../../../src/modules/analytics/dashboard/dashboard.read.repository.js';
 import { PixelJourneyService } from '../../../src/modules/pixel/journey/pixel-journey.service.js';
 
+/** The two products the demo adds to the merchant's own, always named "Demo · …" (demo.products.ts). */
+const DEMO_STORY_PRODUCTS = 2;
+
 const storeId = demoId('test-store');
 const now = new Date('2026-10-22T12:00:00Z');
 let dataset: Awaited<ReturnType<typeof createDemoDataset>>;
@@ -134,7 +137,7 @@ describe('isolated demo through production repositories and rules', () => {
       expect(products.map((p) => p.netRevenue)).toEqual(
         products.map((p) => p.netRevenue).sort((a, b) => b - a),
       );
-      expect(products.every((p) => p.product.title.startsWith('Product '))).toBe(true);
+      expect(products.every((p) => /^(Product |Demo · )/.test(p.product.title))).toBe(true);
     }));
 
   it('returns a product from one real order, net of refunds, in the store calendar day', async () =>
@@ -262,8 +265,8 @@ describe('isolated demo through production repositories and rules', () => {
 
   it('preserves Shopify identities and contains no billing, credentials, or deliveries', async () =>
     demo(async () => {
-      expect(await prisma.product.count()).toBe(4);
-      expect(await prisma.productVariant.count()).toBe(4);
+      expect(await prisma.product.count()).toBe(4 + DEMO_STORY_PRODUCTS);
+      expect(await prisma.productVariant.count()).toBe(4 + DEMO_STORY_PRODUCTS);
       expect(await prisma.order.count()).toBeGreaterThan(100);
       expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1500);
       expect(await prisma.tikTokInsightDaily.count()).toBeLessThanOrEqual(1500);
@@ -320,7 +323,7 @@ describe('isolated demo through production repositories and rules', () => {
       }),
       prisma.product.count(),
     ]);
-    expect(simulated).toBe(4);
+    expect(simulated).toBe(4 + DEMO_STORY_PRODUCTS);
     expect(live).toBe(77);
     expect(liveCount).toHaveBeenCalledTimes(1);
     liveCount.mockRestore();
