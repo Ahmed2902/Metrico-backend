@@ -10,7 +10,10 @@ import { billingService } from '../../../src/modules/billing/billing.service.js'
 import { inventoryRouter } from '../../../src/modules/inventory/inventory.routes.js';
 import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index.js';
 import { advisorFeedService, feedQuerySchema as advisorFeedQuerySchema } from '../../../src/modules/business-knowledge/advisor-feed.service.js';
-import { reportScheduleService } from '../../../src/modules/report-schedules/index.js';
+import { addDateDays, storeDate } from '../../../src/lib/store-dates.js';
+import { produceReview } from '../../../src/modules/reports/review-producer.js';
+import type { ReviewProfit } from '../../../src/modules/reports/review-section.js';
+import { reportScheduleRouter, reportScheduleService } from '../../../src/modules/report-schedules/index.js';
 import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
@@ -82,6 +85,32 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(items.map((i) => i.ruleId)).toContain('inventory_reorder_now');
     expect(items.some((i) => i.ruleId === 'money_cost_per_order_above_target')).toBe(scenario === 'courier');
     expect(await inDemo(scenario, () => reportScheduleService.emails(storeId))).toMatchObject({ emails: ['owner@example.com'], weekly: { on: true }, monthly: { on: true } });
+  });
+
+  it('the monthly review says what to do next, and its profit is the one on the Money page', async () => {
+    const today = storeDate(now, 'Africa/Cairo');
+    const to = addDateDays(`${today.slice(0, 7)}-01`, -1);
+    const from = `${to.slice(0, 7)}-01`;
+    const [review, page] = await inDemo(scenario, () => Promise.all([
+      produceReview(storeId, { from, to, days: Number(to.slice(8)) }),
+      moneyService.read(storeId, { from, to, days: 30, groupBy: 'month', compare: false }),
+    ]));
+    const profit = review.profit as ReviewProfit;
+    expect(profit.netProfit.value).toBe(page.total.netProfit.amount);
+    const [sales, ...rest] = profit.lines;
+    if (profit.lines.every((l) => l.value !== null)) {
+      const sum = rest.reduce((left, l) => (l.label.startsWith('Less') ? left - l.value! : left + l.value!), sales!.value!);
+      expect(sum).toBeCloseTo(profit.netProfit.value!, 1);
+    }
+    expect(profit.notes.length > 0).toBe(scenario === 'courier');
+    expect(review.actions).toHaveLength(3);
+    expect(JSON.stringify(review.actions)).not.toMatch(/[^\d.,]1 (unit|day)s\b/);
+    const email = await inDemo(scenario, () => reportScheduleService.previewEmail(storeId, 'monthly'));
+    expect(email).toMatchObject({ report: 'monthly', period: { from, to } });
+    expect(email.text).toContain('What to do next');
+    expect(email.text).toContain('What you kept');
+    expect(await inDemo(scenario, () => datasets[scenario].client.reportSnapshot.count())).toBe(0);
+    if (process.env.REVIEW_OUT) (await import('node:fs')).writeFileSync(`${process.env.REVIEW_OUT}/${scenario}.html`, email.html);
   });
 
   it('raises the price cut after which the second product makes less profit, and not the rise that went well', async () => {
@@ -212,6 +241,7 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     });
     app.use(rejectDemoMutations);
     app.use('/v1/stores/:storeId/findings', advisorFeedRouter);
+    app.use('/v1/stores/:storeId/report-schedules', reportScheduleRouter);
     app.use(errorHandler);
     return { app, token };
   }
@@ -220,6 +250,21 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     const call = request(app).get(`/v1/stores/${storeId}/findings${path}`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo');
     return scenario ? call.set('X-Metrico-Demo-Scenario', scenario) : call;
   };
+
+  it.each(SCENARIOS)('the report email of the %s store can be opened with demo data, but not by someone who may not see money', async (scenario) => {
+    const call = async (role: 'OWNER' | 'VIEWER', path: string) => {
+      const { app, token } = await appFor(role);
+      return request(app).get(`/v1/stores/${storeId}/report-schedules${path}`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').set('X-Metrico-Demo-Scenario', scenario);
+    };
+    const settings = await call('OWNER', '/emails');
+    expect(settings.status, JSON.stringify(settings.body)).toBe(200);
+    expect(settings.body).toMatchObject({ emails: ['owner@example.com'], weekly: { on: true }, dataMode: { scenario } });
+    const preview = await call('OWNER', '/emails/preview?report=weekly');
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.html).toContain('What to do next');
+    expect((await call('VIEWER', '/emails/preview?report=weekly')).status).toBe(403);
+    expect((await call('OWNER', '')).status).toBe(409);
+  });
 
   it('returns at most five, each with a decision, labelled as demo, with no request for another run', async () => {
     const response = await get('OWNER', '/top');

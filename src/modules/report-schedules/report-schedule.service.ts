@@ -61,7 +61,7 @@ const errorText = (e: unknown) => (e instanceof AppError ? `${e.code}: ${e.messa
 const typed = (template: ReportTemplate, profitAndLossOn: boolean): ReportTemplate => (template.reportType === 'PROFIT_AND_LOSS' && !profitAndLossOn ? { ...template, reportType: 'MONEY_SUMMARY' } : template);
 
 interface Deps {
-  reports: { create: typeof reportService.create; get: typeof reportService.get };
+  reports: { create: typeof reportService.create; get: typeof reportService.get; preview: typeof reportService.preview };
   pdf: (storeId: string, reportId: string) => Promise<{ filename: string; body: Buffer }>;
   links: { create: typeof reportLinkService.create };
   send: typeof sendEmail;
@@ -201,6 +201,16 @@ export class ReportScheduleService {
       unsubscribed: addresses(recipients.filter((r) => r.unsubscribed)),
       ...(Object.fromEntries(shaped.map(({ key, schedule }) => [key, { on: schedule?.enabled ?? false, scheduleId: schedule?.id ?? null, nextSendAt: schedule?.nextSendAt ?? null, lastResult: schedule?.lastResult ?? null }])) as Record<ReviewEmailKey, { on: boolean; scheduleId: string | null; nextSendAt: Date | null; lastResult: string | null }>),
     };
+  }
+
+  /** The next weekly or monthly email as it would look now. Nothing is saved or sent. */
+  async previewEmail(storeId: string, key: ReviewEmailKey) {
+    const template = findReportTemplate(REVIEW_EMAILS.find((r) => r.key === key)!.template)!;
+    const store = await this.repository.storeInfo(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const period = periodFor(template.frequency, this.now(), store.ianaTimezone);
+    const snapshot = (await this.deps.reports.preview(storeId, { type: template.reportType, ...period })) as unknown as EmailSnapshot;
+    return { report: key, period, ...buildReportEmail({ snapshot, linkUrl: null, pdfAttached: false, unsubscribeUrl: null, openUrl: frontendUrl('/reports') }), content: snapshot.content };
   }
 
   /** Saves the addresses and the two switches. An address of a team member stays theirs; any other gets an unsubscribe link. */

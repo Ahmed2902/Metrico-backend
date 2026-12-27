@@ -47,3 +47,34 @@ describe('weekly and monthly review email', () => {
     expect(mail.text.split('\n').slice(0, 4).join(' ')).toContain('PARTIAL REPORT');
   });
 });
+
+describe('the profit and the advice in the review email', () => {
+  const line = (label: string, value: number | null) => ({ key: label, label, value, previous: null, changePct: null, goodWhen: 'UP' });
+  const withSections = (value: number | null) => {
+    const base = input();
+    const content = { review: { ...review, profit: { lines: [line('Net sales', 1000), line('Less Ad spend', value)], netProfit: { ...line('Net profit', value === null ? null : 1000 - value), key: 'netProfit' }, marginPct: value === null ? null : 80, notes: ['Sales are counted when they are delivered.'] }, actions: [{ findingId: 'f', title: 'Order <today>', subject: 'Cap', action: 'Order 40 units of Cap today.', why: 'x', atStake: { amount: 300, currency: 'USD', days: 14 } }] } };
+    return buildReportEmail({ ...base, snapshot: { ...base.snapshot, content } });
+  };
+
+  it('opens with what to do next, then what was kept', () => {
+    const { text, html } = withSections(200);
+    expect(text.indexOf('What to do next')).toBeLessThan(text.indexOf('What you kept'));
+    expect(text.indexOf('What you kept')).toBeLessThan(text.indexOf('How the period went'));
+    expect(text).toContain('Order 40 units of Cap today. About $300.00 over 14 days at stake.');
+    expect(text).toContain('Net profit: $800.00');
+    expect(text).toContain('You kept 80% of net sales.');
+    expect(html).toContain('Order &lt;today&gt;');
+  });
+
+  it('shows an unknown cost and profit as Unknown and says where to fix it', () => {
+    const { text } = withSections(null);
+    expect(text).toContain('Net profit: Unknown');
+    expect(text).toContain('Still incomplete: ad spend. Open Money to see what to fill in.');
+  });
+
+  it('still reads a report saved before these sections existed', () => {
+    const { text } = buildReportEmail(input());
+    expect(text).not.toContain('What you kept');
+    expect(text).not.toContain('What to do next');
+  });
+});

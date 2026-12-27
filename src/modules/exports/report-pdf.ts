@@ -84,6 +84,22 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
     doc.text(title, { size: 12, bold: true, gapAfter: 3 });
   };
   const unavailable = (v: unknown) => (isRecord(v) && 'unavailable' in v ? String(v.unavailable ?? 'Could not be read') : null);
+  if ('actions' in review) {
+    heading('What to do next');
+    const actions = Array.isArray(review.actions) ? review.actions.filter(isRecord) : [];
+    if (actions.length === 0) doc.text(unavailable(review.actions) ?? 'Nothing urgent right now.', { size: 9.5, color: MUTED });
+    actions.forEach((a, i) => {
+      doc.text(`${i + 1}. ${String(a.title ?? '')}${a.subject ? ` (${String(a.subject)})` : ''}`, { size: 9.5, bold: true });
+      doc.text([String(a.action ?? ''), isRecord(a.atStake) ? `About ${money(a.atStake.amount, a.atStake.currency)} at stake.` : ''].filter(Boolean).join(' '), { size: 9.5, indent: 10 });
+    });
+  }
+  if (isRecord(review.profit)) {
+    heading('What you kept');
+    const lines = Array.isArray(review.profit.lines) ? [...review.profit.lines, review.profit.netProfit].filter(isRecord) : [];
+    if (lines.length === 0) doc.text(unavailable(review.profit) ?? 'Not available', { size: 9.5, color: MUTED });
+    for (const l of lines) doc.field(String(l.label ?? ''), `${money(l.value, currency)}  (${change(l.changePct)})`);
+    for (const line of Array.isArray(review.profit.notes) ? review.profit.notes : []) doc.text(String(line), { size: 9, color: MUTED, indent: 4 });
+  }
   heading('How the period went');
   const headline = Array.isArray(review.headline) ? review.headline.filter(isRecord) : [];
   if (headline.length === 0) doc.text(unavailable(review.headline) ?? 'Not available', { size: 9.5, color: MUTED });
@@ -96,9 +112,10 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
   const top = Array.isArray(review.topProducts) ? review.topProducts.filter(isRecord) : [];
   if (top.length === 0) doc.text(unavailable(review.topProducts) ?? 'No sales in this period.', { size: 9.5, color: MUTED });
   top.forEach((p, i) => doc.field(`${i + 1}. ${String(p.title ?? 'Unnamed product')}`, `${money(p.netRevenue, currency)}, ${scalar(p.unitsSold)} sold`));
-  heading('Needs a decision');
   const watch = Array.isArray(review.watchlist) ? review.watchlist.filter(isRecord) : [];
-  if (watch.length === 0) doc.text(unavailable(review.watchlist) ?? 'Nothing flagged.', { size: 9.5, color: MUTED });
+  const hasActions = Array.isArray(review.actions) && review.actions.length > 0;
+  if (watch.length > 0 || !hasActions) heading('Products to look at');
+  if (watch.length === 0 && !hasActions) doc.text(unavailable(review.watchlist) ?? 'Nothing flagged.', { size: 9.5, color: MUTED });
   for (const w of watch) doc.field(String(w.title ?? 'Unnamed product'), `${words(String(w.issue ?? ''))}. ${String(w.detail ?? '')}`);
   const goals = isRecord(review.goals) && !('unavailable' in review.goals) ? review.goals : null;
   if (goals) {

@@ -6,6 +6,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { REPORT_TYPE_KEYS } from '../reports/index.js';
 import { MAX_EXTERNAL_RECIPIENTS, reportScheduleService } from './report-schedule.service.js';
 
@@ -49,8 +50,12 @@ reportScheduleRouter.post('/templates/:templateKey/sample', runLimit, async (req
 });
 // The report email in Settings: one list of addresses, a weekly switch and a monthly switch.
 const emailsSchema = z.object({ emails: z.array(z.string().trim().email().max(254)).min(1, 'Add an email address').max(MAX_EXTERNAL_RECIPIENTS), weekly: z.boolean(), monthly: z.boolean() }).strict();
-reportScheduleRouter.get('/emails', async (req, res) => {
+reportScheduleRouter.get('/emails', demoDataMiddleware, async (req, res) => {
   res.json(await reportScheduleService.emails(req.context.storeId!));
+});
+const previewQuery = z.object({ report: z.enum(['weekly', 'monthly']) }).strict();
+reportScheduleRouter.get('/emails/preview', requireCapability('viewMoney'), demoDataMiddleware, async (req, res) => {
+  res.json(await reportScheduleService.previewEmail(req.context.storeId!, previewQuery.parse(req.query).report));
 });
 reportScheduleRouter.put('/emails', allowed, writeLimit, async (req, res) => {
   res.json(await reportScheduleService.setEmails(req.context.storeId!, req.context.userId ?? null, emailsSchema.parse(req.body)));

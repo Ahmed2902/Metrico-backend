@@ -67,6 +67,16 @@ export function buildReviewEmail(input: EmailInput) {
   const dueFollowUps: Raw[] = Array.isArray(decisions?.followUpsDue) ? decisions!.followUpsDue : [];
   const decisionLines = [...recorded.map((d) => `${d.kind === 'OUTCOME' ? 'Result' : 'Decision'}: ${d.title}`), ...dueFollowUps.map((d) => `Check the result of: ${d.title} (follow-up was due ${d.followUpOn})`)];
 
+  // Reports saved before these two sections existed have neither.
+  const profit: Raw | null = isRecord(review.profit) ? review.profit : null;
+  const profitRows: Raw[] = Array.isArray(profit?.lines) ? [...profit!.lines, profit!.netProfit] : [];
+  const missingNames = profitRows.filter((l) => l.value === null && l.key !== 'netProfit').map((l) => String(l.label).replace(/^Less /, '').toLowerCase());
+  const profitNotes: string[] = profitRows.length ? [...(typeof profit!.marginPct === 'number' ? [`You kept ${plain(profit!.marginPct, 1)}% of net sales.`] : []), ...profit!.notes.map(String), ...(missingNames.length ? [`Net profit needs every line. Still incomplete: ${missingNames.join(', ')}. Open Money to see what to fill in.`] : [])] : [];
+  const actions: Raw[] = Array.isArray(review.actions) ? review.actions : [];
+  // "Nothing flagged" under a list of things to do would contradict it.
+  const showWatch = watch.length > 0 || actions.length === 0;
+  const worth = (a: Raw) => (isRecord(a.atStake) ? `About ${money(a.atStake.amount, a.atStake.currency)}${a.atStake.days ? ` over ${plain(a.atStake.days, 0)} days` : ''} at stake.` : '');
+
   const goalLines: string[] = [];
   if (goals) {
     if (goals.targetRoas !== null && goals.targetRoas !== undefined) goalLines.push(`Return on ad spend: ${plain(goals.roas)}× against a target of ${plain(goals.targetRoas)}× (${goals.roasMet === null ? 'not enough data to judge' : goals.roasMet ? 'on target' : 'below target'}).`);
@@ -82,6 +92,8 @@ export function buildReviewEmail(input: EmailInput) {
     `${period} (${snapshot.period.timezone}), compared with ${compare}`,
     '',
     ...(partial ? [`PARTIAL REPORT. Missing: ${missing.length ? missing.join(' | ') : 'some sources were not ready'}`, ''] : []),
+    ...('actions' in review ? ['What to do next', ...(actions.length ? actions.flatMap((a, i) => [`  ${i + 1}. ${a.title}${a.subject ? ` (${a.subject})` : ''}`, `     ${[a.action, worth(a)].filter(Boolean).join(' ')}`]) : [`  ${unavailable(review.actions) ?? 'Nothing urgent right now.'}`]), ''] : []),
+    ...(profit ? ['What you kept', ...(profitRows.length ? profitRows.map((l) => `  ${l.label}: ${money(l.value, currency)} (${changeText(l.changePct)})`) : [`  ${unavailable(profit) ?? 'Not available'}`]), ...profitNotes.map((l) => `  ${l}`), ''] : []),
     'How the period went',
     ...(headline.length ? headline.map((m) => `  ${m.label}: ${formatMetric(m, currency)} (${changeText(m.changePct)})`) : [`  ${unavailable(review.headline) ?? 'Not available'}`]),
     ...why.map((l) => `  ${l}`),
@@ -89,9 +101,7 @@ export function buildReviewEmail(input: EmailInput) {
     'Best sellers',
     ...(top.length ? top.map((p, i) => `  ${i + 1}. ${p.title ?? 'Unnamed product'}: ${money(p.netRevenue, currency)}, ${plain(p.unitsSold, 0)} sold`) : [`  ${unavailable(review.topProducts) ?? 'No sales in this period.'}`]),
     '',
-    'Needs a decision',
-    ...(watch.length ? watch.map((w) => `  ${ISSUE_LABEL[w.issue] ?? w.issue}: ${w.title ?? 'Unnamed product'}. ${w.detail}`) : [`  ${unavailable(review.watchlist) ?? 'Nothing flagged.'}`]),
-    '',
+    ...(showWatch ? ['Products to look at', ...(watch.length ? watch.map((w) => `  ${ISSUE_LABEL[w.issue] ?? w.issue}: ${w.title ?? 'Unnamed product'}. ${w.detail}`) : [`  ${unavailable(review.watchlist) ?? 'Nothing flagged.'}`]), ''] : []),
     ...(goalLines.length ? ['Your goals', ...goalLines.map((l) => `  ${l}`), ''] : []),
     ...(decisionLines.length ? ['Decisions and results', ...decisionLines.map((l) => `  ${l}`), ''] : []),
     ...(deliveryLine ? ['Delivery', `  ${deliveryLine}`, ''] : []),
@@ -121,6 +131,14 @@ export function buildReviewEmail(input: EmailInput) {
     ? table(watch.map((w) => row(`<strong>${escapeHtml(String(w.title ?? 'Unnamed product'))}</strong><br><span style="color:#6b7280;font-size:12px;">${escapeHtml(String(w.detail))}</span>`, `<span style="font-size:12px;color:#b42318;">${escapeHtml(ISSUE_LABEL[w.issue] ?? String(w.issue))}</span>`)))
     : note(unavailable(review.watchlist) ?? 'Nothing flagged.');
 
+  const changeTag = (l: Raw) => ` <span style="color:${TONE[changeTone(l.changePct, l.goodWhen)]};font-size:12px;margin-left:8px;">${escapeHtml(changeText(l.changePct))}</span>`;
+  const actionsHtml = actions.length
+    ? actions.map((a, i) => `<div style="margin:0 0 10px;padding:12px 14px;background:#f7f6f2;border-radius:10px;font-size:14px;"><strong>${i + 1}. ${escapeHtml(String(a.title))}</strong>${a.subject ? ` <span style="color:#6b7280;">${escapeHtml(String(a.subject))}</span>` : ''}<br>${escapeHtml(String(a.action))}${worth(a) ? `<br><span style="color:#6b7280;font-size:12px;">${escapeHtml(worth(a))}</span>` : ''}</div>`).join('')
+    : note(unavailable(review.actions) ?? 'Nothing urgent right now.');
+  const profitHtml = profitRows.length
+    ? table(profitRows.map((l, i) => row(i === profitRows.length - 1 ? `<strong>${escapeHtml(String(l.label))}</strong>` : escapeHtml(String(l.label)), `<strong>${escapeHtml(money(l.value, currency))}</strong>`, changeTag(l)))) + profitNotes.map((l) => `<p style="margin:10px 0 0;font-size:13px;color:#6b7280;">${escapeHtml(l)}</p>`).join('')
+    : note(unavailable(profit) ?? 'Not available');
+
   const html = `<!doctype html><html lang="en"><body style="margin:0;background:#f7f6f2;font-family:Inter,ui-sans-serif,-apple-system,'Segoe UI',sans-serif;color:#24282d;line-height:1.5;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 16px;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e7e7e7;border-radius:16px;">
@@ -129,10 +147,10 @@ export function buildReviewEmail(input: EmailInput) {
 <h1 style="margin:0 0 4px;font-size:24px;letter-spacing:-0.02em;">${escapeHtml(snapshot.title)}</h1>
 <p style="margin:0 0 14px;color:#6b7280;font-size:13px;">${escapeHtml(period)} (${escapeHtml(snapshot.period.timezone)}), compared with ${escapeHtml(compare)}</p>
 ${partial ? `<div style="margin:0 0 12px;padding:10px 12px;background:#fff7e6;border:1px solid #f3d9a4;border-radius:8px;font-size:13px;"><strong>Partial report.</strong> ${missing.length ? missing.map(escapeHtml).join('<br>') : 'Some sources were not ready.'}</div>` : ''}
-${heading('How the period went')}${headlineHtml}
+${'actions' in review ? `${heading('What to do next')}${actionsHtml}\n` : ''}${profit ? `${heading('What you kept')}${profitHtml}\n` : ''}${heading('How the period went')}${headlineHtml}
 ${why.length ? why.map((l) => `<p style="margin:10px 0 0;font-size:13px;color:#6b7280;">${escapeHtml(l)}</p>`).join('') : ''}
 ${heading('Best sellers')}${topHtml}
-${heading('Needs a decision')}${watchHtml}
+${showWatch ? `${heading('Products to look at')}${watchHtml}` : ''}
 ${goalLines.length ? `${heading('Your goals')}${goalLines.map((l) => `<p style="margin:0 0 6px;font-size:14px;">${escapeHtml(l)}</p>`).join('')}` : ''}
 ${decisionLines.length ? `${heading('Decisions and results')}${decisionLines.map((l) => `<p style="margin:0 0 6px;font-size:14px;">${escapeHtml(l)}</p>`).join('')}` : ''}
 ${deliveryLine ? `${heading('Delivery')}${note(deliveryLine)}` : ''}

@@ -11,7 +11,7 @@ export async function seedDemoBrain(client: PrismaClient, input: { storeId: stri
     GOALS: {
       targetMarginPercent: 20,
       // Above what the demo spends without a courier, below it with one, so both states can be seen.
-      targetCostPerOrder: Math.max(1, Math.round(averagePrice * (input.scenario === 'courier' ? 0.1 : 0.9))),
+      targetCostPerOrder: Math.max(1, Math.round(averagePrice * (input.scenario === 'courier' ? 0.5 : 0.9))),
       targetRoas: 3,
       monthlyRevenueTarget: null, unfulfilledAfterHours: null, maxDailyAdSpend: null, minContributionMarginPercent: null, maxRefusalRatePercent: null, maxDailyAdSpendMeta: null, maxDailyAdSpendTiktok: null, maxDailyAdSpendGoogle: null, maxCampaignSpendSharePercent: null, minCashPosition: null, adFundsWarningDays: null,
     },

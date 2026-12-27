@@ -7,6 +7,7 @@ Send a report to named people on a schedule. All under `/v1/stores/:storeId/repo
 | GET | `/` | Schedules with `nextSendAt`, `lastRunAt`, `lastResult` (SENT / SENT_PARTIAL / FAILED / SKIPPED_BLOCKED), `lastError`, recipients. |
 | POST | `/` | `{ reportType, frequency, weekday?, dayOfMonth?, sendTime 'HH:MM', format, memberUserIds[], externalEmails[] }` |
 | GET | `/emails` | For Settings: `{ canSend, emails[], unsubscribed[], weekly, monthly }`; `canSend` is false when the server has no Resend key or sender; each switch has `on`, `scheduleId`, `nextSendAt`, `lastResult`. |
+| GET | `/emails/preview?report=weekly` | The next weekly or monthly email as it would look now: `{ report, period, subject, text, html, content }`. Nothing is saved or sent. Needs `viewMoney`. Works with demo data, like `GET /emails`. |
 | PUT | `/emails` | `{ emails[1..10], weekly, monthly }`. The switches are the store's own weekly and monthly review schedules: made from the ready-made report when missing, paused when off. The address of a team member is saved as that member. |
 | GET/PATCH/DELETE | `/:scheduleId` | PATCH accepts any field plus `enabled` (pause/resume). Recipient lists are replaced as a set. |
 | POST | `/:scheduleId/run` | Send now (202). Goes through the same queue, retries and history. 10 per hour. |
