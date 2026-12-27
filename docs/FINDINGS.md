@@ -88,6 +88,8 @@ Three rules read the same rows as the Products list (`analytics/product-leaderbo
 | `product_refunds_high` | The refunded share of units is more than 10 points above the store's, with 20 units sold and 5 refunded. | Fewer units. It says which product, not why. |
 | `product_stopped_selling` | 8 units or more in the 30 days before, none in the last 30, the product is active and known to be in stock. | Stock is Unknown or 0, or the product is a draft or archived. |
 
+`product_bought_together` (`commerce/bundle-findings.ts`) reads the pairs of the commerce analysis: 90 days, at least 100 orders read, 10 orders with both products, and 1.5 times more often than by chance. It is raised on the product bought in more orders, when at least 5 of its orders left without the other one; at most three, one per product. It has no amount and no decision: buying together does not prove that offering it sells more.
+
 One decision is kept per product. When a stopped product also qualifies for an ad test (`stock_ads_overstock_push`), checking its page comes first and the ad test is listed as the other option.
 
 ## Wording and money audit (AHM-253)
