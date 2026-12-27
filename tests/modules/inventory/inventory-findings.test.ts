@@ -134,8 +134,8 @@ describe('Inventory findings: decisions and money at stake (AHM-253)', () => {
     // lead 14 days, 10 days of cover → 4 days empty × 2 a day × 100
     expect(decisionOf(draft).action).toBe('RESTOCK');
     expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'KNOWN', low: 800, expected: 800, high: 800, currency: 'EGP' });
-    expect(decisionOf(draft).change).toMatchObject({ metric: 'Units to order', from: 0, to: 28, unit: 'UNITS' });
-    expect(draft!.suggestedAction).toMatch(/^Order at least 28 units of Product a \(Large\) today/);
+    expect(decisionOf(draft).change).toMatchObject({ metric: 'Units to order', from: 0, to: 82, unit: 'UNITS' });
+    expect(draft!.suggestedAction).toMatch(/^Order 82 units of Product a \(Large\) today/);
   });
 
   it('is PARTIAL when the lead time is only a starting value', () => {
@@ -147,7 +147,7 @@ describe('Inventory findings: decisions and money at stake (AHM-253)', () => {
     const [draft] = run({ forecasts: [fact('a', { unitContribution: margin }, reorder)] });
     // wait 7 days, 14-day lead, 10 days of cover → 11 days empty × 2 × 100
     expect(decisionOf(draft).moneyAtStake).toMatchObject({ state: 'KNOWN', expected: 2200 });
-    expect(draft!.suggestedAction).toMatch(/^Order at least 28 units of Product a \(Large\) by/);
+    expect(draft!.suggestedAction).toMatch(/^Order 82 units of Product a \(Large\) by/);
   });
 
   it('leaves the amount Unknown, and says what is missing, when the unit margin is not known', () => {

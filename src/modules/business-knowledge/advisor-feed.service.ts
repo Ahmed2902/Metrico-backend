@@ -18,9 +18,10 @@ import {
   type StatusChange,
   type StoredFinding,
 } from '../intelligence/index.js';
-import { rankFindings, type Rank, type RankGoals } from './advisor-feed.ranking.js';
+import { rankFindings, type HeroIds, type Rank, type RankGoals } from './advisor-feed.ranking.js';
 import { rankTop, scrubDecisionMoney, TOP_DEFAULT, TOP_MAX } from './top-recommendations.js';
 import { HIDDEN_BRAIN_TEXT } from './brain-visibility.js';
+import { BrainRepository } from './brain.repository.js';
 import { brainService, type BrainService } from './brain.service.js';
 
 const UPCOMING_SEASON_DAYS = 14;
@@ -60,6 +61,7 @@ export class AdvisorFeedService {
     private readonly statuses: Pick<typeof findingStatusService, 'change' | 'events' | 'dismissCourierPrompt' | 'courierPromptDismissed'> = findingStatusService,
     private readonly registry: Pick<typeof findingRegistry, 'describe'> = findingRegistry,
     private readonly outcomes: Pick<typeof findingOutcomeService, 'forKeys'> = findingOutcomeService,
+    private readonly repository: Pick<BrainRepository, 'variantIds'> = new BrainRepository(),
   ) {}
 
   private async context(storeId: string, includeMoney: boolean) {
@@ -68,11 +70,13 @@ export class AdvisorFeedService {
     const hasGoals = Object.values(goals).some((v) => v !== null);
     const rules = sectionValue<{ items: Array<{ id: string; text: string }> }>(brain, 'RULES').items;
     const seasons = sectionValue<{ items: Season[] }>(brain, 'SEASONALITY').items;
+    const heroProducts = sectionValue<{ items: Array<{ productId: string; hero: boolean }> }>(brain, 'PRODUCT_FACTS').items.filter((p) => p.hero).map((p) => p.productId);
     const today = storeDate(this.now(), brain.timeZone);
     const horizon = addDateDays(today, UPCOMING_SEASON_DAYS);
     return {
       currencyCode: brain.currencyCode,
       goals: hasGoals ? goals : null,
+      heroes: heroProducts.length === 0 ? new Set<string>() : new Set([...heroProducts, ...(await this.repository.variantIds(storeId, heroProducts))]),
       rules: rules.map((r) => ({ id: r.id, text: includeMoney ? r.text : HIDDEN_BRAIN_TEXT })),
       // Running now, or starting within two weeks.
       seasons: seasons.filter((s) => s.endDate >= today && s.startDate <= horizon),
@@ -112,7 +116,7 @@ export class AdvisorFeedService {
     const withStatus = inArea.map((finding) => ({ finding, status: effectiveStatus(finding, now) }));
     const counts = Object.fromEntries(EFFECTIVE_STATUSES.map((s) => [s, withStatus.filter((x) => x.status === s).length])) as Record<EffectiveStatus, number>;
     const wanted = withStatus.filter((x) => (query.status === 'ALL' ? true : query.status === 'OPEN' ? x.status === 'NEW' || x.status === 'SEEN' : x.status === query.status));
-    const ranked = rankFindings(wanted.map((x) => x.finding), ctx.goals, ctx.currencyCode);
+    const ranked = rankFindings(wanted.map((x) => x.finding), ctx.goals, ctx.currencyCode, ctx.heroes);
     const statusById = new Map(withStatus.map((x) => [x.finding.id, x.status]));
 
     const showPrompt = courierMode === 'none' && !promptDismissed && (!query.area || query.area === 'DELIVERY') && (query.status === 'OPEN' || query.status === 'ALL' || query.status === 'NEW');
@@ -162,8 +166,8 @@ export class AdvisorFeedService {
     };
   }
 
-  private rankOf(finding: StoredFinding, ctx: { goals: Goals | null; currencyCode: string }): Rank {
-    return rankFindings([finding], ctx.goals, ctx.currencyCode)[0]!.rank;
+  private rankOf(finding: StoredFinding, ctx: { goals: Goals | null; currencyCode: string; heroes: HeroIds }): Rank {
+    return rankFindings([finding], ctx.goals, ctx.currencyCode, ctx.heroes)[0]!.rank;
   }
 
   private summary(finding: StoredFinding, rank: Rank, status: EffectiveStatus, seasons: Season[], outcome: FindingOutcomeView | null) {
@@ -187,7 +191,7 @@ export class AdvisorFeedService {
     const finding = findings.find((f) => f.id === findingId);
     if (!finding) throw new AppError('Finding not found', 404, 'FINDING_NOT_FOUND');
     const status = effectiveStatus(finding, now);
-    const rank = rankFindings([finding], ctx.goals, ctx.currencyCode)[0]!.rank;
+    const rank = rankFindings([finding], ctx.goals, ctx.currencyCode, ctx.heroes)[0]!.rank;
     const { userStatus: _userStatus, status: _stored, ...rest } = includeMoney ? finding : scrubDecisionMoney(finding);
     const outcome = (await this.outcomeFor(storeId, [finding], includeMoney))(finding);
     return {

@@ -5,6 +5,7 @@
  * so a product here is "at risk" exactly when its variants are on the Inventory screens. A number that cannot be worked out is null
  * with a reason, never 0.
  */
+import { unitsToOrder } from './order-advice.js';
 import { isEvidenceEnough, MIN_AT_RISK_UNIT_SHARE, type ForecastFact } from './inventory-findings.js';
 
 export interface ProductStock {
@@ -44,8 +45,6 @@ const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 
 function atRiskVariant(item: ForecastFact): boolean {
   return isEvidenceEnough(item) && (item.forecast.stockOutBeforeRestock === true || item.forecast.status === 'REORDER_NOW');
 }
-
-const unitsToOrderFor = (item: ForecastFact) => Math.max(1, item.forecast.reorderPoint ?? Math.ceil(item.forecast.unitsPerDay! * (item.forecast.planning.leadTimeDays + item.forecast.planning.safetyBufferDays)));
 
 export function unknownProductStock(productId: string, title: string, reason: string, unitsLast28 = 0, margin: { unitContribution: number; currency: string | null } | null = null): ProductStock {
   return {
@@ -110,7 +109,7 @@ export function productStocks(items: readonly ForecastFact[], currency: string |
             available: risky.reduce((sum, v) => sum + v.forecast.stock!.available, 0),
             incoming: risky.reduce((sum, v) => sum + v.forecast.stock!.incoming, 0),
             unitsPerDay: round(risky.reduce((sum, v) => sum + v.forecast.unitsPerDay!, 0)),
-            unitsToOrder: risky.reduce((sum, v) => sum + unitsToOrderFor(v), 0),
+            unitsToOrder: risky.reduce((sum, v) => sum + unitsToOrder(v.forecast), 0),
           }
         : null,
       leadTimeDays: planned.forecast.planning.leadTimeDays,

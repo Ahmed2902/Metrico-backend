@@ -1,6 +1,7 @@
 import { unifiedAdvertisingRangeQuerySchema } from '../advertising/index.js';
 import { unifiedProductAdsService, type FindingDraftSource, type UnifiedProductAdsService } from '../intelligence/index.js';
 import { logger } from '../../lib/logger.js';
+import { brainSeasonality } from './demand.service.js';
 import { forecastService, type ForecastService } from './forecast.service.js';
 import { inventoryFindingDrafts, isEvidenceEnough, type ForecastFact, type InventoryFindingInput, type ProductSpend, type SlowMovingFact } from './inventory-findings.js';
 import { InventoryMarginRepository, UNIT_MARGIN_DAYS } from './inventory-margin.repository.js';
@@ -16,6 +17,8 @@ interface Deps {
   valuation?: Pick<ValuationService, 'read'>;
   productAds?: Pick<UnifiedProductAdsService, 'detail'>;
   margins?: Pick<InventoryMarginRepository, 'unitContribution'>;
+  /** The calendar the merchant keeps in the Business Brain. */
+  seasons?: typeof brainSeasonality;
 }
 
 type ValuationRead = Awaited<ReturnType<ValuationService['read']>>;
@@ -52,6 +55,7 @@ export function createInventoryFindingSource(deps: Deps = {}): FindingDraftSourc
   const forecast = deps.forecast ?? forecastService;
   const valuation = deps.valuation ?? valuationService;
   const productAds = deps.productAds ?? unifiedProductAdsService;
+  const seasons = deps.seasons ?? brainSeasonality;
   const margins = deps.margins ?? new InventoryMarginRepository();
   return async (storeId, now) => {
     const computed = await forecast.compute(storeId, { includeNoDemand: false });
@@ -92,7 +96,11 @@ export function createInventoryFindingSource(deps: Deps = {}): FindingDraftSourc
       }
     }
 
-    const input: InventoryFindingInput = { window: { from: c.dates28[0] ?? c.to, to: c.to }, forecasts: facts, spend, slowMoving: slowMovingFact(valued) };
+    const calendar = await seasons(storeId).catch((err: unknown) => {
+      logger.warn({ err, storeId }, 'Inventory findings: calendar not read; no season is named');
+      return [];
+    });
+    const input: InventoryFindingInput = { window: { from: c.dates28[0] ?? c.to, to: c.to }, forecasts: facts, spend, slowMoving: slowMovingFact(valued), seasons: calendar };
     return inventoryFindingDrafts(input);
   };
 }

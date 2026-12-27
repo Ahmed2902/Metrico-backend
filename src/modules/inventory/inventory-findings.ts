@@ -7,17 +7,22 @@
  * a lead time that is only Metrico's starting value says so instead of sounding sure.
  *
  *   inventory_stockout_before_restock   stock runs out sooner than a reorder placed today could arrive
- *   inventory_reorder_now               position (available plus incoming) is at or below the reorder point
+ *   inventory_reorder_now               position (available plus incoming) is at or below the reorder point, or will be within a few days
  *   inventory_ads_on_low_stock          mapped ad spend is running on a product whose stock is about to run out
  *   inventory_slow_moving_value         a large share of the stock's value will take a long time to sell
  */
+import { addDateDays } from '../../lib/store-dates.js';
+import { DEFAULT_COVER_DAYS } from '../../lib/suggested-units.js';
 import { changeOf, moneyRange, unknownMoney, type DecisionDraft, type RecommendationDraft, type RecommendationLimitation } from '../intelligence/index.js';
 import type { Forecast } from './forecast.model.js';
-import { unitsText } from './order-advice.js';
+import { unitsText, unitsToOrder } from './order-advice.js';
+import type { SeasonalEntry } from './demand.model.js';
 
 export const INVENTORY_RULE_VERSION = '1';
 /** Units sold in the 28-day window before a pace is trusted for a finding. */
 export const MIN_UNITS_SOLD = 10;
+/** An order due within this many days is said ahead, so it can be placed on time. */
+export const ORDER_AHEAD_DAYS = 3;
 /** Mapping confidence before mapped ad spend counts as the product's (the same bar as the product-ads screens). */
 export const MIN_MAPPING_CONFIDENCE = 0.7;
 /** The share of a product's recent units that must sit in at-risk variants before the product is called at risk. */
@@ -64,6 +69,8 @@ export interface InventoryFindingInput {
   forecasts: readonly ForecastFact[];
   spend: readonly ProductSpend[];
   slowMoving: SlowMovingFact | null;
+  /** The merchant's own calendar from the Business Brain. The pace is not changed by it; the order says that a season is ahead. */
+  seasons?: readonly SeasonalEntry[];
 }
 
 const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 10 ** places;
@@ -93,10 +100,17 @@ function limitationsFor(f: Forecast): RecommendationLimitation[] {
   return out;
 }
 
-/** The number to order does not take ordered units off, so the finding has to say they exist. */
+/** Ordered units are taken off the number to order, so the finding says they were counted. */
 function alreadyOrdered(f: Forecast): RecommendationLimitation[] {
   const ordered = f.onOrder?.ordered ?? 0;
-  return ordered > 0 ? [{ code: 'UNITS_ALREADY_ORDERED', message: `${unitsText(ordered)} ${ordered === 1 ? 'is' : 'are'} already on purchases marked as ordered. The number to order here does not take ${ordered === 1 ? 'it' : 'them'} off, so check when ${ordered === 1 ? 'it arrives' : 'they arrive'} before ordering more.` }] : [];
+  return ordered > 0 ? [{ code: 'UNITS_ALREADY_ORDERED', message: `${unitsText(ordered)} already on purchases marked as ordered ${ordered === 1 ? 'is' : 'are'} counted as coming. Check when ${ordered === 1 ? 'it arrives' : 'they arrive'}.` }] : [];
+}
+
+/** A season of the merchant's calendar that this order has to last through. The pace is from normal days, so the merchant is told. */
+function seasonAhead(f: Forecast, seasons: readonly SeasonalEntry[], today: string): RecommendationLimitation[] {
+  const until = addDateDays(today, f.planning.leadTimeDays + f.planning.safetyBufferDays + DEFAULT_COVER_DAYS);
+  const next = seasons.filter((s) => s.startDate > today && s.startDate <= until).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  return next ? [{ code: 'SEASON_AHEAD', message: `"${next.name}" starts on ${next.startDate}. The number to order uses the last 28 days, so order more if you expect to sell more then.` }] : [];
 }
 
 function variantEvidence(item: ForecastFact) {
@@ -142,9 +156,14 @@ function marginAtRisk(item: ForecastFact, days: number): number | null {
 
 const MISSING_MARGIN = 'What one unit leaves after its product cost is not known yet (too few sales with a known cost), so the margin at risk cannot be worked out. Fill in the product cost.';
 
-/** The units to order: enough to cover the lead time plus the safety buffer at the current pace, which is the reorder point. */
-function unitsToOrder(f: Forecast): number {
-  return Math.max(1, f.reorderPoint ?? Math.ceil(f.unitsPerDay! * (f.planning.leadTimeDays + f.planning.safetyBufferDays)));
+/** What to do, in words. Units already coming are never ordered again. */
+function orderAction(item: ForecastFact, when: string): string {
+  const f = item.forecast;
+  const units = unitsToOrder(f);
+  if (units > 0) return `Order ${unitsText(units)} of ${name(item)} ${when}.`;
+  const planned = f.onOrder?.planned ?? 0;
+  if (planned > 0) return `Place the planned order of ${unitsText(planned)} of ${name(item)} ${when}.`;
+  return `Confirm that the ${unitsText(Math.max(f.stock!.incoming, f.onOrder?.ordered ?? 0))} of ${name(item)} already coming arrive before ${f.stockOutDate ?? 'the stock runs out'}.`;
 }
 
 function restockDecision(item: ForecastFact, delayDays: number, delayWording: string): DecisionDraft {
@@ -152,7 +171,7 @@ function restockDecision(item: ForecastFact, delayDays: number, delayWording: st
   const days = daysOutOfStock(f, delayDays);
   const margin = marginAtRisk(item, days);
   const currency = item.unitContribution?.currency ?? null;
-  const units = unitsToOrder(f);
+  const units = unitsToOrder(f) || (f.onOrder?.planned ?? 0);
   const lead = f.planning.leadTimeDays;
   const partial = !f.planning.merchantConfirmed;
   const money =
@@ -171,7 +190,7 @@ function restockDecision(item: ForecastFact, delayDays: number, delayWording: st
         : unknownMoney(MISSING_MARGIN);
   return {
     action: 'RESTOCK',
-    change: changeOf({ metric: 'Units to order', from: 0, to: units, unit: 'UNITS' }),
+    ...(units > 0 ? { change: changeOf({ metric: 'Units to order', from: 0, to: units, unit: 'UNITS' }) } : {}),
     moneyAtStake: money,
     because: [
       { domain: 'STOCK', summary: `${f.stock!.available} units cover ${f.daysOfCover} days at ${round(f.unitsPerDay!)} a day; a reorder takes ${lead} days to arrive.`, evidenceKeys: ['stockAvailable', 'daysOfCover', 'leadTimeDays', 'unitsPerDay'] },
@@ -228,7 +247,13 @@ function slowMovingDecision(slow: SlowMovingFact, share: number): DecisionDraft 
   };
 }
 
+/** An order that is not due yet but will be within a few days. Said ahead: a short safety buffer would otherwise leave it to the last day. */
+const dueSoon = (item: ForecastFact) => isEvidenceEnough(item) && item.forecast.status === 'REORDER_SOON' && item.forecast.daysUntilReorder !== null && item.forecast.daysUntilReorder <= ORDER_AHEAD_DAYS && unitsToOrder(item.forecast) > 0;
+
 export function inventoryFindingDrafts(input: InventoryFindingInput): RecommendationDraft[] {
+  // The window ends yesterday.
+  const today = addDateDays(input.window.to, 1);
+  const seasons = input.seasons ?? [];
   const drafts: RecommendationDraft[] = [];
   const observationStart = day(input.window.from);
   const observationEnd = day(input.window.to, true);
@@ -236,7 +261,7 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
 
   // 1 and 2. Per variant. A variant that will run out before a reorder could arrive gets that finding only: it already says "reorder now".
   for (const item of input.forecasts) {
-    const risk = atRisk(item);
+    const risk = atRisk(item) ?? (dueSoon(item) ? 'REORDER_SOON' : null);
     if (!risk) continue;
     const f = item.forecast;
     const confidence = f.confidence!.level;
@@ -253,34 +278,38 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
         entityName: name(item),
         title: 'Stock will run out before a new order could arrive',
         summary: `At ${round(f.unitsPerDay!)} units a day, the ${f.stock!.available} units in stock last about ${f.daysOfCover} days, and a reorder placed today takes ${f.planning.leadTimeDays} days to arrive.`,
-        suggestedAction: `Order at least ${unitsToOrder(f)} units of ${name(item)} today. Stock runs out ${f.stockOutDate ? `on ${f.stockOutDate}` : `in about ${f.daysOfCover} days`}, ${daysOutOfStock(f, 0)} days before an order placed today could arrive (${f.planning.leadTimeDays}-day lead time). Confirm the real arrival date with your supplier.`,
+        suggestedAction: `${orderAction(item, 'today')} Stock runs out ${f.stockOutDate ? `on ${f.stockOutDate}` : `in about ${f.daysOfCover} days`}, ${daysOutOfStock(f, 0)} days before an order placed today could arrive (${f.planning.leadTimeDays}-day lead time). Confirm the real arrival date with your supplier.`,
         decision: restockDecision(item, 0, 'ordered today'),
         impactScore: clamp01(0.5 + Math.min(0.4, item.unitsLast28 / 200)),
         confidenceScore: CONFIDENCE_SCORE[confidence],
         urgencyScore: urgent ? 0.95 : 0.8,
         evidenceQuality: confidence,
-        limitations: [...limitationsFor(f), ...alreadyOrdered(f)],
+        limitations: [...limitationsFor(f), ...alreadyOrdered(f), ...seasonAhead(f, seasons, today)],
         evidence: { source: 'INVENTORY_FORECAST', ...variantEvidence(item), inventoryInterpretation: 'CURRENT_PACE_NOT_PREDICTION' },
       });
     } else {
+      const soon = risk === 'REORDER_SOON';
+      const orderBy = f.reorderDate !== null && f.reorderDate > today ? `by ${f.reorderDate}` : 'today';
       drafts.push({
         ...base,
         ruleId: 'inventory_reorder_now',
         category: 'INVENTORY_RISK',
-        severity: confidence === 'HIGH' ? 'HIGH' : 'MEDIUM',
+        severity: confidence === 'HIGH' && !soon ? 'HIGH' : 'MEDIUM',
         entityType: 'VARIANT',
         entityId: item.variantId,
         externalEntityId: null,
         entityName: name(item),
-        title: 'Time to reorder',
-        summary: `${orderedBeyondIncoming(f) > 0 ? `Available stock plus the ${unitsText(orderedBeyondIncoming(f))} on purchases marked as ordered` : 'Available plus incoming stock'} (${f.stock!.position} units) is at or below the reorder point of ${f.reorderPoint} units, which covers the ${f.planning.leadTimeDays}-day lead time and the ${f.planning.safetyBufferDays}-day safety buffer at the current pace.`,
-        suggestedAction: `Order at least ${unitsToOrder(f)} units of ${name(item)} by ${f.reorderDate ?? 'today'}. That covers the ${f.planning.leadTimeDays}-day lead time plus the ${f.planning.safetyBufferDays}-day safety buffer at ${round(f.unitsPerDay!)} units a day.`,
+        title: soon ? 'Order in the next few days' : 'Time to reorder',
+        summary: soon
+          ? `The stock lasts about ${f.daysOfCover} days and a new order takes ${f.planning.leadTimeDays} days to arrive, so with your ${f.planning.safetyBufferDays}-day safety buffer the order has to be placed ${orderBy}.`
+          : `${orderedBeyondIncoming(f) > 0 ? `Available stock plus the ${unitsText(orderedBeyondIncoming(f))} on purchases marked as ordered` : 'Available plus incoming stock'} (${f.stock!.position} units) is at or below the reorder point of ${f.reorderPoint} units, which covers the ${f.planning.leadTimeDays}-day lead time and the ${f.planning.safetyBufferDays}-day safety buffer at the current pace.`,
+        suggestedAction: `${orderAction(item, orderBy)} The number covers the ${f.planning.leadTimeDays}-day lead time, the ${f.planning.safetyBufferDays}-day safety buffer and ${DEFAULT_COVER_DAYS} days after that at ${round(f.unitsPerDay!)} units a day, less what you have and what is coming.`,
         decision: restockDecision(item, f.planning.safetyBufferDays, `ordered ${f.planning.safetyBufferDays} days from now, using up the safety buffer`),
         impactScore: clamp01(0.35 + Math.min(0.4, item.unitsLast28 / 200)),
         confidenceScore: CONFIDENCE_SCORE[confidence],
-        urgencyScore: 0.65,
+        urgencyScore: soon ? 0.5 : 0.65,
         evidenceQuality: confidence,
-        limitations: limitationsFor(f),
+        limitations: [...limitationsFor(f), ...seasonAhead(f, seasons, today)],
         evidence: { source: 'INVENTORY_FORECAST', ...variantEvidence(item), inventoryInterpretation: 'CURRENT_PACE_NOT_PREDICTION' },
       });
     }

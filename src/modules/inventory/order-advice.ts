@@ -59,6 +59,22 @@ export function orderAdvice(f: Forecast, coverDays: number, today: string, listD
   return { units, unitsToday, daysUntilOrder, need, needed: unitsNeeded(base), coming, onTheWay, planned };
 }
 
+/**
+ * Units a recommendation asks for: the buying plan's own number for its usual cover period, so both say the same. 0 when stock
+ * already coming or planned is enough. An order that is due in a few days also covers what sells until then.
+ */
+export function unitsToOrder(f: Forecast): number {
+  if (f.stock === null || f.unitsPerDay === null) return 0;
+  return suggestedUnits({
+    unitsPerDay: f.unitsPerDay,
+    leadTimeDays: f.planning.leadTimeDays,
+    safetyBufferDays: f.planning.safetyBufferDays,
+    daysUntilOrder: f.status === 'REORDER_SOON' ? Math.floor(f.daysUntilReorder ?? 0) : 0,
+    available: f.stock.available,
+    coming: Math.max(f.stock.incoming, (f.onOrder?.ordered ?? 0) + (f.onOrder?.planned ?? 0)),
+  });
+}
+
 /** "1 unit", "2 units". */
 export const unitsText = (count: number) => `${count} ${count === 1 ? 'unit' : 'units'}`;
 const are = (count: number) => (count === 1 ? 'is' : 'are');

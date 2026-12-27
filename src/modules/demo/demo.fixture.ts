@@ -6,6 +6,7 @@ import { DEMO_HISTORY_DAYS } from './demo.config.js';
 import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoExpenses } from './demo.expenses.js';
+import { seedDemoBrain } from './demo.brain.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { seedDemoReturns } from './demo.returns.js';
@@ -322,6 +323,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     return { productId: first.productId, variantId: first.variantId, title: first.title, unitCost: round(first.price * costShareFor(index)) };
   };
   if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2), scenario });
+  await seedDemoBrain(client, { storeId: s.id, today, now, id, averagePrice, heroProductId: (variants[2] ?? variants[0])?.productId ?? null, scenario });
   await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice, courier: scenario === 'courier' });
   // Stands for the person who closed a month in the demo (docs/MONTH_CLOSING.md). It cannot sign in: this database is temporary.
   await client.user.create({ data: { id: demoId('demo-owner'), name: 'Demo owner', email: 'owner@demo.invalid' } });

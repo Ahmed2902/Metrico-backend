@@ -33,7 +33,7 @@ export interface MoneyFindingInput {
   courierMode: MoneyCourierMode;
   /** Orders counted in the period (excluded orders are not in it). */
   orders: number;
-  goals: { targetMarginPercent: number | null };
+  goals: { targetMarginPercent: number | null; targetCostPerOrder?: number | null };
 }
 
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
@@ -47,6 +47,10 @@ const revenueBase = (s: Statement) => {
 };
 const ratioKnown = (line: Line) => (line.coverage && line.coverage.total > 0 ? line.coverage.known / line.coverage.total : null);
 
+/** Fewer orders than this and one of them moves the cost per order too much. */
+const MIN_ORDERS_FOR_COST_PER_ORDER = 20;
+/** How far above the target the cost per order must be, so a normal week does not raise it. */
+const COST_PER_ORDER_TOLERANCE = 0.1;
 const DAY_MS = 86_400_000;
 /** Days in an inclusive date range. */
 const spanDays = (range: { from: string; to: string }) => Math.max(1, Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / DAY_MS) + 1);
@@ -138,6 +142,39 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
         evidenceQuality: 'HIGH',
         limitations,
         evidence: { currency: input.currency, source: 'MONEY_STATEMENT', marginPercent: round(margin, 2), targetMarginPercent: target, gapPoints: round(gap, 2), netProfit: round(profit, 2), revenueBase: round(revBase, 2), orders: input.orders },
+      });
+    }
+  }
+
+  // 1b. Ad spend per order above the merchant's own target.
+  const targetCost = input.goals.targetCostPerOrder ?? null;
+  const adSpend = known(s.adSpend);
+  if (targetCost !== null && targetCost > 0 && adSpend !== null && adSpend > 0 && s.orders >= MIN_ORDERS_FOR_COST_PER_ORDER) {
+    const cost = adSpend / s.orders;
+    const over = cost / targetCost - 1;
+    if (over >= COST_PER_ORDER_TOLERANCE) {
+      const weekly = perWeek((cost - targetCost) * s.orders, spanDays(input.range));
+      drafts.push({
+        ...base,
+        ruleId: 'money_cost_per_order_above_target',
+        externalEntityId: null,
+        severity: over >= 0.5 ? 'HIGH' : 'MEDIUM',
+        title: 'Ads cost more per order than your target',
+        summary: `You spend ${money(cost, input.currency)} on ads for each order, against your target of ${money(targetCost, input.currency)}.`,
+        suggestedAction: `Take about ${money(weekly, input.currency)} a week off the campaigns with the lowest return, or win the same orders for less: ${money(cost, input.currency)} an order is ${Math.round(over * 100)}% above your target.`,
+        decision: {
+          action: 'CUT',
+          target: { type: 'COST_LINE', id: 'adSpend', name: 'Ad spend' },
+          moneyAtStake: weeklyAmount(weekly, input.currency, `(${money(cost, input.currency)} spent per order minus your target of ${money(targetCost, input.currency)}) × ${s.orders} orders over ${spanDays(input.range)} days, as a week.`),
+          because: [{ domain: 'ADS', summary: `Ads cost ${money(cost, input.currency)} per order against a target of ${money(targetCost, input.currency)}.`, evidenceKeys: ['adCostPerOrder', 'targetCostPerOrder', 'spend', 'orders'] }],
+          reviewAfterDays: 14,
+        },
+        impactScore: clamp01(0.3 + over / 2),
+        confidenceScore: 0.9,
+        urgencyScore: 0.5,
+        evidenceQuality: 'HIGH',
+        limitations,
+        evidence: { currency: input.currency, source: 'MONEY_STATEMENT', adCostPerOrder: round(cost, 2), targetCostPerOrder: targetCost, spend: round(adSpend, 2), orders: s.orders },
       });
     }
   }

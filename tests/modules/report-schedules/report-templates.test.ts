@@ -98,3 +98,58 @@ describe('report templates (AHM-294)', () => {
     await expect(setup().service.create('store', 'u1', { ...input, frequency: 'MONTHLY', dayOfMonth: 1 })).resolves.toMatchObject({ reportType: 'PROFIT_AND_LOSS' });
   });
 });
+
+describe('the report email in Settings', () => {
+  /** A repository that keeps its rows, so a second save can find the first. */
+  function store() {
+    const { service, repository } = setup();
+    const rows: any[] = [];
+    const shape = (id: string, data: any, recipients: any[], before: any[] = []) => ({
+      id, ...data, store: { ianaTimezone: 'Africa/Cairo' }, lastRunAt: null, lastResult: null, lastError: null, lastReportId: null,
+      recipients: recipients.map((r, i) => before.find((b) => (r.email ? b.email === r.email : b.userId === r.userId)) ?? { id: `${id}-${i}`, userId: r.userId ?? null, email: r.email ?? null, unsubscribedAt: null }),
+    });
+    Object.assign(repository, {
+      list: vi.fn(async () => rows),
+      find: vi.fn(async (_s: string, id: string) => rows.find((r) => r.id === id) ?? null),
+      create: vi.fn(async (_s: string, _u: string, data: any, recipients: any[]) => { const row = shape(`s${rows.length + 1}`, data, recipients); rows.push(row); return row; }),
+      update: vi.fn(async (id: string, data: any, recipients: any[]) => { const i = rows.findIndex((r) => r.id === id); rows[i] = shape(id, { ...rows[i], ...data }, recipients, rows[i].recipients); return rows[i]; }),
+    });
+    return { service, rows };
+  }
+
+  it('is empty and off before anything is saved', async () => {
+    expect(await store().service.emails('store')).toEqual({ canSend: expect.any(Boolean), emails: [], unsubscribed: [], weekly: { on: false, scheduleId: null, nextSendAt: null, lastResult: null }, monthly: { on: false, scheduleId: null, nextSendAt: null, lastResult: null } });
+  });
+
+  it('turns on the weekly and monthly review for the address, and pauses one without losing it', async () => {
+    const { service, rows } = store();
+    const first = await service.setEmails('store', 'u1', { emails: ['Boss@Shop.com', 'boss@shop.com'], weekly: true, monthly: true });
+    expect(first).toMatchObject({ emails: ['boss@shop.com'], weekly: { on: true }, monthly: { on: true } });
+    expect(first.weekly.nextSendAt!.toISOString()).toBe('2026-03-22T02:00:00.000Z'); // Sunday 04:00 in Cairo
+    expect(first.monthly.nextSendAt!.toISOString()).toBe('2026-04-01T02:00:00.000Z');
+    expect(rows.map((r) => [r.reportType, r.format])).toEqual([['WEEKLY_REVIEW', 'EMAIL_LINK'], ['MONTHLY_REVIEW', 'EMAIL_LINK']]);
+
+    const second = await service.setEmails('store', 'u1', { emails: ['new@shop.com'], weekly: false, monthly: true });
+    expect(rows).toHaveLength(2);
+    expect(second).toMatchObject({ emails: ['new@shop.com'], weekly: { on: false, nextSendAt: null }, monthly: { on: true } });
+  });
+
+  it('makes no schedule for a switch that is off', async () => {
+    const { service, rows } = store();
+    await service.setEmails('store', 'u1', { emails: ['boss@shop.com'], weekly: true, monthly: false });
+    expect(rows.map((r) => r.reportType)).toEqual(['WEEKLY_REVIEW']);
+  });
+
+  it('saves the address of a team member as that member', async () => {
+    const { service, rows } = store();
+    expect((await service.setEmails('store', 'u1', { emails: ['ME@example.com'], weekly: true, monthly: false })).emails).toEqual(['me@example.com']);
+    expect(rows[0].recipients).toMatchObject([{ userId: 'u1', email: null }]);
+  });
+
+  it('does not start sending again to someone who unsubscribed', async () => {
+    const { service, rows } = store();
+    await service.setEmails('store', 'u1', { emails: ['boss@shop.com'], weekly: true, monthly: false });
+    rows[0].recipients[0].unsubscribedAt = NOW;
+    expect(await service.setEmails('store', 'u1', { emails: ['boss@shop.com', 'b@shop.com'], weekly: true, monthly: false })).toMatchObject({ emails: ['b@shop.com'], unsubscribed: ['boss@shop.com'] });
+  });
+});

@@ -73,4 +73,16 @@ describe('Advisor feed ranking (AHM-176)', () => {
     expect(rank.score).toBe(1);
     expect(rank.reasons).toHaveLength(3);
   });
+
+  it('uses the targets on the ad decisions too: the return and the cost per order Metrico credits', () => {
+    const f = finding({ ruleId: 'ads_below_break_even', evidence: [item('current.spend', 1000), item('current.creditedOrders', 5), item('current.creditedRoas', 1.2)] });
+    expect(rankOne(f, { ...noGoals, targetRoas: 2, targetCostPerOrder: 150 }, 'EGP').reasons.map((r) => r.message)).toEqual(['ROAS 1.2 is below your target of 2', 'Cost per order 200 EGP is above your target of 150 EGP']);
+    const none = finding({ evidence: [item('current.spend', 1000), item('current.creditedOrders', 0)] });
+    expect(rankOne(none, { ...noGoals, targetCostPerOrder: 150 }, 'EGP').reasons).toEqual([]);
+  });
+
+  it('puts a hero product before an equal one', () => {
+    const [a, b] = ['a', 'b'].map((id) => finding({ id: `fnd_${id}`, area: 'PRODUCTS', subject: { type: 'VARIANT', id, name: id } }));
+    expect(rankFindings([a!, b!], null, 'EGP', new Set(['b'])).map((r) => [r.finding.id, r.rank.reasons[0]?.code])).toEqual([['fnd_b', 'HERO_PRODUCT'], ['fnd_a', undefined]]);
+  });
 });

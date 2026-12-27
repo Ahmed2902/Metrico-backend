@@ -240,3 +240,21 @@ describe('Money findings: decisions and money at stake (AHM-253)', () => {
     expect(draft.suggestedAction).toMatch(/^Raise prices on your best sellers or renegotiate supplier cost: /);
   });
 });
+
+describe('ads cost per order against the merchant\'s target', () => {
+  const spent = (amount: number, orders = 20) => statement(many(orders), { adSpend: [{ provider: 'META', amount, unavailable: 0 }] });
+  const read = (total: MoneyFindingInput['total'], targetCostPerOrder: number | null) => moneyFindingDrafts(input({ total, comparison: null, goals: { targetMarginPercent: null, targetCostPerOrder } })).find((d) => d.ruleId === 'money_cost_per_order_above_target');
+  it('says how far above it is and what it costs a week', () => {
+    const draft = read(spent(2400), 100)!;
+    expect(draft.summary).toBe('You spend 120 EGP on ads for each order, against your target of 100 EGP.');
+    // 20 above target × 20 orders in one day, as a week.
+    expect(draft.decision!.moneyAtStake).toMatchObject({ expected: 2800 });
+    expect(draft.evidence).toMatchObject({ adCostPerOrder: 120, targetCostPerOrder: 100, orders: 20 });
+  });
+  it.each([
+    ['no target', spent(2400), null], ['within 10%', spent(2180), 100], ['too few orders', spent(2400, 19), 100], ['no ad spend', spent(0), 100],
+    ['spend not fully read', statement(many(20), { adSpend: [{ provider: 'META', amount: 2400, unavailable: 1 }] }), 100],
+  ] as const)('stays silent: %s', (_name, total, target) => {
+    expect(read(total, target)).toBeUndefined();
+  });
+});

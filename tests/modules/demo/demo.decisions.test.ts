@@ -9,6 +9,8 @@ import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalo
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import { inventoryRouter } from '../../../src/modules/inventory/inventory.routes.js';
 import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index.js';
+import { advisorFeedService, feedQuerySchema as advisorFeedQuerySchema } from '../../../src/modules/business-knowledge/advisor-feed.service.js';
+import { reportScheduleService } from '../../../src/modules/report-schedules/index.js';
 import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
@@ -70,6 +72,16 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(funds.accounts[0]!.daysLeft).toBeGreaterThan(1);
     expect(funds.accounts[0]!.daysLeft).toBeLessThan(2);
     expect((await active(scenario)).find((f) => f.ruleId === 'ads_account_funds_low')).toBeDefined();
+  });
+
+  it('uses what the merchant typed: the hero product, the season ahead, the target cost per order and the report email', async () => {
+    const feed = await inDemo(scenario, () => advisorFeedService.feed(storeId, advisorFeedQuerySchema.parse({ status: 'ALL', pageSize: 50 })));
+    const items = feed.items as Array<{ ruleId: string; rank: { reasons: Array<{ code: string }> }; confidence: { limitations: Array<{ code: string }> } }>;
+    expect(items.some((i) => i.rank?.reasons.some((r) => r.code === 'HERO_PRODUCT'))).toBe(true);
+    expect(items.some((i) => i.confidence?.limitations.some((l) => l.code === 'SEASON_AHEAD'))).toBe(true);
+    expect(items.map((i) => i.ruleId)).toContain('inventory_reorder_now');
+    expect(items.some((i) => i.ruleId === 'money_cost_per_order_above_target')).toBe(scenario === 'courier');
+    expect(await inDemo(scenario, () => reportScheduleService.emails(storeId))).toMatchObject({ emails: ['owner@example.com'], weekly: { on: true }, monthly: { on: true } });
   });
 
   it('raises the price cut after which the second product makes less profit, and not the rise that went well', async () => {
