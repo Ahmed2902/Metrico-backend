@@ -62,6 +62,7 @@ export class ProductStockService {
       variant: { displayName: i.variant.displayName, title: i.variant.title },
       unitsLast28: i.unitsLast28,
       forecast: i.forecast,
+      sellsWithoutStock: i.variant.sellsWithoutStock,
       unitContribution: unitMargins.has(i.variantId) ? { amount: unitMargins.get(i.variantId)!, currency } : null,
     }));
     const slow = (valued.items as Array<{ productId?: string; title?: string; slowMoving?: { value?: number; units?: number }; coverage?: { unitCoverage?: number | null } }>)

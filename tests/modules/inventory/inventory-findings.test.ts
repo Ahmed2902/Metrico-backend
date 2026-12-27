@@ -41,7 +41,8 @@ describe('Inventory findings: evidence gates (AHM-201)', () => {
       ['too few units sold', fact('a', { unitsLast28: MIN_UNITS_SOLD - 1 }, stockout)],
       ['low confidence', fact('b', {}, { ...stockout, confidence: { level: 'LOW', reasons: ['x'] } })],
       ['not enough history', fact('c', {}, { ...stockout, state: 'NOT_ENOUGH_HISTORY' })],
-      ['out of stock already (no forecast)', fact('d', {}, { ...stockout, state: 'OUT_OF_STOCK' })],
+      ['out of stock with too few units sold', fact('d', { unitsLast28: MIN_UNITS_SOLD - 1 }, { ...stockout, state: 'OUT_OF_STOCK' })],
+      ['out of stock with no pace', fact('d', {}, { ...stockout, state: 'OUT_OF_STOCK', unitsPerDay: null, confidence: null })],
       ['no demand', fact('e', {}, { ...stockout, state: 'NO_DEMAND', unitsPerDay: 0 })],
       ['untracked stock', fact('f', {}, { ...stockout, stock: null })],
       ['no confidence computed', fact('g', {}, { ...stockout, confidence: null })],
@@ -61,6 +62,40 @@ describe('Inventory findings: evidence gates (AHM-201)', () => {
   it('note that incoming units have an unknown arrival', () => {
     const [draft] = run({ forecasts: [fact('a', {}, { ...stockout, stock: { available: 20, incoming: 50, position: 70 } })] });
     expect(draft!.limitations.map((l) => l.code)).toContain('INCOMING_ARRIVAL_UNKNOWN');
+  });
+});
+
+describe('A product that is already sold out', () => {
+  const gone = { state: 'OUT_OF_STOCK' as const, status: 'REORDER_NOW' as const, stock: { available: 0, incoming: 0, position: 0 }, daysOfCover: 0, stockOutBeforeRestock: true, stockOutDate: '2026-03-10' };
+  const margin = { unitContribution: { amount: 50, currency: 'EGP' } };
+  const one = (over: Partial<ForecastFact> = {}, f: Partial<Forecast> = {}) => run({ forecasts: [fact('a', { ...margin, ...over }, { ...gone, ...f })] });
+
+  it('says how many to order and what every day without it costs', () => {
+    const [draft, ...rest] = one();
+    expect(rest).toEqual([]);
+    expect(draft).toMatchObject({ ruleId: 'inventory_sold_out', severity: 'CRITICAL', title: 'A product that was selling is sold out', decision: { action: 'RESTOCK' } });
+    // 2 a day × (14 lead + 7 buffer + 30 after) = 102 units; 14 days empty × 2 a day × 50 = 1,400.
+    expect(draft!.suggestedAction).toMatch(/^Order 102 units of Product a .* today\. An order placed today arrives in about 14 days\./);
+    expect(draft!.decision!.moneyAtStake).toMatchObject({ expected: 1400, currency: 'EGP', horizonDays: 14 });
+  });
+  it('asks when the stock arrives, with no amount, once enough is on its way', () => {
+    const [draft] = one({}, { stock: { available: 0, incoming: 200, position: 200 } });
+    expect(draft!.suggestedAction).toMatch(/^Ask your supplier when the 200 units of Product a .* already coming will arrive\./);
+    expect(draft!.decision!.moneyAtStake).toMatchObject({ state: 'UNKNOWN', expected: null });
+  });
+  it('counts no lost sales for a product Shopify still sells without stock', () => {
+    const [draft] = one({ sellsWithoutStock: true });
+    expect(draft).toMatchObject({ title: 'Customers are ordering a product you have none of', decision: { moneyAtStake: { state: 'UNKNOWN' } } });
+  });
+  it('says nothing about a product that was taken off sale', () => {
+    expect(one({ product: { id: 'p-a', title: 'Old hoodie', status: 'ARCHIVED' } })).toEqual([]);
+  });
+  it('asks to pause the ads that lead to it, but not when customers can still order it', () => {
+    const forecasts = (sellsWithoutStock: boolean) => [fact('a', { product: { id: 'p1', title: 'Hoodie' }, sellsWithoutStock }, gone)];
+    const ads = run({ forecasts: forecasts(false), spend: [spend('p1')] }).find((d) => d.ruleId === 'inventory_ads_on_low_stock')!;
+    expect(ads).toMatchObject({ severity: 'CRITICAL', title: 'Ads are sending traffic to a product that is sold out', summary: 'Hoodie is sold out, while ads mapped to it spent 500 EGP in the last 7 days.', decision: { action: 'HOLD' } });
+    expect(ads.suggestedAction).toMatch(/^Pause the ads for Hoodie until its stock arrives/);
+    expect(ids(run({ forecasts: forecasts(true), spend: [spend('p1')] }))).toEqual(['inventory_sold_out']);
   });
 });
 

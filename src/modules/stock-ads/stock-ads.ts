@@ -141,6 +141,9 @@ function stockEvidence(entry: StockAdsCampaign, product: MappedProduct, stock: P
   };
 }
 
+/** A product with nothing left to sell, in the words a sentence needs. Null while it still has stock. */
+const soldOutText = (stock: ProductStock): string | null => (stock.daysOfCover !== 0 ? null : (stock.available ?? 0) <= 0 ? 'is sold out' : 'is sold out in the variants that sell most');
+
 /** Run out before restock: spend that lands on products with no stock left by the time a reorder could arrive. */
 function runOutDraft(entry: StockAdsCampaign, window: DecisionWindow, mapped: { rows: MappedProduct[]; unmappedShare: number }): RecommendationDraft | null {
   const c = entry.campaign;
@@ -164,6 +167,7 @@ function runOutDraft(entry: StockAdsCampaign, window: DecisionWindow, mapped: { 
   const partial = unconfirmed || mapped.unmappedShare >= STOCK_ADS_CONFIG.unmappedSpendShare;
   const units = rows.reduce((sum, r) => sum + (r.stock.constrained?.unitsToOrder ?? 0), 0);
   const names = rows.map((r) => r.stock.title).join(', ');
+  const gone = soldOutText(lead.stock);
   const budget = c.budget.amount !== null && c.budget.amount > 0 && /DAILY/i.test(c.budget.mode ?? 'DAILY') ? c.budget.amount : null;
   const change = budget !== null ? changeOf({ metric: 'Daily budget', from: budget, to: round(budget * (1 - cut)), unit: 'CURRENCY', currency: c.storeCurrency }) : changeOf({ metric: 'Ad spend', from: 100, to: Math.round((1 - cut) * 100), unit: 'NUMBER' });
   const target = budget !== null ? `the daily budget on "${c.name}" from ${change.from} to ${change.to} ${c.storeCurrency}` : `spend on "${c.name}" by ${Math.round(cut * 100)}%`;
@@ -184,7 +188,7 @@ function runOutDraft(entry: StockAdsCampaign, window: DecisionWindow, mapped: { 
           })
         : unknownMoney('The stock lasts until a reorder could arrive, so no spend lands on an empty shelf unless the order is late.'),
     because: [
-      stockBecause(`${lead.stock.title} has ${lead.stock.available} units, about ${lead.cover} days at ${lead.stock.unitsPerDay} a day, and a reorder takes ${lead.lead} days to arrive.`),
+      stockBecause(gone ? `${lead.stock.title} ${gone}. It sold ${lead.stock.unitsPerDay} a day, and a reorder takes ${lead.lead} days to arrive.` : `${lead.stock.title} has ${lead.stock.available} units, about ${lead.cover} days at ${lead.stock.unitsPerDay} a day, and a reorder takes ${lead.lead} days to arrive.`),
       adsBecause(`${Math.round(lead.p.share * 100)}% of this campaign's ${money(c.current.spend, c.storeCurrency)} weekly spend goes to ${lead.stock.title}.`),
     ],
     blockedBy: [],
@@ -194,9 +198,11 @@ function runOutDraft(entry: StockAdsCampaign, window: DecisionWindow, mapped: { 
     ...baseDraft(entry, window, mapped.unmappedShare, leadLimitation(lead.stock)),
     ruleId: 'stock_ads_run_out_before_restock',
     severity: lead.cover <= 3 ? 'CRITICAL' : 'HIGH',
-    title: `${c.name} is spending on products that will run out`,
-    summary: `${names} will run out in about ${round(lead.cover, 1)} days, before a reorder could arrive (${lead.lead} days), while "${c.name}" spends ${money(c.current.spend, c.storeCurrency)} a week, ${Math.round(rows.reduce((s, r) => s + r.p.share, 0) * 100)}% of it on them.`,
-    suggestedAction: `Lower ${target} (down ${Math.round(cut * 100)}%) until the stock arrives, and ${units > 0 ? `order ${units} units of ${names} today` : `make sure the stock already ordered arrives in time`}. After about ${round(lead.cover, 1)} days the ads would send shoppers to an empty shelf.`,
+    title: gone ? `${c.name} is spending on a product that is sold out` : `${c.name} is spending on products that will run out`,
+    summary: gone
+      ? `${lead.stock.title} ${gone} and a reorder takes ${lead.lead} days to arrive, while "${c.name}" spends ${money(c.current.spend, c.storeCurrency)} a week, ${Math.round(lead.p.share * 100)}% of it on ${lead.stock.title}.`
+      : `${names} will run out in about ${round(lead.cover, 1)} days, before a reorder could arrive (${lead.lead} days), while "${c.name}" spends ${money(c.current.spend, c.storeCurrency)} a week, ${Math.round(rows.reduce((s, r) => s + r.p.share, 0) * 100)}% of it on them.`,
+    suggestedAction: `Lower ${target} (down ${Math.round(cut * 100)}%) until the stock arrives, and ${units > 0 ? `order ${units} units of ${names} today` : `make sure the stock already ordered arrives in time`}. ${gone ? 'Until then the ads send shoppers to an empty shelf.' : `After about ${round(lead.cover, 1)} days the ads would send shoppers to an empty shelf.`}`,
     impactScore: clamp01(0.5 + (c.spendShare ?? 0)),
     confidenceScore: confidenceOf(entry, lead.stock, mapped.unmappedShare),
     urgencyScore: lead.cover <= 3 ? 0.95 : 0.8,
@@ -324,8 +330,8 @@ function wrongProductDraft(entry: StockAdsCampaign, window: DecisionWindow, mapp
     entityId: lead.productId,
     externalEntityId: null,
     entityName: lead.title,
-    title: `"${c.name}" leads with ${lead.title}, which is about to run out`,
-    summary: `${Math.round(leadRow.share * 100)}% of "${c.name}" spend goes to ${lead.title}, which has about ${lead.daysOfCover} days of stock. ${other.title}, also sold by this campaign, has about ${other.daysOfCover} days and leaves ${other.unitContribution} ${c.storeCurrency} a unit against ${lead.unitContribution}.`,
+    title: `"${c.name}" leads with ${lead.title}, which ${soldOutText(lead) ?? 'is about to run out'}`,
+    summary: `${Math.round(leadRow.share * 100)}% of "${c.name}" spend goes to ${lead.title}, which ${soldOutText(lead) ?? `has about ${lead.daysOfCover} days of stock`}. ${other.title}, also sold by this campaign, has about ${other.daysOfCover} days and leaves ${other.unitContribution} ${c.storeCurrency} a unit against ${lead.unitContribution}.`,
     suggestedAction: `Change which product "${c.name}" leads with: point its best ads at ${other.title} until ${lead.title} is back in stock.${lead.constrained?.unitsToOrder ? ` Order ${lead.constrained.unitsToOrder} units of ${lead.title}.` : ''}`,
     impactScore: clamp01(0.3 + leadRow.share / 3),
     confidenceScore: confidenceOf(entry, lead, mapped.unmappedShare),
@@ -342,7 +348,7 @@ function wrongProductDraft(entry: StockAdsCampaign, window: DecisionWindow, mapp
       action: 'HOLD',
       moneyAtStake: unknownMoney(`What ${other.title} would earn depends on how its shoppers convert, which Metrico does not guess.`),
       because: [
-        stockBecause(`${lead.title} has about ${lead.daysOfCover} days of stock against a ${lead.leadTimeDays}-day lead time.`),
+        stockBecause(soldOutText(lead) ? `${lead.title} ${soldOutText(lead)}, and a reorder takes ${lead.leadTimeDays} days to arrive.` : `${lead.title} has about ${lead.daysOfCover} days of stock against a ${lead.leadTimeDays}-day lead time.`),
         adsBecause(`${Math.round(leadRow.share * 100)}% of the campaign's spend goes to ${lead.title}.`),
         { domain: 'MARGIN', summary: `${other.title} leaves ${other.unitContribution} ${c.storeCurrency} a unit after product cost; ${lead.title} leaves ${lead.unitContribution}.`, evidenceKeys: ['stock.unitContribution', 'alternative.unitContribution'] },
       ],

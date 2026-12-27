@@ -3,7 +3,7 @@ import { unifiedProductAdsService, type FindingDraftSource, type UnifiedProductA
 import { logger } from '../../lib/logger.js';
 import { brainSeasonality } from './demand.service.js';
 import { forecastService, type ForecastService } from './forecast.service.js';
-import { inventoryFindingDrafts, isEvidenceEnough, type ForecastFact, type InventoryFindingInput, type ProductSpend, type SlowMovingFact } from './inventory-findings.js';
+import { inventoryFindingDrafts, isEvidenceEnough, isSoldOut, type ForecastFact, type InventoryFindingInput, type ProductSpend, type SlowMovingFact } from './inventory-findings.js';
 import { InventoryMarginRepository, UNIT_MARGIN_DAYS } from './inventory-margin.repository.js';
 import { valuationService, type ValuationService } from './valuation.service.js';
 
@@ -72,17 +72,18 @@ export function createInventoryFindingSource(deps: Deps = {}): FindingDraftSourc
     );
     const facts: ForecastFact[] = computed.items.map((i) => ({
       variantId: i.variantId,
-      product: { id: i.product.id, title: i.product.title },
+      product: { id: i.product.id, title: i.product.title, status: i.product.status },
       variant: { displayName: i.variant.displayName, title: i.variant.title },
       unitsLast28: i.unitsLast28,
       forecast: i.forecast,
+      sellsWithoutStock: i.variant.sellsWithoutStock,
       unitContribution: unitMargins.has(i.variantId) ? { amount: unitMargins.get(i.variantId)!, currency: valued.asOf.currency } : null,
     }));
 
     // Products with a confident stock risk, best sellers first, and the ad spend mapped to each.
     const atRiskProducts = new Map<string, number>();
     for (const f of facts) {
-      if (isEvidenceEnough(f) && (f.forecast.stockOutBeforeRestock === true || f.forecast.status === 'REORDER_NOW')) atRiskProducts.set(f.product.id, (atRiskProducts.get(f.product.id) ?? 0) + f.unitsLast28);
+      if (isSoldOut(f) || (isEvidenceEnough(f) && (f.forecast.stockOutBeforeRestock === true || f.forecast.status === 'REORDER_NOW'))) atRiskProducts.set(f.product.id, (atRiskProducts.get(f.product.id) ?? 0) + f.unitsLast28);
     }
     const ranked = [...atRiskProducts.entries()].sort((a, b) => b[1] - a[1]).slice(0, INVENTORY_SPEND_PRODUCTS).map(([id]) => id);
     const query = unifiedAdvertisingRangeQuerySchema.parse({ days: INVENTORY_SPEND_DAYS });

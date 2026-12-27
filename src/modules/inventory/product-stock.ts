@@ -6,7 +6,7 @@
  * with a reason, never 0.
  */
 import { unitsToOrder } from './order-advice.js';
-import { isEvidenceEnough, MIN_AT_RISK_UNIT_SHARE, type ForecastFact } from './inventory-findings.js';
+import { isEvidenceEnough, isSoldOut, MIN_AT_RISK_UNIT_SHARE, type ForecastFact } from './inventory-findings.js';
 
 export interface ProductStock {
   productId: string;
@@ -42,8 +42,11 @@ export interface ProductStock {
 
 const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 10 ** places;
 
+/** Sold out counts as known stock (none) with the pace it sold at. One that Shopify still sells without stock does not run out for the shopper. */
+const trustedVariant = (item: ForecastFact) => isEvidenceEnough(item) || (isSoldOut(item) && !item.sellsWithoutStock);
+
 function atRiskVariant(item: ForecastFact): boolean {
-  return isEvidenceEnough(item) && (item.forecast.stockOutBeforeRestock === true || item.forecast.status === 'REORDER_NOW');
+  return trustedVariant(item) && (item.forecast.stockOutBeforeRestock === true || item.forecast.status === 'REORDER_NOW');
 }
 
 export function unknownProductStock(productId: string, title: string, reason: string, unitsLast28 = 0, margin: { unitContribution: number; currency: string | null } | null = null): ProductStock {
@@ -71,7 +74,7 @@ export function productStocks(items: readonly ForecastFact[], currency: string |
   for (const [productId, variants] of byProduct) {
     const title = variants[0]!.product.title;
     const unitsLast28 = variants.reduce((sum, v) => sum + v.unitsLast28, 0);
-    const trusted = variants.filter(isEvidenceEnough);
+    const trusted = variants.filter(trustedVariant);
     const margin = productMargin(variants);
     if (trusted.length === 0) {
       const sample = variants.find((v) => v.forecast.reason)?.forecast.reason;
