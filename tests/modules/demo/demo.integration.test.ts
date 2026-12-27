@@ -29,7 +29,7 @@ import { DashboardReadRepository } from '../../../src/modules/analytics/dashboar
 import { PixelJourneyService } from '../../../src/modules/pixel/journey/pixel-journey.service.js';
 
 /** The two products the demo adds to the merchant's own, always named "Demo · …" (demo.products.ts). */
-const DEMO_STORY_PRODUCTS = 2;
+const DEMO_STORY_PRODUCTS = 4;
 
 const storeId = demoId('test-store');
 const now = new Date('2026-10-22T12:00:00Z');

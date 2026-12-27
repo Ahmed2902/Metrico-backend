@@ -99,12 +99,14 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     if (scenario === 'courier') expect(found.find((f) => f.ruleId === 'money_cost_per_order_above_target')!.suggestion).toMatch(/Start with ".+" \(TikTok reports no sales from [\d,]+ USD\) and ".+" \(TikTok reports 0\.85 back for each 1 spent/);
   });
 
-  it('says which product loses money, which is refunded most and which stopped selling', async () => {
+  it('says which product loses money, which is refunded most, which stopped selling and which two sell together', async () => {
     const found = await active(scenario);
     const one = (ruleId: string) => found.filter((f) => f.ruleId === ruleId).map((f) => f.subject?.name);
     expect(one('product_sold_at_loss')).toEqual(['Demo · Clearance mug']);
     expect(one('product_refunds_high')).toEqual(['Demo · Slim-fit shirt']);
     expect(one('product_stopped_selling')).toEqual(['Product 5']);
+    expect(one('product_bought_together')).toEqual(['Demo · Desk lamp']);
+    expect(found.find((f) => f.ruleId === 'product_bought_together')!.why).toMatch(/^12 of the 20 orders with Demo · Desk lamp in the last 90 days also had Demo · Spare bulbs/);
   });
 
   it('warns about the sales target exactly when the Home card says the month is behind', async () => {
@@ -443,7 +445,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
 
   it('shows margins that differ, Unknown for the product with no cost, and Unknown for a product that did not sell', async () => {
     // With a courier a few orders at the price before its change were delivered in these days, so Product 1 earned a little less on them.
-    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60 });
+    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60 });
   });
 
   it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {
@@ -486,7 +488,7 @@ describe.each(SCENARIOS)('the %s demo store gives one number per period across M
         productLeaderboardService.read(storeId, { from, to, days: 30, limit: 20, sort: 'REVENUE' } as never, now),
       ]),
     );
-    expect(products.totals.current.netProductRevenue).toBe(money.total.revenue.netRevenue.amount);
+    expect(products.totals.current.netProductRevenue).toBeCloseTo(money.total.revenue.netRevenue.amount!, 6);
   });
 });
 

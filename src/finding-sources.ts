@@ -4,6 +4,7 @@ import { adFundsFindingSource, adsDecisionFindingSource, adviceTrustService } fr
 import { adsTrendFindingSource, productFindingSource } from './modules/analytics/index.js';
 import { urgentFindingSource } from './modules/business-alerts/index.js';
 import { cashFindingSource, discountFindingSource, moneyFindingSource, monthTargetFindingSource, priceChangeFindingSource } from './modules/business-performance/index.js';
+import { bundleFindingSource } from './modules/commerce/index.js';
 import { courierFeeFindingSource, expenseFindingSource } from './modules/costs/index.js';
 import { creativeFindingSource } from './modules/creatives/index.js';
 import { customerFindingSource } from './modules/customers/index.js';
@@ -24,6 +25,8 @@ findingsService.registerSource(moneyFindingSource);
 findingsService.registerSource(monthTargetFindingSource);
 // Products sold below their cost, refunded far more than the others, or in stock and no longer selling.
 findingsService.registerSource(productFindingSource);
+// Two products often bought in one order, while many buyers of the first leave without the second.
+findingsService.registerSource(bundleFindingSource);
 // Discount codes that cost more than the sale earns, from orders that used one code (AHM-255).
 findingsService.registerSource(discountFindingSource);
 // Cash going below zero or below the merchant's own level, from the cash forecast and the balance they entered.

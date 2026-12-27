@@ -8,8 +8,8 @@ const round = (value: number) => Math.round(value * 100) / 100;
 const SEQUENCE = 2_000_000;
 
 /**
- * Two products the demo adds to the catalogue, so the product advice has something to say (docs/DEMO_DATA_MODE.md): one is sold
- * below its cost, the other is refunded far more often than the rest. No ad sells them, so no ad decision changes. The third state,
+ * Products the demo adds to the catalogue, so the product advice has something to say (docs/DEMO_DATA_MODE.md): one is sold
+ * below its cost, one is refunded far more often than the rest, and two are often bought in one order. No ad sells them, so no ad decision changes. The third state,
  * a product that stopped selling, is the catalogue's fifth product.
  */
 export async function seedDemoProductStories(client: PrismaClient, input: {
@@ -26,6 +26,9 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
     // Discounted so far that what is left is under its cost.
     { key: 'clearance', title: 'Demo · Clearance mug', price: round(input.averagePrice * 0.3), costShare: 1.2, units: 8, everyDays: 3, refunded: 0, stock: 60 },
     { key: 'misfit', title: 'Demo · Slim-fit shirt', price: round(input.averagePrice * 0.5), costShare: 0.4, units: 24, everyDays: 1, refunded: 8, stock: 90 },
+    // 12 of the 20 orders with the lamp also have the bulbs. The bulbs never sell alone.
+    { key: 'lamp', title: 'Demo · Desk lamp', price: round(input.averagePrice * 0.6), costShare: 0.45, units: 20, everyDays: 1, refunded: 0, stock: 60, partner: { key: 'bulbs', orders: 12 } },
+    { key: 'bulbs', title: 'Demo · Spare bulbs', price: round(input.averagePrice * 0.1), costShare: 0.4, units: 0, everyDays: 1, refunded: 0, stock: 60 },
   ];
   let sequence = SEQUENCE;
   for (const story of stories) {
@@ -42,17 +45,24 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
       const orderId = id(`order:${story.key}:${n}`), lineId = id(`line:${story.key}:${n}`), name = `Demo #${story.key}-${n}`;
       const at = new Date(startOfStoreDate(addDateDays(input.today, -(3 + n * story.everyDays)), input.timeZone).getTime() + 13 * 3_600_000);
       const refunded = n >= story.units - story.refunded;
-      const left = refunded ? 0 : story.price;
+      const partner = 'partner' in story && n < story.partner!.orders ? stories.find((s) => s.key === story.partner!.key)! : null;
+      const total = round(story.price + (partner?.price ?? 0));
+      const left = refunded ? 0 : total;
       orders.push({
         id: orderId, storeId, shopifyOrderId: `demo-order-${story.key}-${n}`, name, shopifyCreatedAt: at, processedAt: at, currencyCode, taxesIncluded: true, currentTotalAmount: left, currentSubtotalAmount: left, currentTotalDiscountsAmount: 0,
-        currentShippingAmount: 0, currentTotalTaxAmount: 0, currentShippingTaxAmount: 0, currentSubtotalLineItemsQuantity: refunded ? 0 : 1, displayFinancialStatus: refunded ? 'REFUNDED' : 'PAID', displayFulfillmentStatus: 'FULFILLED', customerOrderIndex: 1, sourceName: 'web', rawJson: { demo: true },
+        currentShippingAmount: 0, currentTotalTaxAmount: 0, currentShippingTaxAmount: 0, currentSubtotalLineItemsQuantity: refunded ? 0 : partner ? 2 : 1, displayFinancialStatus: refunded ? 'REFUNDED' : 'PAID', displayFulfillmentStatus: 'FULFILLED', customerOrderIndex: 1, sourceName: 'web', rawJson: { demo: true },
       });
       lines.push({
         id: lineId, orderId, productId, variantId, shopifyProductId, shopifyVariantId, title: story.title, shopifyLineItemId: `demo-line-${story.key}-${n}`, quantity: 1, currentQuantity: refunded ? 0 : 1,
         originalUnitPrice: story.price, originalTotal: story.price, discountedTotal: story.price, discountedUnitPriceAfterAllDiscounts: story.price, totalDiscount: 0, discountAllocations: [], taxLines: [],
       });
-      gateways.push({ storeId, orderId, gatewayKey: input.gateway.key, gatewayName: input.gateway.name, amount: story.price });
-      if (input.scenario === 'courier') courierOrders.push({ orderId, name, processedAt: at, price: story.price, productIndex: 0, cod: false, sequence: sequence++ });
+      if (partner)
+        lines.push({
+          id: id(`line:${partner.key}:${n}`), orderId, productId: id(`story-product:${partner.key}`), variantId: id(`story-variant:${partner.key}`), shopifyProductId: `demo-product-${partner.key}`, shopifyVariantId: `demo-variant-${partner.key}`, title: partner.title,
+          shopifyLineItemId: `demo-line-${partner.key}-${n}`, quantity: 1, currentQuantity: 1, originalUnitPrice: partner.price, originalTotal: partner.price, discountedTotal: partner.price, discountedUnitPriceAfterAllDiscounts: partner.price, totalDiscount: 0, discountAllocations: [], taxLines: [],
+        });
+      gateways.push({ storeId, orderId, gatewayKey: input.gateway.key, gatewayName: input.gateway.name, amount: total });
+      if (input.scenario === 'courier') courierOrders.push({ orderId, name, processedAt: at, price: total, productIndex: 0, cod: false, sequence: sequence++ });
       if (refunded) refunds.push({ key: `${story.key}:${n}`, orderId, lineId, at: new Date(Math.min(now.getTime(), at.getTime() + 7 * 86_400_000)), price: story.price });
     }
   }

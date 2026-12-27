@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { invalidateStoreDecisionCaches } from '../../../lib/store-decision-cache.js';
+import { currentRecommendations } from '../findings/findings.service.js';
 import { limitRecommendations, recommendationLimit } from '../recommendations/recommendation-entitlement.js';
 import {
   recommendationLifecycleService,
@@ -36,7 +37,8 @@ export class IntelligenceController {
     const snapshot = await this.snapshotReads.read(storeId, { fresh });
     const recommendations = await this.lifecycle.attach(
       storeId,
-      limitRecommendations(res, snapshot.recommendations),
+      // As every other reader: no rule whose answer now comes from the per-variant stock forecast.
+      limitRecommendations(res, currentRecommendations(snapshot.recommendations)),
     );
     res.status(200).json({
       ...snapshot,
