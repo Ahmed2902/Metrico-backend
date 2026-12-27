@@ -96,10 +96,10 @@ describe('months beside each other', () => {
 describe('the service', () => {
   const setup = (truncated = false) => {
     const period = vi.fn().mockResolvedValue({ total: statement([money()]), rows: [], quality: [], counts: { counted: 1, cancelled: 0, otherCurrency: 0 }, truncated: false, taxNotRead: 0, ads: { blocked: null }, adChannels: null, pendingReturnLoss: 0, shipping: { courierConnected: false } });
-    const orderLevel = vi.fn().mockResolvedValue({ rows: ['a', 'b', 'c'].map((id) => row(id, money())), counts: { total: 4, cancelled: 1, otherCurrency: 0, counted: 3 }, truncated });
+    const orderLevel = vi.fn().mockResolvedValue({ rows: ['a', 'b', 'c'].map((id) => row(id, money())), counts: { total: 4, cancelled: 1, otherCurrency: 0, counted: 3 }, shipping: { courierConnected: false }, truncated });
     const orderNames = vi.fn(async (_s: string, ids: string[]) => new Map(ids.map((id) => [id, `#${id}`])));
     const service = new ProfitAndLossService(
-      { period, orderLevel } as never, { groups: async () => [] } as never, { cashOnly: async () => null } as never,
+      { period, defaultBasis: async () => 'ORDER_PLACED', basisLevel: async (...range: unknown[]) => ({ level: await orderLevel(...range), delivered: null }) } as never, { groups: async () => [] } as never, { cashOnly: async () => null } as never,
       { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), firstOrderAt: async () => new Date('2025-11-10T10:00:00Z'), orderNames } as never,
       { isEnabledOrThrow: async () => true }, async () => ({ discountNet: false, withoutTax: false }), () => new Date('2026-03-15T12:00:00Z'), undefined, { inForce: async () => new Map() },
     );

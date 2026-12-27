@@ -8,7 +8,7 @@
 - **Cohorts**: customers grouped by the month of their first order, for the last 12 months. Each cohort has one row per month after the first order (0 to 12) with retention, and the cumulative net revenue and contribution, in total and per customer (lifetime value so far). A month that has not started has `reached: false` and `null` values, not 0; the current month is marked `complete: false`.
 - **Breakdowns** by first-touch channel and by first product: how many customers started there, their repeat rate and their lifetime value.
 - **Identity**: how many orders carry a customer, how many are guests, and a state `CAPTURED`, `PARTIAL` or `NOT_CAPTURED`.
-- **Data quality** notes and the **courier mode** (`NO_COURIER` or `COURIER_CONNECTED_OUTCOMES_PENDING`).
+- **Data quality** notes and the **courier mode** (`NO_COURIER`, `COURIER_CONFIRMED`, or `COURIER_CONNECTED_OUTCOMES_PENDING` with the store switched off).
 
 ## Rules that keep it honest
 
@@ -16,7 +16,7 @@
 - **A cohort needs a verified first order.** A customer is in a cohort only when we hold their order with index 1. A customer whose first order is older than the synced history, or whose count is missing, is left out and the number is reported (`COHORT_FIRST_ORDER_UNVERIFIED`).
 - **A missing number is `null`.** A sum is an `amount` only when every order in it is known. Otherwise `amount` is null, the state is `PARTIAL` or `UNKNOWN`, and `knownAmount` adds what is known, with `coverage` saying how many.
 - **Revenue is net revenue** (after discounts and refunds, ex-tax), the same as the Money screen. **Contribution** is net revenue plus shipping charged, less product cost, shipping cost, payment fees and other costs. It stops before ads and return loss because those cannot be pinned to one customer. An order's contribution is `null` when any of its inputs is missing, so a missing cost never makes a customer look more valuable.
-- **Timing is assumed at order creation**, in the store's timezone. With a courier connected the numbers do not change yet: courier-confirmed outcomes arrive with project 08, and a refused cash-on-delivery order still counts as a purchase. Both courier modes are tested.
+- **Timing is the day the order was placed**, in the store's timezone. Without a courier the sale is assumed. With one only delivered orders count: refused, returned and undelivered ones are left out and counted in Data quality (docs/COURIER_PROFIT.md).
 - Cancelled orders and orders in another currency are left out and counted.
 
 ## Privacy
@@ -77,7 +77,7 @@ Four rules in the Advisor, area `CUSTOMERS`, from the same read over the last 90
 | `customers_product_ltv_better` | The same, by first product. | The same, and `No product`. |
 | `customers_cohort_retaining_worse` | The newest cohort (20 or more customers) retained 20% or more, and 3 points or more, worse than the mean of the three cohorts before it, at the latest month (1 to 3) it has fully lived through. | Fewer than four cohorts of 20 customers, or a month not yet complete. |
 
-Lifetime value in the two LTV rules is observed so far, not predicted, and the draft carries the limitation `LTV_OBSERVED_NOT_PREDICTED`. With a courier connected each draft also carries `COURIER_OUTCOMES_PENDING`.
+Lifetime value in the two LTV rules is observed so far, not predicted, and the draft carries the limitation `LTV_OBSERVED_NOT_PREDICTED`. With a courier connected and `courier-profit` switched off each draft also carries `COURIER_OUTCOMES_PENDING`.
 
 ## By acquiring campaign (AHM-261)
 

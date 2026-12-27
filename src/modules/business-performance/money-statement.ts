@@ -59,6 +59,8 @@ export interface OrderMoney {
   otherCosts: Record<string, number>;
   otherCostsUnknown: number;
   otherCostsTotal: number;
+  /** The parcel never reached the customer: its costs count and it is not a sale. */
+  notDelivered?: true;
 }
 
 export interface DayMoney {
@@ -113,6 +115,7 @@ function derive(parts: Array<{ line: Line; sign: 1 | -1 }>, sources: string[] = 
 }
 
 export interface Statement {
+  /** Sales. An order the customer never received is not one. */
   orders: number;
   /** "All VAT customers paid, shipping included": on products and shipping, inside prices or on top, less what refunds gave back. Beside the statement: no other line uses it. */
   taxCollected?: Line;
@@ -203,7 +206,7 @@ const emptyAccumulator = (): Accumulator => ({
 
 function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
   for (const o of orders) {
-    into.orders += 1;
+    if (!o.notDelivered) into.orders += 1;
     into.gross = add(into.gross, o.grossSales);
     into.discounts = add(into.discounts, o.discounts);
     into.refunds = add(into.refunds, o.refunds);

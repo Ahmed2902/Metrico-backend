@@ -122,3 +122,30 @@ describe('no assumed payout delay (2026-12-12)', () => {
     expect(applyDeliveredBasis([o], RANGE).orders[0]!.money.date).toBe('2026-12-05');
   });
 });
+
+describe('with a courier (docs/COURIER_PROFIT.md)', () => {
+  const none = { shipment: null, noShipmentExpected: false };
+  it('an order from before the courier stays Assumed, fulfilled or not, until there is a final outcome', () => {
+    const before = { ...none, assumedBefore: true, noShipmentExpected: true };
+    const out = applyDeliveredBasis([
+      order('kept', '2026-12-02', { ...before, fulfilled: false }),
+      order('moving', '2026-12-02', { ...before, shipment: { verified: null, eventDate: null } }),
+      order('refused', '2026-12-02', { ...before, shipment: { verified: 'FAILED', eventDate: '2026-12-03' } }),
+    ], RANGE);
+    expect(out.orders.map((o) => [o.orderId, o.delivery])).toEqual([['kept', 'ASSUMED'], ['moving', 'ASSUMED'], ['refused', 'NOT_DELIVERED']]);
+  });
+  it('a new order without a parcel is pending, also when Shopify says fulfilled', () => {
+    expect(applyDeliveredBasis([order('a', '2026-12-02', none)], RANGE)).toMatchObject({ orders: [], pending: { orders: 1, netRevenue: 900 } });
+  });
+  it('a cancelled order counts only when its parcel came back, and never waits', () => {
+    const verified = (v: 'DELIVERED' | 'RETURNED' | 'FAILED' | 'CANCELLED' | null) => order(String(v), '2026-12-02', { cancelled: true, shipment: { verified: v, eventDate: '2026-12-03' } });
+    const out = applyDeliveredBasis([verified('DELIVERED'), verified('RETURNED'), verified('FAILED'), verified('CANCELLED'), verified(null)], RANGE);
+    expect(out.orders.map((o) => o.orderId)).toEqual(['RETURNED', 'FAILED']);
+    expect(out.pending.orders).toBe(0);
+  });
+  it('a refused order is a cost and not a sale', () => {
+    const total = statement(applyDeliveredBasis([order('a', '2026-12-02', { shipment: { verified: 'FAILED', eventDate: '2026-12-03' } })], RANGE).orders.map((o) => o.money));
+    expect(total.orders).toBe(0);
+    expect(total.netProfit.amount).toBe(-60);
+  });
+});

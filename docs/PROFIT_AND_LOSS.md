@@ -85,9 +85,9 @@ A total is null when one of its parts is not fully known. Its `missing` is the l
   firstMonth, currentMonth,                    // the months a screen can go to, YYYY-MM
   range: { from, to }, complete: boolean,     // false: the current month, up to today
   previousRange: { from, to },
-  revenue: { basis: 'ORDER_PLACED', assumed: boolean, note },
+  revenue: { basis: 'ORDER_PLACED' | 'DELIVERED', assumed: boolean, note, pending: { orders, netRevenue, unknownOrders } | null },
   orders: { counted, cancelled, otherCurrency },
-  versions: { contract, orderDiscountNet, salesWithoutTax, adSpendFreshness, expenses },
+  versions: { contract, orderDiscountNet, salesWithoutTax, adSpendFreshness, expenses, courierProfit },
   lines: [...],
   dataQuality: [...]              // as in Money
 }
@@ -121,7 +121,7 @@ A code a screen does not know gets a general sentence.
 
 `count` is how many things are missing, or null when that is not known. 
 
-Without a courier, sales are **Assumed** at order creation: `revenue.assumed` is true and the note says it. Shopify's fulfilment is never called delivery.
+With a courier, sales count when it delivers them, and `revenue.pending` lists what is on its way (docs/COURIER_PROFIT.md). Without a courier, sales are **Assumed** at order creation: `revenue.assumed` is true and the note says it. Shopify's fulfilment is never called delivery.
 
 ### Notes: true, and nothing is Unknown because of them
 | Code | On | Says |
@@ -163,7 +163,7 @@ For a small form in the app, the detail of `returnLosses` lists the open ones: `
 {
   currency, timezone, firstMonth, currentMonth,
   months: [{ month, range: { from, to }, complete, orders }],     // the oldest first
-  revenue: { basis: 'ORDER_PLACED', assumed: true },
+  revenue: { basis: 'ORDER_PLACED' | 'DELIVERED', assumed: boolean },  // each month has its own `pending`
   lines: [{
     key, label, section, kind, sign, id, category,                // as in the statement, in its order
     cells: [{ amount, state, shareOfNetSales, missing }],         // one per month, same order as `months`

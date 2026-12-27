@@ -22,7 +22,7 @@ were created: a switch never rewrites history.
   "Courier fees (Bosta)". It is **Unknown**, never zero, never a partial sum and never the customer's charge, when the order has no
   linked shipment (`NO_LINKED_SHIPMENT`), a leg has no fee yet (`COURIER_FEE_MISSING`), the fee has no recorded currency
   (`CURRENCY_UNKNOWN`: Bosta does not say it in the webhook, so it is not assumed) or is in another currency
-  (`CURRENCY_MISMATCH`). Orders switch source by their creation time, so choosing `COURIER` only affects orders from the switch date.
+  (`CURRENCY_MISMATCH`). Orders switch source by their creation time, so choosing `COURIER` only affects orders from the switch date. Orders placed since the courier was connected use it without a choice (docs/COURIER_PROFIT.md).
   `GET /summary` returns `unknownByReason` and Data quality items (`COURIER_SHIPMENT_NOT_LINKED`, `COURIER_FEE_MISSING`,
   `COURIER_FEE_CURRENCY_UNKNOWN`).
 - **Regions.** Rates are keyed by the AHM-192 region key (`EG-C`). An unknown region, or a region without a rate, uses the
@@ -43,6 +43,6 @@ The charged amount is Shopify's `currentShippingAmount` (what the customer curre
 
 ## Not built here
 
-- Filling the fee columns from Bosta: the fee fields of Bosta's read endpoints are unconfirmed (AHM-204), so no sync writes `shippingFeeAmount` / `codFeeAmount` yet. Until one does, every COURIER order is Unknown with `COURIER_FEE_MISSING` or `NO_LINKED_SHIPMENT`.
+- The fees Bosta reports are saved on each shipment (docs/BOSTA_CONNECTION.md) but are not checked on a real account yet (AHM-204). An order whose fee is not reported is Unknown with `COURIER_FEE_MISSING` or `NO_LINKED_SHIPMENT`.
 - Return shipping fees in the return-loss costs (`RETURN_SHIPPING`, AHM-183): `resolveCourierReturnFee` prices the return legs and is ready for that consumer.
 - Wiring shipping profit/loss into the Money in & out read model: AHM-184.

@@ -1,9 +1,10 @@
+import { countedOrderWhere, type OrderTrips } from '../../lib/closed-parcels.js';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { EGYPT_GOVERNORATES } from '../regions/index.js';
 import { CourierFeeRepository } from './courier-fee.repository.js';
 import type { CourierFeeShipment } from './courier-fee-resolver.js';
-import { resolveOrderShipping, settingAt, summariseShipping, DEFAULT_SHIPPING_SOURCE, type ResolvedShipping, type ShippingSettingRow } from './shipping-resolver.js';
+import { resolveOrderShipping, shippingSourceAt, summariseShipping, DEFAULT_SHIPPING_SOURCE, type ResolvedShipping, type ShippingSettingRow } from './shipping-resolver.js';
 import { chargedOf, ShippingCostRepository, type ShippingOrderRow } from './shipping.repository.js';
 import type { ShippingSettingInput } from './shipping.schema.js';
 
@@ -27,12 +28,13 @@ export class ShippingCostService {
   /** The source in force now, the history, and what the merchant may pick. `confirmed` is false until a source is saved. */
   async getSetting(storeId: string) {
     await this.store(storeId);
-    const [settings, courierAvailable] = await Promise.all([this.repository.settings(storeId), this.repository.hasActiveCourier(storeId)]);
-    const current = settingAt(settings, this.now());
+    const [settings, courierAvailable, courierSince] = await Promise.all([this.repository.settings(storeId), this.repository.hasActiveCourier(storeId), this.repository.courierFeesSince(storeId)]);
+    const { source, setting: current } = shippingSourceAt(settings, this.now(), courierSince);
     return {
       confirmed: settings.length > 0,
-      needsSetup: settings.length === 0,
-      current: current ?? { source: DEFAULT_SHIPPING_SOURCE, isDefault: true },
+      /** With a courier connected its own fees are the cost, and nothing has to be chosen. */
+      needsSetup: settings.length === 0 && source !== 'COURIER',
+      current: current ?? { source, isDefault: true },
       available: {
         SHOPIFY_SHIPPING_CHARGE: true,
         MERCHANT_RULE: true,
@@ -75,7 +77,7 @@ export class ShippingCostService {
     );
   }
 
-  private resolveRow(order: ShippingOrderRow, settings: ShippingSettingRow[], fallbackCurrency: string, shipments?: CourierFeeShipment[]): ResolvedShipping {
+  private resolveRow(order: ShippingOrderRow, settings: ShippingSettingRow[], courierSince: Date | null, fallbackCurrency: string, shipments?: CourierFeeShipment[]): ResolvedShipping {
     const key = order.region?.regionKey ?? null;
     return resolveOrderShipping(
       {
@@ -88,6 +90,7 @@ export class ShippingCostService {
         ...(shipments ? { courierShipments: shipments } : {}),
       },
       settings,
+      courierSince,
     );
   }
 
@@ -95,28 +98,28 @@ export class ShippingCostService {
     const store = await this.store(storeId);
     const order = await this.repository.order(storeId, orderId);
     if (!order) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
-    const settings = await this.repository.settings(storeId);
-    const shipments = settingAt(settings, order.shopifyCreatedAt)?.source === 'COURIER' ? ((await this.courierFees.shipmentsByOrder(storeId, [order.id])).get(order.id) ?? []) : undefined;
-    return this.resolveRow(order, settings, store.currencyCode, shipments);
+    const [settings, courierSince] = await Promise.all([this.repository.settings(storeId), this.repository.courierFeesSince(storeId)]);
+    const shipments = shippingSourceAt(settings, order.shopifyCreatedAt, courierSince).source === 'COURIER' ? ((await this.courierFees.shipmentsByOrder(storeId, [order.id])).get(order.id) ?? []) : undefined;
+    return this.resolveRow(order, settings, courierSince, store.currencyCode, shipments);
   }
 
   /** Every order's resolved shipping in a window, dated in the store timezone. Feeds the Money in & out statement. */
-  async rangeRows(storeId: string, from: string, to: string) {
+  async rangeRows(storeId: string, from: string, to: string, trips?: OrderTrips) {
     const store = await this.store(storeId);
     const window = dateWindow(from, to, store.ianaTimezone);
-    const [settings, rule] = await Promise.all([this.repository.settings(storeId), this.repository.lineRule(storeId)]);
+    const [settings, rule, courierSince] = await Promise.all([this.repository.settings(storeId), this.repository.lineRule(storeId), this.repository.courierFeesSince(storeId)]);
     const rows: Array<ResolvedShipping & { orderDate: string; orderCurrency: string }> = [];
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule, countedOrderWhere(storeId, trips, store.ianaTimezone));
       if (page.length === 0) break;
       // A store on courier fees reads the shipments behind each order. Without them every such order would be Unknown, as it was before this was found on the courier demo.
-      const needsCourier = page.some((o) => settingAt(settings, o.shopifyCreatedAt)?.source === 'COURIER');
+      const needsCourier = page.some((o) => shippingSourceAt(settings, o.shopifyCreatedAt, courierSince).source === 'COURIER');
       const shipments = needsCourier ? await this.courierFees.shipmentsByOrder(storeId, page.map((o) => o.id)) : null;
       for (const order of page)
         rows.push({
-          ...this.resolveRow(order, settings, store.currencyCode, shipments?.get(order.id) ?? (shipments ? [] : undefined)),
+          ...this.resolveRow(order, settings, courierSince, store.currencyCode, shipments?.get(order.id) ?? (shipments ? [] : undefined)),
           orderDate: storeDate(order.shopifyCreatedAt, store.ianaTimezone),
           orderCurrency: order.currencyCode ?? store.currencyCode,
         });
@@ -137,7 +140,7 @@ export class ShippingCostService {
     const from = range.from ?? addDateDays(today, -(range.days - 1));
     const to = range.to ?? today;
     const window = dateWindow(from, to, store.ianaTimezone);
-    const [settings, rule] = await Promise.all([this.repository.settings(storeId), this.repository.lineRule(storeId)]);
+    const [settings, rule, courierSince] = await Promise.all([this.repository.settings(storeId), this.repository.lineRule(storeId), this.repository.courierFeesSince(storeId)]);
 
     const resolved: ResolvedShipping[] = [];
     let cursor: string | undefined;
@@ -146,9 +149,9 @@ export class ShippingCostService {
       const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
       if (page.length === 0) break;
       // The courier's shipments are read only when some order's source is COURIER (the store switched to it in this period).
-      const needsCourier = page.some((o) => settingAt(settings, o.shopifyCreatedAt)?.source === 'COURIER');
+      const needsCourier = page.some((o) => shippingSourceAt(settings, o.shopifyCreatedAt, courierSince).source === 'COURIER');
       const shipments = needsCourier ? await this.courierFees.shipmentsByOrder(storeId, page.map((o) => o.id)) : null;
-      for (const order of page) resolved.push(this.resolveRow(order, settings, store.currencyCode, shipments?.get(order.id) ?? (shipments ? [] : undefined)));
+      for (const order of page) resolved.push(this.resolveRow(order, settings, courierSince, store.currencyCode, shipments?.get(order.id) ?? (shipments ? [] : undefined)));
       cursor = page[page.length - 1]!.id;
       if (resolved.length >= MAX_ORDERS) {
         truncated = true;

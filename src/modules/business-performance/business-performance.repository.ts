@@ -40,6 +40,11 @@ export class BusinessPerformanceRepository {
     return out;
   }
 
+  /** Orders placed in a range, before an instant: not tests, not cancelled. */
+  async orderIdsBefore(storeId: string, from: Date, to: Date, before: Date): Promise<string[]> {
+    return (await prisma.order.findMany({ where: { storeId, isTest: false, cancelledAt: null, AND: [{ shopifyCreatedAt: { gte: from, lte: to } }, { shopifyCreatedAt: { lt: before } }] }, select: { id: true } })).map((row) => row.id);
+  }
+
   /** Order names, as Shopify shows them. */
   async orderNames(storeId: string, orderIds: string[]) {
     const names = new Map<string, string>();

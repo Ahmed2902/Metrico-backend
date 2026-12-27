@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 
 import type { ValueState } from './money-statement.js';
+import type { RevenueBasis } from './revenue-basis.js';
 import type { PnlFigure, PnlSection } from './profit-and-loss.js';
 
 export const MONTH_CLOSING_FLAG = 'month-closing';
@@ -16,13 +17,23 @@ export interface PnlVersions {
   salesWithoutTax: boolean;
   adSpendFreshness: boolean;
   expenses: boolean;
+  /** Sales counted on delivery, with the courier's fees. A month closed before that existed does not have it. */
+  courierProfit?: boolean;
+}
+
+/** Orders without a final outcome from the courier. `netRevenue` leaves out the ones whose revenue is not known. */
+export interface PendingOrders {
+  orders: number;
+  netRevenue: number;
+  unknownOrders: number;
 }
 
 /** What is stored when a month is closed. */
 export interface ClosedFigures {
   lines: PnlFigure[];
   orders: { counted: number; cancelled: number; otherCurrency: number };
-  revenue: { basis: 'ORDER_PLACED'; assumed: boolean; note: string };
+  /** `pending`: orders placed in the month that were still on their way. Not on a month closed before it existed. */
+  revenue: { basis: RevenueBasis; assumed: boolean; note: string; pending?: PendingOrders | null };
   versions: PnlVersions;
   dataQuality: unknown[];
 }
@@ -38,16 +49,18 @@ export interface ClosingItem {
 }
 
 export const sameRules = (a: PnlVersions, b: PnlVersions) =>
-  a.orderDiscountNet === b.orderDiscountNet && a.salesWithoutTax === b.salesWithoutTax && a.adSpendFreshness === b.adSpendFreshness && a.expenses === b.expenses;
+  a.orderDiscountNet === b.orderDiscountNet && a.salesWithoutTax === b.salesWithoutTax && a.adSpendFreshness === b.adSpendFreshness && a.expenses === b.expenses && (a.courierProfit ?? false) === (b.courierProfit ?? false);
 
 /** What to look at before a month is closed: what is missing in its net profit, and what may still move. */
-export function closingChecklist(input: { month: string; to: string; lines: PnlFigure[]; shopifyReadThrough: string | null }): ClosingItem[] {
+export function closingChecklist(input: { month: string; to: string; lines: PnlFigure[]; shopifyReadThrough: string | null; pending?: PendingOrders | null }): ClosingItem[] {
   const { month, to, lines } = input;
   const net = lines.find((line) => line.key === 'netProfit');
   const items: ClosingItem[] = (net?.missing ?? []).map((item) => ({ code: item.code, count: item.count, fixPath: item.fixPath, needsAccept: true }));
   // Orders of the last days may not have reached Metrico: the figures then look whole and are not.
   if (input.shopifyReadThrough === null || input.shopifyReadThrough <= to)
     items.push({ code: 'SHOPIFY_NOT_READ', count: null, fixPath: '/app/integrations#shopify-integration', ...(input.shopifyReadThrough ? { date: input.shopifyReadThrough } : {}), needsAccept: true });
+  // They are counted in the month they arrive in, so nothing is missing here.
+  if (input.pending && input.pending.orders > 0) items.push({ code: 'PENDING_DELIVERY', count: input.pending.orders, fixPath: null, ...(input.pending.unknownOrders === 0 ? { amount: input.pending.netRevenue } : {}), needsAccept: false });
   const seen = new Set<string>();
   for (const line of lines)
     for (const note of line.kind === 'LINE' ? line.notes : []) {

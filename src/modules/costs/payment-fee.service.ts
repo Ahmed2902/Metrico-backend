@@ -1,3 +1,4 @@
+import { countedOrderWhere, type OrderTrips } from '../../lib/closed-parcels.js';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { CourierFeeRepository } from './courier-fee.repository.js';
@@ -156,7 +157,7 @@ export class PaymentFeeService {
   }
 
   /** Every order's resolved fees in a window, dated in the store timezone. Feeds the Money in & out statement. */
-  async rangeRows(storeId: string, from: string, to: string) {
+  async rangeRows(storeId: string, from: string, to: string, trips?: OrderTrips) {
     const store = await this.store(storeId);
     const window = dateWindow(from, to, store.ianaTimezone);
     const rules = await this.repository.rules(storeId);
@@ -164,7 +165,7 @@ export class PaymentFeeService {
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, countedOrderWhere(storeId, trips, store.ianaTimezone));
       if (page.length === 0) break;
       const [shipments, gatewayFees] = await Promise.all([this.courierShipments(storeId, page), this.gatewayFees(storeId, page)]);
       for (const order of page)

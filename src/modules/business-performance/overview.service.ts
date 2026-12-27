@@ -81,7 +81,7 @@ export class BusinessOverviewService {
       profitBreakdown: profitBreakdown(statement.total, rto),
       marginWarning: marginWarning(statement.total, goals?.targetMarginPercent ?? null),
       kpiSeries: {
-        roas: { basis: 'ORDER_PLACED' as const, note: 'Net sales per 1 of ad spend, on orders as placed. Delivered ROAS needs courier-confirmed delivery.', daily: roasSeries(statement.buckets.map((b) => ({ from: b.from, statement: b.statement }))) },
+        roas: { basis: statement.revenueBasis.applied, note: statement.revenueBasis.applied === 'DELIVERED' ? 'Net sales per 1 of ad spend, on delivered orders. An order counts on the day it arrived, the ads on the day they ran.' : 'Net sales per 1 of ad spend, on orders as placed. Delivered ROAS needs courier-confirmed delivery.', daily: roasSeries(statement.buckets.map((b) => ({ from: b.from, statement: b.statement }))) },
         rtoExposure: { state: rto.connected ? (withoutAmount > 0 ? 'PARTIAL' : 'KNOWN') : 'NEEDS_COURIER', total: rto.amount, knownTotal: rto.knownAmount, returnedParcels: rto.returnedParcels, daily: rtoDaily },
         cashMissing: { state: !courierConnected ? 'NEEDS_COURIER' : onRoad === null ? 'UNKNOWN' : 'KNOWN', value: onRoad, note: 'Cash on delivery still to collect from open parcels, right now. It has no daily history.' },
       },

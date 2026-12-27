@@ -20,7 +20,7 @@ const COST_GROWTH_MIN = 0.1;
 const FEES_UNKNOWN_SHARE = 0.1;
 const COGS_COVERAGE_MIN = 0.8;
 
-export type MoneyCourierMode = 'NO_COURIER' | 'COURIER_CONNECTED_OUTCOMES_PENDING';
+export type MoneyCourierMode = 'NO_COURIER' | 'COURIER_CONFIRMED' | 'COURIER_CONNECTED_OUTCOMES_PENDING';
 
 export interface MoneyFindingInput {
   currency: string;
@@ -87,7 +87,7 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
   const drafts: RecommendationDraft[] = [];
   const limitations: RecommendationLimitation[] =
     input.courierMode === 'COURIER_CONNECTED_OUTCOMES_PENDING'
-      ? [{ code: 'COURIER_OUTCOMES_PENDING', message: 'Courier-confirmed outcomes do not feed these numbers yet, so revenue is assumed at order creation.' }]
+      ? [{ code: 'COURIER_OUTCOMES_PENDING', message: 'Courier-confirmed outcomes do not feed these numbers, so revenue is assumed at order creation.' }]
       : [];
   const base = {
     ruleVersion: MONEY_RULE_VERSION,

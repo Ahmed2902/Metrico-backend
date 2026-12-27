@@ -5,6 +5,7 @@ import { dateWindow, storeDate } from '../../lib/store-dates.js';
 import { feeParts, minorDigits, operatingCostService } from '../costs/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { convertPurchaseAmount, purchaseTotal, stockPurchaseService, type PurchaseConverter, type StockPurchaseService } from '../inventory/index.js';
+import { moneyService, type MoneyService } from './money.service.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { MONTH_CLOSING_FLAG } from './month-closing.js';
 import { MonthClosingRepository } from './month-closing.repository.js';
@@ -53,6 +54,7 @@ export class VatService {
     private readonly flags: Pick<typeof featureFlagService, 'isEnabledOrThrow'> = featureFlagService,
     private readonly convert: PurchaseConverter = convertPurchaseAmount,
     private readonly now: () => Date = () => new Date(),
+    private readonly money: Pick<MoneyService, 'saleIds'> = moneyService,
   ) {}
 
   private async scope(storeId: string): Promise<Scope> {
@@ -72,10 +74,11 @@ export class VatService {
     return picked;
   }
 
-  private async collected(storeId: string, scope: Scope, of: string): Promise<VatCollected & { otherCurrencyOrders: number }> {
+  /** `ids`: the sales of the month, as Money counts them. */
+  private async collected(storeId: string, scope: Scope, of: string, ids: string[] | null): Promise<VatCollected & { otherCurrencyOrders: number }> {
     const { range } = monthRanges(of, scope.today);
     const window = dateWindow(range.from, range.to, scope.timeZone);
-    const { vat, orders, unread, otherCurrency } = await this.repository.collected(storeId, scope.currency, window.instantFrom, window.instantTo);
+    const { vat, orders, unread, otherCurrency } = await this.repository.collected(storeId, scope.currency, window.instantFrom, window.instantTo, ids);
     const knownAmount = Math.round(vat * scope.unit) / scope.unit;
     return { amount: unread > 0 ? null : knownAmount, knownAmount, orders, unreadOrders: unread, otherCurrencyOrders: otherCurrency };
   }
@@ -136,9 +139,10 @@ export class VatService {
     const picked = this.pick(scope, query.month);
     const { range, complete } = monthRanges(picked, scope.today);
     const window = dateWindow(range.from, range.to, scope.timeZone);
+    const ids = await this.money.saleIds(storeId, range.from, range.to, scope.timeZone);
     const [collected, orders, items, closing, getsVatBack, companies] = await Promise.all([
-      this.collected(storeId, scope, picked),
-      this.repository.orders(storeId, scope.currency, window.instantFrom, window.instantTo),
+      this.collected(storeId, scope, picked, ids),
+      this.repository.orders(storeId, scope.currency, window.instantFrom, window.instantTo, ids),
       this.bought(storeId, scope, range),
       this.closing(storeId, scope, picked),
       this.repository.getsVatBack(storeId),
@@ -183,7 +187,7 @@ export class VatService {
     const list = Array.from({ length: last - first + 1 }, (_, i) => monthAt(first + i));
     const read = async (of: string) => {
       const { range, complete } = monthRanges(of, scope.today);
-      const [collected, items] = await Promise.all([this.collected(storeId, scope, of), this.bought(storeId, scope, range)]);
+      const [collected, items] = await Promise.all([this.money.saleIds(storeId, range.from, range.to, scope.timeZone).then((ids) => this.collected(storeId, scope, of, ids)), this.bought(storeId, scope, range)]);
       const paid = vatPaidTotal(items, scope.unit);
       return { month: of, complete, collected, paid, difference: vatDifference(collected, paid, scope.unit) };
     };

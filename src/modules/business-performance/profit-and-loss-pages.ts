@@ -3,6 +3,7 @@
  * Nothing is worked out in a new way: a month is the statement's own lines, and an order is the figures the statement adds up.
  */
 import { AD_PROVIDERS, type AdProvider, type Measure, type OrderMoney, type ValueState } from './money-statement.js';
+import type { OrderDelivery } from './revenue-basis.js';
 import type { PnlFigure, PnlMissing } from './profit-and-loss.js';
 
 const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
@@ -70,13 +71,15 @@ export interface PnlOrder {
   missing: string[];
   /** Units came back and nobody said what happened to them. It holds back the month's return losses, not this order's profit. */
   returnNotChecked: boolean;
+  /** DELIVERED: the courier confirmed it. ASSUMED: nobody did. NOT_DELIVERED: refused or returned, so only its costs count. */
+  delivery: OrderDelivery;
 }
 
 const add = (...measures: Measure[]) => measures.reduce((a, b) => ({ amount: a.amount + b.amount, known: a.known + b.known, total: a.total + b.total }));
 const value = (m: Measure) => (m.known === m.total ? round(m.amount) : null);
 
 /** One order as the statement counts it: the same measures, so the orders of a month add up to its lines. */
-export function profitAndLossOrder(row: { orderId: string; date: string; money: OrderMoney; returnLossUnknown: boolean; gaps: { unitsWithoutCost: number; unreadableLines: number; refundsWithoutProduct: number } }): PnlOrder {
+export function profitAndLossOrder(row: { orderId: string; date: string; money: OrderMoney; delivery: OrderDelivery; returnLossUnknown: boolean; gaps: { unitsWithoutCost: number; unreadableLines: number; refundsWithoutProduct: number } }): PnlOrder {
   const m = row.money;
   const plus = (values: Array<number | null>) => (values.some((v) => v === null) ? null : round(values.reduce<number>((a, b) => a + b!, 0)));
   const less = (v: number | null) => (v === null ? null : -v);
@@ -106,7 +109,7 @@ export function profitAndLossOrder(row: { orderId: string; date: string; money: 
       grossSales, discounts, refunds, ...(m.taxInPrices ? { taxInPrices: tax } : {}), netSales, productCosts, shippingCharged, shippingCost, paymentFees, otherOrderCosts,
       profit: plus([netSales, less(productCosts), shippingCharged, less(shippingCost), less(paymentFees), less(otherOrderCosts)]),
     },
-    missing, returnNotChecked: row.returnLossUnknown,
+    missing, returnNotChecked: row.returnLossUnknown, delivery: row.delivery,
   };
 }
 

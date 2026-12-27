@@ -393,10 +393,11 @@ describe.each(SCENARIOS)('the %s demo store gives one number per period across M
     expect(adsSpend.amount).toBe(moneySpend.amount);
   });
 
-  it('reports the same net product revenue on Money and on Products', async () => {
+  // Products counts the orders customers placed. With a courier Money counts the delivered ones unless asked otherwise.
+  it('reports the same net product revenue on Money, counted by order, and on Products', async () => {
     const [money, products] = await inDemo(scenario, () =>
       Promise.all([
-        moneyService.read(storeId, moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false' })),
+        moneyService.read(storeId, moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false', basis: 'ORDER_PLACED' })),
         productLeaderboardService.read(storeId, { from, to, days: 30, limit: 20, sort: 'REVENUE' } as never, now),
       ]),
     );

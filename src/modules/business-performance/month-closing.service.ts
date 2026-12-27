@@ -35,7 +35,7 @@ export class MonthClosingService {
     const live = await this.statement.live(storeId, { month });
     if (!live.complete) return { live, items: [], fingerprint: null };
     const readAt = await this.repository.shopifyReadAt(storeId);
-    const items = closingChecklist({ month, to: live.range.to, lines: live.figures.lines, shopifyReadThrough: readAt && storeDate(readAt, live.timezone) });
+    const items = closingChecklist({ month, to: live.range.to, lines: live.figures.lines, pending: live.figures.revenue.pending ?? null, shopifyReadThrough: readAt && storeDate(readAt, live.timezone) });
     return { live, items, fingerprint: closingFingerprint({ currency: live.currency, figures: live.figures, items, unit: 10 ** minorDigits(live.currency) }) };
   }
 

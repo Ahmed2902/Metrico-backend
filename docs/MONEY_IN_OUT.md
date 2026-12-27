@@ -58,8 +58,8 @@ Every line is `{ amount, knownAmount, state, coverage, sources, notes }`:
 
 `courier.connected` and `courier.mode` say which mode applies. Without a courier: revenue is assumed at order creation,
 shipping cost comes from the source the merchant chose, and `refusedOrderLosses` says "Connect a courier to see this."
-With a courier connected, the numbers are still the Shopify-based ones today: courier-confirmed values arrive with
-project 08, and the response says so (`COURIER_CONNECTED_OUTCOMES_PENDING`). `courier.lineModes` shows the source each
+With a courier connected a sale counts when the courier delivers it (`COURIER_CONFIRMED`, docs/COURIER_PROFIT.md); asked for with
+`basis=ORDER_PLACED` the mode is `COURIER_CONNECTED_OUTCOMES_PENDING`. `courier.lineModes` shows the source each
 line used.
 
 ## Known simplifications
@@ -77,15 +77,15 @@ line used.
 
 ## When revenue counts: `basis` (AHM-273)
 
-`?basis=ORDER_PLACED|DELIVERED`. `ORDER_PLACED` is the default and is what the statement has always done. The response always carries `revenueBasis` (`applied`, `available`, `unavailableReasons`, `pendingDelivery`, `deliveredBy`, `counted`, `lookbackDays`).
+`?basis=ORDER_PLACED|DELIVERED`. Left out, it is `DELIVERED` with a courier connected and `ORDER_PLACED` without one (docs/COURIER_PROFIT.md). The response always carries `revenueBasis` (`applied`, `available`, `unavailableReasons`, `pendingDelivery`, `deliveredBy`, `counted`, `lookbackDays`).
 
-- **`DELIVERED`.** An order counts on the day the parcel was delivered. With a courier that day is courier-confirmed. Without one, Shopify "fulfilled" stands in as Assumed delivery and the order keeps the day it was placed, because Shopify fulfilment dates are not stored. `deliveredBy` says `COURIER_CONFIRMED`, `MIXED` or `ASSUMED`. Orders placed up to 60 days before the range are counted when delivered in it.
+- **`DELIVERED`.** An order counts on the day the parcel was delivered. With a courier that day is courier-confirmed. Without one, Shopify "fulfilled" stands in as Assumed delivery and the order keeps the day it was placed, because Shopify fulfilment dates are not stored. `deliveredBy` says `COURIER_CONFIRMED`, `MIXED` or `ASSUMED`. Orders placed up to 365 days before the range are counted when delivered in it.
 - **Not delivered yet** is not revenue. Orders placed in the range that are still moving, or not fulfilled, are in `revenueBasis.pendingDelivery` (`orders`, known `netRevenue`, `unknownOrders`). It is never 0 when unknown.
-- **A parcel that never reached the customer** (came back, failed, cancelled) earns no revenue and carries no product cost, because the goods came back and damage is the return loss. Its shipping, fees and other costs are real and stay, dated with the day the courier closed it. **This treatment is a product assumption for Ahmed to confirm.**
+- **A parcel that never reached the customer** (came back, failed, cancelled) earns no revenue and carries no product cost, because the goods came back and damage is the return loss. Its shipping, fees and other costs are real and stay, dated with the day the courier closed it.
 - **Every money line of an order follows the delivery day** (cost of goods, shipping, payment fees, other costs), so contribution stays consistent. Ad spend stays on the day it was spent. Return loss stays on the day it was confirmed.
 - A delivery the courier confirmed without a date is counted on the day the order was placed and shows up in `dataQuality` as `DELIVERY_DATE_MISSING`.
 
-The MCP tool `metrico_get_money_summary` takes `basis` (`ORDER_PLACED` or `DELIVERED`). Scheduled reports still use `ORDER_PLACED`.
+The MCP tool `metrico_get_money_summary` takes `basis` (`ORDER_PLACED` or `DELIVERED`). Left out, it counts as the screens do.
 
 ## Money flow: real money by stage
 

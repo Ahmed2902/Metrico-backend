@@ -33,7 +33,7 @@ type Quality = { code: string; severity: 'INFO' | 'WARNING'; message: string; co
 export class CustomersService {
   constructor(
     private readonly repository = new CustomersRepository(),
-    private readonly money: Pick<MoneyService, 'orderLevel'> & Partial<Pick<MoneyService, 'read'>> = moneyService,
+    private readonly money: Pick<MoneyService, 'salesPlaced'> & Partial<Pick<MoneyService, 'read'>> = moneyService,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -46,7 +46,7 @@ export class CustomersService {
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const today = storeDate(this.now(), store.ianaTimezone);
     const from = addDateDays(today, -(CAMPAIGN_RETENTION_CONFIG.windowDays - 1));
-    const level = await this.money.orderLevel(storeId, from, today, store.currencyCode);
+    const level = await this.money.salesPlaced(storeId, from, today, store.currencyCode);
     const attributes = await this.repository.rows(storeId, level.rows.map((r) => r.orderId));
     const facts: CustomerOrderFact[] = level.rows.map((r) => {
       const a = attributes.get(r.orderId);
@@ -65,7 +65,7 @@ export class CustomersService {
     const from = query.from ?? addDateDays(today, -(query.days - 1));
     if (from > to) throw new AppError('from must not be after to', 400, 'CUSTOMERS_BAD_RANGE');
     // Orders after the range are read too: a first-time buyer "came back" by ordering later.
-    const level = await this.money.orderLevel(storeId, from, today > to ? today : to, store.currencyCode);
+    const level = await this.money.salesPlaced(storeId, from, today > to ? today : to, store.currencyCode);
     const ids = level.rows.map((r) => r.orderId);
     const [attributes, codes] = await Promise.all([this.repository.rows(storeId, ids), this.repository.discountCodes(storeId, ids)]);
     const facts: DiscountOrderFact[] = level.rows.map((r) => {
@@ -102,7 +102,7 @@ export class CustomersService {
     // One read covers the period, the comparison period and the cohort months.
     const firstCohort = addMonths(to.slice(0, 7), -COHORT_MONTHS);
     const windowStart = [`${firstCohort}-01`, query.compare ? prevFrom : from].sort()[0]!;
-    const level = await this.money.orderLevel(storeId, windowStart, to, store.currencyCode);
+    const level = await this.money.salesPlaced(storeId, windowStart, to, store.currencyCode);
     const attributes = await this.repository.rows(storeId, level.rows.map((r) => r.orderId));
 
     const facts: CustomerOrderFact[] = level.rows.map((r) => {
@@ -123,6 +123,8 @@ export class CustomersService {
     const cohortResult = buildCohorts(facts, { today, maxMonths: COHORT_MONTHS, firstCohort });
     if (cohortResult.unverifiedFirstOrder > 0)
       quality.push({ code: 'COHORT_FIRST_ORDER_UNVERIFIED', severity: 'INFO', message: 'Customers whose first order is older than the synced history, or has no order count from Shopify, are left out of cohorts.', count: cohortResult.unverifiedFirstOrder });
+    if (level.leftOut && level.leftOut.pending > 0) quality.push({ code: 'PENDING_DELIVERY', severity: 'INFO', message: 'These orders are not delivered yet, so they are left out until they arrive.', count: level.leftOut.pending });
+    if (level.leftOut && level.leftOut.notDelivered > 0) quality.push({ code: 'ORDERS_NOT_DELIVERED', severity: 'INFO', message: 'These orders were refused or returned, so they are not counted as purchases.', count: level.leftOut.notDelivered });
     if (level.counts.cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out.', count: level.counts.cancelled });
     if (level.counts.otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out.', count: level.counts.otherCurrency });
 
@@ -149,12 +151,12 @@ export class CustomersService {
         newOrReturning: "From Shopify's own order count for the customer on each order. An order with no count is Unknown, never guessed.",
         revenue: 'Net revenue after discounts and refunds, ex-tax, the same as the Money screen. Unknown where an input is missing.',
         contribution: 'Net revenue plus shipping charged, less product cost, shipping cost, payment fees and other costs. Before ads and return loss, which are not tied to one customer.',
-        revenueTiming: 'ASSUMED_AT_ORDER_CREATION',
+        revenueTiming: level.leftOut ? ('DELIVERED_BY_ORDER_DATE' as const) : ('ASSUMED_AT_ORDER_CREATION' as const),
       },
       courier: {
         connected: courierConnected,
-        mode: courierConnected ? ('COURIER_CONNECTED_OUTCOMES_PENDING' as const) : ('NO_COURIER' as const),
-        note: courierConnected ? 'Courier-confirmed revenue does not feed customer values yet. Refused cash-on-delivery orders still count as purchases.' : 'Revenue is assumed at order creation. Connect a courier to count only delivered orders.',
+        mode: level.leftOut ? ('COURIER_CONFIRMED' as const) : courierConnected ? ('COURIER_CONNECTED_OUTCOMES_PENDING' as const) : ('NO_COURIER' as const),
+        note: level.leftOut ? 'Only delivered orders count, on the day they were placed. Refused, returned and undelivered orders are left out.' : courierConnected ? 'Courier-confirmed revenue does not feed customer values yet. Refused cash-on-delivery orders still count as purchases.' : 'Revenue is assumed at order creation. Connect a courier to count only delivered orders.',
       },
       period,
       previous,

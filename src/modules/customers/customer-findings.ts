@@ -29,7 +29,7 @@ const PRODUCT_RETENTION_MIN_POINTS = 0.08;
 type BreakdownGroup = AnyBreakdownGroup & { key: string };
 const isNamed = (group: AnyBreakdownGroup): group is BreakdownGroup => group.key !== null;
 
-export type CustomerCourierMode = 'NO_COURIER' | 'COURIER_CONNECTED_OUTCOMES_PENDING';
+export type CustomerCourierMode = 'NO_COURIER' | 'COURIER_CONFIRMED' | 'COURIER_CONNECTED_OUTCOMES_PENDING';
 
 export interface CustomerFindingInput {
   currency: string;
@@ -53,7 +53,7 @@ export function customerFindingDrafts(input: CustomerFindingInput): Recommendati
   const drafts: RecommendationDraft[] = [];
   const limitations: RecommendationLimitation[] = [
     ...(input.courierMode === 'COURIER_CONNECTED_OUTCOMES_PENDING'
-      ? [{ code: 'COURIER_OUTCOMES_PENDING', message: 'Courier-confirmed outcomes do not feed customer numbers yet, so revenue is assumed at order creation.' }]
+      ? [{ code: 'COURIER_OUTCOMES_PENDING', message: 'Courier-confirmed outcomes do not feed customer numbers, so revenue is assumed at order creation.' }]
       : []),
   ];
   const base = {

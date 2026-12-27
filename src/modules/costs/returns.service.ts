@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { closedParcelWhere, type OrderTrips } from '../../lib/closed-parcels.js';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import type { ResolvedOrderCosts } from './cost-resolver.js';
@@ -64,7 +65,7 @@ export class ReturnsService {
   }
 
   /** Every order in a window with its line economics, resolved costs and return loss, dated in the store timezone. */
-  async rangeOrders(storeId: string, from: string, to: string) {
+  async rangeOrders(storeId: string, from: string, to: string, trips?: OrderTrips) {
     const store = await this.store(storeId);
     const window = dateWindow(from, to, store.ianaTimezone);
     const out: Array<{ view: Awaited<ReturnType<ReturnsService['assembled']>>[number]; resolvedCosts: ResolvedOrderCosts; orderDate: string; cancelled: boolean; taxCollected?: number | null }> = [];
@@ -73,7 +74,7 @@ export class ReturnsService {
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule);
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule, closedParcelWhere(storeId, trips?.closedIn, store.ianaTimezone));
       if (page.length === 0) break;
       const batch = await this.assembledWithCosts(storeId, store.currencyCode, page, backInStockUnlessLost);
       batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null, ...(rule.withoutTax ? { taxCollected: toNum(page[i]!.currentTotalTaxAmount) } : {}) }));

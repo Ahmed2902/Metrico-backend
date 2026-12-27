@@ -77,6 +77,30 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         await operatingCostService.operating(storeId, { days: 30 } as never);
       }), 120_000);
 
+    it('the profit and loss counts delivered orders with a courier, and shows refused ones and the ones on their way', async () =>
+      demo(async () => {
+        const { firstMonth, currentMonth } = await profitAndLossService.range(storeId);
+        const months = await profitAndLossService.months(storeId, { from: firstMonth, to: currentMonth });
+        const now = await profitAndLossService.read(storeId, { month: currentMonth, figures: 'now' });
+        const lists = await Promise.all(months.months.map((m) => profitAndLossService.orders(storeId, { month: m.month, show: 'all', sort: 'date', direction: 'desc', page: 1, limit: 100 })));
+        const seen = new Set(lists.flatMap((l) => l.orders.map((o) => o.delivery)));
+        if (scenario === 'courier') {
+          expect(now.revenue).toMatchObject({ basis: 'DELIVERED', assumed: false });
+          expect(months.months.some((m) => (m.pending?.orders ?? 0) > 0)).toBe(true);
+          // The few orders from before the courier are Assumed, so all three can be looked at.
+          expect(seen).toEqual(new Set(['ASSUMED', 'DELIVERED', 'NOT_DELIVERED']));
+        } else {
+          expect(now.revenue).toMatchObject({ basis: 'ORDER_PLACED', assumed: true, pending: null });
+          expect(seen).toEqual(new Set(['ASSUMED']));
+        }
+        // The list of a month and its statement are the same orders.
+        const live = await profitAndLossService.read(storeId, { month: currentMonth, figures: 'now' });
+        expect(lists.at(-1)!.totals!.netSales ?? null).toBe(live.lines.find((l) => l.key === 'netSales')!.amount);
+        const { ianaTimezone } = catalog.store;
+        const ids = await moneyService.saleIds(storeId, now.range.from, now.range.to, ianaTimezone);
+        expect(ids === null ? null : ids.length).toBe(scenario === 'courier' ? now.orders.counted : null);
+      }), 60_000);
+
     it('salaries: one that goes on with its tax and insurance, and one that ended (AHM-330)', async () =>
       demo(async () => {
         const { items } = await salaryService.list(storeId);
