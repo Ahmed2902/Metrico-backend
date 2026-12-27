@@ -5,11 +5,12 @@ import { storeDate } from '../../lib/store-dates.js';
 import { expenseReadService, EXPENSES_FLAG, minorDigits, operatingCostService, returnsService, type ExpenseReadService, type OperatingCostService, type ReturnsService } from '../costs/index.js';
 import { featureFlagService, lineRuleOf } from '../feature-flags/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
-import { closingChanges, MONTH_CLOSING_FLAG, sameRules, type ClosedFigures, type PnlVersions } from './month-closing.js';
+import { closingChanges, MONTH_CLOSING_FLAG, sameRules, type ClosedFigures, type PendingOrders, type PnlVersions } from './month-closing.js';
 import { MonthClosingRepository, type ClosedMonth } from './month-closing.repository.js';
 import { buildMoneyStatement } from './money-statement.js';
 import { moneyService, type MoneyService } from './money.service.js';
 import { orderTotals, PNL_ORDER_FILTERS, PNL_ORDER_SORTS, profitAndLossMonths, profitAndLossOrder, selectOrders } from './profit-and-loss-pages.js';
+import type { RevenueBasis } from './revenue-basis.js';
 import { capDetail, compareProfitAndLoss, monthRanges, profitAndLossDetail, PROFIT_AND_LOSS_CONTRACT_VERSION, profitAndLossFigures, type PnlFigure } from './profit-and-loss.js';
 
 export const PROFIT_AND_LOSS_FLAG = 'profit-and-loss';
@@ -41,7 +42,7 @@ export const profitAndLossOrdersQuerySchema = z.object({
  */
 export class ProfitAndLossService {
   constructor(
-    private readonly money: Pick<MoneyService, 'period' | 'orderLevel'> = moneyService,
+    private readonly money: Pick<MoneyService, 'period' | 'basisLevel' | 'defaultBasis'> = moneyService,
     private readonly operating: Pick<OperatingCostService, 'groups' | 'groupItems'> = operatingCostService,
     private readonly expenses: Pick<ExpenseReadService, 'cashOnly'> = expenseReadService,
     private readonly repository: Pick<BusinessPerformanceRepository, 'storeSettings' | 'firstOrderAt' | 'orderNames'> = new BusinessPerformanceRepository(),
@@ -82,8 +83,8 @@ export class ProfitAndLossService {
   }
 
   private async versions(storeId: string): Promise<PnlVersions> {
-    const [rule, expenses, freshness] = await Promise.all([this.lineRule(storeId), this.flags.isEnabledOrThrow(storeId, EXPENSES_FLAG), this.flags.isEnabledOrThrow(storeId, 'ad-spend-freshness')]);
-    return { contract: PROFIT_AND_LOSS_CONTRACT_VERSION, orderDiscountNet: rule.discountNet, salesWithoutTax: rule.withoutTax, adSpendFreshness: freshness, expenses };
+    const [rule, expenses, freshness, basis] = await Promise.all([this.lineRule(storeId), this.flags.isEnabledOrThrow(storeId, EXPENSES_FLAG), this.flags.isEnabledOrThrow(storeId, 'ad-spend-freshness'), this.money.defaultBasis(storeId)]);
+    return { contract: PROFIT_AND_LOSS_CONTRACT_VERSION, orderDiscountNet: rule.discountNet, salesWithoutTax: rule.withoutTax, adSpendFreshness: freshness, expenses, courierProfit: basis === 'DELIVERED' };
   }
 
   /** One month worked out now, whether it is closed or not: what closing a month keeps. */
@@ -183,13 +184,14 @@ export class ProfitAndLossService {
     // The months before the store's first order are left out, not shown as months without sales.
     const list = Array.from({ length: last - Math.max(asked, monthIndex(firstMonth)) + 1 }, (_, i) => monthAt(Math.max(asked, monthIndex(firstMonth)) + i));
     const [closings, versions] = await Promise.all([this.closed(storeId, list, store.currencyCode), this.versions(storeId)]);
-    const read = new Map([...closings].map(([month, row]) => [month, { lines: row.figures.lines, orders: row.figures.orders.counted }]));
+    type Revenue = ClosedFigures['revenue'];
+    const read = new Map([...closings].map(([month, row]) => [month, { lines: row.figures.lines, orders: row.figures.orders.counted, revenue: row.figures.revenue as Revenue }]));
     const open = list.filter((month) => !closings.has(month));
     // Two at a time: a year must not take every database connection.
     for (let i = 0; i < open.length; i += 2)
       await Promise.all(open.slice(i, i + 2).map(async (month) => {
-        const { lines, counts } = await this.month(storeId, month, monthRanges(month, today).range, today, store);
-        read.set(month, { lines, orders: counts.counted });
+        const { lines, counts, revenue } = await this.month(storeId, month, monthRanges(month, today).range, today, store);
+        read.set(month, { lines, orders: counts.counted, revenue });
       }));
     const rules = [...[...closings.values()].map((row) => row.figures.versions), ...(open.length > 0 ? [versions] : [])];
     return {
@@ -199,9 +201,9 @@ export class ProfitAndLossService {
       currentMonth,
       months: list.map((month) => {
         const { range, complete } = monthRanges(month, today);
-        return { month, range, complete, closed: closings.has(month), orders: read.get(month)!.orders };
+        return { month, range, complete, closed: closings.has(month), orders: read.get(month)!.orders, pending: read.get(month)!.revenue.pending ?? null };
       }),
-      revenue: { basis: 'ORDER_PLACED' as const, assumed: true },
+      revenue: { basis: versions.courierProfit ? ('DELIVERED' as const) : ('ORDER_PLACED' as const), assumed: list.some((month) => read.get(month)!.revenue.assumed) },
       /** Months were worked out with different rules, for example one closed before VAT was taken off. */
       rulesDiffer: rules.some((rule) => !sameRules(rule, rules[0]!)),
       lines: profitAndLossMonths(list.map((month) => read.get(month)!.lines)),
@@ -229,16 +231,19 @@ export class ProfitAndLossService {
   private async orderList(storeId: string, query: z.infer<typeof profitAndLossOrdersQuerySchema>) {
     const { store, today, currentMonth, firstMonth, month } = await this.scope(storeId, query);
     const { range, complete } = monthRanges(month, today);
-    const [level, closings] = await Promise.all([this.money.orderLevel(storeId, range.from, range.to, store.currencyCode), this.closed(storeId, [month], store.currencyCode)]);
+    const basis = await this.money.defaultBasis(storeId);
+    const [{ level, delivered }, closings] = await Promise.all([this.money.basisLevel(storeId, range.from, range.to, store, basis), this.closed(storeId, [month], store.currencyCode)]);
     const every = level.truncated ? [] : level.rows.map(profitAndLossOrder);
     return {
       month, currency: store.currencyCode, timezone: store.ianaTimezone, firstMonth, currentMonth, range, complete,
       /** The orders are always as they are now, so in a closed month they can differ from its statement. */
       closed: closings.has(month),
+      revenue: revenueOf(basis, delivered, level.shipping.courierConnected),
       /** More orders than one read allows: no list, rather than a part that looks like all of it. */
       truncated: level.truncated,
       counts: {
         ...level.counts,
+        notDelivered: every.filter((o) => o.delivery === 'NOT_DELIVERED').length,
         missing: every.filter((o) => o.missing.length > 0 || o.returnNotChecked).length,
         loss: every.filter((o) => o.amounts.profit != null && o.amounts.profit < 0).length,
         refunded: every.filter((o) => o.amounts.refunds !== 0).length,
@@ -285,22 +290,35 @@ export class ProfitAndLossService {
       pendingReturnLoss: period.pendingReturnLoss,
       returnsBySetting: period.returnsBySetting,
     });
-    return { lines, counts: period.counts, quality: period.quality, courierConnected: period.shipping.courierConnected };
+    return { lines, counts: period.counts, quality: period.quality, revenue: revenueOf(period.basis, period.delivered, period.shipping.courierConnected) };
   }
 }
 
+/** How the sales of a month are counted, in words, with what is still on its way. */
+function revenueOf(basis: RevenueBasis, delivered: { pending: PendingOrders; counted: { assumed: number } } | null, courierConnected: boolean): ClosedFigures['revenue'] {
+  if (delivered)
+    return {
+      basis,
+      assumed: delivered.counted.assumed > 0,
+      note: `Sales are counted on the day the courier delivers the order.${delivered.counted.assumed > 0 ? ' Orders from before the courier was connected are assumed on the day they were placed.' : ''} Refused parcels are not sales, and what the courier charged for them is a cost.`,
+      pending: delivered.pending,
+    };
+  return {
+    basis,
+    assumed: true,
+    note: courierConnected
+      ? 'Sales are counted when the order is placed. Courier outcomes do not feed this page, so they are assumed.'
+      : 'Sales are assumed when the order is placed. No courier is connected to confirm delivery.',
+    pending: null,
+  };
+}
+
 /** The parts of a statement that closing a month keeps. */
-function figuresOf(month: { lines: PnlFigure[]; counts: { counted: number; cancelled: number; otherCurrency: number }; quality: unknown[]; courierConnected: boolean }, versions: PnlVersions): ClosedFigures {
+function figuresOf(month: { lines: PnlFigure[]; counts: { counted: number; cancelled: number; otherCurrency: number }; quality: unknown[]; revenue: ClosedFigures['revenue'] }, versions: PnlVersions): ClosedFigures {
   return {
     lines: month.lines,
     orders: { counted: month.counts.counted, cancelled: month.counts.cancelled, otherCurrency: month.counts.otherCurrency },
-    revenue: {
-      basis: 'ORDER_PLACED',
-      assumed: true,
-      note: month.courierConnected
-        ? 'Sales are counted when the order is placed. Courier outcomes do not feed this page yet, so they are assumed.'
-        : 'Sales are assumed when the order is placed. No courier is connected to confirm delivery.',
-    },
+    revenue: month.revenue,
     versions,
     dataQuality: month.quality,
   };

@@ -337,7 +337,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     roas: (recent: boolean) => number;
     fatigue?: boolean;
   }> = [
-    { name: 'Prospecting · Best sellers', products: [0, 1], ordersPerDay: 1, roas: () => 4.2 },
+    // With a courier the refused parcels are a cost, so a campaign needs more before it has room to grow.
+    { name: 'Prospecting · Best sellers', products: [0, 1], ordersPerDay: 1, roas: () => (scenario === 'courier' ? 5 : 4.2) },
     { name: 'Retargeting · Creative fatigue', products: [1, 0], ordersPerDay: 0.7, roas: (recent) => (recent ? 0.85 : 3.4), fatigue: true },
     { name: 'Catalog · Low stock', products: [2], ordersPerDay: 0.5, roas: () => 2 },
     { name: 'Catalog · Costs missing', products: [noCostIndex >= 0 ? noCostIndex : 0], ordersPerDay: 0.5, roas: () => 3 },

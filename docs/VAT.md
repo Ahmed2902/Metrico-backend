@@ -6,7 +6,7 @@ tax return: the difference is never called "VAT you owe".
 
 ## VAT collected
 
-Shopify's own tax of each order as it is now (`Order.currentTotalTaxAmount`, shipping included), summed over the orders placed in the month:
+Shopify's own tax of each order as it is now (`Order.currentTotalTaxAmount`, shipping included), summed over the orders placed in the month, or with a courier over the orders that count as sales in it (docs/COURIER_PROFIT.md):
 not tests, not cancelled, in the store currency. These are the orders and the amount of the profit and loss line "All VAT customers paid",
 and it does not depend on the switch `sales-without-tax`. So:
 

@@ -251,7 +251,7 @@ describeDatabase('Money in & out with a real database (AHM-184)', () => {
     const off = await service(accountsOf(s.account.id, s.storeId), false).read(s.storeId, { from: '2026-03-05', to: '2026-03-06', days: 2, groupBy: 'day', compare: false });
     const on = await service(accountsOf(s.account.id, s.storeId), true).read(s.storeId, { from: '2026-03-05', to: '2026-03-06', days: 2, groupBy: 'day', compare: false });
     expect(on.courier).toMatchObject({ connected: true, mode: 'COURIER_CONNECTED_OUTCOMES_PENDING' });
-    expect(on.courier.refusedOrderLosses.message).toMatch(/do not feed/);
+    expect(on.courier.refusedOrderLosses.message).toMatch(/still in them/);
     expect(on.total.netProfit.amount).toBe(off.total.netProfit.amount);
   });
 

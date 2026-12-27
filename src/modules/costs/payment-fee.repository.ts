@@ -1,3 +1,4 @@
+import type { CountedOrderWhere } from '../../lib/closed-parcels.js';
 import { prisma } from '../../lib/prisma.js';
 import type { ActualFeeRecord } from './payment-fee.schema.js';
 import type { FeeRuleRow, GatewayFeeRow } from './payment-fee-resolver.js';
@@ -64,9 +65,9 @@ export class PaymentFeeRepository {
     return prisma.order.findFirst({ where: { id: orderId, storeId }, select: orderSelect });
   }
 
-  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string) {
+  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string, counted: CountedOrderWhere = { cancelledAt: null }) {
     return prisma.order.findMany({
-      where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
+      where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, ...counted },
       orderBy: { id: 'asc' },
       take,
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),

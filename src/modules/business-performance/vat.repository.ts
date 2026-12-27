@@ -18,7 +18,12 @@ const ORDER = {
   },
 } as const satisfies Prisma.OrderSelect;
 
-/** The same orders as Money and the profit and loss: by the day they were placed, not tests, not cancelled, in the store currency. */
+const IDS = 5000;
+/** The parts of a list of orders, or the whole range when there is no list (`MoneyService.saleIds`). */
+const parts = (ids: string[] | null): Array<string[] | null> => (ids === null ? [null] : Array.from({ length: Math.ceil(ids.length / IDS) }, (_, i) => ids.slice(i * IDS, (i + 1) * IDS)));
+const listed = (storeId: string, currency: string, ids: string[]): Prisma.OrderWhereInput => ({ storeId, currencyCode: currency, id: { in: ids } });
+
+/** The same orders as Money and the profit and loss without a courier: by the day they were placed, not tests, not cancelled, in the store currency. */
 const counted = (storeId: string, currency: string, from: Date, to: Date): Prisma.OrderWhereInput => ({ storeId, currencyCode: currency, cancelledAt: null, isTest: { not: true }, shopifyCreatedAt: { gte: from, lte: to } });
 
 export interface StoredVatInvoice {
@@ -70,9 +75,17 @@ export class VatRepository {
     ];
   }
 
-  /** Shopify's tax of the orders of a range. `unread`: orders whose tax is not known. */
-  async collected(storeId: string, currency: string, from: Date, to: Date) {
-    const where = counted(storeId, currency, from, to);
+  /** Shopify's tax of the orders of a range, or of these orders. `unread`: orders whose tax is not known. */
+  async collected(storeId: string, currency: string, from: Date, to: Date, ids: string[] | null) {
+    const sum = { vat: 0, orders: 0, unread: 0, otherCurrency: 0 };
+    for (const part of parts(ids)) {
+      const one = await this.collectedOf(part === null ? counted(storeId, currency, from, to) : listed(storeId, currency, part), currency);
+      for (const key of ['vat', 'orders', 'unread', 'otherCurrency'] as const) sum[key] += one[key];
+    }
+    return sum;
+  }
+
+  private async collectedOf(where: Prisma.OrderWhereInput, currency: string) {
     const [all, unread, otherCurrency] = await Promise.all([
       prisma.order.aggregate({ where, _sum: { currentTotalTaxAmount: true }, _count: { _all: true } }),
       prisma.order.count({ where: { ...where, currentTotalTaxAmount: null } }),
@@ -82,16 +95,20 @@ export class VatRepository {
   }
 
   /** The orders with their lines. Null when there are too many to read. */
-  async orders(storeId: string, currency: string, from: Date, to: Date): Promise<VatOrder[] | null> {
+  async orders(storeId: string, currency: string, from: Date, to: Date, ids: string[] | null): Promise<VatOrder[] | null> {
     const out: VatOrder[] = [];
-    let after: string | undefined;
-    for (;;) {
-      const page = await prisma.order.findMany({ where: counted(storeId, currency, from, to), select: ORDER, orderBy: { id: 'asc' }, take: PAGE, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
-      for (const { _count, lineItems, ...order } of page) out.push({ ...order, refunds: _count.refunds, lines: lineItems });
-      if (page.length < PAGE) return out;
-      if (out.length >= MAX_VAT_ORDERS) return null;
-      after = page.at(-1)!.id;
+    for (const part of parts(ids)) {
+      const where = part === null ? counted(storeId, currency, from, to) : listed(storeId, currency, part);
+      let after: string | undefined;
+      for (;;) {
+        const page = await prisma.order.findMany({ where, select: ORDER, orderBy: { id: 'asc' }, take: PAGE, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+        for (const { _count, lineItems, ...order } of page) out.push({ ...order, refunds: _count.refunds, lines: lineItems });
+        if (page.length < PAGE) break;
+        if (out.length >= MAX_VAT_ORDERS) return null;
+        after = page.at(-1)!.id;
+      }
     }
+    return out;
   }
 
   async getsVatBack(storeId: string): Promise<boolean | null> {

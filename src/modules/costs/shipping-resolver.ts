@@ -8,6 +8,10 @@
  *  - COURIER: the courier's own delivery fee on the shipments linked to the order (AHM-211). No linked shipment, or a
  *    fee the courier has not reported, is Unknown, never zero and never the customer's charge.
  *
+ * Without a choice, an order placed since a courier was connected costs what the courier charged for it (REV-16,
+ * docs/COURIER_PROFIT.md). So does one under a choice made before the courier: it was made when there was nothing better. A
+ * choice made after it wins.
+ *
  * The order picks its source by the order's creation time, so a switch never changes earlier orders. No currency
  * conversion: a rule in another currency than the order is Unknown.
  */
@@ -72,9 +76,15 @@ export function settingAt(settings: ShippingSettingRow[], at: Date): ShippingSet
   return best;
 }
 
-export function resolveOrderShipping(order: ShippingOrderInput, settings: ShippingSettingRow[]): ResolvedShipping {
-  const setting = settingAt(settings, order.createdAt);
-  const source = setting?.source ?? DEFAULT_SHIPPING_SOURCE;
+/** The source of an order placed at an instant, and the merchant's setting behind it. `courierSince`: when a courier was connected, null without one. */
+export function shippingSourceAt(settings: ShippingSettingRow[], at: Date, courierSince: Date | null = null): { source: ShippingSource; setting: ShippingSettingRow | null } {
+  const setting = settingAt(settings, at);
+  if (courierSince !== null && at.getTime() >= courierSince.getTime() && (setting === null || (setting.source !== 'COURIER' && setting.effectiveFrom.getTime() < courierSince.getTime()))) return { source: 'COURIER', setting: null };
+  return { source: setting?.source ?? DEFAULT_SHIPPING_SOURCE, setting };
+}
+
+export function resolveOrderShipping(order: ShippingOrderInput, settings: ShippingSettingRow[], courierSince: Date | null = null): ResolvedShipping {
+  const { source, setting } = shippingSourceAt(settings, order.createdAt, courierSince);
   const isDefault = setting === null;
   const base = {
     orderId: order.orderId,

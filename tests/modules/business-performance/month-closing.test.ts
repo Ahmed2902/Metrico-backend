@@ -124,7 +124,7 @@ describe('the statement of a closed month', () => {
     const period = vi.fn(async (..._range: unknown[]) => ({ total: empty(), rows: [], days: [], moneyOrders: [], noAdChannels: true, connectedChannels: [], withoutTax: true, quality: [], counts: { counted: 0, cancelled: 0, otherCurrency: 0 }, truncated: false, taxNotRead: 0, ads: { blocked: null }, adChannels: null, pendingReturnLoss: 0, shipping: { courierConnected: false } }));
     const inForce = vi.fn(async (_s: string, months: string[]) => new Map(months.filter((m) => closed[m]).map((m) => [m, { month: m, version: 1, currencyCode: 'EGP', closedAt: new Date('2026-03-02T00:00:00Z'), acceptedMissing: false, ...closed[m]! }])));
     const service = new ProfitAndLossService(
-      { period, orderLevel: vi.fn() } as never, { groups: async () => [], groupItems: async () => [] } as never, { cashOnly: async () => null } as never,
+      { period, defaultBasis: async () => 'ORDER_PLACED' } as never, { groups: async () => [], groupItems: async () => [] } as never, { cashOnly: async () => null } as never,
       { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), firstOrderAt: async () => new Date('2026-01-10T10:00:00Z') } as never,
       { isEnabledOrThrow: async (_s: string, key: string) => key !== 'month-closing' || on }, async () => ({ discountNet: true, withoutTax: true }), () => new Date('2026-03-15T12:00:00Z'), undefined, { inForce },
     );

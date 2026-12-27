@@ -21,6 +21,7 @@ export interface ProfitAndLossRow {
 }
 export interface ProfitAndLossView {
   currency: string;
+  /** How the sales are counted. */
   assumed: string | null;
   /** The month was closed: the figures are as they were on that day. */
   closed: string | null;
@@ -64,6 +65,13 @@ function formatter(lines: Raw[]) {
   return (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace(/^-(?=[0.]+$)/, '');
 }
 const signed = (n: number, text: string) => (n > 0 ? `+${text}` : text);
+
+/** How the sales are counted, with what was still on its way. Null when there is nothing to say. */
+function revenueNote(revenue: Raw): string | null {
+  if (typeof revenue.note !== 'string' || (revenue.assumed !== true && revenue.basis !== 'DELIVERED')) return null;
+  const orders = isRecord(revenue.pending) ? num(revenue.pending.orders) : null;
+  return orders ? `${revenue.note} ${many(orders, 'order was', 'orders were', '')} still on the way and not counted.` : revenue.note;
+}
 
 /** The day in the store's time zone. */
 function localDate(iso: string, timezone: unknown): string {
@@ -123,5 +131,5 @@ export function profitAndLossView(section: unknown): ProfitAndLossView {
   const closed = closing
     ? `This month was closed on ${localDate(String(closing.closedAt), statement.timezone)}. The figures are as they were then.${changed > 0 ? ` ${many(changed, 'line has', 'lines have', '')} changed since. Metrico shows which.` : ''}`
     : null;
-  return { currency, closed, assumed: revenue.assumed === true && typeof revenue.note === 'string' ? revenue.note : null, sections, unknownTotals };
+  return { currency, closed, assumed: revenueNote(revenue), sections, unknownTotals };
 }

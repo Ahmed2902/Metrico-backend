@@ -63,7 +63,7 @@ describe('the profit statement and the month pace', () => {
       { returnLossByDay: async () => ({ days: new Map(), pending: 0 }) } as never,
       undefined, undefined,
       { operating: async () => ({ days: [], unavailable: [] }) } as never,
-      { dailySpend } as never, NOW, undefined, { isEnabled: async () => flag },
+      { dailySpend } as never, NOW, { connectedSince: async () => null } as never, { isEnabled: async () => flag },
     );
     vi.spyOn(service, 'orderLevel').mockImplementation(async (_store, from, to) => {
       const rows = [];

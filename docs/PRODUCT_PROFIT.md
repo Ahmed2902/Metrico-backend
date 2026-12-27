@@ -22,6 +22,7 @@ The leaderboard's `totals` also holds `netProductRevenue`, `reason`, `unknownRev
 - **Unknown stays Unknown.** A missing cost gives `cogs`, `contributionBeforeAds` and `marginPct` of `null`. It never shows 0. A real break-even product has a margin of exactly 0, and a product that loses money has a negative margin.
 - **One definition.** `productMarginPct` in `analytics-core/metrics/product-contribution.ts` is the only place the margin is worked out.
 - **Margin is not a change.** The period-over-period `change` block does not include `marginPct`, because a percent change of a percent is misleading.
+- **Refused orders.** Product profit counts the orders customers placed, also with a courier (docs/COURIER_PROFIT.md).
 - **Viewers see no money.** `marginPct`, `contributionBeforeAds` and the other money fields are `null` for a Viewer through the existing response scrub. A Viewer may only sort the leaderboard by revenue, since the order of products by profit is itself money information (HTTP answers 403, the MCP tool refuses).
 
 ## Sorting and the lowest-margin list

@@ -1,5 +1,6 @@
+import type { CountedOrderWhere } from '../../lib/closed-parcels.js';
 import { prisma } from '../../lib/prisma.js';
-import { lineRuleOf, type LineRule } from '../feature-flags/index.js';
+import { COURIER_PROFIT, featureFlagService, lineRuleOf, type LineRule } from '../feature-flags/index.js';
 import { orderTaxSelect, shippingWithoutTax } from '../shopify/index.js';
 import type { ShippingSettingRow } from './shipping-resolver.js';
 
@@ -46,6 +47,13 @@ export class ShippingCostRepository {
     return (await prisma.courierConnection.count({ where: { storeId, status: 'ACTIVE' } })) > 0;
   }
 
+  /** Since when the courier's own fees are the shipping cost unless the merchant chose otherwise: the day it was connected. Null without a courier. */
+  async courierFeesSince(storeId: string): Promise<Date | null> {
+    if (!(await featureFlagService.isEnabled(storeId, COURIER_PROFIT))) return null;
+    const row = await prisma.courierConnection.findFirst({ where: { storeId, status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
+    return row?.createdAt ?? null;
+  }
+
   /** Closes the setting in force and adds the next, together. */
   async append(
     storeId: string,
@@ -88,9 +96,9 @@ export class ShippingCostRepository {
     return order && rule.withoutTax ? { ...order, currentShippingAmount: shippingWithoutTax(order) } : order;
   }
 
-  async orders(storeId: string, from: Date, to: Date, take: number, afterId: string | undefined, rule: LineRule) {
+  async orders(storeId: string, from: Date, to: Date, take: number, afterId: string | undefined, rule: LineRule, counted: CountedOrderWhere = { cancelledAt: null }) {
     const orders = await prisma.order.findMany({
-      where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, cancelledAt: null },
+      where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, ...counted },
       orderBy: { id: 'asc' },
       take,
       ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),

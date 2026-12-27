@@ -18,7 +18,7 @@ Rules also stay silent below 10 counted orders.
 
 A rule never turns an unknown into a number. When profit is not fully known the margin and growth rules stay quiet, and the coverage and payment-fee rules say why.
 
-**Courier modes.** Without a courier the rules run on Shopify-based numbers. With a courier connected they run on the same numbers (courier-confirmed outcomes arrive with project 08), and each draft carries the limitation `COURIER_OUTCOMES_PENDING`. Tests cover both.
+**Courier modes.** Without a courier the rules run on Shopify-based numbers. With a courier connected they run on delivered orders (docs/COURIER_PROFIT.md). Counted by order placed, each draft carries the limitation `COURIER_OUTCOMES_PENDING`. Tests cover both.
 
 **Wiring.** Money lives in the interface layer, above `intelligence`, so it cannot be imported by the generator. `FindingsService.registerSource(source)` lets it plug in; `src/workers.ts` registers `moneyFindingSource` at start-up. A source that fails throws, which fails the whole run, so the last good findings stay instead of being cleared for a source that merely could not be read.
 

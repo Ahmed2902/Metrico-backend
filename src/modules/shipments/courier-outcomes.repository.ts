@@ -1,9 +1,12 @@
+import type { CountedOrderWhere } from '../../lib/closed-parcels.js';
 import { prisma } from '../../lib/prisma.js';
 import type { OutcomeOrder } from './courier-outcomes.js';
+import type { RevenueShipment } from './courier-revenue.js';
 
 const num = (value: { toString(): string } | null) => (value === null ? null : Number(value.toString()));
 /** The most orders one read covers. A store beyond it is told the answer is for the newest ones. */
 export const OUTCOME_ORDER_LIMIT = 5_000;
+const SHIPMENT_PAGE = 5_000;
 
 export class CourierOutcomesRepository {
   storeInfo(storeId: string) {
@@ -71,6 +74,31 @@ export class CourierOutcomesRepository {
         })),
       })),
     };
+  }
+
+  /**
+   * The parcels of every real order created in the window, by order, with only what an outcome needs. No limit: profit is worked out
+   * from it, and a part of the orders would be a wrong profit. `counted` says which orders count.
+   */
+  async orderShipments(storeId: string, from: Date, to: Date, counted: CountedOrderWhere): Promise<Map<string, RevenueShipment[]>> {
+    const out = new Map<string, RevenueShipment[]>();
+    let after: string | undefined;
+    for (;;) {
+      const page = await prisma.courierShipment.findMany({
+        where: { storeId, linkedOrder: { storeId, isTest: false, shopifyCreatedAt: { gte: from, lte: to }, ...counted } },
+        orderBy: { id: 'asc' },
+        take: SHIPMENT_PAGE,
+        ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+        select: {
+          id: true, linkedOrderId: true, kind: true, status: true, statusOccurredAt: true, successorShipmentId: true,
+          events: { where: { status: 'DELIVERED' }, select: { occurredAt: true }, orderBy: { occurredAt: 'desc' }, take: 1 },
+        },
+      });
+      for (const { id: _id, linkedOrderId, events, ...leg } of page)
+        out.set(linkedOrderId!, [...(out.get(linkedOrderId!) ?? []), { ...leg, everDelivered: events.length > 0, deliveredAt: events[0]?.occurredAt ?? null }]);
+      if (page.length < SHIPMENT_PAGE) return out;
+      after = page.at(-1)!.id;
+    }
   }
 
   /** Live shipments in the window that no order has claimed yet. */

@@ -67,4 +67,10 @@ describe('the words of a saved profit and loss (AHM-325)', () => {
     res.json({ title: 'Profit and loss', content: snapshot.content });
     expect(JSON.stringify(sent)).not.toMatch(/100000|34000|9000\.5|-500/);
   });
+
+  it('says how sales are counted with a courier, and how many were on the way', () => {
+    const revenue = { basis: 'DELIVERED', assumed: false, note: 'Sales are counted on delivery.' };
+    expect(profitAndLossView({ lines: [], revenue: { ...revenue, pending: { orders: 2, netRevenue: 90, unknownOrders: 0 } } }).assumed).toBe('Sales are counted on delivery. 2 orders were still on the way and not counted.');
+    expect(profitAndLossView({ lines: [], revenue: { ...revenue, pending: { orders: 0, netRevenue: 0, unknownOrders: 0 } } }).assumed).toBe('Sales are counted on delivery.');
+  });
 });

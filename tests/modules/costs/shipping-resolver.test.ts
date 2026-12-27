@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   resolveOrderShipping,
   settingAt,
+  shippingSourceAt,
   summariseShipping,
   type ShippingOrderInput,
   type ShippingSettingRow,
@@ -120,5 +121,22 @@ describe('shipping cost resolver (AHM-180)', () => {
       const s = summariseShipping([resolveOrderShipping(order(), [setting()])]);
       expect(s.totalCost).toBe(50);
     });
+  });
+});
+
+describe('the source with a courier connected (docs/COURIER_PROFIT.md)', () => {
+  const since = d('2026-03-05');
+  const rule = (from: string) => setting({ effectiveFrom: d(from) });
+  it.each([
+    ['no choice', [], '2026-03-10', 'COURIER'],
+    ['a choice made before the courier', [rule('2026-01-01')], '2026-03-10', 'COURIER'],
+    ['a choice made after the courier', [rule('2026-03-06')], '2026-03-10', 'MERCHANT_RULE'],
+    ['an order from before the courier, no choice', [], '2026-03-04', 'SHOPIFY_SHIPPING_CHARGE'],
+    ['an order from before the courier, with a choice', [rule('2026-01-01')], '2026-03-04', 'MERCHANT_RULE'],
+  ] as const)('%s', (_name, settings, day, source) => {
+    expect(shippingSourceAt([...settings], d(day), since).source).toBe(source);
+  });
+  it('a fee the courier has not reported is Unknown, never what the customer paid', () => {
+    expect(resolveOrderShipping(order({ courierShipments: [] }), [], since)).toMatchObject({ source: 'COURIER', cost: null, status: 'UNKNOWN' });
   });
 });
