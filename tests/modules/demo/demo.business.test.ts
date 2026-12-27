@@ -24,7 +24,7 @@ import { monthPaceService } from '../../../src/modules/business-performance/mont
 import { costPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { deliveryService } from '../../../src/modules/delivery/index.js';
 import { returnsService, rightNowService } from '../../../src/modules/shipments/index.js';
-import { expenseService, operatingCostService, paymentFeeService, salaryService } from '../../../src/modules/costs/index.js';
+import { expenseService, operatingCostService, paymentFeeService, returnsService as returnedOrders, salaryService } from '../../../src/modules/costs/index.js';
 
 const storeId = demoId('biz-store');
 const catalog = {
@@ -86,6 +86,17 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(packing!.incomeTax === null).toBe(scenario !== 'courier');
         expect(packing!.companyInsurance!.fromMonth).toBe(packing!.fromMonth);
         expect(packing!.total).toBeGreaterThan(packing!.gross);
+      }), 60_000);
+
+    it('returned orders: some wait for an answer, or count by the setting, and the 60 days of the other pages stay as they are', async () =>
+      demo(async () => {
+        const open = await returnedOrders.openReturns(storeId, { page: 1, limit: 50 });
+        const { backInStockUnlessLost } = await returnedOrders.returnSetting(storeId);
+        expect({ backInStockUnlessLost, counts: open.counts }).toEqual(scenario === 'courier' ? { backInStockUnlessLost: true, counts: { unknown: 0, bySetting: 3 } } : { backInStockUnlessLost: false, counts: { unknown: 2, bySetting: 0 } });
+        expect(open.orders.every((o) => o.returnedUnits === 1 && o.restockedUnits === 0 && o.orderDate < o.lastRefundDate!)).toBe(true);
+        // They are from before the 60 days of the other pages, so nothing there becomes Unknown because of them.
+        const { total } = await moneyService.read(storeId, { days: 60, groupBy: 'month', compare: false });
+        expect(total.revenue.refunds.amount).toBe(0);
       }), 60_000);
 
     it('expenses: departments, a cash-only loan and one late payment, in profit and cash (AHM-324)', async () =>

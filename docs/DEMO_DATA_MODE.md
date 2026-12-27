@@ -58,6 +58,8 @@ Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with
 
 Two prices changed 31 days ago in both scenarios. Product 1 went up (from 85% of today's price) and leaves more profit a day since; Product 2 was cut (from 120%) and leaves less, which raises `price_change_worse`. Orders, payments, parcels and ad results before that day use the old price; the number of orders does not depend on it.
 
+Returned orders (`src/modules/demo/demo.returns.ts`): without a courier two orders wait for an answer in "Returns to check"; with a courier the setting "back in stock unless lost" is on and three orders count by it. They are extra orders from three months ago, before the 60 days of the other pages and the 90 days ad advice reads costs over, so profit, margins and ad advice stay as they are; the month they are in has its returns Unknown without a courier.
+
 ## Boundaries
 
 - Real authentication, store membership and subscription checks run before selecting a demo database. Demo mode does not alter billing or grant plan access.
