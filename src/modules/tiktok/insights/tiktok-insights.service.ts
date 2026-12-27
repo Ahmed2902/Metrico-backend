@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { AD_REFRESH_LOOKBACK_DAYS, FULL_AD_HISTORY_DAYS } from '../../ad-connections/index.js';
 import type { TikTokApiService } from '../shared/tiktok-api.service.js';
 import type { TikTokApiContext } from '../tiktok.types.js';
 import { asNumber, asRecord, asString } from '../tiktok.utils.js';
 import type { TikTokAdsRepository } from '../ads/tiktok-ads.repository.js';
 import type { TikTokInsightsRepository } from './tiktok-insights.repository.js';
 
-export const DEFAULT_TIKTOK_INSIGHTS_LOOKBACK_DAYS = 35;
 const REPORT_CHUNK_DAYS = 28;
 const INSIGHT_WRITE_BATCH_SIZE = 100;
 
@@ -70,7 +70,7 @@ export class TikTokInsightsService {
   async syncSelectedAdvertisers(
     storeId: string,
     context: TikTokApiContext,
-    lookbackDays = DEFAULT_TIKTOK_INSIGHTS_LOOKBACK_DAYS,
+    lookbackDays?: number,
   ) {
     let recordsRead = 0;
     let recordsWritten = 0;
@@ -79,7 +79,9 @@ export class TikTokInsightsService {
       const [advertiser] = await this.adsRepository.findSelectedAdvertisers(storeId, [advertiserId]);
       if (!advertiser || advertiser.advertiserId !== advertiserId) continue;
 
-      for (const chunk of dateChunks(lookbackDays)) {
+      // An advertiser that was selected later has its own first read.
+      const days = lookbackDays ?? ((await this.repository.hasInsights(advertiser.id)) ? AD_REFRESH_LOOKBACK_DAYS : FULL_AD_HISTORY_DAYS);
+      for (const chunk of dateChunks(days)) {
         const rows = await this.apiService.paginate(context, 'report/integrated/get', {
           advertiser_id: advertiserId,
           report_type: 'BASIC',
@@ -115,8 +117,8 @@ export class TikTokInsightsService {
           const dateText = asString(dimensions.stat_time_day) ?? asString(row.stat_time_day);
           if (!externalAdId || !dateText) continue;
 
+          // TikTok does not list an ad that was deleted there, but its spend was real: it stays on the account, without an ad.
           const localAd = adsByExternalId.get(externalAdId);
-          if (!localAd) continue;
           const date = new Date(`${dateText.slice(0, 10)}T00:00:00.000Z`);
           if (Number.isNaN(date.getTime())) continue;
           const insightKey = createHash('sha256')
@@ -125,10 +127,10 @@ export class TikTokInsightsService {
 
           pending.push({
             insightKey,
-            advertiserDbId: localAd.advertiserDbId,
-            campaignId: localAd.campaignId,
-            adGroupId: localAd.adGroupId,
-            adId: localAd.id,
+            advertiserDbId: advertiser.id,
+            campaignId: localAd?.campaignId ?? null,
+            adGroupId: localAd?.adGroupId ?? null,
+            adId: localAd?.id ?? null,
             level: 'AD',
             date,
             accountCurrency: advertiser.currency,

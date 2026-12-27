@@ -59,7 +59,7 @@ The API client merges regular and `/smart_plus/.../get` results before persisten
 
 ### Daily reporting
 
-Default incremental lookback is 35 days, chunked into 28-day requests.
+The first read is 365 days (sync run mode `HISTORICAL`), and so is the first read of an advertiser selected later. After that every read covers 35 days. Requests are chunked into 28 days. TikTok does not list deleted ads: their results are kept on the account without an ad, so its spend stays whole.
 
 Stored ad-level metrics include:
 

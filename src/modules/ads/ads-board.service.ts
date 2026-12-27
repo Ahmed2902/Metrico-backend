@@ -110,8 +110,8 @@ export class AdsBoardService {
       const inPrevious = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date < from);
       platforms.push({
         provider,
-        current: period(inCurrent(trend), inCurrent(own), baskets.current, provider, currency, hasUnreadDays(channel, to, today)),
-        previous: period(inPrevious(trend), inPrevious(own), baskets.previous, provider, currency, hasUnreadDays(channel, previousTo, today)),
+        current: period(inCurrent(trend), inCurrent(own), baskets.current, provider, currency, hasUnreadDays(channel, from, to, today)),
+        previous: period(inPrevious(trend), inPrevious(own), baskets.previous, provider, currency, hasUnreadDays(channel, previousFrom, previousTo, today)),
         // Nothing can be done about the ads of a channel that is gone.
         fatiguedAds: !connected ? null : countFatiguedAds(inCurrent(own), inPrevious(own)),
       });

@@ -54,6 +54,7 @@ function missingText(item: Raw): string {
   const path = typeof item.fixPath === 'string' ? item.fixPath : '';
   const channel = CHANNELS[path.slice(path.indexOf('#'))];
   if (code === 'ADS_STOPPED') return `${channel ? `${channel} spend` : 'Ad spend'} has not been read for several days.`;
+  if (code === 'ADS_BEFORE_FIRST_READ') return `${channel ? `${channel} spend` : 'Ad spend'} of the first days was never read by Metrico.`;
   if (code === 'ADS_OTHER_CURRENCY') return channel ? `The ${channel} ad account is in another currency.` : 'An ad account is in another currency.';
   return Object.hasOwn(MISSING, code) ? MISSING[code]!(num(item.count)) : 'Something this line needs is missing.';
 }

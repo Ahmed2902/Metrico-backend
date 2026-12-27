@@ -110,6 +110,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         provider: 'TIKTOK',
         adConnectionId: tt.id,
         resourceType: 'AdInsightsDaily',
+        mode: 'HISTORICAL',
         apiVersion: 'demo',
         status: 'SUCCEEDED',
         finishedAt: now,

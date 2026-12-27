@@ -1,5 +1,7 @@
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { AD_PROVIDERS } from '../../ad-connections/index.js';
+import { env } from '../../../config/env.js';
+import { addDateDays } from '../../../lib/store-dates.js';
+import { AD_PROVIDERS, AD_REFRESH_LOOKBACK_DAYS, FULL_AD_HISTORY_DAYS, FULL_AD_READ } from '../../ad-connections/index.js';
 import { prisma } from '../../../lib/prisma.js';
 import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../../ad-connections/index.js';
 
@@ -106,6 +108,36 @@ export class UnifiedAdvertisingRepository {
           select: { startedAt: true, finishedAt: true },
         });
         return run?.startedAt ?? run?.finishedAt ?? null;
+      }),
+    );
+  }
+
+  /**
+   * The first day whose ad spend was read, by channel. A day without a row before it was never asked for, so its spend is not
+   * known. The earliest of the first spend on record and how far back the runs that succeeded reached: Meta's first run reads
+   * its whole history, TikTok and Google Ads say in the run whether it was the full read. Null: no spend and no run on record.
+   */
+  async spendReadFrom(storeId: string, providers: readonly UnifiedAdvertisingProvider[]): Promise<Array<string | null>> {
+    return Promise.all(
+      providers.map(async (provider) => {
+        const firstRun = (mode?: string) =>
+          prisma.syncRun.findFirst({
+            where: { provider, resourceType: provider === 'GOOGLE_ADS' ? 'AdSync' : 'AdInsightsDaily', status: 'SUCCEEDED', ...(mode ? { mode } : {}), adConnection: { is: { storeId, provider } } },
+            orderBy: { createdAt: 'asc' },
+            select: { createdAt: true },
+          });
+        const [firstDay, any, full] = await Promise.all([
+          prisma.advertisingDailyMetric.findFirst({ where: { account: { storeId, provider } }, orderBy: { date: 'asc' }, select: { date: true } }),
+          firstRun(),
+          provider === 'META' ? null : firstRun(FULL_AD_READ),
+        ]);
+        const reach = (run: { createdAt: Date } | null, days: number) => (run ? [addDateDays(run.createdAt.toISOString().slice(0, 10), -(days - 1))] : []);
+        const days = [
+          ...(firstDay ? [firstDay.date.toISOString().slice(0, 10)] : []),
+          ...reach(any, provider === 'META' ? env.META_INITIAL_LOOKBACK_DAYS : AD_REFRESH_LOOKBACK_DAYS),
+          ...reach(full, FULL_AD_HISTORY_DAYS),
+        ];
+        return days.sort()[0] ?? null;
       }),
     );
   }

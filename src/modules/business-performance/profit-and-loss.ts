@@ -61,6 +61,7 @@ export interface PnlAdChannel {
   provider: (typeof AD_PROVIDERS)[number];
   state: 'CURRENT' | 'STOPPED' | 'DISCONNECTED';
   knownThrough: string | null;
+  knownFrom?: string | null;
 }
 
 export interface PnlInput {
@@ -178,10 +179,10 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
     if (channel?.state === 'DISCONNECTED' && channel.knownThrough !== null && channel.knownThrough < input.to) notes.push({ code: 'ADS_DISCONNECTED', date: channel.knownThrough });
     // A disconnected channel is said on its own line; the totals only say up to which day spend is read.
     adNotes.push(...notes.filter((note) => note.code === 'ADS_KNOWN_UP_TO'));
-    // Spend of a day is unknown for one of two reasons only: the channel was not read for it, or the account is in another currency.
+    // Spend of a day is unknown for one of three reasons only: the channel stopped, the day is before its first import, or the account is in another currency.
     const missing = input.adsBlocked
       ? gap('ADS_NOT_AVAILABLE', null, '/app/settings?tab=billing')
-      : gap(channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < input.to) ? 'ADS_STOPPED' : 'ADS_OTHER_CURRENCY', null, `/app/integrations#${AD_SETTINGS[provider]}-integration`);
+      : gap(channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < input.to) ? 'ADS_STOPPED' : channel?.knownFrom && channel.knownFrom > `${input.month}-01` ? 'ADS_BEFORE_FIRST_READ' : 'ADS_OTHER_CURRENCY', null, `/app/integrations#${AD_SETTINGS[provider]}-integration`);
     adLines.push(figure({ key: `ads:${provider}`, id: provider, label: AD_LABEL[provider], section: 'ADS', ...ofLine(line), missing: why(line, missing), notes }));
   }
   const afterAds = totalOf('profitAfterAds', 'Profit after ads', 'ADS', total.contributionAfterAds, [beforeAds, ...adLines]);
@@ -219,7 +220,7 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
   // A part of the orders is not the month: everything made of orders is Unknown.
   const fromOrders = new Set(['grossSales', 'discounts', 'refunds', 'taxInPrices', 'netSales', 'productCosts', 'grossProfit', 'shippingCharged', 'shippingCost', 'paymentFees', 'returnLosses', 'otherOrderCosts', 'profitBeforeAds', 'profitAfterAds', 'netProfit', 'taxCollected']);
   // What does not come from the orders is still missing for its own reason, and is said beside it.
-  const notFromOrders = new Set(['EXCHANGE_RATE', 'ADS_STOPPED', 'ADS_OTHER_CURRENCY', 'ADS_NOT_AVAILABLE']);
+  const notFromOrders = new Set(['EXCHANGE_RATE', 'ADS_STOPPED', 'ADS_BEFORE_FIRST_READ', 'ADS_OTHER_CURRENCY', 'ADS_NOT_AVAILABLE']);
   const tooMany = gap('TOO_MANY_ORDERS', null, null);
   return lines.map((line) => (fromOrders.has(line.key) ? { ...line, amount: null, state: 'UNKNOWN' as const, missing: [...tooMany, ...line.missing.filter((item) => notFromOrders.has(item.code))] } : line));
 }

@@ -11,13 +11,13 @@ const CAIRO = 'Africa/Cairo';
 const TODAY = '2026-03-20';
 /** 03:00 in Cairo on that day (UTC+2 in March). */
 const readOn = (date: string) => new Date(`${date}T01:00:00Z`);
-const channel = (provider: 'META' | 'TIKTOK' | 'GOOGLE_ADS', readAt: Date | null, connected = true) => ({ provider, connected, readAt });
+const channel = (provider: 'META' | 'TIKTOK' | 'GOOGLE_ADS', readAt: Date | null, connected = true, readFrom: string | null = null) => ({ provider, connected, readAt, readFrom });
 
 describe('how far ad spend is known', () => {
   const state = (readAt: Date | null, connected = true) => adChannelFreshness([channel('META', readAt, connected)], TODAY, CAIRO)[0];
 
   it('is the full day before the read, in the store time zone', () => {
-    expect(state(readOn(TODAY))).toEqual({ provider: 'META', state: 'CURRENT', knownThrough: '2026-03-19' });
+    expect(state(readOn(TODAY))).toEqual({ provider: 'META', state: 'CURRENT', knownThrough: '2026-03-19', knownFrom: null });
     // 22:30 UTC on 19 March is 00:30 on 20 March in Cairo, so 19 March was over.
     expect(state(new Date('2026-03-19T22:30:00Z'))!.knownThrough).toBe('2026-03-19');
     expect(state(new Date('2026-03-19T21:30:00Z'))!.knownThrough).toBe('2026-03-18');
@@ -27,7 +27,7 @@ describe('how far ad spend is known', () => {
     // Read on 17 March: 17, 18 and 19 March are missing. Read on 16 March: four days are.
     expect(state(readOn('2026-03-17'))).toMatchObject({ state: 'CURRENT', knownThrough: '2026-03-16' });
     expect(state(readOn('2026-03-16'))).toMatchObject({ state: 'STOPPED', knownThrough: '2026-03-15' });
-    expect(state(null)).toEqual({ provider: 'META', state: 'STOPPED', knownThrough: null });
+    expect(state(null)).toEqual({ provider: 'META', state: 'STOPPED', knownThrough: null, knownFrom: null });
     expect(state(readOn('2026-03-01'), false)).toMatchObject({ state: 'DISCONNECTED', knownThrough: '2026-02-28' });
   });
 
@@ -43,8 +43,8 @@ describe('how far ad spend is known', () => {
 
   it('says nothing about a period that ends before the last read', () => {
     const channels = adChannelFreshness([channel('META', readOn('2026-02-10'))], TODAY, CAIRO);
-    expect(adFreshnessNotes(channels, '2026-02-09')).toEqual([]);
-    expect(adFreshnessNotes(channels, '2026-02-10')).toMatchObject([{ code: 'AD_SPEND_STOPPED', provider: 'META', date: '2026-02-09' }]);
+    expect(adFreshnessNotes(channels, '2026-02-01', '2026-02-09')).toEqual([]);
+    expect(adFreshnessNotes(channels, '2026-02-01', '2026-02-10')).toMatchObject([{ code: 'AD_SPEND_STOPPED', provider: 'META', date: '2026-02-09' }]);
   });
 });
 
@@ -88,7 +88,7 @@ describe('the profit statement and the month pace', () => {
     // 11 to 20 March: 10 days of 100, and 9 days of 20 read. 1,000 - 180 = 820.
     const answer = await setup(true, [channel('META', readOn(TODAY))], spent('META', '2026-03-11', '2026-03-19')).read('2026-03-11', TODAY);
     expect(answer.total.netProfit).toMatchObject({ amount: 820, state: 'KNOWN' });
-    expect(answer.adChannels).toEqual([{ provider: 'META', state: 'CURRENT', knownThrough: '2026-03-19' }]);
+    expect(answer.adChannels).toEqual([{ provider: 'META', state: 'CURRENT', knownThrough: '2026-03-19', knownFrom: null }]);
     expect(answer.dataQuality).toContainEqual({ code: 'AD_SPEND_NOT_READ_YET', severity: 'INFO', provider: 'META', date: '2026-03-19', message: 'Meta spend is known up to 2026-03-19. Later spend is not in these numbers yet, so profit can still go down.' });
   });
 
@@ -102,6 +102,27 @@ describe('the profit statement and the month pace', () => {
     expect(codes(stopped)).toEqual(['AD_SPEND_STOPPED', 'AD_SPEND_NOT_READ_YET']);
     const never = await setup(true, [channel('META', null)], []).read('2026-03-19', TODAY);
     expect(never.total.netProfit.amount).toBeNull();
+  });
+
+  it('days before the first import are Unknown, not free: no profit is made up and nothing is said to have risen', async () => {
+    // Meta was first read from 11 March. 11 to 20 March: 1,000 - 9 x 20 = 820. The ten days before have sales, and ad spend nobody read.
+    const t = setup(true, [channel('META', readOn(TODAY), true, '2026-03-11')], spent('META', '2026-03-11', '2026-03-19'));
+    const answer = await t.service.read('s1', moneyQuerySchema.parse({ from: '2026-03-11', to: TODAY, groupBy: 'day' }));
+    expect(answer.total.netProfit).toMatchObject({ amount: 820, state: 'KNOWN' });
+    expect(codes(answer)).toEqual(['AD_SPEND_NOT_READ_YET']);
+    expect(answer.comparison!.total.adSpend.amount).toBeNull();
+    expect(answer.comparison!.total.netProfit.amount).toBeNull();
+    expect(answer.comparison!.changes.adSpend).toBeNull();
+    expect(answer.comparison!.changes.netProfit).toBeNull();
+    expect(answer.comparison!.why.join(' ')).not.toContain('Ad spend rose');
+    // A period over the edge: 9 and 10 March are Unknown, the known part stays, and the answer says from which day.
+    const edge = await t.read('2026-03-09', '2026-03-12');
+    expect(edge.buckets.map((b) => b.statement.adSpend.amount)).toEqual([null, null, 20, 20]);
+    expect(edge.total.adSpend).toMatchObject({ amount: null, knownAmount: 40, state: 'PARTIAL' });
+    expect(edge.dataQuality).toContainEqual({ code: 'AD_SPEND_NOT_KNOWN_BEFORE', severity: 'WARNING', provider: 'META', date: '2026-03-11', message: 'Meta spend is known from 2026-03-11. The days before it were never read, so they are Unknown, not zero.' });
+    // Starting on the first day read, or with the flag off, nothing changes.
+    expect((await t.read('2026-03-11', '2026-03-12')).total.netProfit.amount).toBe(160);
+    expect((await setup(false, [channel('META', readOn(TODAY), true, '2026-03-11')], []).read('2026-03-09', '2026-03-10')).total.netProfit.amount).toBe(200);
   });
 
   it('a period that ends before the last read is untouched, however old that read is', async () => {
