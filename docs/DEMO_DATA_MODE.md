@@ -20,6 +20,10 @@ The demo is built so each part of the Advisor shows a real decision, produced by
 
 Each order the pixel "sold" carries first-party attribution evidence naming its campaign and ad, so credited orders and Metrico's ROAS are real reads, not copies of the platform numbers. Only one purchase in eight has its 35 visits materialized (so the visitor journeys stay explorable while the demo stays small); the storefront funnel counts exactly those.
 
+The demo store earns about 12% of its sales in both scenarios. Products 1 and 4 also sell every day without an ad (more of them with a courier, where parcels come back and sales are counted without VAT); two in three of those orders are credited to a Google search or a direct visit and the pixel saw nothing before the rest.
+
+The storefront pages (`/tracking/*`), event delivery, creatives and the Business Brain answer in demo mode too. Sync health, setup status and conversion destinations describe the real account and answer 409 `DEMO_UNSUPPORTED_SURFACE`.
+
 The funnel chain (AHM-260) reads each campaign's visits. The demo seeds 15 paid visits a day for each of the five campaigns over the last 14 days; four behave like a working funnel and "No purchases" loses most visitors before a product page. The same visits are added to the store's daily behaviour rollup, so the session list and the rollup agree. These visits carry a campaign id but no order link; the funnel's last stage is "the pixel saw checkout complete", not "an order was linked". Customers are seeded in the demo with a pool of store-scoped keys (no names or contacts), assigned in order of purchase so about a third of orders come from a returning customer. The Customers page, cohorts and the advisor reads (`/advisor/*`) therefore have data in demo mode.
 
 The stock buying plan has one supplier, Nile Textiles (30% deposit, the rest on arrival), set on products 1 and 3. Product 1 has an order on its way whose balance is due in five days, which raises `purchase_payment_due`; product 3 has a purchase that is only planned (`src/modules/demo/demo.purchases.ts`). Product 2 has neither, because its thin stock is what holds the best-sellers campaign.

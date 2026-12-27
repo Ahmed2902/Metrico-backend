@@ -4,10 +4,11 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { creativeAnalysisQuerySchema, creativesService, topCreativesQuerySchema } from './creatives.service.js';
 
 export const creativesRouter = Router({ mergeParams: true });
-creativesRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription);
+creativesRouter.use(requireAuth, requireStoreMembership, requireCapability('viewMoney'), requireActiveSubscription, demoDataMiddleware);
 
 // Top creatives of the week (06.1) for Home and Ads. Read-only.
 creativesRouter.get('/top', async (req, res) => {
