@@ -38,7 +38,7 @@ import {
 } from '../../business-knowledge/index.js';
 import { dataQualityService } from '../../data-quality/index.js';
 import { courierModeService, deliveryService } from '../../delivery/index.js';
-import { recommendationLifecycleService, type RecommendationLifecycleService } from '../../intelligence/index.js';
+import { currentRecommendations, recommendationLifecycleService, type RecommendationLifecycleService } from '../../intelligence/index.js';
 
 const days = z.number().int().min(1).max(365).optional();
 const page = z.number().int().min(1).optional();
@@ -746,7 +746,7 @@ export class McpToolExecutor {
         if (!intelligence.available) return report;
         const recommendations = await this.recommendationLifecycle.attach(
           storeId,
-          intelligence.data.recommendations.slice(0, recommendationLimit),
+          currentRecommendations(intelligence.data.recommendations).slice(0, recommendationLimit),
         );
         return {
           ...report,

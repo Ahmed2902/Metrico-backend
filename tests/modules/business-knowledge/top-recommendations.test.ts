@@ -85,7 +85,7 @@ describe('AdvisorFeedService.top', () => {
   const brain = {
     read: async () => ({
       currencyCode: 'EGP', timeZone: 'Africa/Cairo',
-      sections: { GOALS: { value: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null } }, RULES: { value: { items: [] } }, SEASONALITY: { value: { items: [] } } },
+      sections: { GOALS: { value: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null } }, PRODUCT_FACTS: { value: { items: [] } }, RULES: { value: { items: [] } }, SEASONALITY: { value: { items: [] } } },
     }),
   } as never;
   const outcomes = { forKeys: vi.fn(async () => new Map()) };

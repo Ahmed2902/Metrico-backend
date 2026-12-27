@@ -151,14 +151,57 @@ describe('the inventory findings once units are ordered', () => {
     expect(draftFor(run(30, 0, { ordered: 1 })).summary).toContain('plus the 1 unit on purchases');
   });
 
-  it('stock-out before restock names the units already ordered and keeps its number', () => {
+  it('stock-out before restock takes the units already ordered off its number', () => {
     const limitation = (f: ReturnType<typeof run>) => draftFor(f).limitations.find((l) => l.code === 'UNITS_ALREADY_ORDERED')?.message;
     const [before, after] = [draftFor(run(20, 0)), draftFor(run(20, 0, { ordered: 60 }))];
     expect(before.ruleId).toBe('inventory_stockout_before_restock');
     expect(limitation(run(20, 0))).toBeUndefined();
-    expect(limitation(run(20, 0, { ordered: 60 }))).toMatch(/^60 units are already on purchases marked as ordered/);
-    expect(limitation(run(20, 0, { ordered: 1 }))).toMatch(/^1 unit is already on purchases .* does not take it off, so check when it arrives/);
-    expect(after.suggestedAction).toBe(before.suggestedAction);
-    expect(after.decision!.change).toEqual(before.decision!.change);
+    expect(limitation(run(20, 0, { ordered: 60 }))).toMatch(/^60 units already on purchases marked as ordered are counted as coming/);
+    expect(limitation(run(20, 0, { ordered: 1 }))).toMatch(/^1 unit already on purchases marked as ordered is counted as coming. Check when it arrives/);
+    expect([before.decision!.change!.to, after.decision!.change!.to]).toEqual([82, orderAdvice(run(20, 0, { ordered: 60 }), 30, today)!.unitsToday]);
+    // Enough is coming: nothing more is ordered, only the arrival is checked.
+    const enough = draftFor(run(20, 0, { ordered: 200 }));
+    expect(enough.suggestedAction).toMatch(/^Confirm that the 200 units of .* already coming arrive before 2026-03-20/);
+    expect(enough.decision!.change ?? null).toBeNull();
+  });
+});
+
+describe('the merchant\'s own lead time and buffer decide', () => {
+  const store = (available: number, leadTimeDays: number, safetyBufferDays: number, seasons = [] as Parameters<typeof inventoryFindingDrafts>[0]['seasons']) => {
+    const forecast = forecastFor({
+      today, tracked: true,
+      stock: { state: 'KNOWN', reason: null, counted: { onHand: available, available, committed: 0, incoming: 0 } },
+      velocity: { days: 28, unitsPerDay: 2, unitsCounted: 56, daysCounted: 28, daysOutOfStock: 0, daysUnknown: 0, state: 'KNOWN', reason: null },
+      weeklyRates: [2, 2.1, 1.9, 2], planning: { leadTimeDays, safetyBufferDays, merchantConfirmed: true }, addDays: addDateDays,
+    } as ForecastInput);
+    const drafts = inventoryFindingDrafts({
+      window: { from: '2026-02-10', to: '2026-03-09' }, spend: [], slowMoving: null, seasons,
+      forecasts: [{ variantId: 'v', product: { id: 'p', title: 'Mug' }, variant: { displayName: null, title: null }, unitsLast28: 56, forecast }],
+    });
+    return { forecast, draft: drafts[0] };
+  };
+  // 14 units at 2 a day last 7 days.
+  it.each([
+    [5, 7, 'Time to reorder', 'Order 70 units of Mug today'],
+    [5, 2, 'Time to reorder', 'Order 60 units of Mug today'],
+    [5, 1, 'Order in the next few days', 'Order 60 units of Mug by 2026-03-11'],
+    [5, 0, 'Order in the next few days', 'Order 60 units of Mug by 2026-03-12'],
+    [8, 0, 'Stock will run out before a new order could arrive', 'Order 62 units of Mug today'],
+  ])('%d days to arrive, %d days of buffer, 7 days of stock: %s', (lead, buffer, title, action) => {
+    const { draft, forecast } = store(14, lead, buffer);
+    expect(draft!.title).toBe(title);
+    expect(draft!.suggestedAction).toContain(`${action}.`);
+    // The buying plan says the same number.
+    expect(draft!.decision!.change!.to).toBe(orderAdvice(forecast, 30, today)!.units);
+  });
+  it('says nothing while the order date is further away', () => {
+    expect(store(18, 5, 0).draft).toBeUndefined();
+  });
+  it('names a season the order has to last through, and leaves the number alone', () => {
+    const season = (startDate: string) => [{ id: 's', name: 'Eid', startDate, endDate: '2026-12-31' }];
+    const near = store(14, 5, 2, season('2026-03-25')).draft!;
+    expect(near.limitations.find((l) => l.code === 'SEASON_AHEAD')!.message).toContain('"Eid" starts on 2026-03-25');
+    expect(near.suggestedAction).toBe(store(14, 5, 2).draft!.suggestedAction);
+    expect(store(14, 5, 2, season('2026-06-01')).draft!.limitations).toEqual([]);
   });
 });

@@ -29,7 +29,7 @@ export function createMoneyFindingSource(deps: { money?: Pick<MoneyService, 'rea
             .slice(-MONEY_HISTORY_WEEKS)
             .map((bucket) => ({ from: bucket.from, to: bucket.to, statement: bucket.statement }))
         : [];
-    const goals = (brainRead.sections as unknown as Record<string, { value: { targetMarginPercent?: number | null } }>).GOALS?.value;
+    const goals = (brainRead.sections as unknown as Record<string, { value: { targetMarginPercent?: number | null; targetCostPerOrder?: number | null } }>).GOALS?.value;
     return moneyFindingDrafts({
       currency: statement.currency,
       range: { from: statement.range.from, to: statement.range.to },
@@ -38,7 +38,7 @@ export function createMoneyFindingSource(deps: { money?: Pick<MoneyService, 'rea
       history,
       courierMode: statement.courier.mode,
       orders: statement.orders.counted,
-      goals: { targetMarginPercent: goals?.targetMarginPercent ?? null },
+      goals: { targetMarginPercent: goals?.targetMarginPercent ?? null, targetCostPerOrder: goals?.targetCostPerOrder ?? null },
     });
   };
 }

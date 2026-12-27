@@ -35,7 +35,7 @@ export const DEMAND_NOTES = [
 export type DemandFactsQuery = { page: number; limit: number; search?: string | undefined; sort: 'units28_desc' | 'units90_desc' | 'title'; includeNoDemand: boolean };
 type Repository = Pick<InventoryRepository, 'storeSettings' | 'locations' | 'levels' | 'demandPage' | 'dailyDemand' | 'snapshotsBulk' | 'courierConnected'>;
 
-async function brainSeasonality(storeId: string): Promise<SeasonalEntry[]> {
+export async function brainSeasonality(storeId: string): Promise<SeasonalEntry[]> {
   const brain = await brainService.read(storeId);
   const value = brain.sections.SEASONALITY?.value as { items?: SeasonalEntry[] } | undefined;
   return value?.items ?? [];

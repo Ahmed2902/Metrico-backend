@@ -92,6 +92,11 @@ export class BrainRepository {
     }));
   }
 
+  /** The variants of these products, for matching findings about one variant to its product. */
+  async variantIds(storeId: string, productIds: string[]): Promise<string[]> {
+    return (await prisma.productVariant.findMany({ where: { storeId, productId: { in: productIds } }, select: { id: true } })).map((r) => r.id);
+  }
+
   async productsInStore(storeId: string, ids: string[]) {
     if (ids.length === 0) return new Set<string>();
     const rows = await prisma.product.findMany({ where: { storeId, id: { in: ids }, deletedAt: null }, select: { id: true } });

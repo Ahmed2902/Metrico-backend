@@ -23,7 +23,7 @@ const CURRENCY_LEAVES = new Set([
   'amountDue', 'amountLate', 'amountUpcoming', 'shortBy', 'lowestBalance', 'balanceEntered', 'lowCashLevel', 'paymentAmount', 'adSpendPlanned', 'limitAmount', 'actualAmount', 'remainingFunds', 'spendCap', 'spendLimit', 'averageDailySpend',
   'spend', 'revenue', 'netRevenue', 'purchaseValue', 'cpa', 'cpc', 'cpm', 'orderValue', 'refunds', 'discounts',
   'contributionBeforeAds', 'contributionAfterAds', 'netProfit', 'revenueBase', 'shippingLoss', 'previousShippingLoss', 'shippingCharged', 'shippingCost', 'knownFeeCost', 'knownProductCost', 'cost', 'previousCost', 'previousNetRevenue', 'mappedMetaSpend', 'sharedAdSpend', 'mappedProviderValue', 'totalMetaSpend', 'revenuePerCustomer', 'baselineRevenuePerCustomer', 'breakEvenCpa', 'budgetAmount', 'contributionPerOrder', 'adCostPerOrder',
-  'previousPrice', 'currentPrice', 'previousProfitPerDay', 'profitPerDay',
+  'adCostPerOrder', 'targetCostPerOrder', 'previousPrice', 'currentPrice', 'previousProfitPerDay', 'profitPerDay',
 ]);
 const COUNT_LEAVES = new Set([
   'impressions', 'reach', 'clicks', 'purchases', 'units', 'orders', 'newOrders', 'returningOrders', 'unknownCustomerOrders',
@@ -102,6 +102,7 @@ const EXPLANATIONS: Record<string, string> = {
   daysOfCover: 'How many days the current stock lasts at the recent sales pace.',
   daysCover: 'How many days the current stock lasts at the recent sales pace.',
   leadTimeDays: 'Days between placing a reorder and receiving it.',
+  targetCostPerOrder: 'The target cost per order set in the Business Brain.',
   netProfit: 'Net revenue and shipping charged, minus every known cost.',
   netRevenue: 'Product sales after discounts and refunds, before shipping.',
   contributionAfterAds: 'Profit from sales after product cost, shipping, fees and ad spend.',

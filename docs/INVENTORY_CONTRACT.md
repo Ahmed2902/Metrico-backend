@@ -178,9 +178,11 @@ One source for inventory numbers: the findings, the Inventory screens and the MC
 | Rule | Subject | Fires when | Severity |
 |---|---|---|---|
 | `inventory_stockout_before_restock` | variant | days of cover is shorter than the lead time (a reorder placed today arrives after stock runs out) | Critical at 3 days of cover or less, else High |
-| `inventory_reorder_now` | variant | available plus incoming is at or below the reorder point, and the variant does not run out before a reorder could arrive (that one is raised instead) | High with HIGH confidence, else Medium |
+| `inventory_reorder_now` | variant | available plus incoming is at or below the reorder point, and the variant does not run out before a reorder could arrive (that one is raised instead). Also raised up to 3 days before the order date (`REORDER_SOON`), so a short safety buffer is not left to the last day | High with HIGH confidence, else Medium; Medium when it is said ahead |
 | `inventory_ads_on_low_stock` | product | ads mapped to the product spent in the last 7 days (known, above 0, mapping confidence 0.7 or merchant-confirmed, at least one exact ad) and at-risk variants hold at least half of the product's units sold in 28 days | Critical if any variant runs out before restock, else High |
 | `inventory_slow_moving_value` | store | slow-moving stock is at least 25% of the stock value, over at least 3 variants, with at least 80% of units costed | High at 50% or more, else Medium |
+
+**Units to order.** The same number as the buying plan at its usual 30 days of cover: lead time, safety buffer and 30 days after it, less what is available, coming or planned. When stock already coming is enough, the finding asks to confirm that it arrives in time and names no units. A season of the merchant's calendar that starts inside that period is named (`SEASON_AHEAD`); it does not change the number.
 
 **Evidence gates.** The per-variant rules need a real forecast (tracked stock, at least 14 days it could be bought, sales above 0), at least 10 units sold in the 28-day window, and a forecast confidence of MEDIUM or HIGH. Below any of these nothing is raised, and an untracked, out-of-stock-already (no pace) or no-demand variant never fires. A lead time that is only Metrico's starting value caps confidence at MEDIUM and the finding says so (`LEAD_TIME_NOT_CONFIRMED`). Incoming units are noted (`INCOMING_ARRIVAL_UNKNOWN`) because Shopify gives no arrival date. The slow-moving rule never fires on an unknown or mostly uncosted value, and a partly costed value is labelled PARTIAL.
 

@@ -3,7 +3,7 @@ import { logger } from '../../lib/logger.js';
 import { dashboardWorkspace, type DashboardWorkspace } from '../analytics/index.js';
 import { productAdsWorkspace, type ProductAdsWorkspace } from '../analytics/index.js';
 import { billingService, type BillingService } from '../billing/index.js';
-import { intelligenceSnapshotReadService, type IntelligenceSnapshotReadService } from '../intelligence/index.js';
+import { currentRecommendations, intelligenceSnapshotReadService, type IntelligenceSnapshotReadService } from '../intelligence/index.js';
 import { recommendationLifecycleService, type RecommendationLifecycleService } from '../intelligence/index.js';
 import {
   pixelBehaviorOverviewReadService,
@@ -121,7 +121,7 @@ export class BusinessKnowledgeService {
     const advisorRecommendations = intelligence.available
       ? await this.recommendationLifecycle.attach(
           storeId,
-          intelligence.data.recommendations.slice(0, recommendationLimit),
+          currentRecommendations(intelligence.data.recommendations).slice(0, recommendationLimit),
         )
       : null;
 

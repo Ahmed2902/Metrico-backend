@@ -47,6 +47,14 @@ reportScheduleRouter.post('/templates/:templateKey/turn-on', allowed, writeLimit
 reportScheduleRouter.post('/templates/:templateKey/sample', runLimit, async (req, res) => {
   res.status(202).json(await reportScheduleService.sendSample(req.context.storeId!, req.context.userId!, templateParam.parse(req.params).templateKey));
 });
+// The report email in Settings: one list of addresses, a weekly switch and a monthly switch.
+const emailsSchema = z.object({ emails: z.array(z.string().trim().email().max(254)).min(1, 'Add an email address').max(MAX_EXTERNAL_RECIPIENTS), weekly: z.boolean(), monthly: z.boolean() }).strict();
+reportScheduleRouter.get('/emails', async (req, res) => {
+  res.json(await reportScheduleService.emails(req.context.storeId!));
+});
+reportScheduleRouter.put('/emails', allowed, writeLimit, async (req, res) => {
+  res.json(await reportScheduleService.setEmails(req.context.storeId!, req.context.userId ?? null, emailsSchema.parse(req.body)));
+});
 reportScheduleRouter.get('/:scheduleId', async (req, res) => {
   res.json(await reportScheduleService.get(req.context.storeId!, idParam.parse(req.params).scheduleId));
 });

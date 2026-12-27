@@ -20,7 +20,7 @@ describe('productStocks', () => {
     expect(read.atRisk).toBe(true);
     expect(read.stockOutBeforeRestock).toBe(true);
     expect(read.daysOfCover).toBe(4); // the soonest of the at-risk variants, not the average
-    expect(read.constrained).toMatchObject({ variants: 1, available: 8, unitsToOrder: 42 });
+    expect(read.constrained).toMatchObject({ variants: 1, available: 8, unitsToOrder: 94 });
     expect(read.unitContribution).toBe(30);
     expect(read.leadTimeConfirmed).toBe(true);
   });

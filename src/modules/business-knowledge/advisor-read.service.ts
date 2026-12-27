@@ -23,7 +23,7 @@ import {
   type UnifiedAdvertisingIntelligenceService,
 } from '../advertising/index.js';
 import { billingService, type BillingService } from '../billing/index.js';
-import { intelligenceService, type IntelligenceService } from '../intelligence/index.js';
+import { currentRecommendations, intelligenceService, type IntelligenceService } from '../intelligence/index.js';
 import { inventoryPlanningService, type InventoryPlanningService } from '../intelligence/index.js';
 import { unifiedDecisionService, type UnifiedDecisionService } from '../intelligence/index.js';
 import {
@@ -395,7 +395,7 @@ export class AdvisorReadService {
     );
     return {
       ...decisions,
-      recommendations: decisions.recommendations.slice(0, recommendationLimit),
+      recommendations: currentRecommendations(decisions.recommendations).slice(0, recommendationLimit),
       entitlement: { recommendationLimit },
     };
   }

@@ -19,6 +19,13 @@ import { MAX_ATTEMPTS, nextSendAfter, periodFor, retryDelayMs, type ScheduleTimi
 export const MAX_SCHEDULES_PER_STORE = 20;
 export const MAX_EXTERNAL_RECIPIENTS = 10;
 
+/** The two switches beside the report email in Settings, and the ready-made report behind each. */
+const REVIEW_EMAILS = [
+  { key: 'weekly', template: 'WEEKLY_REVIEW' },
+  { key: 'monthly', template: 'MONTHLY_REVIEW' },
+] as const;
+type ReviewEmailKey = (typeof REVIEW_EMAILS)[number]['key'];
+
 export interface ScheduleInput {
   reportType: string;
   frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
@@ -170,6 +177,44 @@ export class ReportScheduleService {
     if (members.length !== ids.length) throw new AppError('Every member recipient must belong to this store', 400, 'REPORT_SCHEDULE_INVALID');
     const memberEmails = new Set(members.map((m) => normaliseEmail(m.user.email)));
     return [...ids.map((userId) => ({ userId })), ...emails.filter((e) => !memberEmails.has(e)).map((email) => ({ email }))];
+  }
+
+  // ---- report emails (Settings) ------------------------------------------------------------------------------------
+
+  /** The schedule behind one of the two switches: the merchant's own weekly or monthly review, wherever it was made. */
+  private async reviewSchedules(storeId: string) {
+    const rows = await this.repository.list(storeId);
+    return REVIEW_EMAILS.map(({ key, template }) => ({ key, template: findReportTemplate(template)!, row: rows.find((r) => r.reportType === findReportTemplate(template)!.reportType) ?? null }));
+  }
+
+  /** Where the weekly and monthly reviews go, for the one field in Settings. The same schedules as on the Reports page. */
+  async emails(storeId: string) {
+    const reviews = await this.reviewSchedules(storeId);
+    const shaped = await Promise.all(reviews.map(async ({ key, row }) => ({ key, schedule: row ? await this.shape(storeId, row) : null })));
+    const recipients = shaped.flatMap((s) => s.schedule?.recipients ?? []);
+    const addresses = (list: typeof recipients) => [...new Set(list.flatMap((r) => (r.email ? [r.email] : [])))];
+    return {
+      /** False when this server has no mail provider set up, so the screen can say that nothing is sent. */
+      canSend: Boolean(env.RESEND_API_KEY && env.RESEND_FROM),
+      emails: addresses(recipients.filter((r) => !r.unsubscribed)),
+      /** Asked not to get these emails. They get nothing, also when the address is typed again. */
+      unsubscribed: addresses(recipients.filter((r) => r.unsubscribed)),
+      ...(Object.fromEntries(shaped.map(({ key, schedule }) => [key, { on: schedule?.enabled ?? false, scheduleId: schedule?.id ?? null, nextSendAt: schedule?.nextSendAt ?? null, lastResult: schedule?.lastResult ?? null }])) as Record<ReviewEmailKey, { on: boolean; scheduleId: string | null; nextSendAt: Date | null; lastResult: string | null }>),
+    };
+  }
+
+  /** Saves the addresses and the two switches. An address of a team member stays theirs; any other gets an unsubscribe link. */
+  async setEmails(storeId: string, userId: string | null, input: { emails: string[] } & Record<ReviewEmailKey, boolean>) {
+    const wanted = [...new Set(input.emails.map(normaliseEmail))];
+    const members = (await this.repository.members(storeId)).filter((m) => wanted.includes(normaliseEmail(m.user.email)));
+    const taken = new Set(members.map((m) => normaliseEmail(m.user.email)));
+    const to = { memberUserIds: members.map((m) => m.userId), externalEmails: wanted.filter((e) => !taken.has(e)) };
+    for (const { key, template, row } of await this.reviewSchedules(storeId)) {
+      if (row) await this.update(storeId, row.id, { ...to, enabled: input[key] });
+      else if (input[key])
+        await this.create(storeId, userId, { reportType: template.reportType, frequency: template.frequency, weekday: template.weekday, dayOfMonth: template.dayOfMonth, sendTime: template.sendTime, format: template.format, ...to });
+    }
+    return this.emails(storeId);
   }
 
   // ---- templates ---------------------------------------------------------------------------------------------------
