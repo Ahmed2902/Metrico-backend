@@ -64,6 +64,42 @@ describeDatabase('scheduled report delivery with a real database (AHM-219)', () 
     expect(await service.update(storeId, created.id, { sendTime: '09:00', memberUserIds: [memberId] })).toMatchObject({ sendTime: '09:00' });
   });
 
+  it('refuses the address of a Viewer typed as an outside one, and never sends to it when it is already there', async () => {
+    const { storeId, ownerId, memberId } = await setup();
+    const clock = { now: new Date('2026-03-12T10:00:00Z') };
+    const { service, sent } = harness(clock);
+    const viewer = `Viewer-${randomUUID()}@example.com`;
+    const created = await service.create(storeId, ownerId, input({ memberUserIds: [ownerId], externalEmails: [viewer] }));
+    await prisma.user.update({ where: { id: memberId }, data: { email: viewer.toLowerCase() } });
+    await prisma.storeMembership.updateMany({ where: { storeId, userId: memberId }, data: { role: 'VIEWER' } });
+    await expect(service.create(storeId, ownerId, input({ externalEmails: [viewer] }))).rejects.toMatchObject({ code: 'REPORT_SCHEDULE_VIEWER_RECIPIENT' });
+    // Already on the list: other changes go through, and nothing is sent to it.
+    await service.update(storeId, created.id, { sendTime: '08:00', memberUserIds: [ownerId], externalEmails: [viewer] });
+    clock.now = new Date('2026-03-16T06:00:05Z');
+    await service.processDue();
+    expect(sent.map((m) => m.to)).toEqual([expect.stringContaining('owner-')]);
+  });
+
+  it('saves the report emails in Settings when one on the list became a Viewer, and all or nothing when a Viewer is new', async () => {
+    const { storeId, ownerId, memberId } = await setup();
+    const { service } = harness({ now: new Date('2026-03-12T10:00:00Z') });
+    const [owner, member] = await Promise.all([ownerId, memberId].map(async (id) => (await prisma.user.findUniqueOrThrow({ where: { id } })).email));
+    await service.setEmails(storeId, ownerId, { emails: [owner!, member!], weekly: true, monthly: false });
+    await prisma.storeMembership.updateMany({ where: { storeId, userId: memberId }, data: { role: 'VIEWER' } });
+    await service.setEmails(storeId, ownerId, { emails: [owner!, member!], weekly: true, monthly: true });
+    const on = async (type: string) => (await service.list(storeId)).schedules.find((s) => s.reportType === type)?.recipients.map((r) => r.userId).sort();
+    const rows = (await service.list(storeId)).schedules;
+    expect(rows.map((r) => r.recipients.length).sort()).toEqual([1, 2]);
+    expect(await on(rows.find((r) => r.recipients.length === 1)!.reportType)).toEqual([ownerId]);
+
+    const other = await setup();
+    const viewer = (await prisma.user.findUniqueOrThrow({ where: { id: other.memberId } })).email;
+    const [boss] = [(await prisma.user.findUniqueOrThrow({ where: { id: other.ownerId } })).email];
+    await prisma.storeMembership.updateMany({ where: { storeId: other.storeId, userId: other.memberId }, data: { role: 'VIEWER' } });
+    await expect(service.setEmails(other.storeId, other.ownerId, { emails: [boss, viewer], weekly: true, monthly: true })).rejects.toMatchObject({ code: 'REPORT_SCHEDULE_VIEWER_RECIPIENT' });
+    expect((await service.list(other.storeId)).schedules).toHaveLength(0);
+  });
+
   it('sends once at the due time, even if two workers run at the same moment, then moves to the next week', async () => {
     const { storeId, ownerId, memberId } = await setup();
     const clock = { now: new Date('2026-03-12T10:00:00Z') };

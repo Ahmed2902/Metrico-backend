@@ -22,6 +22,8 @@ export const MAX_EXTERNAL_RECIPIENTS = 10;
 /** A report is money (sales, costs, profit). An email or a PDF cannot be cut per role, so a member who may not see money gets none. */
 const mayGetReports = (member: { role: string }) => canViewMoney(roleFromClaim(member.role));
 
+const viewerRefused = () => new AppError('A Viewer cannot see money, so they cannot be sent a report. Change their role first.', 400, 'REPORT_SCHEDULE_VIEWER_RECIPIENT');
+
 /** The two switches beside the report email in Settings, and the ready-made report behind each. */
 const REVIEW_EMAILS = [
   { key: 'weekly', template: 'WEEKLY_REVIEW' },
@@ -107,7 +109,7 @@ export class ReportScheduleService {
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     if ((await this.repository.count(storeId)) >= MAX_SCHEDULES_PER_STORE) throw new AppError(`At most ${MAX_SCHEDULES_PER_STORE} scheduled reports per store`, 409, 'REPORT_SCHEDULE_LIMIT');
     const data = this.dataOf(input, store.ianaTimezone);
-    await this.requireMoneyRoles(storeId, input.memberUserIds);
+    await this.requireMoneyRoles(storeId, input.memberUserIds, input.externalEmails);
     const recipients = await this.recipientsOf(storeId, input.memberUserIds, input.externalEmails);
     return this.shape(storeId, await this.repository.create(storeId, userId, data, recipients));
   }
@@ -125,8 +127,12 @@ export class ReportScheduleService {
       externalEmails: [],
     };
     // Only people being added: someone already on the list who became a Viewer must not block other changes. They are skipped when it is sent.
-    const before = new Set(current.recipients.map((r) => r.userId));
-    await this.requireMoneyRoles(storeId, (input.memberUserIds ?? []).filter((userId) => !before.has(userId)));
+    const before = new Set(current.recipients.flatMap((r) => (r.userId ? [r.userId] : r.email ? [normaliseEmail(r.email)] : [])));
+    await this.requireMoneyRoles(
+      storeId,
+      (input.memberUserIds ?? []).filter((userId) => !before.has(userId)),
+      (input.externalEmails ?? []).filter((email) => !before.has(normaliseEmail(email))),
+    );
     const data = { ...this.dataOf(merged, current.store.ianaTimezone), enabled: input.enabled ?? current.enabled };
     const recipients = input.memberUserIds || input.externalEmails
       ? await this.recipientsOf(
@@ -175,10 +181,12 @@ export class ReportScheduleService {
     return { reportType: input.reportType, ...timing, format: input.format, enabled: true, nextSendAt: nextSendAfter(timing, timeZone, this.now()) };
   }
 
-  private async requireMoneyRoles(storeId: string, userIds: string[]) {
-    if (userIds.length === 0) return;
-    const refused = (await this.repository.members(storeId, userIds)).filter((m) => !mayGetReports(m));
-    if (refused.length > 0) throw new AppError('A Viewer cannot see money, so they cannot be sent a report. Change their role first.', 400, 'REPORT_SCHEDULE_VIEWER_RECIPIENT');
+  /** Also when a Viewer's own address is typed as an outside one. */
+  private async requireMoneyRoles(storeId: string, userIds: string[], emails: string[]) {
+    if (userIds.length + emails.length === 0) return;
+    const typed = new Set(emails.map(normaliseEmail));
+    const viewers = (await this.repository.members(storeId)).filter((m) => !mayGetReports(m));
+    if (viewers.some((m) => userIds.includes(m.userId) || typed.has(normaliseEmail(m.user.email)))) throw viewerRefused();
   }
 
   private async recipientsOf(storeId: string, memberUserIds: string[], externalEmails: string[]): Promise<RecipientInput[]> {
@@ -231,8 +239,17 @@ export class ReportScheduleService {
     const wanted = [...new Set(input.emails.map(normaliseEmail))];
     const members = (await this.repository.members(storeId)).filter((m) => wanted.includes(normaliseEmail(m.user.email)));
     const taken = new Set(members.map((m) => normaliseEmail(m.user.email)));
-    const to = { memberUserIds: members.map((m) => m.userId), externalEmails: wanted.filter((e) => !taken.has(e)) };
-    for (const { key, template, row } of await this.reviewSchedules(storeId)) {
+    const externalEmails = wanted.filter((e) => !taken.has(e));
+    const reviews = (await this.reviewSchedules(storeId)).map((review) => {
+      const on = new Set((review.row?.recipients ?? []).flatMap((r) => (r.userId ? [r.userId] : [])));
+      // A Viewer stays where they already are (they are skipped when it is sent) and is added nowhere.
+      return { ...review, on, to: { memberUserIds: members.filter((m) => mayGetReports(m) || on.has(m.userId)).map((m) => m.userId), externalEmails } };
+    });
+    // Everything that can be refused for a Viewer is refused before the first of the two is saved.
+    const newViewer = members.some((m) => !mayGetReports(m) && !reviews.some((r) => r.on.has(m.userId)));
+    const nobodyLeft = members.length > 0 && reviews.some((r) => (r.row || input[r.key]) && r.to.memberUserIds.length + externalEmails.length === 0);
+    if (newViewer || nobodyLeft) throw viewerRefused();
+    for (const { key, template, row, to } of reviews) {
       if (row) await this.update(storeId, row.id, { ...to, enabled: input[key] });
       else if (input[key])
         await this.create(storeId, userId, { reportType: template.reportType, frequency: template.frequency, weekday: template.weekday, dayOfMonth: template.dayOfMonth, sendTime: template.sendTime, format: template.format, ...to });
@@ -403,13 +420,15 @@ export class ReportScheduleService {
 
   /** People who should get this send now: members still in the store who may see money, and outside addresses that have not unsubscribed. */
   private async eligible(schedule: ScheduleRow): Promise<Array<{ id: string; email: string; external: boolean }>> {
-    const members = new Map((await this.repository.members(schedule.storeId)).filter(mayGetReports).map((m) => [m.userId, m.user.email]));
+    const everyone = await this.repository.members(schedule.storeId);
+    const members = new Map(everyone.filter(mayGetReports).map((m) => [m.userId, m.user.email]));
+    const viewers = new Set(everyone.filter((m) => !mayGetReports(m)).map((m) => normaliseEmail(m.user.email)));
     const out: Array<{ id: string; email: string; external: boolean }> = [];
     for (const r of schedule.recipients) {
       if (r.userId) {
         const email = members.get(r.userId);
         if (email) out.push({ id: r.id, email, external: false });
-      } else if (r.email && !r.unsubscribedAt) out.push({ id: r.id, email: r.email, external: true });
+      } else if (r.email && !r.unsubscribedAt && !viewers.has(normaliseEmail(r.email))) out.push({ id: r.id, email: r.email, external: true });
     }
     return out;
   }
