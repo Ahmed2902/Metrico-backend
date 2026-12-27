@@ -86,6 +86,16 @@ describe('stock_ads_run_out_before_restock', () => {
     expect(draft.limitations.map((l) => l.code)).not.toContain('LEAD_TIME_NOT_CONFIRMED');
   });
 
+  it('says the product is sold out once nothing is left', () => {
+    const { drafts } = run({ stocks: [lowStock({ available: 0, daysOfCover: 0, constrained: { variants: 1, available: 0, incoming: 0, unitsPerDay: 2, unitsToOrder: 102 } })] });
+    expect(ruleIds(drafts)).toEqual(['stock_ads_run_out_before_restock']);
+    expect(drafts[0]).toMatchObject({ severity: 'CRITICAL', title: 'Best sellers is spending on a product that is sold out' });
+    expect(drafts[0]!.summary).toContain('Linen shirt is sold out and a reorder takes 14 days to arrive');
+    expect(drafts[0]!.suggestedAction).toContain('Until then the ads send shoppers to an empty shelf.');
+    // 100 a day × 14 days with nothing to sell.
+    expect(drafts[0]!.decision?.moneyAtStake).toMatchObject({ expected: 1400 });
+  });
+
   it('is the only stock decision on the campaign, and beats the raise', () => {
     const { drafts } = run({ stocks: [lowStock()] });
     expect(ruleIds(drafts)).toEqual(['stock_ads_run_out_before_restock']);

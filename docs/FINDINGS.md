@@ -100,6 +100,7 @@ Amounts are weekly unless the basis says otherwise. An amount that cannot be wor
 
 | Rule | Before | After | Amount at stake |
 | --- | --- | --- | --- |
+| `inventory_sold_out` | (nothing was said) | "Order N units of X today. An order placed today arrives in about L days." | Days until it arrives × units a day × what a unit leaves. |
 | `inventory_stockout_before_restock` | "Reorder now and consider protecting what is left…" | "Order at least N units of X today. Stock runs out on D, K days before an order could arrive." | days empty × units a day × what a unit leaves after product cost. Unknown without a unit margin. |
 | `inventory_reorder_now` | "Place a reorder with your supplier…" | "Order at least N units of X by D." | The same, if the order waits the whole safety buffer. |
 | `inventory_ads_on_low_stock` | "Protect the stock before scaling…" | "Do not raise spend on ads for X… Order stock today, or cut that spend." | Daily mapped ad spend × days the stock is gone. Unknown while stock still lasts until a reorder could arrive. |

@@ -9,7 +9,7 @@ const SEQUENCE = 2_000_000;
 
 /**
  * Products the demo adds to the catalogue, so the product advice has something to say (docs/DEMO_DATA_MODE.md): one is sold
- * below its cost, one is refunded far more often than the rest, and two are often bought in one order. No ad sells them, so no ad decision changes. The third state,
+ * below its cost, one is refunded far more often than the rest, two are often bought in one order, and one is sold out. No ad sells them, so no ad decision changes. The third state,
  * a product that stopped selling, is the catalogue's fifth product.
  */
 export async function seedDemoProductStories(client: PrismaClient, input: {
@@ -29,6 +29,8 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
     // 12 of the 20 orders with the lamp also have the bulbs. The bulbs never sell alone.
     { key: 'lamp', title: 'Demo · Desk lamp', price: round(input.averagePrice * 0.6), costShare: 0.45, units: 20, everyDays: 1, refunded: 0, stock: 60, partner: { key: 'bulbs', orders: 12 } },
     { key: 'bulbs', title: 'Demo · Spare bulbs', price: round(input.averagePrice * 0.1), costShare: 0.4, units: 0, everyDays: 1, refunded: 0, stock: 60 },
+    // Sold every day until the last one went.
+    { key: 'soldout', title: 'Demo · Travel bottle', price: round(input.averagePrice * 0.2), costShare: 0.4, units: 26, everyDays: 1, refunded: 0, stock: 0 },
   ];
   let sequence = SEQUENCE;
   for (const story of stories) {

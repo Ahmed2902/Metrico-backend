@@ -6,6 +6,7 @@
  * sold to trust the pace, and a confidence that is not LOW. A missing number never becomes a guess, and a result with
  * a lead time that is only Metrico's starting value says so instead of sounding sure.
  *
+ *   inventory_sold_out                  nothing left of a variant that was selling
  *   inventory_stockout_before_restock   stock runs out sooner than a reorder placed today could arrive
  *   inventory_reorder_now               position (available plus incoming) is at or below the reorder point, or will be within a few days
  *   inventory_ads_on_low_stock          mapped ad spend is running on a product whose stock is about to run out
@@ -34,10 +35,12 @@ export const MIN_COST_COVERAGE = 0.8;
 
 export interface ForecastFact {
   variantId: string;
-  product: { id: string; title: string };
+  product: { id: string; title: string; status?: string };
   variant: { displayName: string | null; title: string | null };
   unitsLast28: number;
   forecast: Forecast;
+  /** Shopify still takes orders for it with no stock left ("continue selling when out of stock"). */
+  sellsWithoutStock?: boolean;
   /** What one unit leaves after its product cost (before shipping, fees and ads), in the store currency. Null when it has too few costed sales. */
   unitContribution?: { amount: number; currency: string } | null;
 }
@@ -82,6 +85,11 @@ const CONFIDENCE_SCORE = { HIGH: 0.9, MEDIUM: 0.75, LOW: 0.5 } as const;
 export function isEvidenceEnough(item: Pick<ForecastFact, 'unitsLast28' | 'forecast'>): boolean {
   const f = item.forecast;
   return f.state === 'FORECAST' && f.unitsPerDay !== null && f.unitsPerDay > 0 && f.stock !== null && f.confidence !== null && f.confidence.level !== 'LOW' && item.unitsLast28 >= MIN_UNITS_SOLD;
+}
+
+/** Nothing left of a variant that was selling: the same bar as a forecast, with the pace of the days it could be bought. */
+export function isSoldOut(item: Pick<ForecastFact, 'unitsLast28' | 'forecast'>): boolean {
+  return item.forecast.state === 'OUT_OF_STOCK' && isEvidenceEnough({ ...item, forecast: { ...item.forecast, state: 'FORECAST' } });
 }
 
 /** Units on ORDERED purchases, when they and not Shopify's incoming units are what counts as coming. 0 otherwise. */
@@ -163,7 +171,9 @@ function orderAction(item: ForecastFact, when: string): string {
   if (units > 0) return `Order ${unitsText(units)} of ${name(item)} ${when}.`;
   const planned = f.onOrder?.planned ?? 0;
   if (planned > 0) return `Place the planned order of ${unitsText(planned)} of ${name(item)} ${when}.`;
-  return `Confirm that the ${unitsText(Math.max(f.stock!.incoming, f.onOrder?.ordered ?? 0))} of ${name(item)} already coming arrive before ${f.stockOutDate ?? 'the stock runs out'}.`;
+  const coming = unitsText(Math.max(f.stock!.incoming, f.onOrder?.ordered ?? 0));
+  if (f.state === 'OUT_OF_STOCK') return `Ask your supplier when the ${coming} of ${name(item)} already coming will arrive.`;
+  return `Confirm that the ${coming} of ${name(item)} already coming arrive before ${f.stockOutDate ?? 'the stock runs out'}.`;
 }
 
 function restockDecision(item: ForecastFact, delayDays: number, delayWording: string): DecisionDraft {
@@ -222,7 +232,7 @@ function adsOnLowStockDecision(soonest: ForecastFact, spend: ProductSpend, varia
     action: 'HOLD',
     moneyAtStake: money,
     because: [
-      { domain: 'STOCK', summary: `${variantsAtRisk} variant(s) are at or below the reorder point${critical ? ' and will run out before a reorder could arrive' : ''}.`, evidenceKeys: ['variantsAtRisk', 'daysOfCover', 'leadTimeDays'] },
+      { domain: 'STOCK', summary: soonest.forecast.state === 'OUT_OF_STOCK' ? 'It is sold out.' : `${variantsAtRisk} ${variantsAtRisk === 1 ? 'variant is' : 'variants are'} at or below the reorder point${critical ? ' and will run out before a reorder could arrive' : ''}.`, evidenceKeys: ['variantsAtRisk', 'daysOfCover', 'leadTimeDays'] },
       { domain: 'ADS', summary: `Ads mapped to this product spent ${round(spend.spend!)} ${spend.currency} in the last ${spend.windowDays} days.`, evidenceKeys: ['mappedSpend', 'mappedAdCount'] },
     ],
     reviewAfterDays: 7,
@@ -315,6 +325,44 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
     }
   }
 
+  // Already empty: the order is late, so what it costs is every day until the stock is back.
+  for (const item of input.forecasts) {
+    // A draft or archived product that ran out was taken off sale on purpose.
+    if (!isSoldOut(item) || (item.product.status ?? 'ACTIVE') !== 'ACTIVE') continue;
+    const f = item.forecast;
+    const confidence = f.confidence!.level;
+    const pace = round(f.unitsPerDay!);
+    const lead = f.planning.leadTimeDays;
+    const coming = Math.max(f.stock!.incoming, f.onOrder?.ordered ?? 0);
+    const enoughComing = unitsToOrder(f) === 0 && coming > 0;
+    const decision = restockDecision(item, 0, 'ordered today');
+    if (item.sellsWithoutStock) decision.moneyAtStake = unknownMoney('Customers can still order it with no stock left, so the sales are late and not lost.');
+    else if (enoughComing) decision.moneyAtStake = unknownMoney('The stock that is coming is enough, but its arrival day is not known, so the days without stock cannot be counted.');
+    decision.because![0]!.summary = `No units are left and it sold ${pace} a day; a reorder takes ${lead} days to arrive.`;
+    drafts.push({
+      ...base,
+      ruleId: 'inventory_sold_out',
+      category: 'INVENTORY_RISK',
+      severity: 'CRITICAL',
+      entityType: 'VARIANT',
+      entityId: item.variantId,
+      externalEntityId: null,
+      entityName: name(item),
+      title: item.sellsWithoutStock ? 'Customers are ordering a product you have none of' : 'A product that was selling is sold out',
+      summary: item.sellsWithoutStock
+        ? `${name(item)} has no stock left and Shopify still takes orders for it. It sells ${pace} units a day.`
+        : `${name(item)} sold ${pace} units a day while it was in stock, and there are none left to sell.`,
+      suggestedAction: `${orderAction(item, 'today')}${enoughComing ? '' : ` An order placed today arrives in about ${lead} days.`} ${item.sellsWithoutStock ? 'Until then, tell customers on the product page when it will ship.' : 'Ask for part of it sooner if your supplier can.'}`,
+      decision,
+      impactScore: clamp01(0.6 + Math.min(0.4, item.unitsLast28 / 200)),
+      confidenceScore: CONFIDENCE_SCORE[confidence],
+      urgencyScore: 1,
+      evidenceQuality: confidence,
+      limitations: [...limitationsFor(f), ...alreadyOrdered(f), ...seasonAhead(f, seasons, today)],
+      evidence: { source: 'INVENTORY_FORECAST', ...variantEvidence(item), inventoryInterpretation: 'CURRENT_PACE_NOT_PREDICTION' },
+    });
+  }
+
   // 3. Paid spend on a product whose stock is about to run out. Mapped spend must be known, positive and confidently mapped.
   const byProduct = new Map<string, ForecastFact[]>();
   for (const item of input.forecasts) byProduct.set(item.product.id, [...(byProduct.get(item.product.id) ?? []), item]);
@@ -324,10 +372,14 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
     const variants = byProduct.get(spend.productId) ?? [];
     const totalUnits = variants.reduce((sum, v) => sum + v.unitsLast28, 0);
     if (totalUnits < MIN_UNITS_SOLD) continue;
-    const risky = variants.filter((v) => atRisk(v) !== null);
+    // A variant that Shopify still sells with no stock left can be bought, so an ad for it is not wasted.
+    const gone = variants.filter((v) => isSoldOut(v) && !v.sellsWithoutStock);
+    const risky = [...gone, ...variants.filter((v) => atRisk(v) !== null)];
+    // Every variant that carried the sales is empty: the ads lead to nothing.
+    const allGone = risky.length > 0 && risky.length === gone.length;
     const riskyUnits = risky.reduce((sum, v) => sum + v.unitsLast28, 0);
     if (risky.length === 0 || riskyUnits / totalUnits < MIN_AT_RISK_UNIT_SHARE) continue;
-    const critical = risky.some((v) => atRisk(v) === 'STOCKOUT_BEFORE_RESTOCK');
+    const critical = gone.length > 0 || risky.some((v) => atRisk(v) === 'STOCKOUT_BEFORE_RESTOCK');
     const soonest = risky.reduce((best, v) => ((v.forecast.daysOfCover ?? Infinity) < (best.forecast.daysOfCover ?? Infinity) ? v : best));
     const confidence = risky.every((v) => v.forecast.confidence!.level === 'HIGH') && spend.mappingConfidence >= 0.85 ? 'HIGH' : 'MEDIUM';
     const limitations: RecommendationLimitation[] = [...limitationsFor(soonest.forecast)];
@@ -341,9 +393,13 @@ export function inventoryFindingDrafts(input: InventoryFindingInput): Recommenda
       entityId: spend.productId,
       externalEntityId: null,
       entityName: soonest.product.title,
-      title: 'Ads are sending traffic to a product that is about to run out',
-      summary: `${risky.length} of this product's variants (${Math.round((riskyUnits / totalUnits) * 100)}% of its recent units) ${risky.length === 1 ? 'is' : 'are'} at or below the reorder point${critical ? ' and will run out before a reorder could arrive' : ''}, while ads mapped to it spent ${round(spend.spend)} ${spend.currency} in the last ${spend.windowDays} days.`,
-      suggestedAction: `Do not raise spend on ads for ${soonest.product.title}. ${risky.length} of its variants ${risky.length === 1 ? 'runs' : 'run'} out${soonest.forecast.daysOfCover !== null ? ` in about ${Math.max(1, Math.round(soonest.forecast.daysOfCover))} days` : ''}, and ads mapped to it spent ${round(spend.spend)} ${spend.currency} in the last ${spend.windowDays} days. Order stock today, or cut that spend until the order arrives.`,
+      title: allGone ? 'Ads are sending traffic to a product that is sold out' : 'Ads are sending traffic to a product that is about to run out',
+      summary: allGone
+        ? `${soonest.product.title} is sold out${gone.length < variants.length ? ` in ${gone.length} of its ${variants.length} variants, which made ${Math.round((riskyUnits / totalUnits) * 100)}% of its recent sales` : ''}, while ads mapped to it spent ${round(spend.spend)} ${spend.currency} in the last ${spend.windowDays} days.`
+        : `${risky.length} of this product's variants (${Math.round((riskyUnits / totalUnits) * 100)}% of its recent units) ${risky.length === 1 ? 'is' : 'are'} at or below the reorder point${critical ? ' and will run out before a reorder could arrive' : ''}, while ads mapped to it spent ${round(spend.spend)} ${spend.currency} in the last ${spend.windowDays} days.`,
+      suggestedAction: allGone
+        ? `Pause the ads for ${soonest.product.title} until its stock arrives, or point them at a product you have.`
+        : `Do not raise spend on ads for ${soonest.product.title}. ${risky.length} of its variants ${risky.length === 1 ? 'runs' : 'run'} out${soonest.forecast.daysOfCover !== null ? ` in about ${Math.max(1, Math.round(soonest.forecast.daysOfCover))} days` : ''}, and ads mapped to it spent ${round(spend.spend)} ${spend.currency} in the last ${spend.windowDays} days. Order stock today, or cut that spend until the order arrives.`,
       decision: adsOnLowStockDecision(soonest, spend, risky.length, critical),
       impactScore: clamp01(0.55 + Math.min(0.3, riskyUnits / 300)),
       confidenceScore: confidence === 'HIGH' ? 0.9 : 0.75,

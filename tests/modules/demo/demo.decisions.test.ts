@@ -106,6 +106,10 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(one('product_refunds_high')).toEqual(['Demo · Slim-fit shirt']);
     expect(one('product_stopped_selling')).toEqual(['Product 5']);
     expect(one('product_bought_together')).toEqual(['Demo · Desk lamp']);
+    expect(one('inventory_sold_out')).toEqual(['Demo · Travel bottle']);
+    const soldOut = found.find((f) => f.ruleId === 'inventory_sold_out')!;
+    expect(soldOut.suggestion).toMatch(/^Order \d+ units of Demo · Travel bottle today\./);
+    expect(soldOut.decision!.moneyAtStake.expected).toBeGreaterThan(0);
     expect(found.find((f) => f.ruleId === 'product_bought_together')!.why).toMatch(/^12 of the 20 orders with Demo · Desk lamp in the last 90 days also had Demo · Spare bulbs/);
   });
 
@@ -445,7 +449,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
 
   it('shows margins that differ, Unknown for the product with no cost, and Unknown for a product that did not sell', async () => {
     // With a courier a few orders at the price before its change were delivered in these days, so Product 1 earned a little less on them.
-    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60 });
+    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
   });
 
   it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {

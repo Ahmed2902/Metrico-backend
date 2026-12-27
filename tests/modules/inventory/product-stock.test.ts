@@ -40,6 +40,12 @@ describe('productStocks', () => {
     expect(read.unitContribution).toBe(30);
   });
 
+  it('knows a sold-out product has nothing left, unless Shopify keeps selling it', () => {
+    const gone = { state: 'OUT_OF_STOCK' as const, stockOutBeforeRestock: true, status: 'REORDER_NOW' as const, daysOfCover: 0, stock: { available: 0, incoming: 0, position: 0 } };
+    expect(productStocks([fact('v1', {}, gone)], 'USD').get('p1')).toMatchObject({ state: 'KNOWN', available: 0, daysOfCover: 0, atRisk: true, stockOutBeforeRestock: true });
+    expect(productStocks([fact('v1', { sellsWithoutStock: true }, gone)], 'USD').get('p1')!.state).toBe('UNKNOWN');
+  });
+
   it('says the lead time is not confirmed when any variant uses the starting value', () => {
     const read = productStocks([fact('v1', {}, { planning: { leadTimeDays: 14, safetyBufferDays: 7, merchantConfirmed: false, coverDays: 21 } })], 'USD').get('p1')!;
     expect(read.leadTimeConfirmed).toBe(false);
