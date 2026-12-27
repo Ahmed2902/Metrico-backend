@@ -5,6 +5,7 @@ import { AppError } from '../../errors/app-error.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { isGatewayProvider, paymentGatewayService } from './payment-gateway.service.js';
 
 const connectBody = z.object({ secret: z.string().trim().min(8).max(512) }).strict();
@@ -40,7 +41,7 @@ paymentGatewayRouter.post('/webhooks/:token', async (req: Request, res: Response
 export const paymentGatewayStoreRouter = Router({ mergeParams: true });
 const allowed = requireCapability('manageConnections');
 paymentGatewayStoreRouter.use(requireAuth, requireStoreMembership);
-paymentGatewayStoreRouter.get('/', async (req, res) => {
+paymentGatewayStoreRouter.get('/', demoDataMiddleware, async (req, res) => {
   res.status(200).json(await paymentGatewayService.status(req.context.storeId!));
 });
 paymentGatewayStoreRouter.post('/:provider/connect', allowed, connectLimit, async (req, res) => {

@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { bostaConnectionController } from './connection/bosta-connection.controller.js';
 import { bostaWebhookController } from './webhook/bosta-webhook.controller.js';
 
@@ -28,7 +29,7 @@ bostaRouter.post('/webhooks/:token', bostaWebhookController.receive);
 // Mounted under /v1/stores/:storeId/integrations/bosta.
 export const bostaStoreRouter = Router({ mergeParams: true });
 bostaStoreRouter.use(requireAuth, requireStoreMembership);
-bostaStoreRouter.get('/status', bostaConnectionController.status);
+bostaStoreRouter.get('/status', demoDataMiddleware, bostaConnectionController.status);
 bostaStoreRouter.post('/connect', allowed, connectLimit, bostaConnectionController.connect);
 bostaStoreRouter.post('/webhook/rotate', allowed, connectLimit, bostaConnectionController.rotateWebhook);
 bostaStoreRouter.post('/sync', allowed, syncLimit, bostaConnectionController.sync);

@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
+import { bostaStoreRouter } from '../../../src/modules/bosta/index.js';
+import { paymentGatewayStoreRouter } from '../../../src/modules/payment-gateways/index.js';
 import express from 'express';
 import request from 'supertest';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
@@ -389,6 +391,8 @@ describe('demo HTTP boundary across analytics pages', () => {
     app.use('/v1/stores/:storeId/commerce', commerceRouter);
     app.use('/v1/stores/:storeId/pixel', pixelStoreRouter);
     app.use('/v1/stores/:storeId/integrations/shopify', shopifyStoreRouter);
+    app.use('/v1/stores/:storeId/integrations/bosta', bostaStoreRouter);
+    app.use('/v1/stores/:storeId/integrations/payment-gateways', paymentGatewayStoreRouter);
     app.use('/v1/stores/:storeId/intelligence', intelligenceRouter);
     app.use(errorHandler);
     return { app, token };
@@ -470,6 +474,8 @@ describe('demo HTTP boundary across analytics pages', () => {
     'integrations/shopify/products',
     'integrations/shopify/inventory',
     'integrations/shopify/orders',
+    'integrations/bosta/status',
+    'integrations/payment-gateways',
     'intelligence/snapshot',
     'intelligence/settings',
   ])('serves %s from the simulated database with explicit labeling', async (path) => {
@@ -622,6 +628,8 @@ describe('demo HTTP boundary across analytics pages', () => {
     'commerce/findings',
     'intelligence/recommendations/lifecycle',
     'integrations/shopify/sync',
+    'integrations/bosta/fees',
+    'integrations/payment-gateways/paymob/api-key',
     'pixel/debug/validate',
   ])('blocks mutations to %s before any service runs', async (path) => {
     const { app, token } = await appFixture();
