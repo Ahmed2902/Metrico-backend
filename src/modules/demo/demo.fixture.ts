@@ -8,6 +8,7 @@ import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './dem
 import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
+import { seedDemoReturns } from './demo.returns.js';
 import { addDemoVat, demoShareWithoutVat, seedDemoVatInvoices } from './demo.vat.js';
 import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
 
@@ -952,6 +953,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       .map((item) => ({ id: id(`price-change:${item.variantId}`), storeId: s.id, variantId: item.variantId, oldPrice: oldPriceOf(item), newPrice: item.price, currency: s.currencyCode, changedAt, recordedAt: changedAt })),
   });
   if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, start, id, flatShipping);
+  await seedDemoReturns(client, { storeId: s.id, scenario, currencyCode: s.currencyCode, timeZone: s.ianaTimezone, today, id, gatewayKey: DEMO_BANK_GATEWAY_KEY, product: variants[3] ?? variants[0]! });
   await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);
   await seedDemoCampaignTraffic(client, s, campaignTraffic, trafficDates, now, id);

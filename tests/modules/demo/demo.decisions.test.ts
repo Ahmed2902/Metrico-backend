@@ -271,7 +271,9 @@ describe('the courier demo store has real-like parcels, and the money numbers re
 
   it('gives every order a linked shipment with a fee and a believable mix of outcomes', async () => {
     const client = db['courier'].client;
-    const orders = await client.order.count();
+    // The returned orders of three months ago are from before the courier was connected.
+    const { createdAt } = await client.courierConnection.findFirstOrThrow();
+    const orders = await client.order.count({ where: { shopifyCreatedAt: { gte: createdAt } } });
     const forward = await client.courierShipment.findMany({ where: { kind: 'FORWARD' }, select: { status: true, linkedOrderId: true, shippingFeeAmount: true, codAmount: true } });
     expect(forward.length).toBe(orders);
     expect(forward.every((shipment) => shipment.linkedOrderId !== null && shipment.shippingFeeAmount !== null)).toBe(true);
