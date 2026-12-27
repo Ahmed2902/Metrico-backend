@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from 'express';
+import { z } from 'zod';
 
 import { requireCapability } from '../../middleware/store.middleware.js';
 import { expenseGroupsService } from './expense-groups.service.js';
@@ -21,6 +22,8 @@ import {
   paymentListQuerySchema,
 } from './expense.schema.js';
 import { expenseService } from './expense.service.js';
+import { insuranceQuerySchema, salaryChangeSchema, salaryCreateSchema, salaryEndSchema, salaryPreviewSchema } from './salary.js';
+import { salaryService } from './salary.service.js';
 import { costKeyParamsSchema } from './operating-cost.schema.js';
 
 const write = requireCapability('editCosts');
@@ -31,7 +34,7 @@ const switchedOn: RequestHandler = async (req, _res, next) => {
 
 // Inside the cost router: signed in, member of the store, active plan and allowed to see money. Writes need `editCosts`.
 export const expenseRouter = Router({ mergeParams: true });
-expenseRouter.use(['/expenses', '/expense-groups', '/expense-departments', '/fixed/:costKey/payment-day'], switchedOn);
+expenseRouter.use(['/expenses', '/expense-groups', '/expense-departments', '/fixed/:costKey/payment-day', '/salaries'], switchedOn);
 
 expenseRouter.get('/expenses', async (req, res) => {
   res.json(await expenseService.list(req.context.storeId!, expenseListQuerySchema.parse(req.query)));
@@ -78,6 +81,33 @@ expenseRouter.put('/expenses/:id/payments/:periodStart', write, async (req, res)
 expenseRouter.post('/expenses/:id/payments/:periodStart/paid', write, async (req, res) => {
   const { id, periodStart } = expensePaymentParamsSchema.parse(req.params);
   res.json(await expenseService.markPaid(req.context.storeId!, req.context.userId ?? null, id, periodStart, expensePaidSchema.parse(req.body)));
+});
+
+const salaryId = (params: unknown) => expenseParamsSchema.parse(params).id;
+expenseRouter.get('/salaries', async (req, res) => {
+  res.json(await salaryService.list(req.context.storeId!, z.enum(['ACTIVE', 'ENDED']).optional().parse(req.query.state)));
+});
+expenseRouter.get('/salaries/insurance', async (req, res) => {
+  res.json(await salaryService.insurance(req.context.storeId!, insuranceQuerySchema.parse(req.query)));
+});
+expenseRouter.post('/salaries/preview', async (req, res) => {
+  res.json(await salaryService.preview(req.context.storeId!, salaryPreviewSchema.parse(req.body)));
+});
+expenseRouter.post('/salaries', write, async (req, res) => {
+  const { created, salary } = await salaryService.create(req.context.storeId!, req.context.userId ?? null, salaryCreateSchema.parse(req.body));
+  res.status(created ? 201 : 200).json(salary);
+});
+expenseRouter.get('/salaries/:id', async (req, res) => {
+  res.json(await salaryService.read(req.context.storeId!, salaryId(req.params)));
+});
+expenseRouter.post('/salaries/:id/changes', write, async (req, res) => {
+  res.json(await salaryService.change(req.context.storeId!, req.context.userId ?? null, salaryId(req.params), salaryChangeSchema.parse(req.body)));
+});
+expenseRouter.post('/salaries/:id/end', write, async (req, res) => {
+  res.json(await salaryService.end(req.context.storeId!, req.context.userId ?? null, salaryId(req.params), salaryEndSchema.parse(req.body).lastMonth));
+});
+expenseRouter.delete('/salaries/:id', write, async (req, res) => {
+  res.json(await salaryService.remove(req.context.storeId!, req.context.userId ?? null, salaryId(req.params)));
 });
 
 expenseRouter.get('/expense-groups', async (req, res) => {

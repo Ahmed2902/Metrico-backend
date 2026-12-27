@@ -101,6 +101,10 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.operating_cost_changed', method: 'POST', pattern: /^\/costs\/one-offs$/, summary: () => 'Added a one-off cost' },
   { action: 'cost.operating_cost_changed', method: 'DELETE', pattern: /^\/costs\/one-offs\/(?<id>[^/]+)$/, target: { type: 'one_off_cost', group: 'id' }, summary: () => 'Deleted a one-off cost' },
   // Expenses. No name, amount, date or note is copied. The preview saves nothing and has no rule.
+  { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/salaries$/, summary: () => 'Added a salary' },
+  { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/salaries\/(?<id>[^/]+)\/changes$/, target: { type: 'salary', group: 'id' }, summary: () => 'Changed a salary' },
+  { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/salaries\/(?<id>[^/]+)\/end$/, target: { type: 'salary', group: 'id' }, summary: () => 'Ended a salary' },
+  { action: 'cost.expense_changed', method: 'DELETE', pattern: /^\/costs\/salaries\/(?<id>[^/]+)$/, target: { type: 'salary', group: 'id' }, summary: () => 'Removed a salary' },
   { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/expenses$/, summary: () => 'Added an expense' },
   { action: 'cost.expense_changed', method: 'PATCH', pattern: /^\/costs\/expenses\/(?<id>[^/]+)$/, target: { type: 'expense', group: 'id' }, summary: () => 'Edited an expense' },
   { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/expenses\/(?<id>[^/]+)\/changes$/, target: { type: 'expense', group: 'id' }, summary: () => 'Changed the plan of an expense' },

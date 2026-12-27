@@ -3,6 +3,7 @@ import { Prisma as PrismaNamespace } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import type { PlanVersion, StoredPayment } from './expense-schedule.js';
 import type { ExpenseRecord } from './expense-views.js';
+import type { SalaryPart } from './salary.js';
 
 export const MAX_ACTIVE_EXPENSES = 500;
 /** Ended ones and single payments included, removed ones not. */
@@ -23,6 +24,8 @@ export interface ExpenseRow extends ExpenseRecord {
   vatPercent: number | null;
   vatOnTop: boolean;
   clientRequestId: string | null;
+  salaryId: string | null;
+  salaryPart: SalaryPart | null;
   replacesFixedCostKey: string | null;
   replacesFromMonth: string | null;
   voidedAt: Date | null;
@@ -45,6 +48,8 @@ const toExpense = (row: Row): ExpenseRow => ({
   vatPercent: num(row.vatPercent),
   vatOnTop: row.vatOnTop,
   clientRequestId: row.clientRequestId,
+  salaryId: row.salaryId,
+  salaryPart: row.salaryPart,
   replacesFixedCostKey: row.replacesFixedCostKey,
   replacesFromMonth: row.replacesFromMonth,
   voidedAt: row.voidedAt,
@@ -66,6 +71,8 @@ const DEPARTMENT = { id: true, name: true, nameKey: true, archivedAt: true } as 
 
 export interface NewExpense {
   clientRequestId: string | null;
+  salaryId?: string;
+  salaryPart?: SalaryPart;
   kind: ExpenseRow['kind'];
   repeat: ExpenseRow['repeat'];
   coversMonth: ExpenseRow['coversMonth'];
@@ -230,7 +237,6 @@ export class ExpenseRepository {
    * counted. The unique (store, clientRequestId) index is the guarantee, as for stock purchases.
    */
   async create(storeId: string, input: NewExpense, today: string, starter: GroupRow | null = null, oldCost: OldCostRead | null = null): Promise<CreateResult> {
-    const { versions, ...header } = input;
     try {
       const result = await prisma.$transaction(async (tx) => {
         await this.lockStore(tx, storeId);
@@ -246,9 +252,7 @@ export class ExpenseRepository {
           if (JSON.stringify(now) !== JSON.stringify(oldCost.history.map(({ id, endMonth }) => ({ id, endMonth })))) return { status: 'OLD_COST_CHANGED' as const };
         }
         await this.writeStarter(tx, storeId, starter);
-        const expense = await tx.expense.create({ data: { storeId, ...header }, select: { id: true } });
-        await tx.expenseVersion.createMany({ data: versions.map((v) => ({ storeId, expenseId: expense.id, createdByUserId: input.createdByUserId, ...v })) });
-        return { status: 'CREATED' as const, id: expense.id };
+        return { status: 'CREATED' as const, id: await this.insert(tx, storeId, input) };
       });
       if (result.status !== 'CREATED' && result.status !== 'EXISTING') return result;
       return { status: result.status, row: (await this.find(storeId, result.id))! };
@@ -270,19 +274,56 @@ export class ExpenseRepository {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Expense" WHERE "id" = ${id}::uuid AND "storeId" = ${storeId}::uuid FOR UPDATE`;
       if (locked.length === 0) return false;
       const current = toExpense(await tx.expense.findFirstOrThrow({ where: { id, storeId }, include: INCLUDE }));
-      const next = decide(current);
-      if (next.versions) {
-        await this.writeStarter(tx, storeId, starter);
-        // Written anew: a new payment day can move the period of several versions at once, and each period is unique.
-        const made = new Map((await tx.expenseVersion.findMany({ where: { storeId, expenseId: id }, select: { version: true, createdAt: true, createdByUserId: true } })).map((v) => [v.version, v]));
-        await tx.expenseVersion.deleteMany({ where: { storeId, expenseId: id } });
-        await tx.expenseVersion.createMany({ data: next.versions.map((v) => ({ storeId, expenseId: id, createdByUserId: userId, ...made.get(v.version), ...v })) });
-      }
-      if (next.payment) await this.writePayment(tx, storeId, id, userId, next.payment);
-      await tx.expense.updateMany({ where: { id, storeId }, data: { ...next.header, updatedAt: new Date() } });
+      await this.apply(tx, storeId, id, userId, decide(current), starter);
       return true;
     });
     return found ? this.find(storeId, id) : null;
+  }
+
+  private async insert(tx: Tx, storeId: string, { versions, ...header }: NewExpense): Promise<string> {
+    const expense = await tx.expense.create({ data: { storeId, ...header }, select: { id: true } });
+    await tx.expenseVersion.createMany({ data: versions.map((v) => ({ storeId, expenseId: expense.id, createdByUserId: header.createdByUserId, ...v })) });
+    return expense.id;
+  }
+
+  /** Every part of the salaries of a store, or of one salary, the oldest first. Removed ones are not in it. */
+  async salaries(storeId: string, salaryId?: string): Promise<ExpenseRow[]> {
+    const rows = await prisma.expense.findMany({ where: { storeId, voidedAt: null, salaryId: salaryId ?? { not: null } }, include: INCLUDE, orderBy: [{ createdAt: 'asc' }, { salaryPart: 'asc' }, { id: 'asc' }] });
+    return rows.map(toExpense);
+  }
+
+  /** Writes the parts of one salary together or not at all. `decide` sees them as they are stored, under the lock of the store and of each part. */
+  async writeSalary(storeId: string, userId: string | null, today: string, { salaryId, clientRequestId }: { salaryId: string; clientRequestId: string | null }, starter: GroupRow | null, decide: (rows: ExpenseRow[]) => { changes: Array<{ id: string; change: ExpenseChange }>; creates: NewExpense[] }): Promise<{ status: 'DONE' | 'EXISTING' | 'TOO_MANY' | 'TOO_MANY_IN_ALL'; salaryId: string }> {
+    return prisma.$transaction(async (tx) => {
+      await this.lockStore(tx, storeId);
+      if (clientRequestId !== null) {
+        const existing = await tx.expense.findFirst({ where: { storeId, clientRequestId }, select: { salaryId: true } });
+        if (existing) return { status: 'EXISTING' as const, salaryId: existing.salaryId ?? salaryId };
+      }
+      await tx.$queryRaw`SELECT "id" FROM "Expense" WHERE "storeId" = ${storeId}::uuid AND "salaryId" = ${salaryId}::uuid ORDER BY "id" FOR UPDATE`;
+      const rows = await tx.expense.findMany({ where: { storeId, salaryId, voidedAt: null }, include: INCLUDE, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+      const { changes, creates } = decide(rows.map(toExpense));
+      if (creates.length > 0) {
+        if ((await tx.expense.count({ where: { storeId, ...active(today) } })) + creates.length > MAX_ACTIVE_EXPENSES) return { status: 'TOO_MANY' as const, salaryId };
+        if ((await tx.expense.count({ where: { storeId, voidedAt: null } })) + creates.length > MAX_EXPENSES) return { status: 'TOO_MANY_IN_ALL' as const, salaryId };
+        await this.writeStarter(tx, storeId, starter);
+        for (const input of creates) await this.insert(tx, storeId, input);
+      }
+      for (const { id, change } of changes) await this.apply(tx, storeId, id, userId, change, null);
+      return { status: 'DONE' as const, salaryId };
+    });
+  }
+
+  private async apply(tx: Tx, storeId: string, id: string, userId: string | null, next: ExpenseChange, starter: GroupRow | null) {
+    if (next.versions) {
+      await this.writeStarter(tx, storeId, starter);
+      // Written anew: a new payment day can move the period of several versions at once, and each period is unique.
+      const made = new Map((await tx.expenseVersion.findMany({ where: { storeId, expenseId: id }, select: { version: true, createdAt: true, createdByUserId: true } })).map((v) => [v.version, v]));
+      await tx.expenseVersion.deleteMany({ where: { storeId, expenseId: id } });
+      await tx.expenseVersion.createMany({ data: next.versions.map((v) => ({ storeId, expenseId: id, createdByUserId: userId, ...made.get(v.version), ...v })) });
+    }
+    if (next.payment) await this.writePayment(tx, storeId, id, userId, next.payment);
+    await tx.expense.updateMany({ where: { id, storeId }, data: { ...next.header, updatedAt: new Date() } });
   }
 
   /** A payment with nothing left to store has no row. */

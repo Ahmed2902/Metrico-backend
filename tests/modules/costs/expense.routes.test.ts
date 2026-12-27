@@ -10,12 +10,14 @@ const mocks = vi.hoisted(() => {
     requireActive: vi.fn(),
     flags: names('isEnabled', 'isEnabledOrThrow'),
     service: names('list', 'read', 'preview', 'payments', 'month', 'create', 'patch', 'changePlan', 'endCheck', 'end', 'removal', 'remove', 'changePayment', 'markPaid', 'setPaymentDay'),
+    salaries: names('list', 'read', 'insurance', 'preview', 'create', 'change', 'end', 'remove'),
     groups: names('groups', 'departments', 'createGroup', 'createDepartment', 'changeGroup', 'changeDepartment', 'all'),
   };
 });
 vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal) => ({ ...(await importOriginal<typeof BillingServiceModule>()), billingService: { requireActive: mocks.requireActive } }));
 vi.mock('../../../src/modules/feature-flags/feature-flags.service.js', () => ({ featureFlagService: mocks.flags }));
 vi.mock('../../../src/modules/costs/expense-groups.service.js', async (importOriginal) => ({ ...(await importOriginal<object>()), expenseGroupsService: mocks.groups }));
+vi.mock('../../../src/modules/costs/salary.service.js', () => ({ salaryService: mocks.salaries }));
 vi.mock('../../../src/modules/costs/expense.service.js', async (importOriginal) => {
   const real = await importOriginal<{ expenseService: { requireEnabled: (id: string) => Promise<void> } }>();
   return { ...real, expenseService: { ...mocks.service, requireEnabled: (id: string) => real.expenseService.requireEnabled(id) } };
@@ -30,14 +32,16 @@ const base = `/v1/stores/${store}/costs`;
 const bearer = async (role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER' | 'ANALYST', storeId = store) => `Bearer ${await issueAccessToken(randomUUID(), [{ storeId, role: role as 'OWNER' }])}`;
 const group = randomUUID();
 const valid = { name: 'Team X', kind: 'EXPENSE', amount: 5000, groupId: group, departmentId: null, paidTo: null, notes: null, repeat: 'MONTHLY', payDay: 28, coversMonth: 'SAME', startDate: '2026-01-01', endDate: null, trackPayments: false };
+const salary = { name: 'Mona', gross: 10_000, incomeTax: null, employeeInsurance: 1100, companyInsurance: 1875, departmentId: null, paidTo: null, fromMonth: '2026-03', lastMonth: null, pay: { payDay: 28, coversMonth: 'SAME' }, trackPayments: false };
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 const call = async (method: Method, path: string, body?: object, role: Parameters<typeof bearer>[0] = 'OWNER', headers: Record<string, string> = {}) => request(app)[method](`${base}${path}`).set('authorization', await bearer(role)).set(headers).send(body);
 
-const READS: Array<[Method, string, object?]> = [['get', '/expenses'], ['get', `/expenses/${id}`], ['get', '/expenses/payments?status=LATE'], ['get', '/expenses/month?month=2026-01'], ['get', `/expenses/${id}/end?endDate=2026-03-01`], ['get', `/expenses/${id}/removal`], ['get', '/expense-groups'], ['get', '/expense-departments'], ['post', '/expenses/preview', valid]];
+const READS: Array<[Method, string, object?]> = [['get', '/expenses'], ['get', `/expenses/${id}`], ['get', '/expenses/payments?status=LATE'], ['get', '/expenses/month?month=2026-01'], ['get', `/expenses/${id}/end?endDate=2026-03-01`], ['get', `/expenses/${id}/removal`], ['get', '/expense-groups'], ['get', '/expense-departments'], ['post', '/expenses/preview', valid], ['get', '/salaries?state=ACTIVE'], ['get', `/salaries/${id}`], ['get', '/salaries/insurance?wage=10000'], ['post', '/salaries/preview', salary]];
 const WRITES: Array<[Method, string, object?]> = [
   ['post', '/expenses', valid], ['patch', `/expenses/${id}`, { name: 'x' }], ['delete', `/expenses/${id}`], ['post', `/expenses/${id}/changes`, { fromDate: '2026-04-16', amount: 6000 }], ['post', `/expenses/${id}/end`, { endDate: '2026-04-16' }],
   ['put', `/expenses/${id}/payments/2026-01-01`, { skipped: true }], ['post', `/expenses/${id}/payments/2026-01-01/paid`, { paidDate: null }],
   ['post', '/expense-groups', { name: 'x', category: 'OTHER' }], ['patch', `/expense-groups/${id}`, { archived: true }], ['post', '/expense-departments', { name: 'x' }], ['patch', `/expense-departments/${id}`, { name: 'y' }],
+  ['post', '/salaries', salary], ['post', `/salaries/${id}/changes`, { fromMonth: '2026-04', gross: 12_000, incomeTax: 0, employeeInsurance: 1320, companyInsurance: 2250 }], ['post', `/salaries/${id}/end`, { lastMonth: '2026-05' }], ['delete', `/salaries/${id}`],
   ['post', `/fixed/${id}/payment-day`, { payDay: 5, groupId: group, departmentId: null, trackPayments: false }],
 ];
 
@@ -45,7 +49,8 @@ beforeEach(() => {
   mocks.requireActive.mockResolvedValue({ accessActive: true });
   mocks.flags.isEnabled.mockResolvedValue(true);
   mocks.flags.isEnabledOrThrow.mockResolvedValue(true);
-  for (const fn of [...Object.values(mocks.service), ...Object.values(mocks.groups)]) fn.mockResolvedValue({});
+  for (const fn of [...Object.values(mocks.service), ...Object.values(mocks.salaries), ...Object.values(mocks.groups)]) fn.mockResolvedValue({});
+  mocks.salaries.create.mockResolvedValue({ created: true, salary: { id } });
   mocks.service.create.mockResolvedValue({ created: true, expense: { id } });
 });
 
@@ -59,7 +64,7 @@ describe('expense routes (AHM-324)', () => {
     mocks.flags.isEnabledOrThrow.mockResolvedValue(false);
     const answer = await call(method, path, body);
     expect([answer.status, answer.body.error?.code ?? answer.body.code]).toEqual([404, 'EXPENSES_NOT_ENABLED']);
-    for (const fn of [...Object.values(mocks.service), ...Object.values(mocks.groups)]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of [...Object.values(mocks.service), ...Object.values(mocks.salaries), ...Object.values(mocks.groups)]) expect(fn).not.toHaveBeenCalled();
   });
 
   it('a flag that cannot be read is an error, not "off"', async () => {
