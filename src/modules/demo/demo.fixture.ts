@@ -7,7 +7,7 @@ import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoBrain } from './demo.brain.js';
-import { seedDemoProductStories } from './demo.products.js';
+import { seedDemoProductStories, seedDemoProductWithoutCost } from './demo.products.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { seedDemoReturns } from './demo.returns.js';
@@ -163,8 +163,6 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       handle: 'demo-featured',
     },
   });
-  // The fourth product has no cost on purpose: the campaign that sells it shows the "fill in your costs" card (AHM-256).
-  const noCostIndex = catalog.products.length > 3 ? 3 : -1;
   // Stock tells a story per product (AHM-258): the third is nearly out, the second best seller is thin enough that a bigger ad budget
   // would empty it before a reorder could arrive, and the fifth stopped selling and sits on stock.
   const stockFor = (index: number) => {
@@ -175,7 +173,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   // Product margins differ so the Products screen has something to sort (AHM-267): the best sellers and the low-stock product keep the
   // 65% margin the ad decisions are written against, the second best seller leaves about 45%, and the fifth (slow-moving stock) about 20%.
   // The courier store counts sales without VAT, so there the cost is a share of the price without it.
-  // The fourth has no cost at all, so its margin is Unknown. The ad stories do not depend on the second and fifth margins staying put.
+  // The ad stories do not depend on the second and fifth margins staying put.
   const costShareFor = (index: number) => (index === 1 ? 0.55 : index === 4 ? 0.8 : 0.35);
   const variants: Array<{
     productId: string;
@@ -229,8 +227,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           inventoryQuantity: stockFor(index),
         },
       });
-      if (index !== noCostIndex)
-        await client.variantCost.create({
+      await client.variantCost.create({
           data: {
             variantId: v.id,
             amount: round(price * costShareFor(index) * (scenario === 'courier' ? demoShareWithoutVat(index) : 1)),
@@ -266,12 +263,14 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   // What a merchant would have set up: a flat shipping cost per order and one card fee rule. Without them every campaign would
   // say its break-even is unknown, so the demo seeds them and the decisions can be judged.
   const flatShipping = Math.max(1, round(averagePrice * 0.05));
+  // They start before the demo's history: a few older sales are in the 90 days that ad advice reads costs over.
+  const rulesFrom = new Date(`${addDateDays(today, -90)}T00:00:00Z`);
   // With a courier the courier's own fee on each parcel is the shipping cost; without one the merchant's flat rule is.
   await client.shippingCostSetting.create({
     data:
       scenario === 'courier'
-        ? { storeId: s.id, source: 'COURIER', effectiveFrom: start }
-        : { storeId: s.id, source: 'MERCHANT_RULE', defaultAmount: flatShipping, currencyCode: s.currencyCode, effectiveFrom: start },
+        ? { storeId: s.id, source: 'COURIER', effectiveFrom: rulesFrom }
+        : { storeId: s.id, source: 'MERCHANT_RULE', defaultAmount: flatShipping, currencyCode: s.currencyCode, effectiveFrom: rulesFrom },
   });
   const card = demoCardGateway(scenario);
   await client.paymentFeeRule.create({
@@ -283,11 +282,11 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       percent: 2.9,
       fixedAmount: round(averagePrice * 0.005),
       currencyCode: s.currencyCode,
-      effectiveFrom: start,
+      effectiveFrom: rulesFrom,
     },
   });
   await client.paymentFeeRule.create({
-    data: { storeId: s.id, gatewayKey: DEMO_BANK_GATEWAY_KEY, displayName: 'Bank transfer', version: 1, percent: 0, fixedAmount: 0, currencyCode: s.currencyCode, effectiveFrom: start },
+    data: { storeId: s.id, gatewayKey: DEMO_BANK_GATEWAY_KEY, displayName: 'Bank transfer', version: 1, percent: 0, fixedAmount: 0, currencyCode: s.currencyCode, effectiveFrom: rulesFrom },
   });
   // Cash on delivery moves no card money: the courier charges its own collection fee, which sits on the shipment.
   await client.paymentFeeRule.create({
@@ -299,12 +298,12 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       percent: 0,
       fixedAmount: 0,
       currencyCode: s.currencyCode,
-      effectiveFrom: start,
+      effectiveFrom: rulesFrom,
     },
   });
   if (scenario !== 'courier')
     await client.paymentFeeRule.create({
-      data: { storeId: s.id, gatewayKey: DEMO_WALLET_GATEWAY_KEY, displayName: 'Wallet payments', version: 1, percent: 2, fixedAmount: 0, currencyCode: s.currencyCode, effectiveFrom: start },
+      data: { storeId: s.id, gatewayKey: DEMO_WALLET_GATEWAY_KEY, displayName: 'Wallet payments', version: 1, percent: 2, fixedAmount: 0, currencyCode: s.currencyCode, effectiveFrom: rulesFrom },
     });
   // Two price changes on the same day (day 31, so 28 days of orders fit on each side): the best seller went up, the second best seller
   // was cut. Order counts do not depend on the price, so the first leaves more profit a day since and the second leaves less.
@@ -332,10 +331,14 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await seedDemoVatInvoices(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, averagePrice });
   // Metrico sets these two itself once it has read the tax of every order. Without a courier a few orders are not read yet.
   if (scenario === 'courier') for (const key of ['order-discount-net', 'sales-without-tax']) await client.storeFeatureFlag.create({ data: { storeId: s.id, key, enabled: true } });
+  // Its cost was never filled in, on purpose: the campaign that advertises it shows the "fill in your costs" card (AHM-256).
+  const giftBox = await seedDemoProductWithoutCost(client, { storeId: s.id, currencyCode: s.currencyCode, timeZone: s.ianaTimezone, today, now, start, id, averagePrice, locationId: location.id, collectionId: collection.id, gateway: card });
   // One campaign per story. `ordersPerDay` is per ad; spend follows from it and the ROAS the story needs (0 ROAS means it sells nothing).
   const scenarios: Array<{
     name: string;
+    /** What its buyers buy, and what its ads show unless `advertises` says otherwise. */
     products: number[];
+    advertises?: typeof giftBox.linked;
     ordersPerDay: number;
     roas: (recent: boolean) => number;
     fatigue?: boolean;
@@ -344,7 +347,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     { name: 'Prospecting · Best sellers', products: [0, 1], ordersPerDay: 1, roas: () => (scenario === 'courier' ? 5 : 4.2) },
     { name: 'Retargeting · Creative fatigue', products: [1, 0], ordersPerDay: 0.7, roas: (recent) => (recent ? 0.85 : 3.4), fatigue: true },
     { name: 'Catalog · Low stock', products: [2], ordersPerDay: 0.5, roas: () => 2 },
-    { name: 'Catalog · Costs missing', products: [noCostIndex >= 0 ? noCostIndex : 0], ordersPerDay: 0.5, roas: () => 3 },
+    { name: 'Catalog · Costs missing', products: [catalog.products.length > 3 ? 3 : 0], advertises: giftBox.linked, ordersPerDay: 0.5, roas: () => 3 },
     { name: 'Prospecting · No purchases', products: [0, 1], ordersPerDay: 0.6, roas: () => 0 },
   ];
   /**
@@ -429,10 +432,11 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       });
       for (let a = 0; a < 2; a++) {
         const candidates = variantsOf(...scenarios[c]!.products);
-        const product = candidates[a % candidates.length]!;
+        const sold = candidates[a % candidates.length]!;
+        const product = scenarios[c]!.advertises ?? sold;
         const adId = id(`ad:${c}:${g}:${a}`);
         const adName = `Demo · ${product.title} · ${a === 0 ? 'Product story' : 'Customer review'}`;
-        const landingPageUrl = `https://${s.myshopifyDomain}/products/${catalog.products.find((p) => p.id === product.productId)?.handle ?? ''}?variant=${product.shopifyVariantId.split('/').at(-1)}`;
+        const landingPageUrl = `https://${s.myshopifyDomain}/products/${'handle' in product ? product.handle : (catalog.products.find((p) => p.id === product.productId)?.handle ?? '')}?variant=${product.shopifyVariantId.split('/').at(-1)}`;
         const evidence = {
           demo: true,
           shopifyProductId: product.shopifyProductId,
@@ -513,7 +517,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             evidenceJson: evidence,
           },
         });
-        adRows.push({ id: adId, campaignId, groupId, scenario: c, adIndex: a, product });
+        adRows.push({ id: adId, campaignId, groupId, scenario: c, adIndex: a, product: sold });
       }
     }
   }
@@ -957,8 +961,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       .map((item) => ({ id: id(`price-change:${item.variantId}`), storeId: s.id, variantId: item.variantId, oldPrice: oldPriceOf(item), newPrice: item.price, currency: s.currencyCode, changedAt, recordedAt: changedAt })),
   });
   const stories = await seedDemoProductStories(client, { storeId: s.id, scenario, currencyCode: s.currencyCode, timeZone: s.ianaTimezone, today, now, start, id, averagePrice, locationId: location.id, collectionId: collection.id, gateway: card });
-  courierOrders.push(...stories.courierOrders);
-  if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, start, id, flatShipping);
+  courierOrders.push(...stories.courierOrders, ...giftBox.courierOrders);
+  if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, rulesFrom, id, flatShipping);
   // After the courier: a parcel it brought back has its answer already.
   await client.returnInspection.createMany({ data: stories.checked, skipDuplicates: true });
   await seedDemoReturns(client, { storeId: s.id, scenario, currencyCode: s.currencyCode, timeZone: s.ianaTimezone, today, id, gatewayKey: DEMO_BANK_GATEWAY_KEY, product: variants[3] ?? variants[0]! });

@@ -29,7 +29,7 @@ import { DashboardReadRepository } from '../../../src/modules/analytics/dashboar
 import { PixelJourneyService } from '../../../src/modules/pixel/journey/pixel-journey.service.js';
 
 /** The two products the demo adds to the merchant's own, always named "Demo · …" (demo.products.ts). */
-const DEMO_STORY_PRODUCTS = 5;
+const DEMO_STORY_PRODUCTS = 6;
 
 const storeId = demoId('test-store');
 const now = new Date('2026-10-22T12:00:00Z');
@@ -274,8 +274,11 @@ describe('isolated demo through production repositories and rules', () => {
         include: { variant: true, product: true },
       });
       expect(mappings).toHaveLength(10);
+      // Two ads show the demo's own gift box; the others keep the store's real products.
+      const own = mappings.filter((m) => m.product.shopifyProductId === 'demo-product-giftbox');
+      expect(own).toHaveLength(2);
       expect(
-        mappings.every(
+        mappings.filter((m) => !own.includes(m)).every(
           (m) =>
             m.product.shopifyProductId.startsWith('gid://shopify/Product/') &&
             m.variant?.shopifyVariantId.startsWith('gid://shopify/ProductVariant/'),

@@ -80,3 +80,42 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
   const checked = refunds.map((r) => ({ id: id(`return-check:${r.key}`), storeId, orderId: r.orderId, condition: 'RECOVERABLE' as const }));
   return { courierOrders, checked };
 }
+
+/** Days ago the gift box below sold: before the 60 days that Home and Money compare, and inside the 90 days ad advice reads costs over. */
+const GIFT_BOX_SALE_DAYS = [70, 72, 74, 76, 78, 80, 82, 84];
+
+/**
+ * A product whose cost was never filled in. It sold a little about ten weeks ago; today one campaign still advertises it, and its buyers buy
+ * another product. So that campaign cannot be judged until the cost is there, a 90-day range has an Unknown profit, and the last 30 days
+ * and the 30 before them stay known (docs/DEMO_DATA_MODE.md).
+ */
+export async function seedDemoProductWithoutCost(client: PrismaClient, input: {
+  storeId: string; currencyCode: string; timeZone: string; today: string; now: Date; start: Date; id: (key: string) => string; averagePrice: number; locationId: string; collectionId: string; gateway: { key: string; name: string };
+}) {
+  const { storeId, currencyCode, id } = input;
+  const price = round(input.averagePrice * 0.4), stock = 45;
+  const product = { productId: id('story-product:giftbox'), variantId: id('story-variant:giftbox'), shopifyProductId: 'demo-product-giftbox', shopifyVariantId: 'demo-variant-giftbox', title: 'Demo · Gift box' };
+  const itemId = id('story-item:giftbox');
+  const courierOrders: DemoCourierOrder[] = [];
+  await client.product.create({ data: { id: product.productId, storeId, shopifyProductId: product.shopifyProductId, title: product.title, handle: 'demo-giftbox', status: 'ACTIVE', tracksInventory: true, totalInventory: stock, publishedAt: input.start } });
+  await client.productCollection.create({ data: { productId: product.productId, collectionId: input.collectionId } });
+  await client.productVariant.create({ data: { id: product.variantId, storeId, productId: product.productId, shopifyVariantId: product.shopifyVariantId, title: 'Default', sku: 'DEMO-GIFTBOX', price, availableForSale: true, inventoryPolicy: 'DENY', inventoryQuantity: stock } });
+  await client.inventoryItem.create({ data: { id: itemId, storeId, variantId: product.variantId, shopifyInventoryItemId: 'demo-item-giftbox', tracked: true } });
+  await client.inventoryLevelCurrent.create({ data: { inventoryItemId: itemId, locationId: input.locationId, available: stock, onHand: stock, lastReconciledAt: input.now } });
+  for (const [n, daysAgo] of GIFT_BOX_SALE_DAYS.entries()) {
+    const orderId = id(`order:giftbox:${n}`);
+    const at = new Date(startOfStoreDate(addDateDays(input.today, -daysAgo), input.timeZone).getTime() + 13 * 3_600_000);
+    await client.order.create({ data: {
+      id: orderId, storeId, shopifyOrderId: `demo-order-giftbox-${n}`, name: `Demo #giftbox-${n}`, shopifyCreatedAt: at, processedAt: at, currencyCode, taxesIncluded: true, currentTotalAmount: price, currentSubtotalAmount: price,
+      currentTotalDiscountsAmount: 0, currentShippingAmount: 0, currentTotalTaxAmount: 0, currentShippingTaxAmount: 0, currentSubtotalLineItemsQuantity: 1, displayFinancialStatus: 'PAID', displayFulfillmentStatus: 'FULFILLED',
+      customerOrderIndex: 1, sourceName: 'web', rawJson: { demo: true },
+      lineItems: { create: {
+        id: id(`line:giftbox:${n}`), ...product, shopifyLineItemId: `demo-line-giftbox-${n}`, quantity: 1, currentQuantity: 1, originalUnitPrice: price, originalTotal: price, discountedTotal: price,
+        discountedUnitPriceAfterAllDiscounts: price, totalDiscount: 0, discountAllocations: [], taxLines: [],
+      } },
+    } });
+    await client.orderPaymentGateway.create({ data: { storeId, orderId, gatewayKey: input.gateway.key, gatewayName: input.gateway.name, amount: price } });
+    courierOrders.push({ orderId, name: `Demo #giftbox-${n}`, processedAt: at, price, productIndex: 0, cod: false, sequence: 2 * SEQUENCE + n });
+  }
+  return { linked: { ...product, handle: 'demo-giftbox', price }, courierOrders };
+}
