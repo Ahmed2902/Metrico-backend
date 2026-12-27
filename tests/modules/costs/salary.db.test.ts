@@ -61,7 +61,7 @@ describeDatabase('salaries with a real database', () => {
   it('gives a raise to every part from one month, adds a part that is new and ends one that falls away', async () => {
     const storeId = await createStore();
     const { salary } = await service.create(storeId, 'u', input({ incomeTax: null }));
-    expect(salary).toMatchObject({ incomeTax: null, gross: 10_000, pay: { amount: 8900 } });
+    expect(salary).toMatchObject({ incomeTax: null, none: [], gross: 10_000, pay: { amount: 8900 } });
     await expect(service.change(storeId, 'u', salary.id, { fromMonth: '2026-02', gross: 1, incomeTax: 0, employeeInsurance: 0, companyInsurance: 0 })).rejects.toMatchObject({ code: 'EXPENSE_CHANGE_IN_PAST' });
     await service.change(storeId, 'u', salary.id, { fromMonth: '2026-04', gross: 12_000, incomeTax: 600, employeeInsurance: 1320, companyInsurance: null });
     expect([await costOf(storeId, '2026-03', 31), await costOf(storeId, '2026-04', 30), await costOf(storeId, '2026-05', 31)]).toEqual([11_875, 12_000, 12_000]);
@@ -70,6 +70,12 @@ describeDatabase('salaries with a real database', () => {
       ['2026-04-28', 'Mona', 10_080, '2026-04-01'],
       ['2026-05-15', 'Mona, income tax', 600, '2026-04-01'], ['2026-05-15', 'Mona, insurance (employee)', 1320, '2026-04-01'],
     ]);
+
+    // None is an answer, and it is kept apart from not known. A part that still runs is shown until it ends.
+    expect((await service.create(storeId, 'u', input({ name: 'Ali', incomeTax: 0, companyInsurance: null }))).salary).toMatchObject({ incomeTax: null, companyInsurance: null, none: ['INCOME_TAX'] });
+    const ali = (await service.list(storeId)).items.find((s) => s.name === 'Ali')!;
+    expect((await service.change(storeId, 'u', ali.id, { fromMonth: '2026-05', gross: 10_000, incomeTax: null, employeeInsurance: 0, companyInsurance: 0 }))).toMatchObject({ employeeInsurance: { amount: 1100 }, none: ['COMPANY_INSURANCE'] });
+    await service.remove(storeId, 'u', ali.id);
 
     // The end leaves the part that fell away as it was.
     const ended = await service.end(storeId, 'u', salary.id, '2026-05');

@@ -26,6 +26,8 @@ export interface ExpenseRow extends ExpenseRecord {
   clientRequestId: string | null;
   salaryId: string | null;
   salaryPart: SalaryPart | null;
+  /** On the pay: the parts the merchant said there are none of. */
+  salaryNone: SalaryPart[];
   replacesFixedCostKey: string | null;
   replacesFromMonth: string | null;
   voidedAt: Date | null;
@@ -50,6 +52,7 @@ const toExpense = (row: Row): ExpenseRow => ({
   clientRequestId: row.clientRequestId,
   salaryId: row.salaryId,
   salaryPart: row.salaryPart,
+  salaryNone: row.salaryNone,
   replacesFixedCostKey: row.replacesFixedCostKey,
   replacesFromMonth: row.replacesFromMonth,
   voidedAt: row.voidedAt,
@@ -73,6 +76,7 @@ export interface NewExpense {
   clientRequestId: string | null;
   salaryId?: string;
   salaryPart?: SalaryPart;
+  salaryNone?: SalaryPart[];
   kind: ExpenseRow['kind'];
   repeat: ExpenseRow['repeat'];
   coversMonth: ExpenseRow['coversMonth'];
@@ -95,7 +99,7 @@ export interface OldCostRead {
   history: ReadonlyArray<{ id: string; endMonth: string | null }>;
 }
 export interface ExpenseChange {
-  header?: Partial<Pick<NewExpense, 'name' | 'paidTo' | 'notes' | 'vatPercent' | 'vatOnTop' | 'endDate' | 'trackPaymentsFrom'>> & { voidedAt?: Date; voidedByUserId?: string | null };
+  header?: Partial<Pick<NewExpense, 'name' | 'paidTo' | 'notes' | 'vatPercent' | 'vatOnTop' | 'endDate' | 'trackPaymentsFrom' | 'salaryNone'>> & { voidedAt?: Date; voidedByUserId?: string | null };
   /** The full list. It takes the place of what is stored; a version is known by its number. */
   versions?: PlanVersion[];
   /** What is stored about one payment from now on. */

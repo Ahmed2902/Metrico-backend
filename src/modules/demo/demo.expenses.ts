@@ -48,7 +48,7 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
     const startDate = e.startDate ?? twoMonthsAgo;
     const insuranceOrTax = 'part' in e && e.part !== undefined && e.part !== 'PAY';
     const expenseId = id(`expense:${e.name}`);
-    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, endDate: e.endDate ?? null, salaryId: e.part ? id(`salary:${e.name.split(',')[0]}`) : null, salaryPart: e.part ?? null, coversMonth: insuranceOrTax ? 'BEFORE' : 'SAME', trackPaymentsFrom: e.tracked ? startDate : null, vatPercent: e.vatPercent ?? null, vatOnTop: e.vatOnTop ?? false, createdAt: now } });
+    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, endDate: e.endDate ?? null, salaryId: e.part ? id(`salary:${e.name.split(',')[0]}`) : null, salaryPart: e.part ?? null, salaryNone: e.name === 'Season helper' ? ['INCOME_TAX', 'EMPLOYEE_INSURANCE', 'COMPANY_INSURANCE'] : [], coversMonth: insuranceOrTax ? 'BEFORE' : 'SAME', trackPaymentsFrom: e.tracked ? startDate : null, vatPercent: e.vatPercent ?? null, vatOnTop: e.vatOnTop ?? false, createdAt: now } });
     await client.expenseVersion.create({
       data: { id: id(`expense-version:${e.name}`), storeId, expenseId, version: 1, fromDate: startDate, fromPeriodStart: insuranceOrTax ? twoMonthsAgo : startDate, amount: round(averagePrice * e.share), currencyCode, payDay: e.payDay, groupId: e.group && id(`expense-group:${e.group}`), departmentId: e.department && id(`expense-department:${e.department}`), createdAt: now },
     });

@@ -51,13 +51,14 @@ export type InsuranceQuery = z.infer<typeof insuranceQuerySchema>;
 
 export type SalaryAmounts = Pick<SalaryInput, 'gross' | 'incomeTax' | 'employeeInsurance' | 'companyInsurance'>;
 /** What each part costs a month. The parts paid out of the salary add up to the gross; the company's share comes on top. */
-export function salaryParts(input: SalaryAmounts, unit: number): { parts: Record<SalaryPart, number>; total: number; notEntered: SalaryPart[] } {
+export function salaryParts(input: SalaryAmounts, unit: number): { parts: Record<SalaryPart, number>; total: number; notEntered: SalaryPart[]; /** Said to be none. */ none: SalaryPart[] } {
+  const which = (value: 0 | null): SalaryPart[] => [...(input.incomeTax === value ? ['INCOME_TAX' as const] : []), ...(input.employeeInsurance === value ? ['EMPLOYEE_INSURANCE' as const] : []), ...(input.companyInsurance === value ? ['COMPANY_INSURANCE' as const] : [])];
   const minor = (value: number | null) => Math.round((value ?? 0) * unit);
   const [gross, tax, employee, company] = [minor(input.gross), minor(input.incomeTax), minor(input.employeeInsurance), minor(input.companyInsurance)];
   return {
     parts: { PAY: (gross - tax - employee) / unit, INCOME_TAX: tax / unit, EMPLOYEE_INSURANCE: employee / unit, COMPANY_INSURANCE: company / unit },
     total: (gross + company) / unit,
-    notEntered: [...(input.incomeTax === null ? ['INCOME_TAX' as const] : []), ...(input.employeeInsurance === null ? ['EMPLOYEE_INSURANCE' as const] : []), ...(input.companyInsurance === null ? ['COMPANY_INSURANCE' as const] : [])],
+    notEntered: which(null), none: which(0),
   };
 }
 

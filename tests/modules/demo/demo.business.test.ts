@@ -81,7 +81,8 @@ for (const scenario of ['no-courier', 'courier'] as const) {
       demo(async () => {
         const { items } = await salaryService.list(storeId);
         expect(items.map((s) => [s.name, s.state])).toEqual([['Packing team', 'ACTIVE'], ['Season helper', 'ENDED']]);
-        const [packing] = items;
+        const [packing, helper] = items;
+        expect([packing!.none, helper!.none.length]).toEqual([[], 3]);
         expect(packing!.incomeTax === null).toBe(scenario !== 'courier');
         expect(packing!.companyInsurance!.fromMonth).toBe(packing!.fromMonth);
         expect(packing!.total).toBeGreaterThan(packing!.gross);

@@ -4,9 +4,9 @@ import { endOfPart, insuranceOn, monthOfEnd, salaryCreateSchema, salaryParts, st
 
 describe('a salary typed once (AHM-330)', () => {
   it('splits the gross into its parts, with the company share on top', () => {
-    expect(salaryParts({ gross: 10_000, incomeTax: 450.5, employeeInsurance: 1100, companyInsurance: 1875 }, 100)).toEqual({ parts: { PAY: 8449.5, INCOME_TAX: 450.5, EMPLOYEE_INSURANCE: 1100, COMPANY_INSURANCE: 1875 }, total: 11_875, notEntered: [] });
+    expect(salaryParts({ gross: 10_000, incomeTax: 450.5, employeeInsurance: 1100, companyInsurance: 1875 }, 100)).toEqual({ parts: { PAY: 8449.5, INCOME_TAX: 450.5, EMPLOYEE_INSURANCE: 1100, COMPANY_INSURANCE: 1875 }, total: 11_875, notEntered: [], none: [] });
     // 0 is an answer, null is not one.
-    expect(salaryParts({ gross: 3000, incomeTax: null, employeeInsurance: 0, companyInsurance: null }, 100)).toMatchObject({ parts: { PAY: 3000 }, total: 3000, notEntered: ['INCOME_TAX', 'COMPANY_INSURANCE'] });
+    expect(salaryParts({ gross: 3000, incomeTax: null, employeeInsurance: 0, companyInsurance: null }, 100)).toMatchObject({ parts: { PAY: 3000 }, total: 3000, notEntered: ['INCOME_TAX', 'COMPANY_INSURANCE'], none: ['EMPLOYEE_INSURANCE'] });
   });
 
   it('works out the insurance between the lowest and the highest wage, and says when its rates are of another year', () => {
