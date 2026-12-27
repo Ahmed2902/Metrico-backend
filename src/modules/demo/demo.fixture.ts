@@ -7,6 +7,7 @@ import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoBrain } from './demo.brain.js';
+import { seedDemoProductStories } from './demo.products.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { seedDemoReturns } from './demo.returns.js';
@@ -955,7 +956,11 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       .filter((item) => oldPriceOf(item) !== item.price)
       .map((item) => ({ id: id(`price-change:${item.variantId}`), storeId: s.id, variantId: item.variantId, oldPrice: oldPriceOf(item), newPrice: item.price, currency: s.currencyCode, changedAt, recordedAt: changedAt })),
   });
+  const stories = await seedDemoProductStories(client, { storeId: s.id, scenario, currencyCode: s.currencyCode, timeZone: s.ianaTimezone, today, now, start, id, averagePrice, locationId: location.id, collectionId: collection.id, gateway: card });
+  courierOrders.push(...stories.courierOrders);
   if (scenario === 'courier') await seedDemoCourier(client, s, courierOrders, now, start, id, flatShipping);
+  // After the courier: a parcel it brought back has its answer already.
+  await client.returnInspection.createMany({ data: stories.checked, skipDuplicates: true });
   await seedDemoReturns(client, { storeId: s.id, scenario, currencyCode: s.currencyCode, timeZone: s.ianaTimezone, today, id, gatewayKey: DEMO_BANK_GATEWAY_KEY, product: variants[3] ?? variants[0]! });
   await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);

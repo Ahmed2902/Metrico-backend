@@ -76,6 +76,18 @@ If a rule produces a result with no registration, generation keeps the rest, log
 
 Apply migration `20261217000000_findings` (two tables, two enums, one trigger).
 
+## Product findings from the Products list
+
+Three rules read the same rows as the Products list (`analytics/product-leaderboard/product-findings.ts`): the last 30 complete days against the 30 before. At most five findings per rule, the most expensive first. An Unknown number never raises one.
+
+| Rule | Fires when | Silent when |
+| --- | --- | --- |
+| `product_sold_at_loss` | Net product revenue is below product cost, on 5 units or more. | A cost or a sale is not known. |
+| `product_refunds_high` | The refunded share of units is more than 10 points above the store's, with 20 units sold and 5 refunded. | Fewer units. It says which product, not why. |
+| `product_stopped_selling` | 8 units or more in the 30 days before, none in the last 30, the product is active and known to be in stock. | Stock is Unknown or 0, or the product is a draft or archived. |
+
+One decision is kept per product. When a stopped product also qualifies for an ad test (`stock_ads_overstock_push`), checking its page comes first and the ad test is listed as the other option.
+
 ## Wording and money audit (AHM-253)
 
 Every `suggestedAction` now names an entity and a number, or starts with a concrete verb. `tests/lint/suggested-action-wording.test.ts` fails if one starts with Inspect, Review, Check, Investigate, Look at, Compare, Consider or Use the unless it is a template carrying computed values. Product-screen copy in `src/modules/commerce` is not a finding and is outside the test.
@@ -91,6 +103,10 @@ Amounts are weekly unless the basis says otherwise. An amount that cannot be wor
 | `storefront_checkout_dropoff_spike` | "Check checkout, payment methods…" | "Test a purchase through checkout now and fix what fails… about N extra orders a week are walking away." | extra orders lost a week × what an order leaves. Low end is half. |
 | `storefront_source_sessions_no_purchases` | "Check where this traffic lands…" | "Open the landing page S sends people to and make the offer match the ad…" | weekly sessions × the other sources' conversion × what an order leaves. Low end is half. |
 | `money_cost_per_order_above_target` | "Open Ads and start with the campaigns that return the least." | "Take about N a week off the campaigns with the lowest return." | (cost per order − target) × orders, as a week. |
+| `money_month_behind_target` | New rule. | "Bring in N a day for the D days left, against about M a day at the current pace…" | Sales missing by the end of the month × what sales left this month before ads. Unknown while a cost is missing. |
+| `product_sold_at_loss` | New rule. | "Raise what customers pay for X by at least N a unit… or stop selling it." | The loss of the period, as a week, before shipping, fees and ads. |
+| `product_refunds_high` | New rule. | "Ask the last N customers who returned X why, then fix…" | Units refunded above the store's own rate × profit a unit, as a week. |
+| `product_stopped_selling` | New rule. | "Open X in your store as a customer and buy it up to the payment step…" | What it earned after product cost in the period before, as a week. |
 | `money_margin_below_target` | "Open the Money screen and look at which cost line moved most." | "Bring (cost line) down: it takes N% of net revenue, up from M%." | gap in points × revenue, as a week. |
 | `money_shipping_loss_rising` | "Compare what customers pay for shipping with what it costs you…" | "Charge about N more per order for shipping, or renegotiate your courier rate." | the shipping loss, as a week. |
 | `money_payment_fees_unknown`, `money_cost_coverage_low` | "Add a fee rule…" / "Add costs for your best-selling products first." | Counts of the lines that have none. | Unknown, and says what to fill in. |

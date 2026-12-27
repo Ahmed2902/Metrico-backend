@@ -1,3 +1,4 @@
+import { prisma } from '../../../src/lib/prisma.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
@@ -120,7 +121,10 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(open.orders.every((o) => o.returnedUnits === 1 && o.restockedUnits === 0 && o.orderDate < o.lastRefundDate!)).toBe(true);
         // They are from before the 60 days of the other pages, so nothing there becomes Unknown because of them.
         const { total } = await moneyService.read(storeId, { days: 60, groupBy: 'month', compare: false });
-        expect(total.revenue.refunds.amount).toBe(0);
+        // Only the refunds of the slim-fit shirt are in it (demo.products.ts). With a courier a refused parcel was never a sale, so its refund lowers nothing.
+        const shirts = await prisma.refund.aggregate({ where: { order: { name: { startsWith: 'Demo #misfit' }, ...(scenario === 'courier' ? { courierShipments: { some: { status: 'DELIVERED' } } } : {}) } }, _sum: { totalRefunded: true } });
+        expect(Number(shirts._sum.totalRefunded)).toBeGreaterThan(0);
+        expect(total.revenue.refunds.amount).toBeCloseTo(Number(shirts._sum.totalRefunded), 2);
       }), 60_000);
 
     it('expenses: departments, a cash-only loan and one late payment, in profit and cash (AHM-324)', async () =>

@@ -44,7 +44,7 @@ export interface ProductEnrichment {
   stock: { read(storeId: string, now: Date): Promise<{ products: Map<string, { state: 'KNOWN' | 'UNKNOWN'; reason: string | null; available: number | null; daysOfCover: number | null; atRisk: boolean }> }> };
 }
 
-export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sort?: ProductLeaderboardSort; filter?: ProductFilter; includeCatalog?: boolean };
+export type ProductLeaderboardQuery = AnalyticsRangeQuery & { limit: number; sort?: ProductLeaderboardSort; filter?: ProductFilter; includeCatalog?: boolean; /** False leaves the pictures out, for a reader that shows none. */ images?: boolean };
 
 type StoreContext = NonNullable<Awaited<ReturnType<AnalyticsRepository['getStoreContext']>>>;
 
@@ -203,7 +203,7 @@ export class ProductLeaderboardService {
     const chips = filterCounts(rankedIds.map((id) => extras.get(id)!.tags));
     const filter = query.filter ?? 'ALL';
     const shownIds = rankedIds.filter((id) => matchesFilter(extras.get(id)!.tags, filter));
-    const images = await this.productRepository.getProductImages(storeId, shownIds.slice(0, query.limit));
+    const images = query.images === false ? new Map<string, string | null>() : await this.productRepository.getProductImages(storeId, shownIds.slice(0, query.limit));
     const unknownMarginProducts = rankedIds.filter(
       (productId) =>
         productMarginPct(

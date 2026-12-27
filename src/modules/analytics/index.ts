@@ -12,6 +12,7 @@ export { performanceAnalyticsWorkspace } from './dashboard/performance-analytics
 export type { PerformanceAnalyticsWorkspace } from './dashboard/performance-analytics.workspace.js';
 export { productAdsWorkspace } from './product-ads/product-ads.workspace.js';
 export type { ProductAdsWorkspace } from './product-ads/product-ads.workspace.js';
+export { createProductFindingSource, productFindingSource } from './product-leaderboard/product-findings.source.js';
 export { PRODUCT_LEADERBOARD_SORTS, productLeaderboardService } from './product-leaderboard/product-leaderboard.service.js';
 export type { ProductLeaderboardService, ProductLeaderboardSort } from './product-leaderboard/product-leaderboard.service.js';
 export { AdvertisingProviderRegistry, MetaAdvertisingEvidenceProvider, TikTokAdvertisingEvidenceProvider, advertisingProviderRegistry } from './provider-evidence/advertising.provider.js';

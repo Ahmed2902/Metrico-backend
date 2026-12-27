@@ -167,6 +167,17 @@ describeDatabase('returns and net revenue with a real database (AHM-183)', () =>
     expect((await svc.orderReturn(other.storeId, other.order.id)).returnLoss?.returnLoss.status).toBe('KNOWN');
   });
 
+  it('lists a return under the month its parcel was delivered in, not the one the order was placed in', async () => {
+    const s = await setup();
+    const svc = service();
+    const total = async (from: string, to: string) => (await svc.openReturns(s.storeId, { page: 1, limit: 50, from, to })).total;
+    expect([await total('2026-03-01', '2026-03-31'), await total('2026-04-01', '2026-04-30')]).toEqual([1, 0]);
+    const connection = await prisma.courierConnection.create({ data: { storeId: s.storeId, provider: 'BOSTA', credentialCiphertext: 'test-ciphertext', status: 'ACTIVE' } });
+    await prisma.courierShipment.create({ data: { storeId: s.storeId, courierConnectionId: connection.id, provider: 'BOSTA', providerShipmentId: randomUUID(), kind: 'FORWARD', status: 'DELIVERED', statusOccurredAt: d('2026-04-02'), linkedOrderId: s.order.id } });
+    expect([await total('2026-03-01', '2026-03-31'), await total('2026-04-01', '2026-04-30')]).toEqual([0, 1]);
+    expect((await svc.oldestOpenReturns(s.storeId, { from: '2026-04-01', to: '2026-04-30' }, 5)).openTotal).toBe(1);
+  });
+
   it('with the store default on, unchecked returns count as known; an open courier fee does not, and off brings Unknown back', async () => {
     const s = await setup();
     const svc = service();
