@@ -24,6 +24,14 @@ A rule never turns an unknown into a number. When profit is not fully known the 
 
 **Wiring.** Money lives in the interface layer, above `intelligence`, so it cannot be imported by the generator. `FindingsService.registerSource(source)` lets it plug in; `src/workers.ts` registers `moneyFindingSource` at start-up. A source that fails throws, which fails the whole run, so the last good findings stay instead of being cleared for a source that merely could not be read.
 
+## The campaigns named with the cost per order
+
+`money_cost_per_order_above_target` names up to two running campaigns with the lowest return their platform reports, worst first. A campaign is named only when it is in the store's currency, took at least 5% of the spend and its platform reports a return; a store with one campaign gets no name. When the campaigns cannot be read the advice stays without names.
+
+## Why net profit moved
+
+With `compare=true`, `GET /business-performance/money` returns `comparison.why`: a list of plain sentences. First the change in net profit, then up to three parts that moved it most, then the largest part that worked against it. The parts are the statement's own lines, so it says what moved and never a cause. With a cost missing it says which one and gives the known parts instead of the change. The list is empty when nothing moved.
+
 ## Price changes after which profit is lower
 
 `price_change_worse` (area `MONEY`, module `business-performance`) reads the same results as `GET /business-performance/price-changes`.

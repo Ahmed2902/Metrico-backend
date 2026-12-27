@@ -8,6 +8,19 @@ import type { Finding, FindingArea, FindingContext, FindingRuleDescriptor } from
 /** "1 units" reads "1 unit", in the words of every rule. "2.1 units" and "11 units" stay. */
 export const oneOf = (text: string) => text.replace(/(?<![\d.,])1 (unit|day|order|week|variant|customer|parcel|ad)s\b/g, '1 $1');
 
+/** "99541.2 EGP" reads "99,541 EGP": one way to write money in the words of every rule. Under 100, the cents stay because they matter. */
+export const moneyWords = (text: string, currencies: ReadonlyArray<string | null | undefined>) =>
+  [...new Set(currencies)].reduce<string>(
+    (out, currency) =>
+      currency && /^[A-Z]{3}$/.test(currency)
+        ? out.replace(new RegExp(`(?<![\\d.,])(\\d[\\d,]*(?:\\.\\d+)?) ${currency}\\b`, 'g'), (_all, digits: string) => {
+            const value = Number(digits.replaceAll(',', ''));
+            return `${value.toLocaleString('en-US', { maximumFractionDigits: value < 100 ? 2 : 0 })} ${currency}`;
+          })
+        : out,
+    text,
+  );
+
 /**
  * Each domain registers the rules it owns. The rule functions themselves are not touched: they still
  * return a RecommendationDraft, and the registry turns that into a Finding.
@@ -46,7 +59,22 @@ export class FindingRegistry {
 
   /** Null when no domain registered the rule. The caller reports it instead of guessing an area. */
   toFinding(rawDraft: RecommendationDraft, context: FindingContext): Finding | null {
-    const draft = { ...rawDraft, title: oneOf(rawDraft.title), summary: oneOf(rawDraft.summary), suggestedAction: rawDraft.suggestedAction ? oneOf(rawDraft.suggestedAction) : rawDraft.suggestedAction };
+    const stake = rawDraft.decision?.moneyAtStake;
+    const currencies = [typeof rawDraft.evidence?.currency === 'string' ? rawDraft.evidence.currency : null, stake?.currency];
+    const words = (text: string) => moneyWords(oneOf(text), currencies);
+    const draft = {
+      ...rawDraft,
+      title: words(rawDraft.title),
+      summary: words(rawDraft.summary),
+      suggestedAction: rawDraft.suggestedAction ? words(rawDraft.suggestedAction) : rawDraft.suggestedAction,
+      decision: rawDraft.decision
+        ? {
+            ...rawDraft.decision,
+            ...(stake ? { moneyAtStake: { ...stake, basis: words(stake.basis) } } : {}),
+            ...(rawDraft.decision.because ? { because: rawDraft.decision.because.map((b) => ({ ...b, summary: words(b.summary) })) } : {}),
+          }
+        : rawDraft.decision,
+    };
     const descriptor = this.describe(draft.ruleId);
     if (!descriptor) return null;
     const currency = typeof draft.evidence?.currency === 'string' ? draft.evidence.currency : null;

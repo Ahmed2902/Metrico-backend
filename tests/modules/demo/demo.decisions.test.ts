@@ -87,6 +87,18 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(await inDemo(scenario, () => reportScheduleService.emails(storeId))).toMatchObject({ emails: ['owner@example.com'], weekly: { on: true }, monthly: { on: true } });
   });
 
+  it('says what moved net profit, writes money one way and names the campaigns to start with', async () => {
+    const money = await inDemo(scenario, () => moneyService.read(storeId, moneyQuerySchema.parse({ days: 30, groupBy: 'month', compare: 'true' })));
+    const why = money.comparison!.why;
+    // One demo product has no cost, so the change itself is not known.
+    expect(why[0]).toMatch(/^Net profit cannot be compared yet, because not all of the product cost is known/);
+    expect(why.length).toBeGreaterThan(1);
+    const found = await active(scenario);
+    const words = found.flatMap((f) => [f.title, f.why, f.suggestion ?? '', f.decision?.moneyAtStake.basis ?? '', ...(f.decision?.because ?? []).map((b) => b.summary)]);
+    expect(words.filter((text) => /(?<![\d,.])\d{4,}(\.\d+)? [A-Z]{3}\b/.test(text))).toEqual([]);
+    if (scenario === 'courier') expect(found.find((f) => f.ruleId === 'money_cost_per_order_above_target')!.suggestion).toMatch(/Start with ".+" \(TikTok reports no sales from [\d,]+ USD\) and ".+" \(TikTok reports 0\.85 back for each 1 spent/);
+  });
+
   it('says which product loses money, which is refunded most and which stopped selling', async () => {
     const found = await active(scenario);
     const one = (ruleId: string) => found.filter((f) => f.ruleId === ruleId).map((f) => f.subject?.name);

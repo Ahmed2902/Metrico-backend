@@ -132,6 +132,21 @@ describe('money finding source', () => {
     await expect(source('x', new Date())).rejects.toThrow('boom');
   });
 
+  it('names the running campaigns that return the least, and gives the advice without names when they cannot be read', async () => {
+    const total = statement(many(20), { adSpend: [{ provider: 'META', amount: 2400, unavailable: 0 }] });
+    const money = { read: vi.fn().mockResolvedValue({ currency: 'EGP', range: { from: '2026-03-02', to: '2026-03-02' }, total, comparison: null, courier: { mode: 'NO_COURIER' }, orders: { counted: 20 } }) };
+    const brain = { read: vi.fn().mockResolvedValue({ sections: { GOALS: { value: { targetCostPerOrder: 100 } } } }) };
+    const campaign = (name: string, spend: number, roas: number | null, currency = 'EGP') => ({ name, spend, roas, currency, provider: 'META' });
+    const ads = { read: vi.fn().mockResolvedValue({ items: [campaign('Best', 1000, 4), campaign('Weak', 700, 0.8), campaign('Tiny test', 20, 0.1), campaign('Not reported', 400, null), campaign('Dollars', 900, 0.2, 'USD'), campaign('Middle', 280, 1.5)] }) };
+    const action = async () => (await createMoneyFindingSource({ money: money as never, brain: brain as never, ads: ads as never })('x', new Date())).find((d) => d.ruleId === 'money_cost_per_order_above_target')!.suggestedAction;
+    expect(await action()).toContain('Start with "Weak" (Meta reports 0.8 back for each 1 spent, on 700 EGP) and "Middle" (Meta reports 1.5 back for each 1 spent, on 280 EGP).');
+    expect(ads.read).toHaveBeenCalledWith('x', expect.objectContaining({ level: 'campaign', status: 'ACTIVE', activity: 'SPENDING', from: '2026-03-02', to: '2026-03-02' }));
+    ads.read.mockResolvedValue({ items: [campaign('Only one', 2400, 0.5)] });
+    expect(await action()).not.toContain('Start with');
+    ads.read.mockRejectedValue(new Error('no ad account'));
+    expect(await action()).toMatch(/above your target\.$/);
+  });
+
   it('is added to the generator once and its drafts reach the build', async () => {
     const storeId = '11111111-1111-4111-8111-111111111111';
     const repository = { courierMode: vi.fn().mockResolvedValue('none') };

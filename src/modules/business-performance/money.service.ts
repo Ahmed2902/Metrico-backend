@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import type { CourierSales, OrderTrips } from '../../lib/closed-parcels.js';
+import { profitWhy } from './profit-why.js';
 import { adFreshnessNotes, unifiedAdvertisingService, type UnifiedAdvertisingService } from '../advertising/index.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
@@ -377,7 +378,7 @@ export class MoneyService {
     let previousForMetrics: { total: Statement; days: Array<{ from: string; statement: Statement }>; hasData: boolean } | null = null;
     let previousCourier: ReturnType<typeof courierCash> | null = null;
 
-    let comparison: { range: { from: string; to: string }; total: StatementWithExpenses; changes: Record<string, { absolute: number; percent: number | null } | null> } | null = null;
+    let comparison: { range: { from: string; to: string }; total: StatementWithExpenses; changes: Record<string, { absolute: number; percent: number | null } | null>; why: string[] } | null = null;
     if (query.compare) {
       const prevTo = addDateDays(from, -1);
       const prevFrom = addDateDays(prevTo, -(length - 1));
@@ -393,6 +394,8 @@ export class MoneyService {
         range: { from: prevFrom, to: prevTo },
         total: withExpenses(prevTotal, previous.expenses),
         changes: Object.fromEntries(COMPARED.map(([key, pick]) => [key, lineChange(pick(total), pick(prevTotal))])),
+        /** What moved net profit, largest first, in plain words. With a cost missing it says so and gives the parts that are known. Empty when nothing moved. */
+        why: profitWhy(total, prevTotal, store.currencyCode),
       };
     }
 

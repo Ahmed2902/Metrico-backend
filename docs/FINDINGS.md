@@ -53,6 +53,8 @@ The rule functions are unchanged. They still return a `RecommendationDraft`. The
 
 If a rule produces a result with no registration, generation keeps the rest, logs a warning and records the rule id in `FindingGeneration.lastUnregisteredRules`.
 
+The registry also writes every amount one way: `99541.2 EGP` in a title, reason, action or decision becomes `99,541 EGP`. Under 100 the cents stay. The evidence keeps the exact number.
+
 ## Generation and storage
 
 - `FindingsService.build` takes the existing intelligence snapshot, applies the same evidence gate the Advisor already uses (`recommendationHasRequiredEvidence`), and converts what passes.

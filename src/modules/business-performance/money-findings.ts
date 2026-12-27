@@ -34,6 +34,8 @@ export interface MoneyFindingInput {
   /** Orders counted in the period (excluded orders are not in it). */
   orders: number;
   goals: { targetMarginPercent: number | null; targetCostPerOrder?: number | null };
+  /** The running campaigns that return the least, worst first, as their platform reports it. Left out when they were not read. */
+  weakestCampaigns?: Array<{ name: string; platform: string; spend: number; roas: number }>;
 }
 
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
@@ -152,6 +154,8 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
   if (targetCost !== null && targetCost > 0 && adSpend !== null && adSpend > 0 && s.orders >= MIN_ORDERS_FOR_COST_PER_ORDER) {
     const cost = adSpend / s.orders;
     const over = cost / targetCost - 1;
+    const weakest = input.weakestCampaigns ?? [];
+    const startWith = weakest.length ? ` Start with ${weakest.map((c) => `"${c.name}" (${c.platform} reports ${c.roas > 0 ? `${c.roas} back for each 1 spent, on` : 'no sales from'} ${money(c.spend, input.currency)})`).join(' and ')}.` : '';
     if (over >= COST_PER_ORDER_TOLERANCE) {
       const weekly = perWeek((cost - targetCost) * s.orders, spanDays(input.range));
       drafts.push({
@@ -161,7 +165,7 @@ export function moneyFindingDrafts(input: MoneyFindingInput): RecommendationDraf
         severity: over >= 0.5 ? 'HIGH' : 'MEDIUM',
         title: 'Ads cost more per order than your target',
         summary: `You spend ${money(cost, input.currency)} on ads for each order, against your target of ${money(targetCost, input.currency)}.`,
-        suggestedAction: `Take about ${money(weekly, input.currency)} a week off the campaigns with the lowest return, or win the same orders for less: ${money(cost, input.currency)} an order is ${Math.round(over * 100)}% above your target.`,
+        suggestedAction: `Take about ${money(weekly, input.currency)} a week off the campaigns with the lowest return, or win the same orders for less: ${money(cost, input.currency)} an order is ${Math.round(over * 100)}% above your target.${startWith}`,
         decision: {
           action: 'CUT',
           target: { type: 'COST_LINE', id: 'adSpend', name: 'Ad spend' },
