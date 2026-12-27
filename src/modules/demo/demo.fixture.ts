@@ -168,6 +168,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const stockFor = (index: number) => {
     if (index === Math.min(2, catalog.products.length - 1)) return 1;
     if (index === 1) return 25;
+    // These two also sell without ads, so the same days of cover take more pieces.
+    if (index === 0 || index === 3) return scenario === 'courier' ? 150 : 90;
     return 40;
   };
   // Product margins differ so the Products screen has something to sort (AHM-267): the best sellers and the low-stock product keep the
@@ -546,6 +548,11 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const unpaidDays = new Map(DEMO_UNPAID_DAYS.map((daysAgo) => [daysAgo, 'PENDING']));
   if (scenario !== 'courier') unpaidDays.set(DEMO_PAID_IN_PART_DAY, 'PARTIALLY_PAID');
   let organicSequence = 0;
+  // With a courier some parcels come back and sales are counted without VAT, so it takes more of them to earn about the same share.
+  const organicScale = scenario === 'courier' ? 1.8 : 1;
+  /** Product index and orders a day without an ad. */
+  const ORGANIC_PER_DAY: Array<[number, number]> = [[0, 1.2 * organicScale], [Math.min(3, catalog.products.length - 1), 1.4 * organicScale]];
+  const organicCarry = new Map<number, number>();
   for (let day = oldestDay; day >= 0; day--) {
     const dateText = addDateDays(today, -day);
     const date = new Date(`${dateText}T00:00:00Z`);
@@ -736,6 +743,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           touches: [
             {
               provider: 'TIKTOK',
+              channel: 'PAID_SOCIAL',
               campaignExternalId: `demo-campaign-${ad.scenario}`,
               adGroupExternalId: `demo-group-${ad.scenario}-0`,
               adExternalId: `demo-ad-${ad.scenario}-0-${adRows.filter((row) => row.scenario === ad.scenario).indexOf(ad)}`,
@@ -782,55 +790,71 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         }
       }
     }
-    // The fifth product sold on its own (no ads) until about five weeks ago and has not sold since: slow-moving stock with a known margin
-    // and no ad spend, which is what the overstock rule looks for (AHM-258).
+    // Orders no ad brought. The fifth product sold only this way until about five weeks ago and has not sold since: slow-moving stock with a
+    // known margin and no ad spend, which is what the overstock rule looks for (AHM-258). The best seller and the fourth product also sell on
+    // their own every day, as they do in a healthy store: that is what makes the demo store earn money while one campaign loses it.
+    const organic: Array<(typeof variants)[number]> = [];
     const stalled = catalog.products.length > 4 ? variants.find((item) => item.productId === catalog.products[4]!.id) : undefined;
-    if (stalled && day >= 36 && day <= 52 && day % 4 === 0) {
-      for (let n = 0; n < 2; n++) {
-        // Numbered apart from the ad-sold orders, so adding them does not change what happens to any of those.
-        const sequence = 1_000_000 + organicSequence++;
-        const orderId = id(`order:organic:${dateText}:${n}`);
-        const processedAt = new Date(startOfStoreDate(dateText, s.ianaTimezone).getTime() + 15 * 3600000 + n * 1000);
-        orders.push({
-          id: orderId,
-          storeId: s.id,
-          shopifyOrderId: `demo-order-organic-${dateText}-${n}`,
-          name: `Demo #organic-${dateText}-${n}`,
-          shopifyCreatedAt: processedAt,
-          processedAt,
-          currencyCode: s.currencyCode,
-          currentTotalAmount: stalled.price,
-          currentSubtotalAmount: stalled.price,
-          currentTotalDiscountsAmount: 0,
-          currentShippingAmount: 0,
-          currentSubtotalLineItemsQuantity: 1,
-          displayFinancialStatus: 'PAID',
-          displayFulfillmentStatus: 'FULFILLED',
-          customerOrderIndex: 1,
-          sourceName: 'web',
-          rawJson: { demo: true },
-        });
-        const cod = scenario === 'courier' && sequence % 10 < 7;
-        gateways.push({ storeId: s.id, orderId, gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : card.key, gatewayName: cod ? 'Cash on delivery' : card.name, amount: stalled.price });
-        if (scenario === 'courier') courierOrders.push({ orderId, name: `Demo #organic-${dateText}-${n}`, processedAt, price: stalled.price, productIndex: 4, cod, sequence });
-        lines.push({
-          orderId,
-          productId: stalled.productId,
-          variantId: stalled.variantId,
-          shopifyLineItemId: `demo-line-organic-${dateText}-${n}`,
-          shopifyProductId: stalled.shopifyProductId,
-          shopifyVariantId: stalled.shopifyVariantId,
-          title: stalled.title,
-          quantity: 1,
-          currentQuantity: 1,
-          originalUnitPrice: stalled.price,
-          originalTotal: stalled.price,
-          discountedTotal: stalled.price,
-          discountedUnitPriceAfterAllDiscounts: stalled.price,
-          totalDiscount: 0,
-          discountAllocations: [],
+    if (stalled && day >= 36 && day <= 52 && day % 4 === 0) organic.push(stalled, stalled);
+    for (const [index, perDay] of ORGANIC_PER_DAY) {
+      const owed = (organicCarry.get(index) ?? 0) + perDay;
+      for (let n = 0; n < Math.floor(owed); n++) organic.push(variantsOf(index)[0]!);
+      organicCarry.set(index, owed - Math.floor(owed));
+    }
+    for (const [n, item] of organic.entries()) {
+      // Numbered apart from the ad-sold orders, so adding them does not change what happens to any of those.
+      const sequence = 1_000_000 + organicSequence++;
+      const price = priceOn(item, day);
+      const orderId = id(`order:organic:${dateText}:${n}`);
+      const processedAt = new Date(Math.min(startOfStoreDate(dateText, s.ianaTimezone).getTime() + 15 * 3600000 + n * 60000, now.getTime() - (n + 20) * 60000));
+      orders.push({
+        id: orderId,
+        storeId: s.id,
+        shopifyOrderId: `demo-order-organic-${dateText}-${n}`,
+        name: `Demo #organic-${dateText}-${n}`,
+        shopifyCreatedAt: processedAt,
+        processedAt,
+        currencyCode: s.currencyCode,
+        currentTotalAmount: price,
+        currentSubtotalAmount: price,
+        currentTotalDiscountsAmount: 0,
+        currentShippingAmount: 0,
+        currentSubtotalLineItemsQuantity: 1,
+        displayFinancialStatus: 'PAID',
+        displayFulfillmentStatus: 'FULFILLED',
+        customerOrderIndex: 1,
+        sourceName: 'web',
+        rawJson: { demo: true },
+      });
+      const cod = scenario === 'courier' && sequence % 10 < 7;
+      gateways.push({ storeId: s.id, orderId, gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : card.key, gatewayName: cod ? 'Cash on delivery' : card.name, amount: price });
+      // Two in three were seen coming from a Google search or straight to the store. The pixel saw nothing before the others.
+      if (sequence % 3 !== 0) {
+        const search = sequence % 3 === 1;
+        credits.push({
+          storeId: s.id, orderId, version: 1, model: 'LAST_PAID_TOUCH', modelVersion: 1, lookbackDays: 7, reason: 'INITIAL', orderPlacedAt: processedAt, computedAt: processedAt,
+          state: search ? 'ATTRIBUTED' : 'DIRECT_ONLY', channel: search ? 'ORGANIC_SEARCH' : 'DIRECT', provider: search ? 'GOOGLE' : null, paid: search ? false : null, basis: search ? 'REFERRER' : 'NO_EXTERNAL_EVIDENCE',
+          touchCount: 1, winningIndex: 0, touches: [{ provider: search ? 'GOOGLE' : null, channel: search ? 'ORGANIC_SEARCH' : 'DIRECT' }], inputHash: createHash('sha256').update(orderId).digest('hex'),
         });
       }
+      if (scenario === 'courier') courierOrders.push({ orderId, name: `Demo #organic-${dateText}-${n}`, processedAt, price, productIndex: productIndexOf.get(item.productId) ?? 0, cod, sequence });
+      lines.push({
+        orderId,
+        productId: item.productId,
+        variantId: item.variantId,
+        shopifyLineItemId: `demo-line-organic-${dateText}-${n}`,
+        shopifyProductId: item.shopifyProductId,
+        shopifyVariantId: item.shopifyVariantId,
+        title: item.title,
+        quantity: 1,
+        currentQuantity: 1,
+        originalUnitPrice: price,
+        originalTotal: price,
+        discountedTotal: price,
+        discountedUnitPriceAfterAllDiscounts: price,
+        totalDiscount: 0,
+        discountAllocations: [],
+      });
     }
     for (const [key, total] of aggregate) {
       metrics.push({

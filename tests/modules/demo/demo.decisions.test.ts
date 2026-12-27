@@ -14,6 +14,11 @@ import { advisorFeedService, feedQuerySchema as advisorFeedQuerySchema } from '.
 import { addDateDays, storeDate } from '../../../src/lib/store-dates.js';
 import { produceReview } from '../../../src/modules/reports/review-producer.js';
 import type { ReviewProfit } from '../../../src/modules/reports/review-section.js';
+import { brainRouter } from '../../../src/modules/business-knowledge/brain.routes.js';
+import { creativesRouter } from '../../../src/modules/creatives/creatives.routes.js';
+import { deliveryHealthRouter } from '../../../src/modules/delivery-health/delivery-health.routes.js';
+import { brainCoverageRouter } from '../../../src/modules/inventory/brain-coverage.routes.js';
+import { storefrontRouter } from '../../../src/modules/storefront/storefront.routes.js';
 import { reportScheduleRouter, reportScheduleService } from '../../../src/modules/report-schedules/index.js';
 import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
@@ -99,6 +104,10 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     const money = await inDemo(scenario, () => moneyService.read(storeId, moneyQuerySchema.parse({ days: 30, groupBy: 'month', compare: 'true' })));
     const why = money.comparison!.why;
     expect([money.total.netProfit.state, money.comparison!.total.netProfit.state]).toEqual(['KNOWN', 'KNOWN']);
+    // A healthy store: about 12% of sales is left, with one campaign and one product that lose money.
+    const margin = money.total.netProfit.amount! / money.total.revenue.netRevenue.amount!;
+    expect(margin).toBeGreaterThan(0.08);
+    expect(margin).toBeLessThan(0.18);
     expect(why[0]).toMatch(/^Net profit (rose|fell) by [\d,]+ USD against the period before\.$/);
     // The gift box, sold ten weeks ago, has no cost, so over 90 days profit is Unknown and says so.
     const long = await inDemo(scenario, () => moneyService.read(storeId, moneyQuerySchema.parse({ days: 90, groupBy: 'month', compare: 'false' })));
@@ -286,6 +295,11 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     app.use(rejectDemoMutations);
     app.use('/v1/stores/:storeId/findings', advisorFeedRouter);
     app.use('/v1/stores/:storeId/report-schedules', reportScheduleRouter);
+    app.use('/v1/stores/:storeId/tracking', storefrontRouter);
+    app.use('/v1/stores/:storeId/event-delivery', deliveryHealthRouter);
+    app.use('/v1/stores/:storeId/creatives', creativesRouter);
+    app.use('/v1/stores/:storeId/business-brain/coverage', brainCoverageRouter);
+    app.use('/v1/stores/:storeId/business-brain', brainRouter);
     app.use(errorHandler);
     return { app, token };
   }
@@ -310,6 +324,20 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     expect((await call('OWNER', '')).status).toBe(409);
   });
 
+  it.each(SCENARIOS)('answers the storefront, creative and Business Brain pages of the %s store with demo data, never the real store', async (scenario) => {
+    const { app, token } = await appFor('OWNER');
+    const read = (path: string) => request(app).get(`/v1/stores/${storeId}/${path}`).set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').set('X-Metrico-Demo-Scenario', scenario);
+    for (const path of ['tracking/funnel?days=30', 'tracking/funnel/leaks?days=30', 'tracking/campaign-funnel', 'tracking/sessions?days=30', 'tracking/attribution?days=30', 'event-delivery?days=30', 'creatives/top', 'creatives/reads', 'creatives/analysis?days=30', 'business-brain', 'business-brain/coverage']) {
+      const response = await read(path);
+      expect(response.status, `${path} ${JSON.stringify(response.body)}`).toBe(200);
+      expect(response.body.dataMode, path).toMatchObject({ mode: 'DEMO', scenario });
+    }
+    expect((await read('creatives/top')).body.items.length).toBeGreaterThan(0);
+    expect((await read('tracking/attribution?days=30')).body.firstParty.sources.map((s: { label: string }) => s.label)).toEqual(expect.arrayContaining(['TikTok ads', 'Organic search (Google)']));
+    // Where real events are sent is an account setting: it has no demo.
+    expect((await read('conversion-delivery/destinations')).status).toBe(409);
+  });
+
   it('returns at most five, each with a decision, labelled as demo, with no request for another run', async () => {
     const response = await get('OWNER', '/top');
     expect(response.status, JSON.stringify(response.body)).toBe(200);
@@ -321,7 +349,7 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     expect(items.every((item) => 'outcome' in item.finding)).toBe(true);
     expect(response.body.generation.lastSucceededAt).not.toBeNull();
     const actions = items.map((item) => item.finding.decision!.action);
-    expect(actions).toContain('CUT');
+    expect(new Set(actions).size).toBeGreaterThanOrEqual(3);
   });
 
   it('serves the whole feed and one finding in demo mode', async () => {
@@ -460,7 +488,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
 
   it('shows margins that differ, and Unknown for a product that did not sell', async () => {
     // With a courier a few orders at the price before its change were delivered in these days, so Product 1 earned a little less on them.
-    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': 65, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
+    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.6 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': 65, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
   });
 
   it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {

@@ -11,10 +11,10 @@ export async function seedDemoBrain(client: PrismaClient, input: { storeId: stri
     GOALS: {
       targetMarginPercent: 20,
       // Above what the demo spends without a courier, below it with one, so both states can be seen.
-      targetCostPerOrder: Math.max(1, Math.round(averagePrice * (input.scenario === 'courier' ? 0.33 : 0.9))),
+      targetCostPerOrder: Math.max(1, Math.round(averagePrice * (input.scenario === 'courier' ? 0.2 : 0.9))),
       targetRoas: 3,
       // Out of reach without a courier, within reach with one. What the advice says also depends on the day of the month.
-      monthlyRevenueTarget: Math.round((averagePrice * (input.scenario === 'courier' ? 100 : 260)) / 100) * 100, unfulfilledAfterHours: null, maxDailyAdSpend: null, minContributionMarginPercent: null, maxRefusalRatePercent: null, maxDailyAdSpendMeta: null, maxDailyAdSpendTiktok: null, maxDailyAdSpendGoogle: null, maxCampaignSpendSharePercent: null, minCashPosition: null, adFundsWarningDays: null,
+      monthlyRevenueTarget: Math.round((averagePrice * (input.scenario === 'courier' ? 220 : 420)) / 100) * 100, unfulfilledAfterHours: null, maxDailyAdSpend: null, minContributionMarginPercent: null, maxRefusalRatePercent: null, maxDailyAdSpendMeta: null, maxDailyAdSpendTiktok: null, maxDailyAdSpendGoogle: null, maxCampaignSpendSharePercent: null, minCashPosition: null, adFundsWarningDays: null,
     },
     SEASONALITY: { items: [{ id: id('brain-season'), name: 'Mid-season sale', startDate: addDateDays(today, 18), endDate: addDateDays(today, 25), expectedEffect: 'About twice the usual orders' }] },
     RULES: { items: [{ id: id('brain-rule'), text: 'Never discount the best seller by more than 15%.' }] },

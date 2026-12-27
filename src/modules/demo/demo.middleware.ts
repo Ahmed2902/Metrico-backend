@@ -20,7 +20,7 @@ export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   if (
     mode === 'demo' &&
     req.method !== 'OPTIONS' &&
-    !/^\/v1\/stores\/[^/]+\/(?:analytics(?:\/|$)|intelligence(?:\/|$)|commerce(?:\/|$)|findings(?:\/|$)|ads(?:\/|$)|inventory(?:\/|$)|business-performance(?:\/|$)|delivery(?:\/|$)|shipments(?:\/|$)|costs(?:\/|$)|regions(?:\/|$)|customers(?:\/|$)|advisor(?:\/|$)|orders(?:\/|$)|pixel\/(?:analytics|attribution|sessions|journeys)(?:\/|$)|integrations\/(?:bosta\/status|payment-gateways)\/?$|report-schedules\/emails(?:\/preview)?\/?$|integrations\/shopify\/(?:summary|products|inventory|orders|locations)(?:\/|$))/.test(
+    !/^\/v1\/stores\/[^/]+\/(?:analytics(?:\/|$)|intelligence(?:\/|$)|commerce(?:\/|$)|findings(?:\/|$)|ads(?:\/|$)|inventory(?:\/|$)|business-performance(?:\/|$)|delivery(?:\/|$)|shipments(?:\/|$)|costs(?:\/|$)|regions(?:\/|$)|customers(?:\/|$)|advisor(?:\/|$)|orders(?:\/|$)|tracking(?:\/|$)|event-delivery\/?$|creatives(?:\/|$)|business-brain(?:\/|$)|pixel\/(?:analytics|attribution|sessions|journeys)(?:\/|$)|integrations\/(?:bosta\/status|payment-gateways)\/?$|report-schedules\/emails(?:\/preview)?\/?$|integrations\/shopify\/(?:summary|products|inventory|orders|locations)(?:\/|$))/.test(
       req.path,
     )
   ) {

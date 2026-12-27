@@ -5,6 +5,9 @@ import type {
   StorefrontEventName,
 } from "../../generated/prisma/client.js";
 
+/** Where a visit came from, as the live pixel would have read it from the link. */
+const PAID_TIKTOK = { acquisitionChannel: "PAID_SOCIAL", acquisitionProvider: "TIKTOK", acquisitionBasis: "UTM", acquisitionPaid: true, acquisitionVersion: 1 };
+
 export type DemoSessionPurchase = {
   key: string;
   recent: boolean;
@@ -119,6 +122,9 @@ export async function seedDemoSessions(
         utmSource,
         utmMedium,
         tiktokCampaignExternalId: source === "TIKTOK" ? (purchase.campaignExternalId ?? null) : null,
+        ...(source === "TIKTOK"
+          ? PAID_TIKTOK
+          : { acquisitionChannel: source === "DIRECT" ? "DIRECT" : "REFERRAL", acquisitionBasis: source === "DIRECT" ? "NO_EXTERNAL_EVIDENCE" : "REFERRER", acquisitionPaid: source === "DIRECT" ? null : false, acquisitionVersion: 1 }),
       });
       if (productViewCount)
         products.push({
@@ -257,6 +263,7 @@ export async function seedDemoCampaignTraffic(
           utmSource: "tiktok",
           utmMedium: "paid_social",
           tiktokCampaignExternalId: campaign.campaignExternalId,
+          ...PAID_TIKTOK,
         });
       }
     }
