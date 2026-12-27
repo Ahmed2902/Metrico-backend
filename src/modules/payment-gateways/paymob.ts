@@ -90,8 +90,8 @@ export const paymob: PaymentGatewayProvider = {
         kind: 'TRANSACTION',
         amount: cents === null ? null : cents / 100,
         currencyCode: currencyOf(obj.currency),
-        // Paymob's callback carries no fee. It stays Unknown rather than becoming 0.
-        feeAmount: null,
+        // Paymob's callback carries no fee. It is read later with the merchant's API key, or stays Unknown.
+        fee: null,
         occurredAt: created,
       },
     };

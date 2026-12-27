@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encryptSecret } from '../../../src/modules/integrations/index.js';
 import { hmacHex } from '../../../src/modules/payment-gateways/gateway.js';
 import { kashierSignaturePayload } from '../../../src/modules/payment-gateways/kashier.js';
+import { PaymobApiError } from '../../../src/modules/payment-gateways/paymob.client.js';
 import { PaymentGatewayService } from '../../../src/modules/payment-gateways/payment-gateway.service.js';
 import type { PaymentGatewayRepository } from '../../../src/modules/payment-gateways/payment-gateway.repository.js';
 
@@ -25,6 +26,8 @@ const signature = hmacHex('sha256', KEY, kashierSignaturePayload(data)!);
 function build(overrides: Partial<PaymentGatewayRepository> = {}) {
   const repository = {
     list: vi.fn().mockResolvedValue([]),
+    feeCounts: vi.fn().mockResolvedValue(new Map()),
+    setApiKey: vi.fn().mockResolvedValue(true),
     upsertConnection: vi.fn().mockResolvedValue({ status: 'ACTIVE' }),
     disconnect: vi.fn().mockResolvedValue(true),
     findActiveByToken: vi.fn().mockResolvedValue({ id: 'c1', storeId, provider: 'KASHIER', credentialCiphertext: encryptSecret(KEY) }),
@@ -38,11 +41,26 @@ function build(overrides: Partial<PaymentGatewayRepository> = {}) {
 const webhook = (sig = signature, token = 'tok') => ({ token, body: { event: 'pay', data }, query: {}, headers: { 'x-kashier-signature': sig } });
 
 describe('payment gateway service', () => {
+  it('checks a Paymob API key before it is saved, encrypts it and never returns it', async () => {
+    const { repository } = build();
+    const token = vi.fn().mockResolvedValue('t');
+    const service = new PaymentGatewayService(repository, { token });
+    expect(await service.setApiKey(storeId, 'PAYMOB', 'paymob-api-key')).toEqual({ provider: 'PAYMOB', apiKey: 'SAVED' });
+    expect(vi.mocked(repository.setApiKey).mock.calls[0]![2]).not.toContain('paymob-api-key');
+    token.mockRejectedValue(new PaymobApiError('INVALID_KEY'));
+    await expect(service.setApiKey(storeId, 'PAYMOB', 'wrong-api-key')).rejects.toMatchObject({ code: 'PAYMOB_KEY_INVALID' });
+    token.mockRejectedValue(new PaymobApiError('UNAVAILABLE'));
+    await expect(service.setApiKey(storeId, 'PAYMOB', 'paymob-api-key')).rejects.toMatchObject({ code: 'PAYMOB_UNAVAILABLE' });
+    expect(repository.setApiKey).toHaveBeenCalledTimes(1);
+    expect(await service.setApiKey(storeId, 'PAYMOB', null)).toMatchObject({ apiKey: 'MISSING' });
+    await expect(service.setApiKey(storeId, 'KASHIER', 'x'.repeat(10))).rejects.toMatchObject({ code: 'GATEWAY_API_KEY_NOT_NEEDED' });
+  });
+
   it('stores a verified transaction and links it to the matched order', async () => {
     const { service, repository } = build();
     await expect(service.receive(webhook())).resolves.toEqual({ accepted: true, outcome: 'CREATED', matchStatus: 'MATCHED' });
     expect(repository.matchOrder).toHaveBeenCalledWith(storeId, '1001');
-    expect(vi.mocked(repository.saveTransaction).mock.calls[0]![1]).toMatchObject({ providerTransactionId: 'TX-1', status: 'PAID', feeAmount: null });
+    expect(vi.mocked(repository.saveTransaction).mock.calls[0]![1]).toMatchObject({ providerTransactionId: 'TX-1', status: 'PAID', fee: null });
   });
 
   it('keeps an unmatched transaction as Unmatched instead of guessing an order', async () => {

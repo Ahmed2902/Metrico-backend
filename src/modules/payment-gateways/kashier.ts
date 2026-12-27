@@ -9,6 +9,7 @@ import {
   type GatewayWebhookInput,
   type PaymentGatewayProvider,
 } from './gateway.js';
+import { gatewayFee, type GatewayFee } from './gateway-fee.js';
 
 /**
  * Kashier webhook. Built from Kashier's documentation and not yet run against a live Kashier account.
@@ -35,24 +36,9 @@ export function kashierSignaturePayload(data: Record<string, unknown>): string |
     .join('&');
 }
 
-/**
- * What Kashier took from this payment. The documentation lists `totalSellingFees`, `vat` and `settledAmount` in
- * `settlementInfo` but does not say whether `totalSellingFees` already includes VAT. So a fee is reported only when
- * the block agrees with itself: amount minus settledAmount must equal the fees plus VAT (or the fees alone when no VAT
- * is sent), to the cent. Anything else is null (Unknown), never a guess and never 0.
- */
-export function kashierFee(amount: number | null, info: Record<string, unknown> | null): number | null {
-  if (amount === null || !info) return null;
-  const fees = finiteNumber(info.totalSellingFees);
-  const settled = finiteNumber(info.settledAmount);
-  if (fees === null || settled === null) return null;
-  const vat = finiteNumber(info.vat);
-  const taken = Math.round((amount - settled) * 100);
-  const withVat = Math.round((fees + (vat ?? 0)) * 100);
-  const feesOnly = Math.round(fees * 100);
-  if (vat !== null && taken === withVat) return withVat / 100;
-  if (taken === feesOnly) return feesOnly / 100;
-  return null;
+/** What Kashier took from this payment: `totalSellingFees`, `vat` and `settledAmount` of its `settlementInfo`. */
+export function kashierFee(amount: number | null, info: Record<string, unknown> | null): GatewayFee | null {
+  return info && gatewayFee(amount, { fee: finiteNumber(info.totalSellingFees), vat: finiteNumber(info.vat), settled: finiteNumber(info.settledAmount) });
 }
 
 function statusOf(event: string, raw: unknown): GatewayStatus | null {
@@ -98,7 +84,7 @@ export const kashier: PaymentGatewayProvider = {
         amount: finiteNumber(data.amount),
         currencyCode: currencyOf(data.currency),
         // Only the settlement block carries fees, and not every transaction has one.
-        feeAmount: kashierFee(finiteNumber(data.amount), asRecord(data.settlementInfo)),
+        fee: kashierFee(finiteNumber(data.amount), asRecord(data.settlementInfo)),
         occurredAt,
       },
     };

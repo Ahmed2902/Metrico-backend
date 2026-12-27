@@ -67,6 +67,8 @@ model VatInvoice {
   vatAmount       Decimal   @db.Decimal(20, 6)
   /// The store currency when it was entered.
   currencyCode    String
+  /// BOSTA, PAYMOB or KASHIER: the company whose fees of the month this invoice is about. Its fees are then not counted beside it.
+  covers          String?
   createdByUserId String?   @db.Uuid
   createdAt       DateTime  @default(now())
   voidedAt        DateTime?

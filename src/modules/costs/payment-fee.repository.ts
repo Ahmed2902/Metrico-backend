@@ -74,17 +74,17 @@ export class PaymentFeeRepository {
     });
   }
 
-  /** Paid Paymob and Kashier transactions matched to these orders, with the fee each gateway reported (AHM-269). */
+  /** Paid Paymob and Kashier transactions matched to these orders, with the fee each gateway reported (AHM-269), without its VAT when the business gets that back. */
   async gatewayFeesByOrder(storeId: string, orderIds: string[]): Promise<Map<string, GatewayFeeRow[]>> {
     const byOrder = new Map<string, GatewayFeeRow[]>();
     if (orderIds.length === 0) return byOrder;
     const rows = await prisma.paymentGatewayTransaction.findMany({
       where: { storeId, orderId: { in: orderIds }, status: 'PAID', matchStatus: 'MATCHED' },
-      select: { orderId: true, provider: true, feeAmount: true, currencyCode: true },
+      select: { orderId: true, provider: true, feeAmount: true, feeVatAmount: true, currencyCode: true, store: { select: { getsVatBack: true } } },
     });
     for (const r of rows) {
       const list = byOrder.get(r.orderId!) ?? [];
-      list.push({ provider: r.provider, fee: r.feeAmount === null ? null : num(r.feeAmount), currencyCode: r.currencyCode });
+      list.push({ provider: r.provider, fee: r.feeAmount === null ? null : r.store.getsVatBack && r.feeVatAmount !== null ? num(r.feeAmount.minus(r.feeVatAmount)) : num(r.feeAmount), currencyCode: r.currencyCode });
       byOrder.set(r.orderId!, list);
     }
     return byOrder;

@@ -8,6 +8,7 @@ import { requireCapability, requireStoreMembership } from '../../middleware/stor
 import { isGatewayProvider, paymentGatewayService } from './payment-gateway.service.js';
 
 const connectBody = z.object({ secret: z.string().trim().min(8).max(512) }).strict();
+const apiKeyBody = z.object({ apiKey: z.string().trim().min(8).max(4096).nullable() }).strict();
 const connectLimit = rateLimit({
   name: 'payment-gateway-connect',
   max: 10,
@@ -45,6 +46,10 @@ paymentGatewayStoreRouter.get('/', async (req, res) => {
 paymentGatewayStoreRouter.post('/:provider/connect', allowed, connectLimit, async (req, res) => {
   const { secret } = connectBody.parse(req.body);
   res.status(201).json(await paymentGatewayService.connect(req.context.storeId!, providerOf(req), secret));
+});
+paymentGatewayStoreRouter.put('/:provider/api-key', allowed, connectLimit, async (req, res) => {
+  const { apiKey } = apiKeyBody.parse(req.body);
+  res.status(200).json(await paymentGatewayService.setApiKey(req.context.storeId!, providerOf(req), apiKey));
 });
 paymentGatewayStoreRouter.post('/:provider/disconnect', allowed, async (req, res) => {
   res.status(200).json(await paymentGatewayService.disconnect(req.context.storeId!, providerOf(req)));

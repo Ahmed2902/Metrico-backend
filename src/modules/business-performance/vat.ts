@@ -171,9 +171,14 @@ export function vatByRate(orders: readonly VatOrder[], digits: number): VatByRat
   };
 }
 
-export type VatMissing = 'NOT_SAID' | 'NO_EXCHANGE_RATE';
+/** Companies that take their fee themselves. An invoice may say it is about one of them. */
+export const FEE_COMPANIES = { BOSTA: 'Bosta', PAYMOB: 'Paymob', KASHIER: 'Kashier' } as const;
+export type FeeCompany = keyof typeof FEE_COMPANIES;
+/** The company a name is about, for an invoice that does not say. */
+export const feeCompanyIn = (name: string): FeeCompany | null => (Object.keys(FEE_COMPANIES) as FeeCompany[]).find((company) => name.toUpperCase().includes(company)) ?? null;
+export type VatMissing = 'NOT_SAID' | 'NO_EXCHANGE_RATE' | 'FEE_NOT_KNOWN';
 export interface VatPaidItem {
-  source: Bill['source'] | 'PURCHASE' | 'INVOICE';
+  source: Bill['source'] | 'PURCHASE' | 'INVOICE' | 'COURIER' | 'PAYMENT_COMPANY';
   id: string;
   name: string | null;
   group: string | null;
@@ -191,6 +196,22 @@ export interface VatPaidItem {
   missing: VatMissing | null;
   /** The old costs have no field for it. */
   canSay: boolean;
+  /** Parcels or payments of `bills` whose fee or VAT is not known. `vat` is that of the rest. */
+  unknownBills: number;
+  /** An invoice only: the company whose own fees it replaces this month. */
+  covers: FeeCompany | null;
+}
+/** The fees one company took in the period, in the store currency. */
+export interface VatFees {
+  company: FeeCompany;
+  date: string;
+  bills: number;
+  amount: number | null;
+  vat: number | null;
+  vatPercent: number | null;
+  vatOnTop: boolean;
+  missing: VatMissing | null;
+  unknownBills: number;
 }
 export interface VatPurchase {
   id: string;
@@ -207,12 +228,13 @@ export interface VatInvoiceRow {
   name: string;
   date: string;
   vat: number | null;
+  covers: FeeCompany | null;
 }
 
 /** The VAT of a bill: 114 at 14% has 14 inside, 100 at 14% has 14 on top. */
 export const vatOfBill = (amount: number, percent: number, onTop: boolean, unit: number) => Math.round(((amount * percent) / (onTop ? 100 : 100 + percent)) * unit) / unit;
 
-export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonly VatPurchase[]; invoices: readonly VatInvoiceRow[] }, unit: number): VatPaidItem[] {
+export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonly VatPurchase[]; invoices: readonly VatInvoiceRow[]; fees?: readonly VatFees[] }, unit: number): VatPaidItem[] {
   const byBill = new Map<string, VatPaidItem>();
   for (const bill of input.bills) {
     const { vatPercent } = bill;
@@ -228,15 +250,22 @@ export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonl
       amount: row ? add(row.amount, bill.amount) : bill.amount,
       vat: row ? add(row.vat, vat) : vat,
       missing: row?.missing ?? missing,
+      unknownBills: (row?.unknownBills ?? 0) + (missing === null ? 0 : 1),
+      covers: null,
     });
   }
   const purchases = input.purchases.map((p): VatPaidItem => ({
-    source: 'PURCHASE', id: p.id, name: p.name, group: null, usuallyNoVat: false, date: p.date, bills: 1, amount: p.amount, vatPercent: null, vatOnTop: false, vat: p.vat, missing: p.vat !== null ? null : p.said ? 'NO_EXCHANGE_RATE' : 'NOT_SAID', canSay: true,
+    source: 'PURCHASE', id: p.id, name: p.name, group: null, usuallyNoVat: false, date: p.date, bills: 1, amount: p.amount, vatPercent: null, vatOnTop: false, vat: p.vat, missing: p.vat !== null ? null : p.said ? 'NO_EXCHANGE_RATE' : 'NOT_SAID', canSay: true, unknownBills: p.vat === null ? 1 : 0, covers: null,
   }));
   const invoices = input.invoices.map((i): VatPaidItem => ({
-    source: 'INVOICE', id: i.id, name: i.name, group: null, usuallyNoVat: false, date: i.date, bills: 1, amount: null, vatPercent: null, vatOnTop: false, vat: i.vat, missing: i.vat === null ? 'NO_EXCHANGE_RATE' : null, canSay: false,
+    source: 'INVOICE', id: i.id, name: i.name, group: null, usuallyNoVat: false, date: i.date, bills: 1, amount: null, vatPercent: null, vatOnTop: false, vat: i.vat, missing: i.vat === null ? 'NO_EXCHANGE_RATE' : null, canSay: false, unknownBills: i.vat === null ? 1 : 0, covers: i.covers,
   }));
-  return [...byBill.values(), ...purchases, ...invoices];
+  // The company's own invoice of the month says it best, and counting both would count the VAT twice.
+  const covered = new Set(input.invoices.map((i) => i.covers));
+  const fees = (input.fees ?? []).filter((f) => !covered.has(f.company)).map(({ company, ...f }): VatPaidItem => ({
+    source: company === 'BOSTA' ? 'COURIER' : 'PAYMENT_COMPANY', id: company, name: FEE_COMPANIES[company], group: null, usuallyNoVat: false, canSay: company === 'BOSTA', covers: null, ...f,
+  }));
+  return [...byBill.values(), ...purchases, ...fees, ...invoices];
 }
 
 export interface VatPaidTotal {
@@ -249,7 +278,7 @@ export interface VatPaidTotal {
 
 export function vatPaidTotal(items: readonly VatPaidItem[], unit: number): VatPaidTotal {
   const knownAmount = items.reduce((sum, item) => sum + Math.round((item.vat ?? 0) * unit), 0) / unit;
-  const missing: VatPaidTotal['missing'] = (['NOT_SAID', 'NO_EXCHANGE_RATE'] as const).filter((reason) => items.some((item) => item.missing === reason));
+  const missing: VatPaidTotal['missing'] = (['NOT_SAID', 'FEE_NOT_KNOWN', 'NO_EXCHANGE_RATE'] as const).filter((reason) => items.some((item) => item.missing === reason));
   if (items.length === 0) missing.push('NOTHING_RECORDED');
   return { amount: missing.length === 0 ? knownAmount : null, knownAmount, missing, notSaid: items.filter((item) => item.missing === 'NOT_SAID').length };
 }

@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import type { GatewayFee } from './gateway-fee.js';
+
 export const GATEWAY_PROVIDERS = ['PAYMOB', 'KASHIER'] as const;
 export type GatewayProvider = (typeof GATEWAY_PROVIDERS)[number];
 
@@ -16,8 +18,8 @@ export interface ParsedGatewayTransaction {
   /** Major units. Null when the gateway did not send an amount. */
   amount: number | null;
   currencyCode: string | null;
-  /** The fee the gateway reports for this transaction. Null means the gateway did not say: Unknown, never 0. */
-  feeAmount: number | null;
+  /** What the gateway took, its VAT and its payout. Null means the gateway did not say: Unknown, never 0. */
+  fee: GatewayFee | null;
   occurredAt: Date;
 }
 

@@ -213,7 +213,7 @@ export const TOOL_GUIDANCE: Readonly<Record<string, ToolGuidance>> = {
   },
   metrico_get_vat: {
     answers: 'How much VAT customers paid in a month, per rate, how much the business paid on what it bought, and the difference.',
-    states: 'A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad, courier and customs invoices count only when added by hand, and an accountant files the return.',
+    states: 'A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad and customs invoices count only when added by hand, courier and payment company fees only as far as they report them, and an accountant files the return.',
     courier: 'None. An order counts until it is cancelled or refunded in Shopify, also when a parcel came back.',
   },
   metrico_get_health_score: {

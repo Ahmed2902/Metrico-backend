@@ -14,12 +14,25 @@ Routes (open to every store, like the other integrations; `manageConnections` ro
 - `GET /v1/stores/:storeId/integrations/payment-gateways`
 - `POST /v1/stores/:storeId/integrations/payment-gateways/:provider/connect` body `{ "secret": "..." }`
 - `POST /v1/stores/:storeId/integrations/payment-gateways/:provider/disconnect`
+- `PUT /v1/stores/:storeId/integrations/payment-gateways/paymob/api-key` body `{ "apiKey": "..." }`, null takes it out. The key is checked with Paymob first. 422 `PAYMOB_KEY_INVALID`, 503 `PAYMOB_UNAVAILABLE`, 409 `NOT_CONNECTED`.
 - `POST /v1/integrations/payment-gateways/webhooks/:token` (public; the gateway calls it)
 
 ## Provider facts used
 
-- **Kashier**: `x-kashier-signature` = HMAC-SHA256 over the `data.signatureKeys` fields (sorted, values URL-encoded, `key=value` joined by `&`), keyed with the Payment API Key. A test in the suite reproduces the digest published in Kashier's guide. Branch on `data.status` (`SUCCESS`, `FAILURE`, `PENDING`), never on `event`. `authorize` is not a payment until a `capture` succeeds. A fee is reported only when `amount - settledAmount` equals `totalSellingFees + vat` (or `totalSellingFees` alone when no VAT is sent), to the cent, because the documentation does not say whether the fees include VAT. Otherwise it is Unknown.
-- **Paymob**: `hmac` query parameter = HMAC-SHA512 over 20 fixed fields of `obj`, concatenated in order (`PAYMOB_HMAC_FIELDS`). The callback carries no fee. `amount_cents` is read as cents.
+- **Kashier**: `x-kashier-signature` = HMAC-SHA256 over the `data.signatureKeys` fields (sorted, values URL-encoded, `key=value` joined by `&`), keyed with the Payment API Key. A test in the suite reproduces the digest published in Kashier's guide. Branch on `data.status` (`SUCCESS`, `FAILURE`, `PENDING`), never on `event`. `authorize` is not a payment until a `capture` succeeds. The fee is in the webhook (`settlementInfo`: `totalSellingFees`, `vat`, `settledAmount`). Its documentation has no example of this block and no payout date.
+- **Paymob**: `hmac` query parameter = HMAC-SHA512 over 20 fixed fields of `obj`, concatenated in order (`PAYMOB_HMAC_FIELDS`). The callback carries no fee. `amount_cents` is read as cents. The fee is read with the merchant's own API key: `POST /api/auth/tokens`, then `GET /api/acceptance/transactions/{id}` (`accept_fees_cents_int`, `vat_cents_int`, `settlement_amount_cents_int`, `is_settled`, `value_date`). What these fields mean is not documented, so they pass the check below.
+
+## Fee, VAT and payout
+
+Saved apart for each payment: `feeAmount` (everything taken, VAT included), `feeVatAmount`, `settledAmount` (what is paid out) and `settledAt`.
+
+- Neither company says whether its fee has the VAT inside. The figures are used only when they agree to the cent: the payment less the payout is the fee plus the VAT, or the fee alone (then the VAT is inside it). Otherwise all of them stay Unknown.
+- No word about VAT: `feeVatAmount` is null, never 0.
+- Paymob is read by the hourly worker (`gatewayFees`), at most 200 payments a store and run: once for every paid payment, then once a day for 45 days until it is paid out. A figure about another amount, currency or payment is refused. A key Paymob refuses is not tried again until a new one is saved (`REJECTED`).
+- An answer of Paymob may hold customer details. Only the money fields are read; nothing else is stored or logged.
+- `GET` has `fees` per gateway: `apiKey` (`NOT_NEEDED`, `MISSING`, `SAVED`, `REJECTED`) and how many `payments` there are `withFee`, `withVat` and `paidOut`.
+
+Used in: profit (docs/PAYMENT_FEES.md; without the VAT when the business gets VAT back, docs/VAT.md), Money flow, and the VAT page.
 
 ## Unknown stays Unknown
 
@@ -27,6 +40,7 @@ A fee the gateway does not report is `null`, never 0. Kashier's `amount` is read
 
 ## Not done yet
 
-- The cost resolver still uses actual fees for Shopify Payments only. The stored gateway fee is not yet fed into profit. That changes a locked money rule, so it needs a decision first.
-- No Paymob or Kashier API calls (no transaction lookup, no backfill). Only webhooks.
+- No history: only payments whose webhook arrived are known.
+- Kashier's payout dates. Its settlement reports are live only and their fields are not documented.
 - The order match is exact on the order reference; how each merchant passes the Shopify order number to the gateway is not verified.
+- One real answer of each company is needed to confirm the fee fields.

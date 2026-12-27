@@ -369,11 +369,11 @@ Money owed to the business and by it, today. owedToYou.payouts: cash on delivery
 
 ### `metrico_get_vat`
 
-VAT customers paid (Shopify’s tax, after returns), per rate, VAT paid on expenses, stock purchases and other invoices, and the difference. A null amount is Unknown, never 0: `knownAmount` is what is known, so “at least”. paid.notSaid counts what does not say its VAT yet. paid.notIncluded names bills Metrico never sees. It is not a tax return and not what is owed to the tax office: an accountant decides that. Value states: A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad, courier and customs invoices count only when added by hand, and an accountant files the return. Courier: None. An order counts until it is cancelled or refunded in Shopify, also when a parcel came back.
+VAT customers paid (Shopify’s tax, after returns), per rate, VAT paid on expenses, stock purchases, the fees the courier and payment companies took themselves (paid.fees) and other invoices, and the difference. A null amount is Unknown, never 0: `knownAmount` is what is known, so “at least”. paid.notSaid counts what does not say its VAT yet. paid.notIncluded names bills Metrico never sees. It is not a tax return and not what is owed to the tax office: an accountant decides that. Value states: A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad and customs invoices count only when added by hand, courier and payment company fees only as far as they report them, and an accountant files the return. Courier: None. An order counts until it is cancelled or refunded in Shopify, also when a parcel came back.
 
 **Only listed and answered for a store with the switch `vat-report` on.** It is off by default.
 
-- **Value states:** A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad, courier and customs invoices count only when added by hand, and an accountant files the return.
+- **Value states:** A null amount is Unknown: use knownAmount as “at least” and say what is missing. The difference is null when either side is. Never call it the VAT to pay: ad and customs invoices count only when added by hand, courier and payment company fees only as far as they report them, and an accountant files the return.
 - **Courier mode:** None. An order counts until it is cancelled or refunded in Shopify, also when a parcel came back.
 - **Inputs:** `month`
 

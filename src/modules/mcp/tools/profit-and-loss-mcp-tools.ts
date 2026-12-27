@@ -34,7 +34,7 @@ export const PROFIT_AND_LOSS_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_get_vat',
     title: 'VAT of a month',
     description:
-      'VAT customers paid (Shopify’s tax, after returns), per rate, VAT paid on expenses, stock purchases and other invoices, and the difference. A null amount is Unknown, never 0: `knownAmount` is what is known, so “at least”. paid.notSaid counts what does not say its VAT yet. paid.notIncluded names bills Metrico never sees. It is not a tax return and not what is owed to the tax office: an accountant decides that.',
+      'VAT customers paid (Shopify’s tax, after returns), per rate, VAT paid on expenses, stock purchases, the fees the courier and payment companies took themselves (paid.fees) and other invoices, and the difference. A null amount is Unknown, never 0: `knownAmount` is what is known, so “at least”. paid.notSaid counts what does not say its VAT yet. paid.notIncluded names bills Metrico never sees. It is not a tax return and not what is owed to the tax office: an accountant decides that.',
     inputSchema: {
       type: 'object',
       properties: { month: { type: 'string', pattern: '^20\\d{2}-(0[1-9]|1[0-2])$', description: 'A month such as 2026-03. The current month of the store when left out.' } },

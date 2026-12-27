@@ -82,6 +82,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'connection.disconnected', method: 'POST', pattern: /^\/(?<provider>pixel)\/disconnect$/, target: { type: 'provider', group: 'provider' }, summary: () => 'Disconnected the Shopify pixel' },
   { action: 'connection.webhook_rotated', method: 'POST', pattern: /^\/integrations\/(?<provider>bosta)\/webhook\/rotate$/, target: { type: 'provider', group: 'provider' }, summary: () => 'Replaced the Bosta webhook address' },
 
+  { action: 'connection.reconfigured', method: 'PUT', pattern: /^\/integrations\/payment-gateways\/(?<provider>paymob)\/api-key$/, target: { type: 'provider', group: 'provider' }, summary: (c) => (c.body.apiKey === null ? 'Removed the Paymob API key' : 'Saved a Paymob API key') },
+
   // Costs and shipping
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/integrations\/(?<provider>bosta)\/fees$/, target: { type: 'provider', group: 'provider' }, pick: ['vat'], summary: () => 'Changed what Bosta’s fees include' },
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/gets-vat-back$/, pick: ['getsVatBack'], summary: () => 'Changed whether the business gets VAT back' },

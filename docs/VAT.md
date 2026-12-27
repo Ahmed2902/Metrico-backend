@@ -27,23 +27,29 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
 | --- | --- | --- |
 | Expenses | `vatPercent` of the expense: inside its amount (114 at 14% has 14), or on top of it with `vatOnTop` (100 at 14% has 14) | The day the bill is due, up to today. Skipped ones and cash-only ones are not in it |
 | Stock purchases | `vatAmount`, typed from the invoice, in the currency of the purchase | The day it was received |
-| Other invoices | `VatInvoice`, entered by hand: ads, courier, customs, payment companies | The date on the invoice |
+| Fees of Bosta | What the merchant said about them (docs/BOSTA_CONNECTION.md) | The day the parcel ended |
+| Fees of Paymob and Kashier | As they report it (docs/PAYMENT_GATEWAYS.md) | The day of the payment |
+| Other invoices | `VatInvoice`, entered by hand: ads, customs | The date on the invoice |
 
 - `vatPercent` and `vatAmount` null mean "not said", 0 means "no VAT". One item that is not said makes `amount` null, with `knownAmount`
   ("at least") and `notSaid`. Without any record at all it is null too (`NOTHING_RECORDED`).
-- `missing`: `NOT_SAID`, `NO_EXCHANGE_RATE`, `NOTHING_RECORDED`.
+- `fees` has one row per company and month. `bills` is its parcels or payments, `unknownBills` those whose fee or VAT is not known; `amount` and
+  `vat` are those of the rest. `NOT_SAID`: a fee is known and its VAT is not. `FEE_NOT_KNOWN`: the company has not reported a fee.
+- An invoice with `covers` (`BOSTA`, `PAYMOB`, `KASHIER`) takes the place of that company's fees of the month, so the VAT is never counted twice.
+  Left out, it follows from the name of the invoice. Null: it is about something else.
+- `missing`: `NOT_SAID`, `FEE_NOT_KNOWN`, `NO_EXCHANGE_RATE`, `NOTHING_RECORDED`.
 - The monthly and one-off costs from before expenses have no field for VAT (`canSay: false`). Give a monthly cost a payment day, or enter a
   one-off cost again as an expense.
 - `usuallyNoVat` is a hint on salaries. The merchant still says it.
-- `notIncluded` names the bills Metrico never sees. Their VAT is only here when added as an invoice.
+- `notIncluded` names the bills Metrico never sees; the courier and payment companies only where none was ever connected. Their VAT is only here when added as an invoice.
 - Who gets VAT back enters an expense without it and says `vatOnTop`: then profit counts the cost without VAT and this page still has the VAT.
 - An expense's `vatPercent` and `vatOnTop` hold for all its payments, earlier ones too.
 
 Costs, purchases and expenses count in profit as they were entered (docs/SALES_WITHOUT_TAX.md).
 
-**Fees taken by the courier** are the exception, because nobody enters them. `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`,
+**Fees taken by the courier and the payment companies** are the exception, because nobody enters them. `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`,
 `{ getsVatBack }`) is said once: does the business get back the VAT it pays? Yes: a fee counts in profit without its VAT. No: with it.
-Null: as the courier reported it. What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
+Null: as the company reported it. What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
 written as a cost once, by the answer of that day.
 
 `difference` is collected less paid, and null when one of the two is. Below 0: more was paid than collected.
@@ -57,7 +63,7 @@ Under `/v1/stores/:storeId`. Reading needs `viewMoney`, writing `editCosts`. 404
 
 - `GET /business-performance/vat?month=2026-03`: one month, the current one when left out. 400 `VAT_BAD_MONTH`.
 - `GET /business-performance/vat/months?from=2026-01&to=2026-03`: at most twelve months (six when left out) with their `total`.
-- `POST /business-performance/vat/invoices` with `{ clientRequestId?, date, name, vatAmount }` in the store currency: 201, or 200 for a repeated
+- `POST /business-performance/vat/invoices` with `{ clientRequestId?, date, name, vatAmount, covers? }` in the store currency: 201, or 200 for a repeated
   request. 400 `VAT_INVOICE_IN_FUTURE`. `DELETE /business-performance/vat/invoices/:id`: the row stays as history and counts nowhere.
 - `vatPercent` (0 to 100, or null) and `vatOnTop` (false when left out of a new one) on `POST /costs/expenses`, its preview, `PATCH /costs/expenses/:id` and in every answer.
 - `vatAmount` on `POST` and `PUT /inventory/purchases`, in every answer, and `PUT /inventory/purchases/:id/vat` with `{ vatAmount }`, also for a
@@ -68,5 +74,6 @@ MCP: `metrico_get_vat`, without the names of single expenses.
 ## Rollout and recovery
 
 Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`), `20270111000000_expense_vat_on_top` one column,
-`20270112000000_bosta_fees` the columns for the fees and `Store.getsVatBack`. To go back, switch the flag off or deploy the
+`20270112000000_bosta_fees` the columns for the fees and `Store.getsVatBack`,
+`20270113000000_gateway_fees` those of the payment companies and `VatInvoice.covers`. To go back, switch the flag off or deploy the
 version before; nothing else reads them.

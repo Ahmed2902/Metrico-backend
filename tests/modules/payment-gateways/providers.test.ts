@@ -64,16 +64,18 @@ describe('kashier webhook', () => {
   });
 
   it('reports a fee only when amount, settledAmount, fees and VAT agree; otherwise it stays unknown', () => {
-    expect(kashierFee(100, { totalSellingFees: 2.5, vat: 0.35, settledAmount: 97.15 })).toBe(2.85);
-    expect(kashierFee(100, { totalSellingFees: 2.85, settledAmount: 97.15 })).toBe(2.85);
+    expect(kashierFee(100, { totalSellingFees: 2.5, vat: 0.35, settledAmount: 97.15 })).toEqual({ feeAmount: 2.85, feeVatAmount: 0.35, settledAmount: 97.15 });
+    expect(kashierFee(100, { totalSellingFees: 2.85, settledAmount: 97.15 })).toEqual({ feeAmount: 2.85, feeVatAmount: null, settledAmount: 97.15 });
+    // The VAT is inside the fee.
+    expect(kashierFee(100, { totalSellingFees: 2.85, vat: 0.35, settledAmount: 97.15 })).toEqual({ feeAmount: 2.85, feeVatAmount: 0.35, settledAmount: 97.15 });
     expect(kashierFee(100, { totalSellingFees: 2.5, vat: 0.35, settledAmount: 90 })).toBeNull();
     expect(kashierFee(100, { totalSellingFees: 2.5 })).toBeNull();
     expect(kashierFee(null, { totalSellingFees: 2.5, settledAmount: 97.5 })).toBeNull();
     expect(kashierFee(100, null)).toBeNull();
     const withFee = { ...KASHIER_DATA, settlementInfo: { totalSellingFees: 0.14, settledAmount: 0.86 } };
     const sign = (data: Record<string, unknown>) => hmacHex('sha256', '11111', kashierSignaturePayload(data)!);
-    expect(kashier.verifyWebhook(input(withFee, 'pay', sign(withFee)))).toMatchObject({ ok: true, transaction: { feeAmount: 0.14 } });
-    expect(kashier.verifyWebhook(input(KASHIER_DATA))).toMatchObject({ ok: true, transaction: { feeAmount: null } });
+    expect(kashier.verifyWebhook(input(withFee, 'pay', sign(withFee)))).toMatchObject({ ok: true, transaction: { fee: { feeAmount: 0.14, feeVatAmount: null, settledAmount: 0.86 } } });
+    expect(kashier.verifyWebhook(input(KASHIER_DATA))).toMatchObject({ ok: true, transaction: { fee: null } });
   });
 });
 
@@ -123,7 +125,7 @@ describe('paymob webhook', () => {
         status: 'PAID',
         amount: 150.5,
         currencyCode: 'EGP',
-        feeAmount: null,
+        fee: null,
       },
     });
   });
