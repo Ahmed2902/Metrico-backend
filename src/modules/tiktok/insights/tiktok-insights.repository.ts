@@ -13,9 +13,14 @@ function metricLevel(level: 'ADVERTISER' | 'CAMPAIGN' | 'ADGROUP' | 'AD') {
 }
 
 export class TikTokInsightsRepository {
+  hasInsights(advertiserDbId: string) {
+    return prisma.tikTokInsightDaily.findFirst({ where: { advertiserDbId }, select: { id: true } }).then(Boolean);
+  }
+
+  /** Ads on record, a deleted one too: its results still belong to it. */
   findLocalAds(advertiserDbId: string, externalAdIds: string[]) {
     return prisma.tikTokAd.findMany({
-      where: { advertiserDbId, tiktokAdId: { in: externalAdIds }, deletedAt: null },
+      where: { advertiserDbId, tiktokAdId: { in: externalAdIds } },
       select: {
         id: true,
         tiktokAdId: true,

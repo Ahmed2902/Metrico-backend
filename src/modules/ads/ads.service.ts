@@ -120,7 +120,7 @@ export class AdsService {
     const spendRead = known.read;
     const days: DayMoney[] = [...known.byDate].map(([day, adSpend]) => ({ date: day, adSpend, fixed: 0, oneOff: 0, returnLoss: 0, returnLossPending: 0, fixedUnavailable: 0, oneOffUnavailable: 0, returnLossUnknown: 0 }));
     const statement = buildMoneyStatement({ from, to, groupBy: 'month', orders: [], days, noAdChannels: known.noAdChannels, connectedChannels: known.connectedChannels }).total;
-    const freshness = adFreshnessNotes(known.channels ?? [], to);
+    const freshness = adFreshnessNotes(known.channels ?? [], from, to);
 
     let evidence: Awaited<ReturnType<UnifiedAdvertisingService['read']>> | null = null;
     if (!spendRead.blocked) {

@@ -1,5 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
-import { adConnectionKey } from '../ad-connections/index.js';
+import { adConnectionKey, FULL_AD_READ } from '../ad-connections/index.js';
 import { prisma } from '../../lib/prisma.js';
 import { advertisingWriteRepository } from '../advertising-store/index.js';
 import {
@@ -193,6 +193,15 @@ export class GoogleAdsRepository {
   findSelectedCustomers(storeId: string, customerIds: string[]) {
     if (customerIds.length === 0) return Promise.resolve([]);
     return prisma.googleAdsCustomer.findMany({ where: { storeId, customerId: { in: customerIds } } });
+  }
+
+  /** Whether the full history was read once for this connection, for every customer selected then. */
+  async hasFullRead(connectionId: string): Promise<boolean> {
+    return (await prisma.syncRun.findFirst({ where: { adConnectionId: connectionId, provider: 'GOOGLE_ADS', resourceType: 'AdSync', status: 'SUCCEEDED', mode: FULL_AD_READ }, select: { id: true } })) !== null;
+  }
+
+  hasMetrics(accountId: string): Promise<boolean> {
+    return prisma.advertisingDailyMetric.findFirst({ where: { accountId }, select: { id: true } }).then(Boolean);
   }
 
   listSyncCheckpoints(connectionId: string, customerId: string, kindPrefix = 'METRICS_') {

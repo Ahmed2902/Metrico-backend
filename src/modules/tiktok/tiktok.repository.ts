@@ -1,5 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client.js';
-import { adConnectionKey } from '../ad-connections/index.js';
+import { adConnectionKey, FULL_AD_READ } from '../ad-connections/index.js';
 import {
   selectedAccountIdsOf,
   selectedAccountsSelect,
@@ -113,6 +113,11 @@ export class TikTokRepository {
 
   configureCatalogs(connectionId: string, catalogIds: string[]) {
     return setSelectedCatalogs(prisma, 'TIKTOK', connectionId, catalogIds);
+  }
+
+  /** Whether the full history of daily results was read once for this connection. */
+  async hasFullInsightsRead(connectionId: string): Promise<boolean> {
+    return (await prisma.syncRun.findFirst({ where: { adConnectionId: connectionId, provider: 'TIKTOK', resourceType: 'AdInsightsDaily', status: 'SUCCEEDED', mode: FULL_AD_READ }, select: { id: true } })) !== null;
   }
 
   markConnectionSynced(connectionId: string) {

@@ -17,7 +17,7 @@ The first schedule for each Store/provider is deterministically offset by up to 
 
 ## Initial history versus reconciliation
 
-Routine reconciliation does not repeatedly reread a full year of provider history. Meta's first Insights import can still use its configured initial lookback (currently up to 365 days) when no local Insights exist; later Meta refreshes use the configured rolling refresh window. Google's explicit `HISTORICAL` sync remains its bootstrap path and is not routed through the daily queue. TikTok keeps its existing provider-module import semantics.
+Routine reconciliation does not repeatedly reread a full year of provider history. Meta's first Insights import can still use its configured initial lookback (currently up to 365 days) when no local Insights exist; later Meta refreshes use the configured rolling refresh window. Google Ads and TikTok do the same: the daily sync reads 365 days until one run with mode `HISTORICAL` has succeeded, and once for an account selected later; every other run reads 35 days. Google's explicit `HISTORICAL` request still works. If TikTok's full read fails, the recent 35 days are read in its place and the full read is tried again with the next sync.
 
 After initial history exists, scheduled and manual reconciliation use bounded rolling refreshes so late provider attribution can be corrected without rereading the entire account history on every run.
 

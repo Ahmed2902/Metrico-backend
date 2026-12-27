@@ -113,7 +113,7 @@ A total is null when one of its parts is not fully known. Its `missing` is the l
 | `SHIPPING_CHARGE` | Shopify gave no shipping amount for an order | `/app/integrations#shopify-integration` |
 | `OTHER_COST` | an extra order cost that cannot be worked out | `/app/finance?tab=costs` |
 | `EXCHANGE_RATE` | an expense that cannot be converted | `/app/finance?tab=entries&month=YYYY-MM` |
-| `ADS_STOPPED`, `ADS_OTHER_CURRENCY` | a channel not read for too long; an ad account in another currency | `/app/integrations#meta-integration`, `#tiktok-integration` or `#google-ads-integration` |
+| `ADS_STOPPED`, `ADS_BEFORE_FIRST_READ`, `ADS_OTHER_CURRENCY` | a channel not read for too long; days before its first import; an ad account in another currency | `/app/integrations#meta-integration`, `#tiktok-integration` or `#google-ads-integration` |
 | `ADS_NOT_AVAILABLE` | the plan needs a channel chosen first | `/app/settings?tab=billing` |
 | `TOO_MANY_ORDERS` | more orders than one read allows; every line from orders is Unknown, not a part | null |
 

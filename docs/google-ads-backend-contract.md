@@ -103,7 +103,7 @@ Body:
 { "mode": "HISTORICAL | INCREMENTAL" }
 ```
 
-`HISTORICAL` uses a bounded 365-day bootstrap split into 30-day reporting windows. Completed metric-level windows are checkpointed per customer so a partial historical retry skips already-committed windows. Checkpoints are cleared only after the entire selected-account historical run succeeds. `INCREMENTAL` refreshes a rolling 35-day window so attribution-lagged Google metrics can change safely. Google Search pagination is bounded, retry/backoff is bounded, writes use deterministic identities/metric keys, and removed hierarchy entities are tombstoned rather than physically deleted.
+`HISTORICAL` uses a bounded 365-day bootstrap split into 30-day reporting windows. Completed metric-level windows are checkpointed per customer so a partial historical retry skips already-committed windows. Checkpoints are cleared only after the entire selected-account historical run succeeds. `INCREMENTAL` is what the daily sync asks for: it runs as `HISTORICAL` until one full read has succeeded, and reads a year for a customer without results. After that it refreshes a rolling 35-day window so attribution-lagged Google metrics can change safely. Google Search pagination is bounded, retry/backoff is bounded, writes use deterministic identities/metric keys, and removed hierarchy entities are tombstoned rather than physically deleted.
 
 The response also includes deterministic Google final-URL mapping counts:
 

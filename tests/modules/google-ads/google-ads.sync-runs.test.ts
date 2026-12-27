@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../../src/errors/app-error.js';
 import { GoogleAdsService } from '../../../src/modules/google-ads/google-ads.service.js';
 
-function harness(searchImpl: () => Promise<unknown>) {
+function harness(searchImpl: () => Promise<unknown>, history = { full: true, metrics: true }) {
   const repository = {
     findSelectedCustomers: vi.fn(async () => [
       { customerId: '1234567890', loginCustomerId: null, id: 'c1', descriptiveName: 'C' },
@@ -10,6 +10,12 @@ function harness(searchImpl: () => Promise<unknown>) {
     markReauthRequired: vi.fn(),
     markSyncResult: vi.fn(),
     clearSyncCheckpoints: vi.fn(),
+    listSyncCheckpoints: vi.fn(async () => []),
+    markSyncCheckpoint: vi.fn(),
+    softDeleteUnseenHierarchy: vi.fn(),
+    inTransaction: vi.fn(),
+    hasFullRead: vi.fn(async () => history.full),
+    hasMetrics: vi.fn(async () => history.metrics),
   };
   const auth = {
     getApiContext: vi.fn(async () => ({
@@ -33,7 +39,7 @@ function harness(searchImpl: () => Promise<unknown>) {
     api as never,
     syncRuns as never,
   );
-  return { service, repository, syncRuns };
+  return { service, repository, syncRuns, api };
 }
 
 describe('Google Ads sync history', () => {
@@ -73,5 +79,21 @@ describe('Google Ads sync history', () => {
     });
     expect(syncRuns.failSyncRun).toHaveBeenCalledWith('run-1', expect.stringContaining('failed'));
     expect(syncRuns.completeSyncRun).not.toHaveBeenCalled();
+  });
+
+  it('reads a year until one full read succeeded, then 35 days, and a year again for a customer selected later', async () => {
+    const days = async (history: { full: boolean; metrics: boolean }) => {
+      const { service, syncRuns, api } = harness(async () => [], history);
+      await service.sync('store-1', 'INCREMENTAL');
+      const froms = (api.search.mock.calls as unknown as Array<[{ query: string }]>).flatMap(([{ query }]) => /BETWEEN '(\d{4}-\d\d-\d\d)'/.exec(query)?.[1] ?? []).sort();
+      return { reach: Math.round((Date.now() - Date.parse(froms[0]!)) / 86_400_000), mode: (syncRuns.startSyncRun.mock.calls as unknown as Array<[{ mode: string }]>)[0]![0].mode };
+    };
+    const [first, daily, later] = [await days({ full: false, metrics: true }), await days({ full: true, metrics: true }), await days({ full: true, metrics: false })];
+    expect(first.mode).toBe('HISTORICAL');
+    expect(first.reach).toBeGreaterThan(360);
+    expect(daily.mode).toBe('INCREMENTAL');
+    expect(daily.reach).toBeLessThan(37);
+    expect(later.mode).toBe('INCREMENTAL');
+    expect(later.reach).toBeGreaterThan(360);
   });
 });

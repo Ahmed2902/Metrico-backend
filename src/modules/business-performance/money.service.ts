@@ -328,7 +328,7 @@ export class MoneyService {
       ...(expensesUnavailable.has(date) ? { expensesUnavailable: expensesUnavailable.get(date)! } : {}),
     }));
 
-    if (adChannels) quality.push(...adFreshnessNotes(adChannels, to));
+    if (adChannels) quality.push(...adFreshnessNotes(adChannels, from, to));
     if (cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out of every line.', count: cancelled });
     if (otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out of every amount.', count: otherCurrency });
     if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one statement reads. Pick a shorter period.' });

@@ -1,3 +1,4 @@
+import { AD_REFRESH_LOOKBACK_DAYS, FULL_AD_HISTORY_DAYS, FULL_AD_READ } from '../ad-connections/index.js';
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { integrationService, type IntegrationService } from '../integrations/index.js';
@@ -6,7 +7,6 @@ import { TikTokAdsService } from './ads/tiktok-ads.service.js';
 import { TikTokCatalogRepository } from './catalog/tiktok-catalog.repository.js';
 import { TikTokCatalogService } from './catalog/tiktok-catalog.service.js';
 import {
-  DEFAULT_TIKTOK_INSIGHTS_LOOKBACK_DAYS,
   TikTokInsightsService,
 } from './insights/tiktok-insights.service.js';
 import { TikTokInsightsRepository } from './insights/tiktok-insights.repository.js';
@@ -254,22 +254,29 @@ export class TikTokService {
     }
   }
 
-  async syncInsights(storeId: string, lookbackDays = DEFAULT_TIKTOK_INSIGHTS_LOOKBACK_DAYS) {
+  /** Without `lookbackDays`: the full history until one full read has succeeded, then only the recent days again. */
+  async syncInsights(storeId: string, lookbackDays?: number): Promise<{ syncRunId: string; recordsRead: number; recordsWritten: number }> {
     const context = await this.requireConfiguredContext(storeId);
+    const full = lookbackDays === undefined && !(await this.repository.hasFullInsightsRead(context.connectionId));
     const syncRun = await this.integrationService.startSyncRun({
       provider: 'TIKTOK',
       connectionId: context.connectionId,
       resourceType: INSIGHTS_RESOURCE,
-      mode: 'INCREMENTAL',
+      mode: full ? FULL_AD_READ : 'INCREMENTAL',
       apiVersion: context.apiVersion,
     });
     try {
-      const result = await this.insightsService.syncSelectedAdvertisers(storeId, context, lookbackDays);
+      const result = await this.insightsService.syncSelectedAdvertisers(storeId, context, full ? FULL_AD_HISTORY_DAYS : lookbackDays);
       await this.integrationService.completeSyncRun(syncRun.id, result);
       await this.repository.markConnectionSynced(context.connectionId);
       return { syncRunId: syncRun.id, ...result };
     } catch (error) {
       await this.integrationService.failSyncRun(syncRun.id, error);
+      // The old days must not cost the merchant the recent ones. The next sync tries the full history again.
+      if (full && !(error instanceof AppError && error.code === 'TIKTOK_REAUTH_REQUIRED')) {
+        logger.warn({ storeId, error: error instanceof Error ? error.message : String(error) }, 'TikTok full history was not read; reading the recent days');
+        return this.syncInsights(storeId, AD_REFRESH_LOOKBACK_DAYS);
+      }
       throw error;
     }
   }

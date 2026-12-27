@@ -1,3 +1,4 @@
+import { AD_REFRESH_LOOKBACK_DAYS, FULL_AD_HISTORY_DAYS, FULL_AD_READ } from '../ad-connections/index.js';
 import { AppError } from '../../errors/app-error.js';
 import { advertisingWriteRepository } from '../advertising-store/index.js';
 import {
@@ -29,8 +30,6 @@ import type { GoogleAdsAuthService } from './shared/google-ads-auth.service.js';
 
 const HIERARCHY_LIMIT = 500;
 const METRIC_CHUNK_DAYS = 30;
-const INITIAL_LOOKBACK_DAYS = 365;
-const REFRESH_LOOKBACK_DAYS = 35;
 
 type Obj = Record<string, unknown>;
 const obj = (value: unknown): Obj => (value && typeof value === 'object' ? (value as Obj) : {});
@@ -289,9 +288,10 @@ export class GoogleAdsService {
     return this.getStatus(storeId);
   }
 
+  /** An incremental sync reads the full history until one full read has succeeded. It continues where a partial one stopped. */
   async sync(
     storeId: string,
-    mode: 'HISTORICAL' | 'INCREMENTAL' = 'INCREMENTAL',
+    requested: 'HISTORICAL' | 'INCREMENTAL' = 'INCREMENTAL',
   ): Promise<GoogleAdsSyncStats> {
     const context = await this.auth.getApiContext(storeId);
     if (context.selectedCustomerIds.length === 0) {
@@ -318,18 +318,16 @@ export class GoogleAdsService {
       partial: false,
       failures: [],
     };
+    const mode = requested === 'HISTORICAL' || !(await this.repository.hasFullRead(context.connectionId)) ? FULL_AD_READ : 'INCREMENTAL';
     const syncRun = await this.recordSyncStart(context, mode);
     for (const customer of customers) {
       try {
         const hierarchy = await this.syncHierarchy(context, customer);
         stats.recordsRead += hierarchy.read;
         stats.recordsWritten += hierarchy.written;
-        const metrics = await this.syncMetrics(
-          context,
-          customer,
-          mode === 'HISTORICAL' ? INITIAL_LOOKBACK_DAYS : REFRESH_LOOKBACK_DAYS,
-          mode === 'HISTORICAL',
-        );
+        // A customer that was selected later has its own first read.
+        const full = mode === FULL_AD_READ || !(await this.repository.hasMetrics(customer.id));
+        const metrics = await this.syncMetrics(context, customer, full ? FULL_AD_HISTORY_DAYS : AD_REFRESH_LOOKBACK_DAYS, full);
         stats.recordsRead += metrics.read;
         stats.recordsWritten += metrics.written;
       } catch (error) {
@@ -359,7 +357,7 @@ export class GoogleAdsService {
       status,
       error: stats.failures.map((failure) => `${failure.customerId}:${failure.code}`).join(', ') || null,
     });
-    if (mode === 'HISTORICAL' && status === 'SUCCEEDED') {
+    if (status === 'SUCCEEDED') {
       await this.repository.clearSyncCheckpoints(context.connectionId);
     }
     if (syncRun) {

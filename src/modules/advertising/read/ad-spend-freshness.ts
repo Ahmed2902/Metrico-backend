@@ -4,7 +4,8 @@
  * A day an ad account was not read for has no spend row, and that is not a day without spend. The ad accounts are read once a
  * day, so the last day or two are always missing: up to `MAX_AD_SYNC_GAP_DAYS` full days the numbers stay as they are and the
  * answer says up to which day spend is known. Longer than that a channel has stopped, and its days since are Unknown. Days
- * up to the last read are never touched, however long ago it was.
+ * up to the last read are never touched, however long ago it was. The first import only goes back so far: the days before it
+ * are Unknown too, so a period of last year is never compared with a spend of 0 that nobody read.
  */
 import { addDateDays, storeDate } from '../../../lib/store-dates.js';
 import type { featureFlagService } from '../../feature-flags/index.js';
@@ -26,14 +27,16 @@ export interface AdChannelFreshness {
   state: AdChannelState;
   /** The last full day whose spend was read. Null: none. */
   knownThrough: string | null;
+  /** The first day whose spend was read. Null: none, or not recorded. */
+  knownFrom: string | null;
 }
 
 export function adChannelFreshness(channels: readonly AdChannelRead[], today: string, timeZone: string): AdChannelFreshness[] {
-  return channels.map(({ provider, connected, readAt }) => {
+  return channels.map(({ provider, connected, readAt, readFrom }) => {
     // The day of the read itself was not over yet.
     const knownThrough = readAt === null ? null : addDateDays(storeDate(readAt, timeZone), -1);
     const stopped = knownThrough === null || addDateDays(knownThrough, MAX_AD_SYNC_GAP_DAYS + 1) < today;
-    return { provider, state: !connected ? 'DISCONNECTED' : stopped ? 'STOPPED' : 'CURRENT', knownThrough };
+    return { provider, state: !connected ? 'DISCONNECTED' : stopped ? 'STOPPED' : 'CURRENT', knownThrough, knownFrom: readFrom ?? null };
   });
 }
 
@@ -45,18 +48,20 @@ export interface AdSpendRow {
   unavailable: number;
 }
 
-/** Marks the days of a range a stopped channel was not read for as unknown. What was read of such a day stays as the known part. */
+/** Marks the days of a range a channel was not read for as unknown: after it stopped, and before its first import. What was read of such a day stays as the known part. */
 export function withUnreadDays(rows: readonly AdSpendRow[], channels: readonly AdChannelFreshness[], range: { from: string; to: string; today: string }): AdSpendRow[] {
   const out = rows.map((row) => ({ ...row }));
   const last = range.to < range.today ? range.to : range.today;
-  for (const { provider, state, knownThrough } of channels) {
-    if (state !== 'STOPPED') continue;
-    const first = knownThrough !== null && knownThrough >= range.from ? addDateDays(knownThrough, 1) : range.from;
-    for (let date = first; date <= last; date = addDateDays(date, 1)) {
+  const mark = (provider: AdSpendRow['provider'], first: string, until: string) => {
+    for (let date = first; date <= until; date = addDateDays(date, 1)) {
       const row = out.find((r) => r.date === date && r.provider === provider);
       if (row) row.unavailable += 1;
       else out.push({ date, provider, amount: 0, unavailable: 1 });
     }
+  };
+  for (const { provider, state, knownThrough, knownFrom } of channels) {
+    if (state === 'STOPPED') mark(provider, knownThrough !== null && knownThrough >= range.from ? addDateDays(knownThrough, 1) : range.from, last);
+    if (knownFrom !== null && knownFrom > range.from) mark(provider, range.from, knownFrom <= last ? addDateDays(knownFrom, -1) : last);
   }
   return out;
 }
@@ -89,9 +94,14 @@ export async function adSpendState({ advertising, flags }: { advertising: Pick<U
   return `ads:${states.sort().join(',')}`;
 }
 
-/** Whether a period holds days a stopped channel was not read for. The same rule as `withUnreadDays`. */
-export function hasUnreadDays(channel: AdChannelFreshness | undefined, to: string, today: string): boolean {
-  return channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < (to < today ? to : today));
+/** Whether a period starts before the first import of a channel. */
+export function startsBeforeFirstRead(channel: Pick<AdChannelFreshness, 'knownFrom'> | undefined, from: string): boolean {
+  return channel !== undefined && channel.knownFrom !== null && from < channel.knownFrom;
+}
+
+/** Whether a period holds days a channel was not read for. The same rule as `withUnreadDays`. */
+export function hasUnreadDays(channel: AdChannelFreshness | undefined, from: string, to: string, today: string): boolean {
+  return startsBeforeFirstRead(channel, from) || (channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < (to < today ? to : today)));
 }
 
 /** For a read with its own ad facts: how each channel stands, and the accounts of disconnected channels that keep their spend. Null while the store flag is off. */
@@ -103,9 +113,12 @@ export async function adSpendChannels({ advertising, flags }: { advertising: Pic
 
 const NAMES: Record<AdChannelRead['provider'], string> = { META: 'Meta', TIKTOK: 'TikTok', GOOGLE_ADS: 'Google Ads' };
 
-/** What to say about a period that ends after the last day known. Nothing for one that ends before it. */
-export function adFreshnessNotes(channels: readonly AdChannelFreshness[], to: string) {
-  return channels
+/** What to say about a period that starts before the first day known, or ends after the last. Nothing for one in between. */
+export function adFreshnessNotes(channels: readonly AdChannelFreshness[], from: string, to: string) {
+  const before = channels
+    .filter((c) => startsBeforeFirstRead(c, from))
+    .map((c) => ({ code: 'AD_SPEND_NOT_KNOWN_BEFORE', severity: 'WARNING' as const, message: `${NAMES[c.provider]} spend is known from ${c.knownFrom}. The days before it were never read, so they are Unknown, not zero.`, provider: c.provider, date: c.knownFrom }));
+  const after = channels
     .filter((c) => c.knownThrough === null || to > c.knownThrough)
     .map((c) => {
       const name = NAMES[c.provider];
@@ -115,4 +128,5 @@ export function adFreshnessNotes(channels: readonly AdChannelFreshness[], to: st
         return { code: 'AD_SPEND_STOPPED', severity: 'WARNING' as const, message: through === null ? `${name} is connected, but its spend was never read, so it is Unknown, not zero.` : `${name} spend was last read for ${through}. The days after it are Unknown, not zero. Check the connection.`, provider: c.provider, date: through };
       return { code: 'AD_CHANNEL_DISCONNECTED', severity: 'WARNING' as const, message: through === null ? `${name} is disconnected, and its spend is not counted.` : `${name} is disconnected. The spend read for every account it had stays counted, up to ${through}. Spend after that is not counted.`, provider: c.provider, date: through };
     });
+  return [...before, ...after];
 }

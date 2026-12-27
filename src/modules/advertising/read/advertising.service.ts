@@ -147,11 +147,12 @@ function confidence(
   return 'HIGH';
 }
 
-/** One ad channel and when its daily spend was last read. Null: never. */
+/** One ad channel, when its daily spend was last read (null: never) and the first day that was read (null: not recorded). */
 export interface AdChannelRead {
   provider: UnifiedAdvertisingProvider;
   connected: boolean;
   readAt: Date | null;
+  readFrom: string | null;
 }
 
 export class UnifiedAdvertisingService {
@@ -325,8 +326,9 @@ export class UnifiedAdvertisingService {
 
   private async channelReads(storeId: string, accounts: Record<'connected' | 'disconnected', ReadonlyArray<{ provider: UnifiedAdvertisingProvider }>>): Promise<AdChannelRead[]> {
     const channels = (['connected', 'disconnected'] as const).flatMap((key) => [...new Set(accounts[key].map((a) => a.provider))].map((provider) => ({ provider, connected: key === 'connected' })));
-    const readAt = await this.repository.spendReadAt(storeId, channels.map((c) => c.provider));
-    return channels.map((c, i) => ({ ...c, readAt: readAt[i] ?? null }));
+    const providers = channels.map((c) => c.provider);
+    const [readAt, readFrom] = await Promise.all([this.repository.spendReadAt(storeId, providers), this.repository.spendReadFrom(storeId, providers)]);
+    return channels.map((c, i) => ({ ...c, readAt: readAt[i] ?? null, readFrom: readFrom[i] ?? null }));
   }
 
   private providerEvidence(

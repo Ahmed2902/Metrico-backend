@@ -102,6 +102,8 @@ describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
     const partial = statement([order()], [day({ adSpend: [{ provider: 'META', amount: 1, unavailable: 1 }] })]);
     const later = byKey(input({ total: partial, adChannels: [{ provider: 'META', state: 'STOPPED', knownThrough: '2026-05-01' }] }));
     expect(later.get('ads:META')!.missing[0]!.code).toBe('ADS_OTHER_CURRENCY');
+    const early = byKey(input({ total: partial, adChannels: [{ provider: 'META', state: 'CURRENT', knownThrough: '2026-05-01', knownFrom: '2026-03-10' }] }));
+    expect(early.get('ads:META')!.missing[0]!.code).toBe('ADS_BEFORE_FIRST_READ');
     const gone = byKey(input({ adChannels: [{ provider: 'META', state: 'DISCONNECTED', knownThrough: '2026-03-20' }] }));
     expect(gone.get('ads:META')!.notes).toEqual([{ code: 'ADS_DISCONNECTED', date: '2026-03-20' }]);
     expect(gone.get('netProfit')!.notes).toEqual([]);
