@@ -4,6 +4,7 @@ import { bostaWebhookUrl } from '../../../config/public-urls.js';
 import { AppError } from '../../../errors/app-error.js';
 import { encryptSecret } from '../../integrations/index.js';
 import { apiKeyAuth } from '../bosta.auth.js';
+import { BOSTA_CURRENCIES, type BostaFeeSettings } from '../bosta.fees.js';
 import { BostaApiError, bostaClient, type BostaClient } from '../bosta.client.js';
 import { bostaHistoryImportService, type BostaHistoryImportService } from '../history/bosta-history-import.service.js';
 import {
@@ -83,6 +84,8 @@ export class BostaConnectionService {
       lastSyncedAt: connection.lastSyncedAt,
       // Progress of reading past shipments from Bosta; null until it has started.
       historyImport: connection.historyImport,
+      // What the merchant said about Bosta's fees, and how many finished parcels have one.
+      fees: { ...connection.fees, currencies: BOSTA_CURRENCIES, ...(await this.repository.feeCounts(connection.id)) },
       webhook: connection.webhookToken ? webhookSetup(connection.webhookToken) : null,
     };
   }
@@ -105,6 +108,12 @@ export class BostaConnectionService {
       verification: 'VERIFIED' as const,
       webhook: webhookSetup(webhook.token, webhook.secret),
     };
+  }
+
+  /** Read once from a Bosta invoice by the merchant: Bosta's API says neither. */
+  async saveFees(storeId: string, input: BostaFeeSettings) {
+    if (!(await this.repository.saveFees(storeId, input))) throw new AppError('Bosta is not connected', 409, 'NOT_CONNECTED');
+    return this.status(storeId);
   }
 
   async rotateWebhook(storeId: string) {

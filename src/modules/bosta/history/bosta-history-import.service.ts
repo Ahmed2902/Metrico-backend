@@ -179,6 +179,12 @@ export class BostaHistoryImportService {
           return;
         }
         await this.budget.record(connection.storeId, 'BOSTA', new Uint8Array(result.bytes)).catch(() => undefined);
+        // Bosta documents no paging. The same full page twice means it ignores the page number, and the rest cannot be read.
+        const firstId = result.deliveries[0]?.id;
+        if (result.returned >= PAGE_SIZE && firstId !== undefined && firstId === state.lastPageFirstId) {
+          state = { ...state, status: 'UNSUPPORTED', error: 'Bosta answered the same page again', updatedAt: iso(this.now()) };
+          return;
+        }
 
         let imported = 0;
         let skipped = 0;
@@ -199,6 +205,7 @@ export class BostaHistoryImportService {
         state = {
           ...state,
           nextPage: state.nextPage + 1,
+          lastPageFirstId: firstId,
           pages: state.pages + 1,
           imported: state.imported + imported,
           skipped: state.skipped + skipped,
@@ -270,6 +277,10 @@ export class BostaHistoryImportService {
       status: type ? mapped.status : null,
       occurredAt,
       codAmount: delivery.cod,
+      fee: delivery.fee,
+      deliveryAttempts: delivery.attempts,
+      providerCreatedAt: delivery.createdAt,
+      providerUpdatedAt: delivery.updatedAt,
       evidence: { mapped: Boolean(type) && mapped.mapped, occurredAtSource: delivery.updatedAt ? 'bosta' : delivery.createdAt ? 'bosta-created' : 'observed' },
       raw: {
         _id: delivery.id,

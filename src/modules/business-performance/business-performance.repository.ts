@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { courierKeeps } from './courier-keeps.js';
 
 /** Orders per query. Large enough to keep the round trips few, small enough that the id lists Prisma builds stay short. */
 const ORDER_PAGE = 2_000;
@@ -55,17 +56,17 @@ export class BusinessPerformanceRepository {
     });
   }
 
-  /** Bosta shipments closed in the instant window: delivered (cash collected) or returned (fees only). For the money flow. */
+  /** Bosta shipments closed in the instant window: delivered (cash collected) or returned (fees only), with what Bosta keeps, VAT included. For the money flow. */
   async courierCash(storeId: string, from: Date, to: Date) {
     const rows = await prisma.courierShipment.findMany({
       where: { storeId, provider: 'BOSTA', status: { in: ['DELIVERED', 'RETURNED'] }, statusOccurredAt: { gte: from, lte: to } },
-      select: { status: true, codAmount: true, shippingFeeAmount: true, codFeeAmount: true, currencyCode: true },
+      select: { status: true, codAmount: true, shippingFeeAmount: true, codFeeAmount: true, currencyCode: true, connection: { select: { feeVat: true, feeVatPercent: true } } },
     });
     return rows.map((r) => ({
       status: r.status as 'DELIVERED' | 'RETURNED',
       codAmount: r.codAmount === null ? null : Number(r.codAmount),
-      shippingFee: r.shippingFeeAmount === null ? null : Number(r.shippingFeeAmount),
-      codFee: r.codFeeAmount === null ? null : Number(r.codFeeAmount),
+      shippingFee: courierKeeps(r.shippingFeeAmount, r.connection),
+      codFee: courierKeeps(r.codFeeAmount, r.connection),
       currencyCode: r.currencyCode,
     }));
   }

@@ -24,6 +24,7 @@ export const vatInvoiceSchema = z
   .object({ clientRequestId: z.uuid().optional(), date: day, name: z.string().trim().min(1).max(120), vatAmount: z.number().finite().positive().max(1_000_000_000) })
   .strict();
 export const vatInvoiceParamsSchema = z.object({ id: z.uuid() });
+export const vatBackSchema = z.object({ getsVatBack: z.boolean().nullable() }).strict();
 export type VatInvoiceInput = z.infer<typeof vatInvoiceSchema>;
 
 export const VAT_MAX_MONTHS = 12;
@@ -46,7 +47,7 @@ interface Scope {
 /** The VAT page (AHM-330, docs/VAT.md). Reads what is stored; no provider is called, and no figure is a tax return. */
 export class VatService {
   constructor(
-    private readonly repository: Pick<VatRepository, 'collected' | 'orders' | 'invoices' | 'addInvoice' | 'removeInvoice'> = new VatRepository(),
+    private readonly repository: Pick<VatRepository, 'collected' | 'orders' | 'invoices' | 'addInvoice' | 'removeInvoice' | 'getsVatBack' | 'setGetsVatBack'> = new VatRepository(),
     private readonly store: Pick<BusinessPerformanceRepository, 'storeSettings' | 'firstOrderAt'> = new BusinessPerformanceRepository(),
     private readonly costs: Pick<typeof operatingCostService, 'bills'> = operatingCostService,
     private readonly purchases: Pick<StockPurchaseService, 'received'> = stockPurchaseService,
@@ -108,11 +109,12 @@ export class VatService {
     const picked = this.pick(scope, query.month);
     const { range, complete } = monthRanges(picked, scope.today);
     const window = dateWindow(range.from, range.to, scope.timeZone);
-    const [collected, orders, items, closing] = await Promise.all([
+    const [collected, orders, items, closing, getsVatBack] = await Promise.all([
       this.collected(storeId, scope, picked),
       this.repository.orders(storeId, scope.currency, window.instantFrom, window.instantTo),
       this.bought(storeId, scope, range),
       this.closing(storeId, scope, picked),
+      this.repository.getsVatBack(storeId),
     ]);
     const paid = vatPaidTotal(items, scope.unit);
     const of = (...sources: Array<VatPaidItem['source']>) => {
@@ -121,6 +123,8 @@ export class VatService {
     };
     return {
       month: picked, currency: scope.currency, timezone: scope.timeZone, firstMonth: scope.firstMonth, currentMonth: scope.currentMonth, range, complete,
+      /** Null: the merchant has not said. The fees of couriers and payment companies then count in profit as they were reported. */
+      getsVatBack,
       /** `byRate` null: too many orders to split. The total does not need the split. */
       collected: { ...collected, byRate: orders && vatByRate(orders, scope.digits) },
       paid: { ...paid, expenses: of('EXPENSE', 'OLD_MONTHLY_COST', 'OLD_ONE_OFF_COST'), purchases: of('PURCHASE'), invoices: of('INVOICE'), notIncluded: NOT_INCLUDED },
@@ -161,6 +165,12 @@ export class VatService {
       currency: scope.currency, timezone: scope.timeZone, firstMonth: scope.firstMonth, currentMonth: scope.currentMonth, months: rows,
       total: { collected: side('collected'), paid: side('paid'), difference: sum(rows.map((r) => r.difference)) },
     };
+  }
+
+  async setGetsVatBack(storeId: string, input: z.infer<typeof vatBackSchema>) {
+    await this.scope(storeId);
+    await this.repository.setGetsVatBack(storeId, input.getsVatBack);
+    return input;
   }
 
   /** The VAT on an invoice Metrico has no other record of, in the store currency. */

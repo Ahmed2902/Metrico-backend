@@ -56,6 +56,14 @@ export class VatRepository {
     }
   }
 
+  async getsVatBack(storeId: string): Promise<boolean | null> {
+    return (await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { getsVatBack: true } })).getsVatBack;
+  }
+
+  async setGetsVatBack(storeId: string, getsVatBack: boolean | null) {
+    await prisma.store.update({ where: { id: storeId }, data: { getsVatBack } });
+  }
+
   async invoices(storeId: string, from: string, to: string): Promise<StoredVatInvoice[]> {
     return (await prisma.vatInvoice.findMany({ where: { storeId, voidedAt: null, date: { gte: from, lte: to } }, select: INVOICE, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] })).map(toInvoice);
   }

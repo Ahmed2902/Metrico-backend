@@ -39,7 +39,12 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
 - Who gets VAT back enters an expense without it and says `vatOnTop`: then profit counts the cost without VAT and this page still has the VAT.
 - An expense's `vatPercent` and `vatOnTop` hold for all its payments, earlier ones too.
 
-Nothing here changes a cost, a purchase total or profit: costs still count as they were entered (docs/SALES_WITHOUT_TAX.md).
+Costs, purchases and expenses count in profit as they were entered (docs/SALES_WITHOUT_TAX.md).
+
+**Fees taken by the courier** are the exception, because nobody enters them. `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`,
+`{ getsVatBack }`) is said once: does the business get back the VAT it pays? Yes: a fee counts in profit without its VAT. No: with it.
+Null: as the courier reported it. What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
+written as a cost once, by the answer of that day.
 
 `difference` is collected less paid, and null when one of the two is. Below 0: more was paid than collected.
 
@@ -62,5 +67,6 @@ MCP: `metrico_get_vat`, without the names of single expenses.
 
 ## Rollout and recovery
 
-Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`), `20270111000000_expense_vat_on_top` one column. To go back, switch the flag off or deploy the
+Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`), `20270111000000_expense_vat_on_top` one column,
+`20270112000000_bosta_fees` the columns for the fees and `Store.getsVatBack`. To go back, switch the flag off or deploy the
 version before; nothing else reads them.

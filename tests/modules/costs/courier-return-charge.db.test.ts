@@ -16,7 +16,7 @@ async function setup() {
   const order = await prisma.order.create({ data: { storeId: store.id, shopifyOrderId: `gid://shopify/Order/${randomUUID()}`, name: '#1', shopifyCreatedAt: AT, currencyCode: 'EGP', currentTotalAmount: 500 } });
   const leg = (over: Record<string, unknown> = {}) =>
     prisma.courierShipment.create({
-      data: { storeId: store.id, courierConnectionId: connection.id, provider: 'BOSTA', providerShipmentId: randomUUID(), kind: 'RETURN_TO_SENDER', status: 'RETURNED', linkedOrderId: order.id, currencyCode: 'EGP', shippingFeeAmount: 35, statusOccurredAt: AT, ...over } as never,
+      data: { storeId: store.id, courierConnectionId: connection.id, provider: 'BOSTA', providerShipmentId: randomUUID(), kind: 'RETURN_TO_SENDER', status: 'RETURNED', linkedOrderId: order.id, currencyCode: 'EGP', shippingFeeAmount: 35, feeFinal: true, statusOccurredAt: AT, ...over } as never,
     });
   const costs = () => prisma.returnLossCost.findMany({ where: { storeId: store.id } });
   return { store, order, leg, costs };
@@ -52,6 +52,7 @@ describeDatabase('Courier return fee as a return-loss cost with a real database 
     await s.leg({ shippingFeeAmount: null });
     await s.leg({ currencyCode: null });
     await s.leg({ shippingFeeAmount: 0 });
+    await s.leg({ feeFinal: false });
     const newer = await s.leg({ shippingFeeAmount: null, status: 'IN_TRANSIT' });
     await s.leg({ successorShipmentId: newer.id });
     await new CourierReturnChargeService().sweep(1000);

@@ -20,7 +20,7 @@ import { moneyQuerySchema, moneyService } from './money.service.js';
 import { businessOverviewService, overviewQuerySchema } from './overview.service.js';
 import { profitAndLossKeySchema, profitAndLossMonthsQuerySchema, profitAndLossOrdersQuerySchema, profitAndLossQuerySchema, profitAndLossService } from './profit-and-loss.service.js';
 import { priceChangesQuerySchema, priceChangesService } from './price-changes.service.js';
-import { vatInvoiceParamsSchema, vatInvoiceSchema, vatMonthsQuerySchema, vatQuerySchema, vatService } from './vat.service.js';
+import { vatBackSchema, vatInvoiceParamsSchema, vatInvoiceSchema, vatMonthsQuerySchema, vatQuerySchema, vatService } from './vat.service.js';
 import { owedOrdersQuerySchema, paidUpToSchema, whoOwesWhatService } from './who-owes-what.service.js';
 import { whatIfQuerySchema, whatIfScenariosSchema, whatIfService } from './what-if.service.js';
 
@@ -83,6 +83,9 @@ businessPerformanceRouter.get('/vat', async (req, res) => {
 });
 businessPerformanceRouter.get('/vat/months', async (req, res) => {
   res.json(await vatService.months(req.context.storeId!, vatMonthsQuerySchema.parse(req.query)));
+});
+businessPerformanceRouter.put('/vat/gets-vat-back', requireCapability('editCosts'), async (req, res) => {
+  res.json(await vatService.setGetsVatBack(req.context.storeId!, vatBackSchema.parse(req.body)));
 });
 businessPerformanceRouter.post('/vat/invoices', requireCapability('editCosts'), async (req, res) => {
   const { invoice, created } = await vatService.addInvoice(req.context.storeId!, req.context.userId ?? null, vatInvoiceSchema.parse(req.body));

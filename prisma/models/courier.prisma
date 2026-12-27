@@ -35,6 +35,13 @@ enum ShipmentStatus {
   UNKNOWN
 }
 
+/// VAT on a fee, as the merchant reads it from the invoice.
+enum FeeVat {
+  NONE
+  INSIDE
+  ON_TOP
+}
+
 enum ShipmentEventSource {
   WEBHOOK
   POLL
@@ -72,6 +79,13 @@ model CourierConnection {
   /// the merchant pastes into the courier dashboard, not a signature.
   webhookSecretCiphertext String?
   settings             Json             @default("{}")
+  /// What the merchant says once about the courier's fees. Null: not said.
+  feeVat               FeeVat?
+  feeVatPercent        Decimal?         @db.Decimal(5, 2)
+  /// The cash collection fee is part of the shipping fee the courier reports.
+  codFeeIncluded       Boolean?
+  /// Currency of the fees and the collected cash. Null: worked out from the store currency, when it can be.
+  feeCurrencyCode      String?
   lastSyncedAt         DateTime?
   lastSyncStatus       SyncStatus?
   lastSyncError        String?
@@ -115,6 +129,11 @@ model CourierShipment {
   currencyCode        String?
   shippingFeeAmount   Decimal?        @db.Decimal(20, 6)
   codFeeAmount        Decimal?        @db.Decimal(20, 6)
+  /// The fee was read after the parcel reached its final status. Until then it can still change.
+  feeFinal            Boolean         @default(false)
+  /// When the courier was last asked about a finished parcel.
+  feeCheckedAt        DateTime?
+  deliveryAttempts    Int?
   /// Any other fee lines the courier reports, as received.
   feeDetails          Json?
   destinationCity     String?

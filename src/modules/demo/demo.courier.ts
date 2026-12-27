@@ -20,6 +20,7 @@ type Status = 'CREATED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'DEL
 type Pathway = 'DELIVERED' | 'REFUSED' | 'CUSTOMER_RETURN';
 
 const HOUR = 3_600_000;
+const FINAL: ReadonlySet<Status> = new Set(['DELIVERED', 'DELIVERY_FAILED', 'RETURNED']);
 /** Where parcels go. Upper Egypt takes longer, costs more and fails more often. */
 const CITIES = [
   { city: 'Cairo', zone: 'Nasr City', share: 0.34, feeFactor: 1, extraRefusal: 0 },
@@ -112,6 +113,10 @@ export async function seedDemoCourier(
       lastSyncedAt: now,
       lastSyncStatus: 'SUCCEEDED',
       createdAt: start,
+      // Bosta's VAT is added on top of its fees, and it takes the cash collection fee separately.
+      feeVat: 'ON_TOP',
+      feeVatPercent: 14,
+      codFeeIncluded: false,
     },
   });
   const shipments: Prisma.CourierShipmentCreateManyInput[] = [];
@@ -153,6 +158,9 @@ export async function seedDemoCourier(
         currencyCode: store.currencyCode,
         shippingFeeAmount: fee,
         codFeeAmount: kind === 'FORWARD' ? codFee : 0,
+        feeFinal: FINAL.has(last.status),
+        feeCheckedAt: FINAL.has(last.status) ? at(last) : null,
+        deliveryAttempts: happened.filter((step) => step.status === 'OUT_FOR_DELIVERY').length,
         destinationCity: place.city,
         destinationZone: place.zone,
         providerCreatedAt: order.processedAt,
