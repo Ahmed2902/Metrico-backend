@@ -76,7 +76,8 @@ employee), `INCOME_TAX`, `EMPLOYEE_INSURANCE` and `COMPANY_INSURANCE`. Profit, c
 one payment can be changed or skipped as usual. They go in the group Salaries and carry no VAT.
 
 - The merchant types the `gross`; the pay is the gross less tax and the employee's insurance, worked out here. The company's insurance comes on top.
-- 0 means there is none. Null means not known: it is in no total, `notEntered` names it in the preview, and the part is null in every answer.
+- 0 means there is none: the part is null and `none` names it. Null means not known: it is in no total, `notEntered` names it in the preview, and the part is null
+  and not in `none`.
 - `fromMonth` and `lastMonth` are the months **worked**. Tax and insurance are paid on day 15 of the month after unless said otherwise (`coversMonth: BEFORE`),
   so each part costs the month that was worked, and the last tax and insurance come after the last pay. The salary is `ENDED` when nothing more is to be paid.
 - A change gives all amounts anew from a month on, not before the current one. A part that is new gets its expense; one that falls away ends with the month before.
@@ -96,7 +97,7 @@ one payment can be changed or skipped as usual. They go in the group Salaries an
 | `POST /salaries/:id/end` | `{ lastMonth }` | `Salary`, or 400 `EXPENSE_END_TOO_EARLY` |
 | `DELETE /salaries/:id` | | `{ id, removed: true }`, or 409 `EXPENSE_PAYMENT_PAID`. For a mistake: past months change too |
 
-Migration `20270114000000_salaries` adds two nullable columns to `Expense`. The version before reads the parts as four plain expenses.
+Migration `20270114000000_salaries` adds two nullable columns to `Expense`, `20270115000000_salary_none` one list, kept on the pay. The version before reads the parts as four plain expenses.
 
 ## Covered periods
 

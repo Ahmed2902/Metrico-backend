@@ -47,11 +47,11 @@ export class SalaryService {
 
   async create(storeId: string, userId: string | null, input: SalaryCreateInput) {
     const context = await this.reader.context(storeId);
-    const { parts } = this.amounts(input, input.currencyCode ?? context.currency);
+    const { parts, none } = this.amounts(input, input.currencyCode ?? context.currency);
     const groupId = await this.expenses.salariesGroup(storeId);
     const salaryId = randomUUID();
     const drafts = await Promise.all(SALARY_PARTS.filter((part) => parts[part] > 0).map(async (part) => ({ part, ...(await this.expenses.draft(storeId, this.expenseOf(input, part, parts[part], groupId), context)) })));
-    const creates = drafts.map(({ part, row }): NewExpense => ({ ...this.expenses.header(row), salaryId, salaryPart: part, clientRequestId: part === 'PAY' ? (input.clientRequestId ?? null) : null, createdByUserId: userId }));
+    const creates = drafts.map(({ part, row }): NewExpense => ({ ...this.expenses.header(row), salaryId, salaryPart: part, salaryNone: part === 'PAY' ? none : [], clientRequestId: part === 'PAY' ? (input.clientRequestId ?? null) : null, createdByUserId: userId }));
     const result = await this.repository.writeSalary(storeId, userId, context.today, { salaryId, clientRequestId: input.clientRequestId ?? null }, drafts[0]!.starter, () => ({ changes: [], creates }));
     this.refuse(result.status);
     return { created: result.status === 'DONE', salary: await this.read(storeId, result.salaryId) };
@@ -77,7 +77,7 @@ export class SalaryService {
     const first = (await this.repository.salaries(storeId, id)).find((r) => r.salaryPart === 'PAY');
     if (!first) throw notFound();
     const version = first.versions.at(-1)!;
-    const { parts } = this.amounts(input, version.currencyCode);
+    const { parts, none } = this.amounts(input, version.currencyCode);
     const base: SalaryInput = {
       ...input, name: first.name, currencyCode: version.currencyCode, departmentId: null, paidTo: first.paidTo, lastMonth: null, trackPayments: first.trackPaymentsFrom !== null,
       pay: { payDay: version.payDay ?? 28, coversMonth: first.coversMonth }, tax: input.tax ?? { payDay: 15, coversMonth: 'BEFORE' }, insurance: input.insurance ?? { payDay: 15, coversMonth: 'BEFORE' },
@@ -85,7 +85,7 @@ export class SalaryService {
     const fresh = await Promise.all(SALARY_PARTS.filter((part) => part !== 'PAY' && parts[part] > 0).map(async (part) => ({ part, ...(await this.expenses.draft(storeId, this.expenseOf(base, part, parts[part], version.groupId!), context, { archivedLabels: true })) })));
     const fromDate = `${input.fromMonth}-01`;
     const result = await this.repository.writeSalary(storeId, userId, context.today, { salaryId: id, clientRequestId: null }, null, (rows) => {
-      const changes: Array<{ id: string; change: ExpenseChange }> = [];
+      const changes: Array<{ id: string; change: ExpenseChange }> = rows.filter((r) => r.salaryPart === 'PAY').map((r) => ({ id: r.id, change: { header: { salaryNone: none } } }));
       const creates: NewExpense[] = [];
       if (rows.some((r) => r.salaryPart === 'PAY' && r.endDate !== null)) throw new AppError('This salary has an end. Add a new one for other amounts after it', 409, 'SALARY_ENDED');
       for (const part of SALARY_PARTS) {
@@ -181,6 +181,8 @@ export class SalaryService {
         id, name, departmentId, departmentName, paidTo, currencyCode, trackPayments, state: ended ? ('ENDED' as const) : ('ACTIVE' as const),
         fromMonth: all.pay.fromMonth, lastMonth,
         ...all,
+        /** The parts that are null because the merchant said there are none. Any other null is not entered. */
+        none: SALARY_PARTS.filter((key) => pay.row.salaryNone.includes(key) && !part(key)),
         /** What the pay, the tax and the employee's insurance add up to, and with the company's share. Parts that are null are not in it. */
         gross: sum(all.pay, all.incomeTax, all.employeeInsurance), total: sum(all.pay, all.incomeTax, all.employeeInsurance, all.companyInsurance),
         canRemove: parts.every((p) => p.answer.canRemove),

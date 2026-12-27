@@ -398,7 +398,7 @@ export class ExpenseService {
       vatOnTop: input.vatOnTop ?? false,
       clientRequestId: null,
       salaryId: null,
-      salaryPart: null,
+      salaryPart: null, salaryNone: [],
       replacesFixedCostKey: null,
       replacesFromMonth: null,
       voidedAt: null,

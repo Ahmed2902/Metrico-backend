@@ -92,6 +92,8 @@ model Expense {
   /// Expenses entered together as one salary have the same `salaryId`, one part each (docs/EXPENSES.md).
   salaryId             String?            @db.Uuid
   salaryPart           SalaryPart?
+  /// On the pay: the parts the merchant said there are none of. A part that is not here and has no expense is not known.
+  salaryNone           SalaryPart[]       @default([])
   /// Set when it came from an old monthly cost: that cost no longer counts from `replacesFromMonth` (`YYYY-MM`) on.
   replacesFixedCostKey String?            @db.Uuid
   replacesFromMonth    String?
