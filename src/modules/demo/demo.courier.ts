@@ -22,23 +22,23 @@ type Pathway = 'DELIVERED' | 'REFUSED' | 'CUSTOMER_RETURN';
 const HOUR = 3_600_000;
 const FINAL: ReadonlySet<Status> = new Set(['DELIVERED', 'DELIVERY_FAILED', 'RETURNED']);
 /** Where parcels go. Upper Egypt takes longer, costs more and fails more often. */
-const CITIES = [
-  { city: 'Cairo', zone: 'Nasr City', share: 0.34, feeFactor: 1, extraRefusal: 0 },
-  { city: 'Giza', zone: 'Dokki', share: 0.2, feeFactor: 1, extraRefusal: 0 },
-  { city: 'Alexandria', zone: 'Smouha', share: 0.18, feeFactor: 1.15, extraRefusal: 0.02 },
-  { city: 'Mansoura', zone: 'Downtown', share: 0.12, feeFactor: 1.2, extraRefusal: 0.03 },
-  { city: 'Assiut', zone: 'Downtown', share: 0.16, feeFactor: 1.5, extraRefusal: 0.16 },
+export const DEMO_CITIES = [
+  { city: 'Cairo', regionKey: 'EG-C', zone: 'Nasr City', share: 0.34, feeFactor: 1, extraRefusal: 0 },
+  { city: 'Giza', regionKey: 'EG-GZ', zone: 'Dokki', share: 0.2, feeFactor: 1, extraRefusal: 0 },
+  { city: 'Alexandria', regionKey: 'EG-ALX', zone: 'Smouha', share: 0.18, feeFactor: 1.15, extraRefusal: 0.02 },
+  { city: 'Mansoura', regionKey: 'EG-DK', zone: 'Downtown', share: 0.12, feeFactor: 1.2, extraRefusal: 0.03 },
+  { city: 'Assiut', regionKey: 'EG-AST', zone: 'Downtown', share: 0.16, feeFactor: 1.5, extraRefusal: 0.16 },
 ] as const;
 
 /** Repeatable "random" number in [0, 1) for one order and purpose, so the same store always tells the same story. */
-function unit(sequence: number, salt: number): number {
+export function demoUnit(sequence: number, salt: number): number {
   let x = (Math.imul(sequence + 1, 2654435761) ^ Math.imul(salt + 7, 40503)) >>> 0;
   x = Math.imul(x ^ (x >>> 15), 2246822519) >>> 0;
   x = Math.imul(x ^ (x >>> 13), 3266489917) >>> 0;
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
-function pick<T extends { share: number }>(items: readonly T[], value: number): T {
+export function demoPick<T extends { share: number }>(items: readonly T[], value: number): T {
   let total = 0;
   for (const item of items) {
     total += item.share;
@@ -125,11 +125,11 @@ export async function seedDemoCourier(
   const inspections: Prisma.ReturnInspectionCreateManyInput[] = [];
 
   for (const order of orders) {
-    const place = pick(CITIES, unit(order.sequence, 1));
-    const refused = unit(order.sequence, 2) < refusalRate(order.productIndex, place.extraRefusal, order.cod);
-    const customerReturn = !refused && unit(order.sequence, 3) < 0.03;
+    const place = demoPick(DEMO_CITIES, demoUnit(order.sequence, 1));
+    const refused = demoUnit(order.sequence, 2) < refusalRate(order.productIndex, place.extraRefusal, order.cod);
+    const customerReturn = !refused && demoUnit(order.sequence, 3) < 0.03;
     const pathway: Pathway = refused ? 'REFUSED' : customerReturn ? 'CUSTOMER_RETURN' : 'DELIVERED';
-    const jitter = Math.round(unit(order.sequence, 4) * 40) + (place.feeFactor > 1.4 ? 24 : 0);
+    const jitter = Math.round(demoUnit(order.sequence, 4) * 40) + (place.feeFactor > 1.4 ? 24 : 0);
     const plan = timeline(pathway, jitter);
     const fee = round(flatFee * place.feeFactor);
     const codFee = order.cod ? round(Math.max(0.5, order.price * 0.01)) : 0;
@@ -196,8 +196,8 @@ export async function seedDemoCourier(
     if (plan.kind && forwardStatus && (forwardStatus === 'DELIVERED' || forwardStatus === 'DELIVERY_FAILED')) {
       const backStatus = addLeg('back', plan.kind, plan.back);
       // Goods that came back are inspected a few days later; most are fit to resell.
-      if (backStatus === 'RETURNED' && unit(order.sequence, 5) < 0.8)
-        inspections.push({ storeId: store.id, orderId: order.orderId, condition: unit(order.sequence, 6) < 0.85 ? 'RECOVERABLE' : 'LOST' });
+      if (backStatus === 'RETURNED' && demoUnit(order.sequence, 5) < 0.8)
+        inspections.push({ storeId: store.id, orderId: order.orderId, condition: demoUnit(order.sequence, 6) < 0.85 ? 'RECOVERABLE' : 'LOST' });
     }
   }
 

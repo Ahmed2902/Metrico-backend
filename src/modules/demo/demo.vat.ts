@@ -21,11 +21,13 @@ export function addDemoVat(orders: Prisma.OrderCreateManyInput[], lines: Prisma.
     const days = age(order);
     if (input.scenario === 'no-courier' && days > 35 && old++ % 25 === 0) continue;
     const vat = vatOf(input.productIndexOf.get(line.productId!) ?? 0);
-    const price = Number(order.currentTotalAmount);
-    const amount = vat === null ? 0 : round((price * vat.rate) / (100 + vat.rate));
+    // Shipping carries the rate of what it brings.
+    const inside = (price: unknown) => (vat === null ? 0 : round((Number(price) * vat.rate) / (100 + vat.rate)));
+    const amount = inside(order.currentSubtotalAmount);
+    const shippingVat = inside(order.currentShippingAmount);
     order.taxesIncluded = true;
-    order.currentTotalTaxAmount = amount;
-    order.currentShippingTaxAmount = 0;
+    order.currentTotalTaxAmount = round(amount + shippingVat);
+    order.currentShippingTaxAmount = shippingVat;
     line.taxLines = vat === null ? [] : [{ ...(days > 45 ? {} : { title: vat.title, ratePercentage: vat.rate }), channelLiable: false, priceSet: { shopMoney: { amount: amount.toFixed(2), currencyCode: order.currencyCode } } }];
   }
 }

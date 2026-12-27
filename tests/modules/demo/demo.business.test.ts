@@ -5,6 +5,9 @@ import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalo
 
 import '../../../src/demo-dataset-steps.js';
 import '../../../src/product-list-wiring.js';
+import { customersService } from '../../../src/modules/customers/index.js';
+import { deliveryHealthService } from '../../../src/modules/delivery-health/index.js';
+import { storefrontService } from '../../../src/modules/storefront/index.js';
 import { adsService } from '../../../src/modules/ads/index.js';
 import { productLeaderboardService } from '../../../src/modules/analytics/index.js';
 import { addDateDays } from '../../../src/lib/store-dates.js';
@@ -217,7 +220,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         const answers = await Promise.all(months.map((m) => vatService.read(storeId, { month: m.month })));
         for (const [i, answer] of answers.entries()) {
           const { byRate, knownAmount } = answer.collected;
-          expect([...byRate!.rates.map((r) => r.vat), byRate!.notSplit?.vat ?? 0].reduce((a, b) => a + b, 0)).toBeCloseTo(knownAmount, 2);
+          expect([...byRate!.rates.map((r) => r.vat), byRate!.shipping?.vat ?? 0, byRate!.notSplit?.vat ?? 0].reduce((a, b) => a + b, 0)).toBeCloseTo(knownAmount, 2);
           expect(months[i]).toMatchObject({ collected: { knownAmount }, paid: { knownAmount: answer.paid.knownAmount }, difference: answer.difference });
         }
         const rates = new Set(answers.flatMap((a) => a.collected.byRate!.rates.map((r) => r.rate)));
@@ -244,6 +247,37 @@ for (const scenario of ['no-courier', 'courier'] as const) {
           const statement = await profitAndLossService.read(storeId, { month: currentMonth });
           expect(statement.lines.find((l) => l.key === 'taxCollected')!.amount).toBeCloseTo(now.collected.amount!, 2);
         }
+      }), 60_000);
+
+    it('customers, visits, regions, shipping, discounts and event delivery look like an ordinary store', async () =>
+      demo(async () => {
+        const month = { days: 30 } as never;
+        const { period } = await customersService.read(storeId, month);
+        expect(period.newCustomers).toBeGreaterThan(period.returningCustomers);
+        expect(period.repeatRate).toBeGreaterThan(0.15);
+        expect(period.repeatRate).toBeLessThan(0.4);
+
+        const { totals } = await storefrontService.funnel(storeId, month);
+        expect(totals.rates.sessionToPurchase).toBeGreaterThan(0.015);
+        expect(totals.rates.sessionToPurchase).toBeLessThan(0.04);
+        // Most orders were seen by the pixel, never all of them.
+        const orders = await prisma.order.count({ where: { storeId, processedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } });
+        expect(totals.purchaseSessions / orders).toBeGreaterThan(0.5);
+        expect(totals.purchaseSessions).toBeLessThan(orders);
+
+        const { byRegion } = await costPerDeliveredOrderService.read(storeId, month);
+        expect(byRegion.map((r) => r.label).sort()).toEqual(['Alexandria', 'Asyut', 'Cairo', 'Dakahlia', 'Giza']);
+
+        const paid = await prisma.order.aggregate({ where: { storeId }, _sum: { currentShippingAmount: true, currentTotalDiscountsAmount: true } });
+        expect(Number(paid._sum.currentShippingAmount)).toBeGreaterThan(0);
+        expect(Number(paid._sum.currentTotalDiscountsAmount)).toBeGreaterThan(0);
+
+        const delivery = (await deliveryHealthService.read(storeId, month)).providers;
+        const tiktok = delivery.find((p) => p.provider === 'TIKTOK')!;
+        expect(tiktok.purchaseGap.shopifyOrders).toBeGreaterThan(200);
+        expect(tiktok.purchases.failed).toBeGreaterThan(0);
+        expect(tiktok.purchases.acceptanceRate).toBeGreaterThan(0.9);
+        expect(delivery.find((p) => p.provider === 'META')!.state).toBe('NO_DESTINATION');
       }), 60_000);
 
     it('the cash forecast has a balance, settings, stock payments and every week worked out', async () =>
