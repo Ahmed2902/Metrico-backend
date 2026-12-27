@@ -33,6 +33,7 @@ export { courierFeeFindingSource, createCourierFeeFindingSource } from './courie
 export { courierFeeFindingDrafts, COURIER_FEE_FINDINGS_DAYS } from './courier-fee-findings.js';
 export { vatSwitchService, VatSwitchService } from './vat-switch.service.js';
 export { expenseService } from './expense.service.js';
+export { salaryService } from './salary.service.js';
 export type { ExpenseAnswer, ExpenseService } from './expense.service.js';
 export { expenseListQuerySchema } from './expense.schema.js';
 export type { ExpenseListQuery } from './expense.schema.js';

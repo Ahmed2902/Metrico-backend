@@ -24,7 +24,7 @@ import { monthPaceService } from '../../../src/modules/business-performance/mont
 import { costPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { deliveryService } from '../../../src/modules/delivery/index.js';
 import { returnsService, rightNowService } from '../../../src/modules/shipments/index.js';
-import { expenseService, operatingCostService, paymentFeeService } from '../../../src/modules/costs/index.js';
+import { expenseService, operatingCostService, paymentFeeService, salaryService } from '../../../src/modules/costs/index.js';
 
 const storeId = demoId('biz-store');
 const catalog = {
@@ -77,11 +77,21 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         await operatingCostService.operating(storeId, { days: 30 } as never);
       }), 120_000);
 
+    it('salaries: one that goes on with its tax and insurance, and one that ended (AHM-330)', async () =>
+      demo(async () => {
+        const { items } = await salaryService.list(storeId);
+        expect(items.map((s) => [s.name, s.state])).toEqual([['Packing team', 'ACTIVE'], ['Season helper', 'ENDED']]);
+        const [packing] = items;
+        expect(packing!.incomeTax === null).toBe(scenario !== 'courier');
+        expect(packing!.companyInsurance!.fromMonth).toBe(packing!.fromMonth);
+        expect(packing!.total).toBeGreaterThan(packing!.gross);
+      }), 60_000);
+
     it('expenses: departments, a cash-only loan and one late payment, in profit and cash (AHM-324)', async () =>
       demo(async () => {
         await expenseService.requireEnabled(storeId);
         const list = await expenseService.list(storeId, { page: 1, limit: 50 });
-        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Extra packing help', 'Packing team', 'Van loan', 'Warehouse rent', 'Water bill']);
+        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Extra packing help', 'Packing team', ...(scenario === 'courier' ? ['Packing team, income tax'] : []), 'Packing team, insurance (company)', 'Packing team, insurance (employee)', 'Season helper', 'Van loan', 'Warehouse rent', 'Water bill']);
         expect(list.items.find((e) => e.name === 'Packing team')).toMatchObject({ groupName: 'Salaries', departmentName: 'Packing', category: 'OPERATIONS', state: 'ACTIVE' });
         expect(list.withoutPaymentDay).toEqual([]);
         const late = await expenseService.payments(storeId, { status: 'LATE', page: 1, limit: 50 });

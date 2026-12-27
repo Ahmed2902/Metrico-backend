@@ -4,7 +4,7 @@ import { addDateDays } from '../../lib/store-dates.js';
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * What a merchant would have entered as expenses (AHM-324): the pay of two departments, rent, software once a year, a loan that is
+ * What a merchant would have entered as expenses (AHM-324): a salary with its tax and insurance, one that ended, the pay of another team, rent, software once a year, a loan that is
  * cash only, and an electricity bill that is three days late because its payments are marked by hand. Each says its VAT, but without a
  * courier the electricity bill does not. Every expense starts on the
  * first day of a month, so that day is also its first period. The amounts follow the prices of the store.
@@ -29,9 +29,15 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
 
   const firstOfMonth = (date: string) => `${date.slice(0, 7)}-01`;
   const twoMonthsAgo = firstOfMonth(addDateDays(today, -60));
+  const monthAfter = firstOfMonth(addDateDays(twoMonthsAgo, 40));
   const late = addDateDays(today, -3);
   const expenses = [
-    { name: 'Packing team', repeat: 'MONTHLY' as const, payDay: 28, share: 2, group: 'SALARIES', department: 'Packing', vatPercent: 0 },
+    // One salary with its tax and insurance, paid in the month after (docs/EXPENSES.md). Without a courier its tax is not entered.
+    { name: 'Packing team', repeat: 'MONTHLY' as const, payDay: 28, share: scenario === 'courier' ? 1.63 : 1.78, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'PAY' as const },
+    ...(scenario === 'courier' ? [{ name: 'Packing team, income tax', repeat: 'MONTHLY' as const, payDay: 15, share: 0.15, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'INCOME_TAX' as const, startDate: monthAfter }] : []),
+    { name: 'Packing team, insurance (employee)', repeat: 'MONTHLY' as const, payDay: 15, share: 0.22, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'EMPLOYEE_INSURANCE' as const, startDate: monthAfter },
+    { name: 'Packing team, insurance (company)', repeat: 'MONTHLY' as const, payDay: 15, share: 0.375, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'COMPANY_INSURANCE' as const, startDate: monthAfter },
+    { name: 'Season helper', repeat: 'MONTHLY' as const, payDay: 28, share: 0.3, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'PAY' as const, endDate: addDateDays(firstOfMonth(today), -1) },
     { name: 'Customer care team', repeat: 'MONTHLY' as const, payDay: 28, share: 1.5, group: 'SALARIES', department: 'Customer care', vatPercent: 0 },
     { name: 'Warehouse rent', repeat: 'MONTHLY' as const, payDay: 1, share: 1.5, group: 'RENT', department: null, vatPercent: 14 },
     { name: 'Accounting software', repeat: 'YEARLY' as const, payDay: 10, share: 1.2, group: 'SOFTWARE', department: null, vatPercent: 14, vatOnTop: true },
@@ -40,10 +46,11 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
   ];
   for (const e of expenses) {
     const startDate = e.startDate ?? twoMonthsAgo;
+    const insuranceOrTax = 'part' in e && e.part !== undefined && e.part !== 'PAY';
     const expenseId = id(`expense:${e.name}`);
-    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, trackPaymentsFrom: e.tracked ? startDate : null, vatPercent: e.vatPercent ?? null, vatOnTop: e.vatOnTop ?? false, createdAt: now } });
+    await client.expense.create({ data: { id: expenseId, storeId, kind: e.group === null ? 'CASH_ONLY' : 'EXPENSE', repeat: e.repeat, name: e.name, startDate, endDate: e.endDate ?? null, salaryId: e.part ? id(`salary:${e.name.split(',')[0]}`) : null, salaryPart: e.part ?? null, coversMonth: insuranceOrTax ? 'BEFORE' : 'SAME', trackPaymentsFrom: e.tracked ? startDate : null, vatPercent: e.vatPercent ?? null, vatOnTop: e.vatOnTop ?? false, createdAt: now } });
     await client.expenseVersion.create({
-      data: { id: id(`expense-version:${e.name}`), storeId, expenseId, version: 1, fromDate: startDate, fromPeriodStart: startDate, amount: round(averagePrice * e.share), currencyCode, payDay: e.payDay, groupId: e.group && id(`expense-group:${e.group}`), departmentId: e.department && id(`expense-department:${e.department}`), createdAt: now },
+      data: { id: id(`expense-version:${e.name}`), storeId, expenseId, version: 1, fromDate: startDate, fromPeriodStart: insuranceOrTax ? twoMonthsAgo : startDate, amount: round(averagePrice * e.share), currencyCode, payDay: e.payDay, groupId: e.group && id(`expense-group:${e.group}`), departmentId: e.department && id(`expense-department:${e.department}`), createdAt: now },
     });
   }
 }

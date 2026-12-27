@@ -69,6 +69,35 @@ Planned amount, real amount, paid date and covered days are kept apart. When mon
 
 **Limits.** Amount above 0 and up to 1,000,000,000. 500 active expenses and 5,000 in all, ended ones included (`EXPENSE_LIMIT`), 50 groups, 100 departments. Lists: up to 100 rows a page.
 
+## Salaries
+
+A salary is typed once and is up to four monthly expenses that belong together (`salaryId`, `salaryPart`), each with its own payment day: `PAY` (to the
+employee), `INCOME_TAX`, `EMPLOYEE_INSURANCE` and `COMPANY_INSURANCE`. Profit, cash, months, late payments and VAT read them as any other expense, and
+one payment can be changed or skipped as usual. They go in the group Salaries and carry no VAT.
+
+- The merchant types the `gross`; the pay is the gross less tax and the employee's insurance, worked out here. The company's insurance comes on top.
+- 0 means there is none. Null means not known: it is in no total, `notEntered` names it in the preview, and the part is null in every answer.
+- `fromMonth` and `lastMonth` are the months **worked**. Tax and insurance are paid on day 15 of the month after unless said otherwise (`coversMonth: BEFORE`),
+  so each part costs the month that was worked, and the last tax and insurance come after the last pay. The salary is `ENDED` when nothing more is to be paid.
+- A change gives all amounts anew from a month on, not before the current one. A part that is new gets its expense; one that falls away ends with the month before.
+- All parts are written in one transaction, or none.
+- `GET /salaries/insurance?wage=` suggests both shares. Metrico has the rates of Egypt for 2026 (11% and 18.75% of a wage from EGP 2,700 to 16,700),
+  used for a wage in EGP. `rates.outOfDate` is true in any other year. Other percents can be given; without rates and percents `available` is false.
+  Income tax is not suggested: the merchant or the accountant types it.
+
+| Call (under `/costs`) | Body or query | Answer |
+|---|---|---|
+| `GET /salaries` | `state=ACTIVE\|ENDED` | `{ currency, today, items: Salary[] }` |
+| `GET /salaries/insurance` | `wage, currencyCode?, employeePercent?, companyPercent?` | `{ available, insuredWage, employeePercent, companyPercent, employeeInsurance, companyInsurance, rates }` |
+| `POST /salaries/preview` (saves nothing) | as below | `{ currency, gross, pay, total, notEntered, parts: Array<{ part, amount } & the preview of its expense> }` |
+| `POST /salaries` | `{ name, gross, incomeTax, employeeInsurance, companyInsurance, currencyCode?, departmentId, paidTo, fromMonth, lastMonth, pay: { payDay, coversMonth }, tax?, insurance?, trackPayments, clientRequestId? }` | 201 `Salary`; repeat 200. 400 `SALARY_NOTHING_LEFT` |
+| `GET /salaries/:id` | | `Salary` |
+| `POST /salaries/:id/changes` | `{ fromMonth, gross, incomeTax, employeeInsurance, companyInsurance, tax?, insurance? }` | `Salary`, or 409 `SALARY_ENDED`, `EXPENSE_PAYMENT_PAID` |
+| `POST /salaries/:id/end` | `{ lastMonth }` | `Salary`, or 400 `EXPENSE_END_TOO_EARLY` |
+| `DELETE /salaries/:id` | | `{ id, removed: true }`, or 409 `EXPENSE_PAYMENT_PAID`. For a mistake: past months change too |
+
+Migration `20270114000000_salaries` adds two nullable columns to `Expense`. The version before reads the parts as four plain expenses.
+
 ## Covered periods
 
 1. **First payment:** the first pay day on or after `startDate`. ONCE, WEEKLY and BIWEEKLY: `startDate` itself.

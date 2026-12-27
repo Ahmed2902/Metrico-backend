@@ -148,8 +148,8 @@ export class ExpenseService {
   async create(storeId: string, userId: string | null, input: ExpenseCreateInput) {
     const context = await this.reader.context(storeId);
     const { row, starter } = await this.draft(storeId, input, context);
-    const result = await this.repository.create(storeId, { ...this.header(row), clientRequestId: input.clientRequestId ?? null, createdByUserId: userId }, context.today, starter);
-    return this.created(storeId, result);
+    const result = this.created(await this.repository.create(storeId, { ...this.header(row), clientRequestId: input.clientRequestId ?? null, createdByUserId: userId }, context.today, starter));
+    return { created: result.status === 'CREATED', expense: await this.answer(storeId, result.row) };
   }
 
   async patch(storeId: string, userId: string | null, id: string, input: ExpensePatchInput) {
@@ -176,17 +176,23 @@ export class ExpenseService {
       userId,
       id,
       (row) => {
-        if (input.payDay !== undefined && row.versions[0]!.payDay === null) throw new AppError('Only a monthly, quarterly or yearly expense has a payment day', 400, 'EXPENSE_NO_PAY_DAY');
-        const result = applyChange(row, input, context.today);
-        if ('error' in result) throw new AppError(...CHANGE_ERRORS[result.error], result.error);
-        const before = row.versions.filter((v) => v.fromPeriodStart <= result.fromPeriodStart).at(-1)!;
-        const after = result.versions.find((v) => v.fromPeriodStart === result.fromPeriodStart)!;
-        this.checkAmount(after);
+        const { versions, before, after } = this.planChange(row, input, context.today);
         this.checkLabels(names, { groupId: after.groupId === before.groupId ? null : after.groupId, departmentId: after.departmentId === before.departmentId ? null : after.departmentId });
-        return { versions: result.versions };
+        return { versions };
       },
       starter,
     );
+  }
+
+  /** What a change of the plan makes of the versions, or why it cannot be. */
+  planChange(row: ExpenseRow, input: ExpenseChangeInput, today: string) {
+    if (input.payDay !== undefined && row.versions[0]!.payDay === null) throw new AppError('Only a monthly, quarterly or yearly expense has a payment day', 400, 'EXPENSE_NO_PAY_DAY');
+    const result = applyChange(row, input, today);
+    if ('error' in result) throw new AppError(...CHANGE_ERRORS[result.error], result.error);
+    const before = row.versions.filter((v) => v.fromPeriodStart <= result.fromPeriodStart).at(-1)!;
+    const after = result.versions.find((v) => v.fromPeriodStart === result.fromPeriodStart)!;
+    this.checkAmount(after);
+    return { versions: result.versions, before, after };
   }
 
   /** Nothing is saved: what an end on a day would mean. */
@@ -199,13 +205,15 @@ export class ExpenseService {
 
   async end(storeId: string, userId: string | null, id: string, endDate: string) {
     const { today } = await this.reader.context(storeId);
-    return this.change(storeId, userId, id, (row) => {
-      if (row.repeat === 'ONCE') throw new AppError('An expense that is paid once has no end', 409, 'EXPENSE_PAID_ONCE');
-      const earliest = earliestEndDate(row, today);
-      if (endDate < earliest) throw new AppError(`The earliest end is ${earliest}: an earlier one would drop a payment for a month already over, or one that is marked paid`, 400, 'EXPENSE_END_TOO_EARLY', { earliestEndDate: earliest });
-      if (!endAllowed(row, endDate, today)) throw new AppError('That expense has ended. A later end would add a cost to a month already over: add a new expense instead', 409, 'EXPENSE_ENDED');
-      return { header: { endDate } };
-    });
+    return this.change(storeId, userId, id, (row) => this.endChange(row, endDate, today));
+  }
+
+  endChange(row: ExpenseRow, endDate: string, today: string): ExpenseChange {
+    if (row.repeat === 'ONCE') throw new AppError('An expense that is paid once has no end', 409, 'EXPENSE_PAID_ONCE');
+    const earliest = earliestEndDate(row, today);
+    if (endDate < earliest) throw new AppError(`The earliest end is ${earliest}: an earlier one would drop a payment for a month already over, or one that is marked paid`, 400, 'EXPENSE_END_TOO_EARLY', { earliestEndDate: earliest });
+    if (!endAllowed(row, endDate, today)) throw new AppError('That expense has ended. A later end would add a cost to a month already over: add a new expense instead', 409, 'EXPENSE_ENDED');
+    return { header: { endDate } };
   }
 
   /** Nothing is saved: whether it can be removed, and what that changes in the months already over. */
@@ -233,10 +241,17 @@ export class ExpenseService {
 
   /** It counts nowhere from now on, also not in past months. The row stays as history. */
   async remove(storeId: string, userId: string | null, id: string) {
-    return this.change(storeId, userId, id, (row) => {
-      if (isPaidByHand(row)) throw markedPaid();
-      return { header: { voidedAt: this.now(), voidedByUserId: userId } };
-    });
+    return this.change(storeId, userId, id, (row) => this.removeChange(row, userId));
+  }
+
+  removeChange(row: ExpenseRow, userId: string | null): ExpenseChange {
+    if (isPaidByHand(row)) throw markedPaid();
+    return { header: { voidedAt: this.now(), voidedByUserId: userId } };
+  }
+
+  /** The group salaries go in: the starter, also when it was renamed. */
+  async salariesGroup(storeId: string): Promise<string> {
+    return [...(await this.labels.all(storeId)).groups.values()].find((g) => g.starterKey === 'SALARIES')!.id;
   }
 
   async changePayment(storeId: string, userId: string | null, id: string, periodStart: string, input: PaymentChangeInput) {
@@ -289,19 +304,20 @@ export class ExpenseService {
       this.starterOf(names, input.groupId),
       { costKey, history },
     );
-    return (await this.created(storeId, result)).expense;
+    return this.answer(storeId, this.created(result).row);
   }
 
   // --- helpers ------------------------------------------------------------------------------------------------------
 
   private round = (value: number, context: CostContext) => Math.round(value * context.unit) / context.unit;
 
-  private async created(storeId: string, result: CreateResult) {
+  /** A result that is a refusal is thrown. */
+  created(result: CreateResult) {
     if (result.status === 'TOO_MANY') throw new AppError(`There can be at most ${MAX_ACTIVE_EXPENSES} expenses that go on. End or remove one first`, 409, 'EXPENSE_LIMIT');
     if (result.status === 'TOO_MANY_IN_ALL') throw new AppError(`There can be at most ${MAX_EXPENSES} expenses, ended ones included. Remove some first`, 409, 'EXPENSE_LIMIT');
     if (result.status === 'OLD_COST_CHANGED') throw new AppError('That cost was changed a moment ago. Look at it and try again', 409, 'FIXED_COST_CHANGED');
     if (result.status === 'ALREADY_REPLACED') throw new AppError('That cost has a payment day already', 409, 'FIXED_COST_MOVED');
-    return { created: result.status === 'CREATED', expense: await this.answer(storeId, result.row) };
+    return result;
   }
 
   private async change(storeId: string, userId: string | null, id: string, decide: (row: ExpenseRow) => ExpenseChange, starter: GroupRow | null = null) {
@@ -357,9 +373,9 @@ export class ExpenseService {
   }
 
   /** The expense an input would make, not saved. */
-  private async draft(storeId: string, input: ExpenseInput, context: CostContext) {
+  async draft(storeId: string, input: ExpenseInput, context: CostContext, { archivedLabels = false } = {}) {
     const names = await this.labels.all(storeId);
-    this.checkLabels(names, input);
+    if (!archivedLabels) this.checkLabels(names, input);
     const currencyCode = input.currencyCode ?? context.currency;
     this.checkAmount({ amount: input.amount, currencyCode });
     const { startDate, repeat } = input;
@@ -381,6 +397,8 @@ export class ExpenseService {
       vatPercent: input.vatPercent ?? null,
       vatOnTop: input.vatOnTop ?? false,
       clientRequestId: null,
+      salaryId: null,
+      salaryPart: null,
       replacesFixedCostKey: null,
       replacesFromMonth: null,
       voidedAt: null,
@@ -390,7 +408,7 @@ export class ExpenseService {
     return { row, names, starter: this.starterOf(names, input.groupId) };
   }
 
-  private header(row: ExpenseRow): Omit<NewExpense, 'clientRequestId' | 'createdByUserId'> {
+  header(row: ExpenseRow): Omit<NewExpense, 'clientRequestId' | 'createdByUserId' | 'salaryId' | 'salaryPart'> {
     const { kind, repeat, coversMonth, name, paidTo, notes, vatPercent, vatOnTop, startDate, endDate, trackPaymentsFrom, replacesFixedCostKey, replacesFromMonth, versions } = row;
     return { kind, repeat, coversMonth, name, paidTo, notes, vatPercent, vatOnTop, startDate, endDate, trackPaymentsFrom, replacesFixedCostKey, replacesFromMonth, versions: [...versions] };
   }
@@ -424,7 +442,7 @@ export class ExpenseService {
     return (await this.answers(storeId, [row], await this.reader.context(storeId)))[0]!;
   }
 
-  private async answers(storeId: string, rows: readonly ExpenseRow[], context: CostContext, old?: FixedCostRow[]) {
+  async answers(storeId: string, rows: readonly ExpenseRow[], context: CostContext, old?: FixedCostRow[]) {
     if (rows.length === 0) return [];
     const { today } = context;
     const [names, hints] = await Promise.all([this.labels.all(storeId), this.hintInputs(storeId, today, old)]);
@@ -447,6 +465,8 @@ export class ExpenseService {
           notes: row.notes,
           vatPercent: row.vatPercent,
           vatOnTop: row.vatOnTop,
+          salaryId: row.salaryId,
+          salaryPart: row.salaryPart,
           repeat: row.repeat,
           payDay: version.payDay,
           coversMonth: row.coversMonth,
