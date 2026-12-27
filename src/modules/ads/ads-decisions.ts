@@ -199,7 +199,7 @@ export function belowBreakEvenDraft(input: CampaignDecisionInput, window: Decisi
         action: 'CUT',
         change: budgetChange(input, 1),
         moneyAtStake: moneyRange({ low, expected: loss, high, currency: input.storeCurrency, horizonDays: 7, basis: 'Spend minus the margin on the revenue Metrico credited, over 7 days, at the current pace; the range is the better and worse of the last two weeks.' }),
-        because: [becauseMargin(input), becauseAds(`${PROVIDER_LABEL[input.provider]} spend of ${money(input.current.spend, input.storeCurrency)} returned ${cur.roas} in credited revenue per ${input.storeCurrency} spent.`), ...becauseCustomers(input)],
+        because: [becauseMargin(input), becauseAds(`${PROVIDER_LABEL[input.provider]} spend of ${money(input.current.spend, input.storeCurrency)} returned ${round(cur.roas)} in credited revenue per ${input.storeCurrency} spent.`), ...becauseCustomers(input)],
         reviewAfterDays: config.reviewAfterDays,
       },
     };
@@ -223,7 +223,7 @@ export function belowBreakEvenDraft(input: CampaignDecisionInput, window: Decisi
     ruleId: 'ads_below_break_even',
     severity: shortfall >= 0.4 ? 'HIGH' : 'MEDIUM',
     title: `${input.name} is spending more than it earns`,
-    summary: `${input.name} returned ${cur.roas} in credited revenue per ${input.storeCurrency} spent in the last 7 days and ${prev.roas} the week before. It needs ${breakEvenRoas} to break even after product cost, shipping, fees and returns, so it lost about ${money(current, input.storeCurrency)} last week.`,
+    summary: `${input.name} returned ${round(cur.roas)} in credited revenue per ${input.storeCurrency} spent in the last 7 days and ${round(prev.roas)} the week before. It needs ${breakEvenRoas} to break even after product cost, shipping, fees and returns, so it lost about ${money(current, input.storeCurrency)} last week.`,
     suggestedAction: `Lower the ${target} (down ${Math.round(share * 100)}%). That removes about ${money(current * share, input.storeCurrency)} of weekly loss. Check again in ${config.reviewAfterDays} days.`,
     impactScore: clamp01(shortfall),
     urgencyScore: shortfall >= 0.4 ? 0.8 : 0.6,
