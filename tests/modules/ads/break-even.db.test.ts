@@ -166,5 +166,12 @@ describeDatabase('Break-even per campaign with a real database (AHM-249)', () =>
       ['Product A', 'MATCHED', 1000], ['Product A', 'NOT_KNOWN', 30], ['Product A', 'NO_TAG', 60], ['Product B', 'MATCHED', 500], ['Product B', 'MISMATCHED', 80],
     ]);
     expect((await read(other.storeId)).map((r) => r.match)).toEqual(['MATCHED', 'MATCHED']);
+
+    // With a courier the orders are handed in: only these count, whatever day they were placed, and never one of another store.
+    const theirs = await prisma.order.findFirstOrThrow({ where: { storeId: other.storeId } });
+    const later = [at('2026-03-20T00:00:00.000Z'), at('2026-03-21T00:00:00.000Z'), 'EGP', [wrong.id, theirs.id]] as const;
+    expect((await new AdsRepository().productSales(f.storeId, ...later)).map((r) => [r.title, r.match, r.sales])).toEqual([['Product B', 'MISMATCHED', 80]]);
+    expect(await new AdsRepository().firstPartyResults(f.storeId, ...later)).toMatchObject({ totalOrders: 1, ordersWithEvidence: 1 });
+    expect(await new AdsRepository().productSales(f.storeId, later[0], later[1], 'EGP', [])).toEqual([]);
   });
 });
