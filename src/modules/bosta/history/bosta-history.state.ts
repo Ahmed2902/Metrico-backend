@@ -24,6 +24,7 @@ export const historyImportSchema = z.object({
   /** A gap that began while an import was running; it starts once this one ends. */
   queuedGapFrom: z.string().optional(),
   leaseUntil: z.string().optional(),
+  lastPageFirstId: z.string().optional(),
 });
 
 export type HistoryImportState = z.infer<typeof historyImportSchema>;

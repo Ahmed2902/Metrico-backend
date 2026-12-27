@@ -56,6 +56,13 @@ describe('BostaClient', () => {
     expect(await bare.getDelivery(auth, 'x')).toMatchObject({ state: 24, type: 'EXCHANGE' });
   });
 
+  it('reads the fee and the attempts of the documented answer, and never a price it cannot read', async () => {
+    const get = (extra: object) => make(vi.fn(async () => json(200, { data: { _id: 'NGnhfEz_cb', state: { code: 10, value: 'Pickup requested' }, type: { code: 10, value: 'Send' }, cod: 50, ...extra } }))).getDelivery(auth, '5108002');
+    expect(await get({ shipmentFees: 63.949, deliveryAttemptsLength: 2, updatedAt: 'Mon Feb 08 2021 14:38:07 GMT+0200 (Eastern European Standard Time)' })).toMatchObject({ fee: 63.949, attempts: 2, type: 'SEND', updatedAt: new Date('2021-02-08T12:38:07Z') });
+    expect(await get({ shipmentFees: '63.5' })).toMatchObject({ fee: 63.5 });
+    for (const shipmentFees of [undefined, null, '', 'free', -5, {}, true]) expect((await get({ shipmentFees })).fee).toBeUndefined();
+  });
+
   it('reads the city and district names of the address, and nothing else from it', async () => {
     const get = (dropOffAddress: unknown) => make(vi.fn(async () => json(200, { _id: 'x', state: 24, dropOffAddress }))).getDelivery(auth, 'x');
     const documented = await get({ city: 'Cairo', zoneName: 'Nasr City', districtName: 'First District', firstLine: '12 Secret St', buildingNumber: '4' });

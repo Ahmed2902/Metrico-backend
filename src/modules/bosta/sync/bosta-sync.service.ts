@@ -8,14 +8,19 @@ import { bostaWebhookRepository, type BostaWebhookRepository } from '../webhook/
 import { bostaSyncRepository, type BostaSyncRepository } from './bosta-sync.repository.js';
 
 const RECHECK_AFTER_MS = 6 * 3_600_000;
-const PER_RUN = 25;
+/** "Sync now" waits for the answer, so it reads less. */
+const MANUAL = { open: 25, finished: 25 };
+const SCHEDULED = { open: 100, finished: 300 };
+/** No further store is started after this, so one run never reaches into the next. */
+const RUN_MS = 30 * 60_000;
 
 export type SyncResult = { checked: number; updated: number; unchanged: number; failed: number; stopped?: 'REAUTH' | 'RATE_LIMITED' | 'UNAVAILABLE' };
 
 /**
  * Repairs what webhooks missed. Bosta's webhook does not fire on creation and documents no retries, and there is
  * no GET list route on v2, so Metrico re-reads each shipment it already knows about that is still open and
- * has been silent for a while (Read Only GET `deliveries/business/{id}`). Shipments Metrico has never heard of
+ * has been silent for a while (Read Only GET `deliveries/business/{trackingNumber}`). A webhook carries no fee, so every shipment
+ * is read once more after it ended, for the fee Bosta charged. Shipments Metrico has never heard of
  * cannot be discovered this way: that needs the history import (blocked, see docs/BOSTA_CONNECTION.md).
  */
 export class BostaSyncService {
@@ -29,16 +34,18 @@ export class BostaSyncService {
   async syncStore(storeId: string): Promise<SyncResult> {
     const connection = await this.repository.findActiveConnection(storeId);
     if (!connection) throw new AppError('Bosta is not connected', 409, 'NOT_CONNECTED');
-    return this.syncConnection(connection, 0);
+    return this.syncConnection(connection, 0, MANUAL);
   }
 
   /** The scheduled run. One connection failing never stops the others. */
-  async syncAll(connectionLimit = 20) {
+  async syncAll(connectionLimit = 200) {
+    const started = Date.now();
     const connections = await this.repository.listActiveConnections(connectionLimit);
     let checked = 0;
     for (const connection of connections) {
+      if (Date.now() - started > RUN_MS) break;
       try {
-        checked += (await this.syncConnection(connection, RECHECK_AFTER_MS)).checked;
+        checked += (await this.syncConnection(connection, RECHECK_AFTER_MS, SCHEDULED)).checked;
       } catch (error) {
         logger.warn({ connectionId: connection.id, message: error instanceof Error ? error.message : 'sync failed' }, 'Bosta sync failed');
       }
@@ -49,19 +56,26 @@ export class BostaSyncService {
   private async syncConnection(
     connection: { id: string; storeId: string; credentialCiphertext: string },
     minSilenceMs: number,
+    limit: { open: number; finished: number },
   ): Promise<SyncResult> {
     const auth = apiKeyAuth(decryptSecret(connection.credentialCiphertext));
-    const candidates = await this.repository.listOpenShipments(connection.id, new Date(Date.now() - minSilenceMs), PER_RUN);
+    await this.repository.fillCurrency(connection.id);
+    const candidates = [
+      ...(await this.repository.listOpenShipments(connection.id, new Date(Date.now() - minSilenceMs), limit.open)),
+      ...(await this.repository.listWithoutFinalFee(connection.id, new Date(), limit.finished)),
+    ];
     const result: SyncResult = { checked: 0, updated: 0, unchanged: 0, failed: 0 };
 
     for (const shipment of candidates) {
       try {
-        const delivery = await this.client.getDelivery(auth, shipment.providerShipmentId);
+        const delivery = await this.client.getDelivery(auth, shipment.trackingNumber ?? shipment.providerShipmentId);
+        // Never put another parcel's state or fee on this one.
+        if (delivery.id !== undefined && delivery.id !== shipment.providerShipmentId) throw new BostaApiError('UNEXPECTED');
         result.checked += 1;
         const type = delivery.type ?? shipment.rawType ?? undefined;
         if (delivery.state === undefined || String(delivery.state) === shipment.rawState) {
           // Nothing readable, or nothing new. Either way no history is written.
-          await this.repository.markChecked(shipment.id, { city: delivery.city, district: delivery.district });
+          await this.repository.markChecked(shipment.id, delivery);
           result.unchanged += 1;
           continue;
         }
@@ -82,6 +96,10 @@ export class BostaSyncService {
           // The time Bosta gives when it gives one; otherwise when we saw it, which the history labels as observed.
           occurredAt: delivery.updatedAt ?? new Date(),
           codAmount: delivery.cod,
+          fee: delivery.fee,
+          deliveryAttempts: delivery.attempts,
+          providerCreatedAt: delivery.createdAt,
+          providerUpdatedAt: delivery.updatedAt,
           evidence: { mapped: Boolean(type) && mapped.mapped, occurredAtSource: delivery.updatedAt ? 'bosta' : 'observed' },
           raw: {
             _id: shipment.providerShipmentId,

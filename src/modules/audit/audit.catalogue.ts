@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = {
   'cost.cash_changed': { category: 'COSTS', label: 'Changed the cash forecast settings or balance', owner: 'business-performance cash-settings.service' },
   'cost.month_closing_changed': { category: 'COSTS', label: 'Closed a month or opened it again', owner: 'business-performance month-closing.service' },
   'cost.payout_mark_changed': { category: 'COSTS', label: 'Changed up to which day a courier or payment company has paid', owner: 'business-performance who-owes-what.service' },
+  'cost.fee_vat_changed': { category: 'COSTS', label: 'Changed the VAT on fees', owner: 'bosta-connection, business-performance' },
   'cost.vat_invoice_changed': { category: 'COSTS', label: 'Added or removed a VAT invoice', owner: 'business-performance vat.service' },
   'brain.edited': { category: 'BRAIN', label: 'Edited the Business Brain', owner: 'brain.service' },
   'team.member_invited': { category: 'TEAM', label: 'Invited someone', owner: 'team.service' },
@@ -82,6 +83,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'connection.webhook_rotated', method: 'POST', pattern: /^\/integrations\/(?<provider>bosta)\/webhook\/rotate$/, target: { type: 'provider', group: 'provider' }, summary: () => 'Replaced the Bosta webhook address' },
 
   // Costs and shipping
+  { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/integrations\/(?<provider>bosta)\/fees$/, target: { type: 'provider', group: 'provider' }, pick: ['vat'], summary: () => 'Changed what Bosta’s fees include' },
+  { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/gets-vat-back$/, pick: ['getsVatBack'], summary: () => 'Changed whether the business gets VAT back' },
   { action: 'cost.shipping_source_changed', method: 'PUT', pattern: /^\/costs\/shipping\/setting$/, pick: ['source'], summary: (c) => `Changed the shipping cost source${text(c.body.source) ? ` to ${text(c.body.source)}` : ''}` },
   { action: 'cost.payment_fee_rule_changed', method: 'PUT', pattern: /^\/costs\/payment-fees\/rules$/, pick: ['gatewayKey'], summary: () => 'Changed a payment fee rule' },
   { action: 'cost.payment_fee_rule_changed', method: 'POST', pattern: /^\/costs\/payment-fees\/rules\/(?<gatewayKey>[^/]+)\/end$/, target: { type: 'gateway', group: 'gatewayKey' }, summary: () => 'Ended a payment fee rule' },

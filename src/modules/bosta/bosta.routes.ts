@@ -33,5 +33,6 @@ bostaStoreRouter.post('/connect', allowed, connectLimit, bostaConnectionControll
 bostaStoreRouter.post('/webhook/rotate', allowed, connectLimit, bostaConnectionController.rotateWebhook);
 bostaStoreRouter.post('/sync', allowed, syncLimit, bostaConnectionController.sync);
 bostaStoreRouter.post('/history-import', allowed, syncLimit, bostaConnectionController.historyImport);
+bostaStoreRouter.put('/fees', requireCapability('editCosts'), bostaConnectionController.fees);
 // Disconnect stays available whatever the flag or role of the plan, like the other integrations.
 bostaStoreRouter.post('/disconnect', allowed, bostaConnectionController.disconnect);

@@ -15,6 +15,8 @@ function setup(validateKey: () => Promise<void> = async () => undefined) {
     }),
     rotateWebhook: vi.fn(async () => rows.length === 1),
     disconnect: vi.fn(async () => true),
+    feeCounts: vi.fn(async () => ({ finishedParcels: 0, withFee: 0, withoutFee: 0 })),
+    saveFees: vi.fn(async () => rows.length === 1),
   };
   const client = { validateKey: vi.fn(validateKey) };
   const importer = { onConnected: vi.fn(async () => undefined), onDisconnected: vi.fn(async () => undefined) };
@@ -56,6 +58,14 @@ describe('BostaConnectionService', () => {
     await service.connect('store-1', 'secret-api-key-123');
     const rotated = await service.rotateWebhook('store-1');
     expect(rotated.webhook.headerValue).toBeTruthy();
+  });
+
+  it('keeps the fee settings of a connected Bosta only', async () => {
+    const { service } = setup();
+    const settings = { vat: 'NONE', vatPercent: null, codFeeIncluded: null, currencyCode: null } as const;
+    await expect(service.saveFees('store-1', settings)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+    await service.connect('store-1', 'secret-api-key-123');
+    expect(await service.saveFees('store-1', settings)).toMatchObject({ connected: true, fees: { withoutFee: 0, currencies: ['EGP', 'SAR'] } });
   });
 
   it('reports not connected after a disconnect', async () => {

@@ -240,6 +240,8 @@ model Store {
   inventorySafetyBufferDays    Int                          @default(7)
   inventoryDefaultSupplier     String?
   inventorySlowMovingDays      Int                          @default(90)
+  /// The business gets back the VAT it pays on what it buys. Null: the merchant has not said.
+  getsVatBack                  Boolean?
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
 

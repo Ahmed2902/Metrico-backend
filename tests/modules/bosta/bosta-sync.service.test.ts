@@ -12,6 +12,8 @@ function setup(delivery: () => Promise<unknown>, shipments = [shipment]) {
     findActiveConnection: vi.fn(async () => connection),
     listActiveConnections: vi.fn(async () => [connection]),
     listOpenShipments: vi.fn(async () => shipments),
+    listWithoutFinalFee: vi.fn(async () => []),
+    fillCurrency: vi.fn(async () => undefined),
     markChecked: vi.fn(async () => undefined),
     markReauthRequired: vi.fn(async () => undefined),
     recordRun: vi.fn(async () => undefined),

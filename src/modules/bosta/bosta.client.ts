@@ -8,7 +8,8 @@ import type { BostaAuth } from './bosta.auth.js';
  *
  * Evidence for each call (see docs/BOSTA_CONNECTION.md):
  *  - Authorization header and "Read Only keys call GET endpoints only": official docs.
- *  - GET /pickups and GET /deliveries/business/{id}: named as Read Only examples in the docs ("Returns a list
+ *  - GET /deliveries/business/{trackingNumber}: documented with an example answer (docs.bosta.co, api.yaml).
+ *  - GET /pickups and GET /deliveries/business: named as Read Only examples in the docs ("Returns a list
  *    of pickup requests", "Business view delivery"); the routes exist on Bosta's staging host (an
  *    unauthenticated request answers 401, not 404). Their response bodies are NOT documented in a form we could
  *    read, so parsing is tolerant and every field is optional.
@@ -61,6 +62,8 @@ const deliverySchema = z.looseObject({
   businessReference: z.string().nullish(),
   updatedAt: z.string().nullish(),
   createdAt: z.string().nullish(),
+  shipmentFees: z.unknown().optional(),
+  deliveryAttemptsLength: z.unknown().optional(),
 });
 
 export type BostaDelivery = {
@@ -74,6 +77,9 @@ export type BostaDelivery = {
   businessReference?: string;
   updatedAt?: Date;
   createdAt?: Date;
+  /** What Bosta charges for the parcel. Bosta does not say whether VAT is inside, nor the currency. */
+  fee?: number;
+  attempts?: number;
   /** Where the parcel goes, as names only: the city, and the district (or zone) inside it. */
   city?: string;
   district?: string;
@@ -152,9 +158,9 @@ export class BostaClient {
     await this.get('/pickups', auth);
   }
 
-  /** Current state of one shipment Metrico already knows about. */
-  async getDelivery(auth: BostaAuth, deliveryId: string): Promise<BostaDelivery> {
-    const body = (await this.get(`/deliveries/business/${encodeURIComponent(deliveryId)}`, auth)) as Record<string, unknown> | null;
+  /** Current state and fee of one shipment Metrico already knows about. The documented parameter is the tracking number. */
+  async getDelivery(auth: BostaAuth, trackingNumber: string): Promise<BostaDelivery> {
+    const body = (await this.get(`/deliveries/business/${encodeURIComponent(trackingNumber)}`, auth)) as Record<string, unknown> | null;
     const record = body && typeof body === 'object' && 'data' in body && body.data && typeof body.data === 'object' ? body.data : body;
     const parsed = parseDelivery(record);
     if (!parsed) throw new BostaApiError('UNEXPECTED');
@@ -205,11 +211,17 @@ function place(value: z.infer<typeof placeName>): string | undefined {
   return (typeof value === 'string' ? value : value?.name)?.trim().slice(0, 100) || undefined;
 }
 
+function feeOf(value: unknown): number | undefined {
+  const fee = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof fee === 'number' && Number.isFinite(fee) && fee >= 0 && fee < 1_000_000 ? fee : undefined;
+}
+
 function parseDelivery(record: unknown): BostaDelivery | null {
   const parsed = deliverySchema.safeParse(record);
   if (!parsed.success) return null;
   const d = parsed.data;
   const cod = d.cod === null || d.cod === undefined || d.cod === '' ? undefined : Number(d.cod);
+  const count = Number(d.deliveryAttemptsLength ?? NaN);
   const date = (value: string | null | undefined) => {
     const at = value ? new Date(value) : undefined;
     return at && !Number.isNaN(at.getTime()) ? at : undefined;
@@ -223,6 +235,8 @@ function parseDelivery(record: unknown): BostaDelivery | null {
     businessReference: d.businessReference?.trim() || undefined,
     updatedAt: date(d.updatedAt),
     createdAt: date(d.createdAt),
+    fee: feeOf(d.shipmentFees),
+    attempts: Number.isInteger(count) && count >= 0 && count < 1000 ? count : undefined,
     city: place(d.dropOffAddress?.city),
     district: place(d.dropOffAddress?.districtName) ?? place(d.dropOffAddress?.district) ?? place(d.dropOffAddress?.zoneName) ?? place(d.dropOffAddress?.zone),
   };

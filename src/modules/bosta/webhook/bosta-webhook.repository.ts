@@ -4,6 +4,7 @@ import type {
   ShipmentStatus,
 } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import { bostaCurrency, FINISHED } from '../bosta.fees.js';
 
 const MAX_ATTEMPTS = 5;
 const STALE_PROCESSING_MS = 5 * 60_000;
@@ -25,9 +26,21 @@ export type ShipmentUpdate = {
   status: ShipmentStatus | null;
   occurredAt: Date;
   codAmount?: number;
+  /** Bosta's fee, when this update carries one. A webhook never does. */
+  fee?: number;
+  deliveryAttempts?: number;
+  providerCreatedAt?: Date;
+  providerUpdatedAt?: Date;
   evidence: Prisma.InputJsonObject;
   raw: Prisma.InputJsonObject;
 };
+
+/** Columns of a fee Bosta reported. No fee in the answer changes nothing: a fee already known stays. */
+export function feeColumns(fee: number | undefined, finished: boolean, now: Date, codFeeIncluded: boolean | null) {
+  // Bosta has not priced a parcel that is still on its way when it says 0.
+  if (fee === undefined || (fee === 0 && !finished)) return {};
+  return { shippingFeeAmount: fee, feeFinal: finished, ...(finished ? { feeCheckedAt: now } : {}), ...(codFeeIncluded ? { codFeeAmount: 0 } : {}) };
+}
 
 export class BostaWebhookRepository {
   findActiveConnectionByToken(token: string) {
@@ -181,6 +194,14 @@ export class BostaWebhookRepository {
       const now = new Date();
       const isLatest = !existing?.statusOccurredAt || update.occurredAt >= existing.statusOccurredAt;
       const known = update.kind !== 'UNKNOWN';
+      const connection = await tx.courierConnection.findUniqueOrThrow({ where: { id: update.connectionId }, select: { feeCurrencyCode: true, codFeeIncluded: true, store: { select: { currencyCode: true } } } });
+      const money = (finished: boolean) => ({
+        currencyCode: bostaCurrency(connection),
+        ...feeColumns(update.fee, finished, now, connection.codFeeIncluded),
+        ...(update.deliveryAttempts !== undefined ? { deliveryAttempts: update.deliveryAttempts } : {}),
+        ...(update.providerCreatedAt ? { providerCreatedAt: update.providerCreatedAt } : {}),
+        ...(update.providerUpdatedAt ? { providerUpdatedAt: update.providerUpdatedAt } : {}),
+      });
 
       let shipmentId: string;
       let status: ShipmentStatus;
@@ -202,6 +223,7 @@ export class BostaWebhookRepository {
             rawState: update.rawState,
             statusOccurredAt: update.occurredAt,
             codAmount: update.codAmount,
+            ...money(FINISHED.includes(status)),
             raw: update.raw,
             lastSeenAt: now,
           },
@@ -215,6 +237,9 @@ export class BostaWebhookRepository {
           where: { id: existing.id },
           data: {
             lastSeenAt: now,
+            // The fee read for an earlier status is not the final one.
+            ...(status !== existing.status ? { feeFinal: false, feeCheckedAt: null } : {}),
+            ...money(FINISHED.includes(status)),
             // Identifying fields fill gaps and never blank out a value already known.
             trackingNumber: existing.trackingNumber ?? update.trackingNumber,
             merchantReference: existing.merchantReference ?? update.merchantReference,

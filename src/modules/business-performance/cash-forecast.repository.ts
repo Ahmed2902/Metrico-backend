@@ -1,5 +1,6 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { courierKeeps } from './courier-keeps.js';
 import { isCodGateway } from '../costs/index.js';
 import type { OwedOrderRow } from './who-owes-what.js';
 
@@ -73,6 +74,7 @@ export class CashForecastRepository {
             successorShipmentId: true,
             codAmount: true,
             currencyCode: true,
+            connection: { select: { feeVat: true, feeVatPercent: true } },
             shippingFeeAmount: true,
             codFeeAmount: true,
             events: { where: { status: 'DELIVERED' }, select: { occurredAt: true }, orderBy: { occurredAt: 'desc' }, take: 1 },
@@ -102,8 +104,8 @@ export class CashForecastRepository {
         deliveredAt: s.events[0]?.occurredAt ?? null,
         codAmount: num(s.codAmount),
         currencyCode: s.currencyCode,
-        shippingFee: num(s.shippingFeeAmount),
-        codFee: num(s.codFeeAmount),
+        shippingFee: courierKeeps(s.shippingFeeAmount, s.connection),
+        codFee: courierKeeps(s.codFeeAmount, s.connection),
       })),
     }));
   }

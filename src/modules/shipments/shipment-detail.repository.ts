@@ -20,6 +20,8 @@ export class ShipmentDetailRepository {
         currencyCode: true,
         shippingFeeAmount: true,
         codFeeAmount: true,
+        feeFinal: true,
+        deliveryAttempts: true,
         feeDetails: true,
         destinationCity: true,
         destinationZone: true,

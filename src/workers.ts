@@ -30,7 +30,7 @@ import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.se
 
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
 // durable signal; failed deliveries retain their explicit retry deadline. Reporting reconciliation
-// and retention maintenance are the only daily schedules; urgent alerts are the only hourly one.
+// and retention maintenance are the only daily schedules; urgent alerts and reading Bosta are the only hourly ones.
 const workers = new WorkSignals(
   {
     shopifySync: async () => (await shopifyService.processManualSyncQueue(2)).claimed > 0,
@@ -95,6 +95,13 @@ const workers = new WorkSignals(
       await prisma.$executeRaw`SELECT metrico_schedule_work('urgentAlerts', ${next}::timestamptz)`;
       await urgentAlertsService.processHourly();
     },
+    // Bosta sends no fee and documents no webhook retries: read finished shipments for their fee and silent open ones, then past ones page by page.
+    courierSync: async () => {
+      const next = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + 3_600_000 + 20 * 60_000);
+      await prisma.$executeRaw`SELECT metrico_schedule_work('courierSync', ${next}::timestamptz)`;
+      await bostaSyncService.syncAll();
+      await bostaHistoryImportService.runDue(10);
+    },
     // Takes VAT out of sales and profit, store by store, once a store's orders and refunds allow it. Daily, and after an order history was read.
     vatSwitch: async () => {
       await vatSwitchService.processAll();
@@ -102,10 +109,6 @@ const workers = new WorkSignals(
     retention: async () => {
       // Bosta deliveries are applied when they arrive; this sweep retries any that failed (no worker signal exists for them).
       await bostaWebhookService.processDue(100);
-      // Re-read open shipments that webhooks have not mentioned for 6 hours (Bosta documents no webhook retries).
-      await bostaSyncService.syncAll(20);
-      // Reads past shipments page by page; waits for the daily provider budget instead of failing.
-      await bostaHistoryImportService.runDue(10);
       // Orders can sync after their shipment arrived, so retry the exact reference match for waiting shipments.
       const couriers = await prisma.courierConnection.findMany({
         where: { provider: 'BOSTA', status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } },

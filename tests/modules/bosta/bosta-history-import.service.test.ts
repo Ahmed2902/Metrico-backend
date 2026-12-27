@@ -65,6 +65,19 @@ describe('BostaHistoryImportService', () => {
     expect(row.historyImport?.completedAt).toBeDefined();
   });
 
+  it('stops, and never says complete, when Bosta ignores the page number', async () => {
+    const { service, row, client } = setup({}, async () => page(0, 50));
+    await service.runDue();
+    expect(client.searchDeliveries).toHaveBeenCalledTimes(2);
+    expect(row.historyImport).toMatchObject({ status: 'UNSUPPORTED', imported: 50, pages: 1 });
+  });
+
+  it('saves the fee Bosta gives with a past shipment', async () => {
+    const { service, applier } = setup({}, async () => ({ deliveries: [delivery(1, { fee: 63.949 })], returned: 1, bytes: 10 }));
+    await service.runDue();
+    expect(applier.applyUpdate).toHaveBeenCalledWith(expect.objectContaining({ fee: 63.949 }));
+  });
+
   it('skips shipments with no readable state and counts them, inventing nothing', async () => {
     const { service, row, applier } = setup({}, async () => ({
       deliveries: [delivery(1), { id: 'd2', type: 'SEND' }, delivery(3)], returned: 4, bytes: 10,
@@ -159,7 +172,7 @@ describe('BostaHistoryImportService', () => {
     });
 
     it('begins a 12 month history the first time, clamps months, and reports progress without internals', async () => {
-      const { service } = setup({ historyImport: null }, async () => page(0, 50));
+      const { service } = setup({ historyImport: null }, async (n) => page(n * 50, 50));
       const progress = await service.start('s1', { months: 999 });
       expect(progress).toMatchObject({ kind: 'HISTORY', status: 'RUNNING', imported: 5 * 50 });
       expect(JSON.stringify(progress)).not.toContain('leaseUntil');
@@ -177,7 +190,7 @@ describe('BostaHistoryImportService', () => {
     });
 
     it('continues a stopped import from where it was', async () => {
-      const { service, client } = setup({ historyImport: running({ status: 'STOPPED', nextPage: 7 }) }, async () => page(0, 50));
+      const { service, client } = setup({ historyImport: running({ status: 'STOPPED', nextPage: 7 }) }, async (n) => page(n * 50, 50));
       await service.start('s1');
       expect(client.searchDeliveries.mock.calls[0]![1]).toMatchObject({ page: 7 });
     });
@@ -211,7 +224,7 @@ describe('BostaHistoryImportService', () => {
 
     it('resumes a stopped history and queues the gap behind it', async () => {
       const last = new Date(NOW.getTime() - 5 * DAY);
-      const { service, row } = setup({ historyImport: running({ status: 'STOPPED', nextPage: 3 }) }, async () => page(0, 50));
+      const { service, row } = setup({ historyImport: running({ status: 'STOPPED', nextPage: 3 }) }, async (n) => page(n * 50, 50));
       await service.onConnected('s1', last);
       await settle();
       expect(row.historyImport).toMatchObject({ status: 'RUNNING', queuedGapFrom: new Date(last.getTime() - DAY).toISOString() });
