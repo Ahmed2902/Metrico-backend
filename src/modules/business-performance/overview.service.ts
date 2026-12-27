@@ -1,6 +1,6 @@
-import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import { addDateDays, dateWindow, storeDate, type CompareWith } from '../../lib/store-dates.js';
 import { unifiedAdvertisingRangeQuerySchema, unifiedAdvertisingService, type UnifiedAdvertisingService } from '../advertising/index.js';
-import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { analyticsRangeQuerySchema, compareWithSchema } from '../analytics-core/index.js';
 import { brainService, type BrainService } from '../business-knowledge/index.js';
 import { returnsService, rightNowService, type ReturnsService, type RightNowService } from '../shipments/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
@@ -9,7 +9,7 @@ import { monthPaceService, type MonthPaceService } from './month-pace.service.js
 import { moneyService, type MoneyService } from './money.service.js';
 import { cumulative, marginWarning, platformClaim, profitBreakdown, roasSeries, salesWithVat, type RtoCash } from './overview.js';
 
-export const overviewQuerySchema = analyticsRangeQuerySchema;
+export const overviewQuerySchema = analyticsRangeQuerySchema.and(compareWithSchema);
 const RTO_CITIES = 5;
 
 /** Everything the Business Overview needs beyond the Money statement, in one read (Analify parity). Cards that cannot be built say why; none is filled with a guess. */
@@ -25,7 +25,7 @@ export class BusinessOverviewService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async read(storeId: string, query: { from?: string; to?: string; days: number }) {
+  async read(storeId: string, query: { from?: string; to?: string; days: number; compareWith?: CompareWith | undefined }) {
     const statement = await this.money.read(storeId, { ...query, groupBy: 'day', compare: true });
     const tz = statement.range.timezone;
     const { from, to } = statement.range;

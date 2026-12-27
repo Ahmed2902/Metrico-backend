@@ -1,3 +1,4 @@
+import type { CompareWith } from '../../lib/store-dates.js';
 import type { Line, Statement } from './money-statement.js';
 
 /**
@@ -19,7 +20,7 @@ const PARTS: Array<{ name: string; up: string; down: string; sign: 1 | -1; pick:
 /** The change first, then the parts that moved it most. */
 const PARTS_SHOWN = 3;
 
-export function profitWhy(current: Statement, previous: Statement, currency: string): string[] {
+export function profitWhy(current: Statement, previous: Statement, currency: string, compareWith: CompareWith = 'previous'): string[] {
   const now = current.netProfit.amount;
   const before = previous.netProfit.amount;
   const amount = (value: number) => `${Math.abs(Math.round(value)).toLocaleString('en-US')} ${currency}`;
@@ -44,7 +45,7 @@ export function profitWhy(current: Statement, previous: Statement, currency: str
   const behind = moved.filter((m) => m.effect * way > 0).slice(0, PARTS_SHOWN);
   const against = moved.filter((m) => m.effect * way < 0).at(-1);
   return [
-    `Net profit ${change > 0 ? 'rose' : 'fell'} by ${amount(change)} against the period before.`,
+    `Net profit ${change > 0 ? 'rose' : 'fell'} by ${amount(change)} against ${compareWith === 'year' ? 'the same dates last year' : 'the period before'}.`,
     ...behind.map(line),
     ...(against ? [`${line(against).slice(0, -1)}, which ${change > 0 ? 'took some of that back' : 'made up for some of it'}.`] : []),
   ];

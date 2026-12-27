@@ -15,7 +15,7 @@ export { inRange, pagination, splitCommerce, splitMeta, windowResponse } from '.
 export type { AnalyticsWindows } from './metrics/analytics.shared.js';
 export { AnalyticsRepository } from './read/meta-analytics.repository.js';
 export { IntelligenceContextReadRepository, intelligenceContextReadRepository } from './read/intelligence-context.read.repository.js';
-export { analyticsEntityParamsSchema, analyticsListQuerySchema, analyticsRangeQuerySchema, analyticsReadControlSchema } from './schema/analytics.schema.js';
+export { analyticsEntityParamsSchema, analyticsListQuerySchema, analyticsRangeQuerySchema, analyticsReadControlSchema, compareWithSchema } from './schema/analytics.schema.js';
 export type { AnalyticsListQuery, AnalyticsRangeQuery } from './schema/analytics.schema.js';
 export { readLineEconomicsFacts } from './read/line-economics.read.repository.js';
 export type { LineEconomicsFact } from './read/line-economics.read.repository.js';
