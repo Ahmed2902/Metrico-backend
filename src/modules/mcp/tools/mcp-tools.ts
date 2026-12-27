@@ -3,6 +3,7 @@ import { COMMERCE_MCP_TOOLS, commerceMcpToolExecutor } from './commerce-mcp-tool
 import { describeWithGuidance } from './mcp-tool-guidance.js';
 import { ORDER_VALUE_HOLDS } from '../../analytics-core/index.js';
 import { featureFlagService } from '../../feature-flags/index.js';
+import { overviewForAi, readSalesBasis } from './overview-profit.js';
 import { START_HERE_RULES, nextSteps } from './mcp-start-here.js';
 import { UNLISTED_LEGACY_TOOLS, canonicalToolName } from './mcp-tool-names.js';
 import { ADS_MCP_TOOLS, adsMcpToolExecutor } from './ads-mcp-tools.js';
@@ -492,6 +493,7 @@ export class McpToolExecutor {
     private readonly recommendationLifecycle: RecommendationLifecycleService = recommendationLifecycleService,
     private readonly courierMode: { get(storeId: string): Promise<'none' | 'bosta'> } = courierModeService,
     private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
+    private readonly salesBasis = readSalesBasis,
   ) {}
 
   async call(storeId: string, requestedName: string, rawArguments: unknown) {
@@ -544,7 +546,8 @@ export class McpToolExecutor {
       case 'metrico_get_snapshot':
       {
         const { detail, ...input } = snapshotInput.parse(args);
-        const snapshot = await this.reads.snapshot(storeId, input);
+        const [read, basis] = await Promise.all([this.reads.snapshot(storeId, input), this.salesBasis(storeId)]);
+        const snapshot = { ...read, overview: overviewForAi(read.overview, basis) };
         return detail === 'full' ? snapshot : slimSnapshot(snapshot);
       }
       case 'metrico_search': {
@@ -613,7 +616,10 @@ export class McpToolExecutor {
       }
       case 'metrico_get_commerce': {
         const input = commerceInput.parse(args);
-        if (input.surface === 'overview') return this.reads.overview(storeId, input.days);
+        if (input.surface === 'overview') {
+          const [overview, basis] = await Promise.all([this.reads.overview(storeId, input.days), this.salesBasis(storeId)]);
+          return overviewForAi(overview, basis);
+        }
         if (input.surface === 'performance') return this.reads.performance(storeId, input.days);
         if (input.surface === 'products') return this.reads.products(storeId, input);
         if (input.surface === 'product') {

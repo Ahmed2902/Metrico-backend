@@ -16,6 +16,7 @@ export { discountFindingDrafts, DISCOUNT_FINDINGS_DAYS } from './discount-findin
 export type { MoneyFindingInput, MoneyCourierMode } from './money-findings.js';
 export { orderValues } from './money-inputs.js';
 export type { OrderMoney } from './money-statement.js';
+export type { RevenueBasis } from './revenue-basis.js';
 export { adSpendDays } from './ad-spend-days.js';
 export { buildMoneyStatement, AD_PROVIDERS } from './money-statement.js';
 export type { AdProvider, DayMoney, Line, Statement } from './money-statement.js';
