@@ -54,6 +54,7 @@ Tests: `tests/modules/customers/` (fixture maths, database service, privacy, red
 | `days` | 1 to 365 completed store-local days ending today. Default 30. |
 | `from`, `to` | `YYYY-MM-DD` in the store timezone. Give both or neither. |
 | `compare` | `true` (default) or `false`. The previous period of the same length. |
+| `compareWith` | `previous` (default) or `year`: the same dates last year (`docs/MONEY_IN_OUT.md`). |
 
 The response has the sections listed above: `period`, `previous`, `cohorts`, `breakdowns`, `identity`, `courier`, `basis` and `dataQuality`. The frontend should show a "customer identity is not collected yet" state when `identity.state` is `NOT_CAPTURED`, and a notice when it is `PARTIAL`.
 

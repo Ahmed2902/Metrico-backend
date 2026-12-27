@@ -167,7 +167,7 @@ export async function callAdvisorTool(storeId: string, name: string, args: unkno
           const { from, to } = overview.window.current;
           const money = await moneyService.read(storeId, { from, to, days, groupBy: 'month', compare: true });
           const profit = money.metrics as unknown as Record<string, Metric>;
-          return { days, currency, salesCountedOn: money.revenueBasis.applied === 'DELIVERED' ? 'DELIVERY' : 'ORDER', netProfit: brief(profit.netProfit), revenue: brief(metrics.revenue), orders: brief(metrics.orders), aov: brief(metrics.aov), refunds: brief(metrics.refunds), adSpend: brief(metrics.adSpend), blendedRoas: brief(metrics.blendedRoas), contributionAfterAds: brief(profit.contributionAfterAds) };
+          return { days, period: { from, to }, currency, salesCountedOn: money.revenueBasis.applied === 'DELIVERED' ? 'DELIVERY' : 'ORDER', netProfit: brief(profit.netProfit), revenue: brief(metrics.revenue), orders: brief(metrics.orders), aov: brief(metrics.aov), refunds: brief(metrics.refunds), adSpend: brief(metrics.adSpend), blendedRoas: brief(metrics.blendedRoas), contributionAfterAds: brief(profit.contributionAfterAds) };
         }),
         part(() => mcpToolExecutor.call(storeId, 'metrico_get_needs_attention', {})),
         part(() => mcpToolExecutor.call(storeId, 'metrico_get_top_recommendations', { limit: 3 })),

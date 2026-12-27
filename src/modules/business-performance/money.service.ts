@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
-import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import { addDateDays, comparisonRange, dateWindow, storeDate, type CompareWith } from '../../lib/store-dates.js';
 import type { CourierSales, OrderTrips } from '../../lib/closed-parcels.js';
 import { profitWhy } from './profit-why.js';
 import { adFreshnessNotes, unifiedAdvertisingService, type UnifiedAdvertisingService } from '../advertising/index.js';
-import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { analyticsRangeQuerySchema, compareWithSchema } from '../analytics-core/index.js';
 import { operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
 import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
 import { COURIER_PROFIT, featureFlagService } from '../feature-flags/index.js';
@@ -20,7 +20,7 @@ import { buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMo
 
 export const MONEY_CONTRACT_VERSION = 1;
 
-export const moneyQuerySchema = analyticsRangeQuerySchema.and(
+export const moneyQuerySchema = analyticsRangeQuerySchema.and(compareWithSchema).and(
   z.object({
     groupBy: z.enum(['day', 'week', 'month']).default('day'),
     /** When revenue counts: the day the order was placed or the day it was delivered. Left out: delivered with a courier connected, placed without one. */
@@ -34,6 +34,12 @@ export const moneyQuerySchema = analyticsRangeQuerySchema.and(
 export type MoneyQuery = z.infer<typeof moneyQuerySchema>;
 /** A query as callers build it. */
 export type MoneyReadQuery = Omit<MoneyQuery, 'basis'> & { basis?: RevenueBasis | undefined };
+
+export const COMPARISON_NOT_COVERED = {
+  code: 'COMPARISON_NOT_COVERED',
+  severity: 'INFO' as const,
+  message: 'Metrico does not have all the orders of the same dates last year, so there is nothing to compare with. It is not shown as a rise from zero.',
+};
 
 type DataQualityItem = { code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number; /** The ad channel and the last day its spend is known for. */ provider?: string; date?: string | null };
 
@@ -360,11 +366,22 @@ export class MoneyService {
     return { store, from, to, length };
   }
 
+  /**
+   * The period to compare with. Null for last year when the store's first known order is later than its first day: sales Metrico never
+   * read are not zero sales.
+   */
+  async comparisonPeriod(storeId: string, from: string, to: string, timeZone: string, compareWith: CompareWith = 'previous'): Promise<{ from: string; to: string } | null> {
+    const range = comparisonRange(from, to, compareWith);
+    if (compareWith === 'previous') return range;
+    const first = await this.repository.firstOrderAt(storeId);
+    return first !== null && storeDate(first, timeZone) <= range.from ? range : null;
+  }
+
   async read(storeId: string, query: MoneyReadQuery) {
     const basis: RevenueBasis = query.basis ?? (await this.defaultBasis(storeId));
     const unavailable = BASIS_UNAVAILABLE[basis];
     if (unavailable) throw new AppError(`Revenue cannot be counted by ${basis} yet. ${unavailable}`, 409, 'MONEY_BASIS_UNAVAILABLE');
-    const { store, from, to, length } = await this.resolveRange(storeId, query);
+    const { store, from, to } = await this.resolveRange(storeId, query);
 
     const current = await this.gather(storeId, from, to, store, basis);
     const { noAdChannels, connectedChannels } = current;
@@ -379,9 +396,10 @@ export class MoneyService {
     let previousCourier: ReturnType<typeof courierCash> | null = null;
 
     let comparison: { range: { from: string; to: string }; total: StatementWithExpenses; changes: Record<string, { absolute: number; percent: number | null } | null>; why: string[] } | null = null;
-    if (query.compare) {
-      const prevTo = addDateDays(from, -1);
-      const prevFrom = addDateDays(prevTo, -(length - 1));
+    const compared = query.compare ? await this.comparisonPeriod(storeId, from, to, store.ianaTimezone, query.compareWith) : null;
+    if (query.compare && !compared) current.quality.push(COMPARISON_NOT_COVERED);
+    if (compared) {
+      const { from: prevFrom, to: prevTo } = compared;
       const previous = await this.gather(storeId, prevFrom, prevTo, store, basis);
       const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: previous.noAdChannels, withoutTax: previous.withoutTax });
       const prevTotal = prevBuilt.total;
@@ -395,7 +413,7 @@ export class MoneyService {
         total: withExpenses(prevTotal, previous.expenses),
         changes: Object.fromEntries(COMPARED.map(([key, pick]) => [key, lineChange(pick(total), pick(prevTotal))])),
         /** What moved net profit, largest first, in plain words. With a cost missing it says so and gives the parts that are known. Empty when nothing moved. */
-        why: profitWhy(total, prevTotal, store.currencyCode),
+        why: profitWhy(total, prevTotal, store.currencyCode, query.compareWith),
       };
     }
 

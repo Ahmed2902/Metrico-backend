@@ -282,3 +282,18 @@ export function resolveAnalyticsWindows(
     days,
   };
 }
+
+/** What a period is compared with: the days just before it, or the same dates one year earlier. */
+export const COMPARE_WITH = ['previous', 'year'] as const;
+export type CompareWith = (typeof COMPARE_WITH)[number];
+
+/** 29 February has no day a year earlier, so it becomes the 28th. */
+function yearBefore(date: string): string {
+  const moved = `${String(Number(date.slice(0, 4)) - 1).padStart(4, '0')}${date.slice(4)}`;
+  return moved.endsWith('-02-29') ? moved.replace(/29$/, '28') : moved;
+}
+
+export function comparisonRange(from: string, to: string, compareWith: CompareWith = 'previous'): { from: string; to: string } {
+  if (compareWith === 'year') return { from: yearBefore(from), to: yearBefore(to) };
+  return { from: addDateDays(from, -inclusiveDays(from, to)), to: addDateDays(from, -1) };
+}

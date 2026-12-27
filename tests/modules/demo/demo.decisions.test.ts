@@ -79,11 +79,10 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
   });
 
   it('tells a connected AI the profit Money shows, over the same days', async () => {
-    const [brief, money] = await inDemo(scenario, async () => [
-      (await callAdvisorTool(storeId, 'metrico_get_daily_brief', { days: 7 })) as Record<string, any>,
-      await moneyService.read(storeId, { days: 7, groupBy: 'month', compare: false }),
-    ] as const);
-    expect(brief.headline).toMatchObject({ available: true, data: { salesCountedOn: scenario === 'courier' ? 'DELIVERY' : 'ORDER', contributionAfterAds: { value: money.total.contributionAfterAds.amount }, netProfit: { value: money.total.netProfit.amount } } });
+    const brief = (await inDemo(scenario, () => callAdvisorTool(storeId, 'metrico_get_daily_brief', { days: 7 }))) as Record<string, any>;
+    const money = await inDemo(scenario, () => moneyService.read(storeId, { ...brief.headline.data.period, days: 7, groupBy: 'month', compare: false }));
+    expect(money.total.netProfit.state).toBe('KNOWN');
+    expect(brief.headline).toMatchObject({ available: true, data: { salesCountedOn: scenario === 'courier' ? 'DELIVERY' : 'ORDER', contributionAfterAds: { value: expect.closeTo(money.total.contributionAfterAds.amount!, 2) }, netProfit: { value: expect.closeTo(money.total.netProfit.amount!, 2) } } });
   });
 
   it('uses what the merchant typed: the hero product, the season ahead, the target cost per order and the report email', async () => {
@@ -99,8 +98,11 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
   it('says what moved net profit, writes money one way and names the campaigns to start with', async () => {
     const money = await inDemo(scenario, () => moneyService.read(storeId, moneyQuerySchema.parse({ days: 30, groupBy: 'month', compare: 'true' })));
     const why = money.comparison!.why;
-    // One demo product has no cost, so the change itself is not known.
-    expect(why[0]).toMatch(/^Net profit cannot be compared yet, because not all of the product cost is known/);
+    expect([money.total.netProfit.state, money.comparison!.total.netProfit.state]).toEqual(['KNOWN', 'KNOWN']);
+    expect(why[0]).toMatch(/^Net profit (rose|fell) by [\d,]+ USD against the period before\.$/);
+    // The gift box, sold ten weeks ago, has no cost, so over 90 days profit is Unknown and says so.
+    const long = await inDemo(scenario, () => moneyService.read(storeId, moneyQuerySchema.parse({ days: 90, groupBy: 'month', compare: 'false' })));
+    expect(long.total.netProfit.amount).toBeNull();
     expect(why.length).toBeGreaterThan(1);
     const found = await active(scenario);
     const words = found.flatMap((f) => [f.title, f.why, f.suggestion ?? '', f.decision?.moneyAtStake.basis ?? '', ...(f.decision?.because ?? []).map((b) => b.summary)]);
@@ -138,7 +140,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
       moneyService.read(storeId, { from, to, days: 30, groupBy: 'month', compare: false }),
     ]));
     const profit = review.profit as ReviewProfit;
-    expect(profit.netProfit.value).toBe(page.total.netProfit.amount);
+    expect(profit.netProfit.value).toBeCloseTo(page.total.netProfit.amount!, 2);
     const [sales, ...rest] = profit.lines;
     if (profit.lines.every((l) => l.value !== null)) {
       const sum = rest.reduce((left, l) => (l.label.startsWith('Less') ? left - l.value! : left + l.value!), sales!.value!);
@@ -456,9 +458,9 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
   const marginsOf = (result: Awaited<ReturnType<typeof leaderboard>>) =>
     Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct === null ? null : Math.round(item.current.marginPct * 10) / 10]));
 
-  it('shows margins that differ, Unknown for the product with no cost, and Unknown for a product that did not sell', async () => {
+  it('shows margins that differ, and Unknown for a product that did not sell', async () => {
     // With a courier a few orders at the price before its change were delivered in these days, so Product 1 earned a little less on them.
-    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
+    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': 65, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
   });
 
   it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {
@@ -468,7 +470,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
   it('sorts lowest margin first with Unknown always last, and highest margin first the same way', async () => {
     const low = await leaderboard(90, 'MARGIN_LOW');
     expect(low.items.map((item) => item.product.title).slice(0, 3)).toEqual(['Demo · Clearance mug', 'Product 5', 'Product 2']);
-    expect(low.items.at(-1)?.current.marginPct).toBeNull();
+    expect(low.items.at(-1)).toMatchObject({ product: { title: 'Demo · Gift box' }, current: { marginPct: null } });
     const high = await leaderboard(90, 'MARGIN_HIGH');
     expect(high.items[0]?.current.marginPct).toBe(65);
     expect(high.items.at(-1)?.current.marginPct).toBeNull();

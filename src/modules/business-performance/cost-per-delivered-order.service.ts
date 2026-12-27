@@ -1,15 +1,14 @@
 import { z } from 'zod';
 
-import { addDateDays } from '../../lib/store-dates.js';
-import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { analyticsRangeQuerySchema, compareWithSchema } from '../analytics-core/index.js';
 import { EGYPT_GOVERNORATES } from '../regions/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { buildCostPerDeliveredOrder, costChange, type CostOrder } from './cost-per-delivered-order.js';
-import { moneyService, type MoneyService } from './money.service.js';
+import { COMPARISON_NOT_COVERED, moneyService, type MoneyService } from './money.service.js';
 import { measure, type Measure } from './money-statement.js';
 
-export const costPerOrderQuerySchema = analyticsRangeQuerySchema.and(
+export const costPerOrderQuerySchema = analyticsRangeQuerySchema.and(compareWithSchema).and(
   z.object({
     compare: z
       .enum(['true', 'false'])
@@ -73,14 +72,14 @@ export class CostPerDeliveredOrderService {
   }
 
   async read(storeId: string, query: CostPerOrderQuery) {
-    const { store, from, to, length } = await this.money.resolveRange(storeId, query);
+    const { store, from, to } = await this.money.resolveRange(storeId, query);
     const current = await this.orders(storeId, from, to, store.currencyCode);
     const built = buildCostPerDeliveredOrder(current.orders);
 
     let comparison: { range: { from: string; to: string }; total: typeof built.total; change: ReturnType<typeof costChange> } | null = null;
-    if (query.compare) {
-      const prevTo = addDateDays(from, -1);
-      const prevFrom = addDateDays(prevTo, -(length - 1));
+    const compared = query.compare ? await this.money.comparisonPeriod(storeId, from, to, store.ianaTimezone, query.compareWith) : null;
+    if (compared) {
+      const { from: prevFrom, to: prevTo } = compared;
       const previous = await this.orders(storeId, prevFrom, prevTo, store.currencyCode);
       const prevTotal = buildCostPerDeliveredOrder(previous.orders).total;
       comparison = { range: { from: prevFrom, to: prevTo }, total: prevTotal, change: costChange(built.total, prevTotal) };
@@ -89,6 +88,7 @@ export class CostPerDeliveredOrderService {
     const courierConnected = current.outcomes.connectedSince !== null;
     const deliveredBasis = !courierConnected ? 'ASSUMED' : current.delivered.assumed > 0 ? 'MIXED' : 'COURIER_CONFIRMED';
     const dataQuality: Array<{ code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number }> = [];
+    if (query.compare && !compared) dataQuality.push(COMPARISON_NOT_COVERED);
     if (current.level.truncated || current.outcomes.truncated) dataQuality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The period has more orders than one read covers. Pick a shorter period.' });
     if (current.level.counts.otherCurrency > 0) dataQuality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are left out.', count: current.level.counts.otherCurrency });
     if (built.total.state === 'PARTIAL') dataQuality.push({ code: 'COST_COMPONENT_UNKNOWN', severity: 'WARNING', message: 'Some costs are Unknown, so the total is Partial, never zero. The known parts are shown.', count: built.total.missing.length });

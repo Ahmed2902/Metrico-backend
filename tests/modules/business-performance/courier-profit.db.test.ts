@@ -281,3 +281,32 @@ describeDatabase('product profit while parcels are on their way', () => {
     expect(report.products[0]).toMatchObject({ unitsSold: 0, netRevenue: 500, netCogs: 200, delivery: { countedUnits: 2, waitingUnits: 0, notDeliveredUnits: 1 } });
   });
 });
+
+describeDatabase('the same dates last year', () => {
+  it('compares Money and customers with them, and never with a year Metrico has no orders of', async () => {
+    const s = await shop(null);
+    await s.order('#now', '2026-03-05', 2, 250, 0);
+    await s.order('#before', '2026-02-15', 4, 250, 0);
+    const { money, customers } = services();
+    const range = { from: '2026-03-01', to: '2026-03-20', days: 20, compare: true, compareWith: 'year' as const };
+    const read = () => money.read(s.storeId, { ...range, groupBy: 'month' });
+
+    // The first order is from this February: last March is not known, so nothing is said to have risen from zero.
+    const none = await read();
+    expect(none.comparison).toBeNull();
+    expect(none.dataQuality.map((q) => q.code)).toContain('COMPARISON_NOT_COVERED');
+    expect(none.metrics.netRevenue).toMatchObject({ previous: null, change: null });
+    expect(await customers.read(s.storeId, range)).toMatchObject({ previous: null, dataQuality: expect.arrayContaining([expect.objectContaining({ code: 'COMPARISON_NOT_COVERED' })]) });
+
+    await s.order('#older', '2025-02-10', 1, 250, 0);
+    await s.order('#last-year', '2025-03-07', 1, 250, 0);
+    const year = await read();
+    expect(year.comparison).toMatchObject({ range: { from: '2025-03-01', to: '2025-03-20' }, changes: { netRevenue: { absolute: 250, percent: 100 } } });
+    expect(year.comparison!.why[0]).toBe('Net profit rose by 150 EGP against the same dates last year.');
+    expect((await customers.read(s.storeId, range)).previous).toMatchObject({ range: { from: '2025-03-01', to: '2025-03-20' }, orders: 1 });
+
+    // Left out, it is the days just before, as always.
+    const before = await money.read(s.storeId, { ...range, compareWith: undefined, groupBy: 'month' });
+    expect(before.comparison).toMatchObject({ range: { from: '2026-02-09', to: '2026-02-28' }, changes: { netRevenue: { absolute: -500 } } });
+  });
+});

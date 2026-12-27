@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 
 import { AppError } from '../../errors/app-error.js';
-import { addDateDays, storeDate } from '../../lib/store-dates.js';
-import { orderValues, moneyService, type MoneyService } from '../business-performance/index.js';
-import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
+import { addDateDays, comparisonRange, storeDate } from '../../lib/store-dates.js';
+import { COMPARISON_NOT_COVERED, orderValues, moneyService, type MoneyService } from '../business-performance/index.js';
+import { analyticsRangeQuerySchema, compareWithSchema } from '../analytics-core/index.js';
 import { buildSegments } from './customer-segments.js';
 import { identityCause } from './identity-cause.js';
 import { CustomersRepository } from './customers.repository.js';
@@ -20,7 +20,7 @@ const BREAKDOWN_LIMIT = 10;
 /** Below this share of orders with a customer, the numbers are shown but flagged as partial. */
 const KEYED_SHARE_WARN = 0.95;
 
-export const customersQuerySchema = analyticsRangeQuerySchema.and(z.object({ compare: z.enum(['true', 'false']).default('true').transform((v) => v === 'true') }));
+export const customersQuerySchema = analyticsRangeQuerySchema.and(compareWithSchema).and(z.object({ compare: z.enum(['true', 'false']).default('true').transform((v) => v === 'true') }));
 export type CustomersQuery = z.infer<typeof customersQuerySchema>;
 
 type Quality = { code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number };
@@ -33,7 +33,7 @@ type Quality = { code: string; severity: 'INFO' | 'WARNING'; message: string; co
 export class CustomersService {
   constructor(
     private readonly repository = new CustomersRepository(),
-    private readonly money: Pick<MoneyService, 'salesPlaced'> & Partial<Pick<MoneyService, 'read'>> = moneyService,
+    private readonly money: Pick<MoneyService, 'salesPlaced'> & Partial<Pick<MoneyService, 'read' | 'comparisonPeriod'>> = moneyService,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -95,13 +95,11 @@ export class CustomersService {
     const to = query.to ?? today;
     const from = query.from ?? addDateDays(today, -(query.days - 1));
     if (from > to) throw new AppError('from must not be after to', 400, 'CUSTOMERS_BAD_RANGE');
-    const length = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
-    const prevTo = addDateDays(from, -1);
-    const prevFrom = addDateDays(prevTo, -(length - 1));
+    const compared = !query.compare ? null : this.money.comparisonPeriod ? await this.money.comparisonPeriod(storeId, from, to, store.ianaTimezone, query.compareWith) : comparisonRange(from, to);
 
     // One read covers the period, the comparison period and the cohort months.
     const firstCohort = addMonths(to.slice(0, 7), -COHORT_MONTHS);
-    const windowStart = [`${firstCohort}-01`, query.compare ? prevFrom : from].sort()[0]!;
+    const windowStart = [`${firstCohort}-01`, compared?.from ?? from].sort()[0]!;
     const level = await this.money.salesPlaced(storeId, windowStart, to, store.currencyCode);
     const attributes = await this.repository.rows(storeId, level.rows.map((r) => r.orderId));
 
@@ -118,6 +116,7 @@ export class CustomersService {
       quality.push({ code: 'CUSTOMER_ID_NOT_CAPTURED', severity: 'WARNING', message: 'Customer identity is not being collected yet, so repeat rate, cohorts and lifetime value are unavailable. New and returning orders still work.' });
     else if (keyedShare !== null && keyedShare < KEYED_SHARE_WARN)
       quality.push({ code: 'CUSTOMER_ID_PARTIAL', severity: 'WARNING', message: 'Some orders have no customer: guest checkouts, or orders synced before customer identity was switched on. They are left out of customer metrics.', count: facts.length - keyed });
+    if (query.compare && !compared) quality.push(COMPARISON_NOT_COVERED);
     if (level.truncated) quality.push({ code: 'ORDERS_TRUNCATED', severity: 'WARNING', message: 'The window has more orders than one read covers. Pick a shorter period; cohorts may be incomplete.' });
 
     const cohortResult = buildCohorts(facts, { today, maxMonths: COHORT_MONTHS, firstCohort });
@@ -133,8 +132,8 @@ export class CustomersService {
     const why = keyed < facts.length ? identityCause({ customerSyncEnabled: env.SHOPIFY_ORDER_CUSTOMER_SYNC, lastImportMode: lastImport?.mode ?? null, lastImportWasDenied: lastImport?.deniedRecently ?? false }) : null;
     const courierConnected = level.shipping.courierConnected;
     const period = periodMetrics(facts, { from, to });
-    const previous = query.compare ? periodMetrics(facts, { from: prevFrom, to: prevTo }) : null;
-    const [currentMoney, previousMoney] = await Promise.all([this.moneyFigures(storeId, from, to), previous ? this.moneyFigures(storeId, prevFrom, prevTo) : Promise.resolve(null)]);
+    const previous = compared ? periodMetrics(facts, compared) : null;
+    const [currentMoney, previousMoney] = await Promise.all([this.moneyFigures(storeId, from, to), compared ? this.moneyFigures(storeId, compared.from, compared.to) : Promise.resolve(null)]);
     return {
       contractVersion: CUSTOMERS_CONTRACT_VERSION,
       range: { from, to, timezone: store.ianaTimezone },

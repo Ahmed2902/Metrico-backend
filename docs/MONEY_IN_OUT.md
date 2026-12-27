@@ -1,6 +1,10 @@
 # Money in & out (AHM-184, 04.6)
 
-`GET /v1/stores/:storeId/business-performance/money?from&to&days&groupBy=day|week|month&compare=true|false`
+`GET /v1/stores/:storeId/business-performance/money?from&to&days&groupBy=day|week|month&compare=true|false&compareWith=previous|year`
+
+`compareWith` (also on the business overview, `cost-per-order` and `customers`) says what the period is compared with: `previous` (left out: the days just before it) or `year` (the same
+dates one year earlier; 29 February becomes the 28th). When the store's first known order is later than the first of those dates, there is no comparison: it is null, and `dataQuality` has
+`COMPARISON_NOT_COVERED`. Sales Metrico never read are not zero sales. Other reads always use the days just before.
 
 Members read. It extends the Business Performance read model (same module, same access rules); it does not replace
 `GET /business-performance`. It answers: how much came in, what went out, what is left.

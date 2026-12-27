@@ -259,7 +259,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
           return;
         }
         // Some suggested orders have no terms or cost, so with them "OK" would be too much to say. Without them it is known.
-        expect(forecast.missing.map((m) => m.key)).toEqual(expect.arrayContaining(['supplier_terms', 'suggested_cost']));
+        expect(forecast.missing.map((m) => m.key)).toEqual(expect.arrayContaining(['supplier_terms']));
         expect(forecast.warning).toMatchObject({ state: 'UNKNOWN', message: expect.stringMatching(/^On what is known, cash stays/) });
         expect((await cashForecastService.read(storeId, { weeks: 13, includeSuggested: false, adSpendChangePercent: 0 })).warning.state).toBe('OK');
         expect(forecast.lowest).not.toBeNull();

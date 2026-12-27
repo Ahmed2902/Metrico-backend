@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { COMPARE_WITH } from '../../../lib/store-dates.js';
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function validDate(value: string): boolean {
@@ -27,6 +29,9 @@ export const analyticsRangeQuerySchema = z
   .refine((value) => Boolean(value.from) === Boolean(value.to), {
     message: 'from and to must be provided together',
   });
+
+/** For the reads that can compare with the same dates last year. Left out: the period just before. */
+export const compareWithSchema = z.object({ compareWith: z.enum(COMPARE_WITH).optional() });
 
 export const analyticsListQuerySchema = analyticsRangeQuerySchema.and(
   z.object({

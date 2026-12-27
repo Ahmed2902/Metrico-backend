@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { comparisonRange } from '../../../src/lib/store-dates.js';
 import { buildCostPerDeliveredOrder, costChange, type CostOrder } from '../../../src/modules/business-performance/cost-per-delivered-order.js';
 import { CostPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { orderMoney } from '../../../src/modules/business-performance/money-inputs.js';
@@ -173,6 +174,7 @@ describe('CostPerDeliveredOrderService', () => {
     const rows = ['o1', 'o2', 'o3'].map((orderId) => ({ orderId, date: '2026-03-02', money: money(orderId), returnLossUnknown: false, returnLossRecognised: orderId === 'o3' ? 25 : 0 }));
     const moneyService = {
       resolveRange: vi.fn().mockResolvedValue({ store: { currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }, from: '2026-03-01', to: '2026-03-07', length: 7 }),
+      comparisonPeriod: vi.fn(async (_store: string, from: string, to: string) => comparisonRange(from, to)),
       orderLevel: vi.fn().mockResolvedValue({ rows, shipping: { courierConnected: true, rows: [] }, counts: { total: 3, cancelled: 0, otherCurrency: 0, counted: 3 }, truncated: false }),
     };
     const outcomes = { orderOutcomes: vi.fn().mockResolvedValue({ connectedSince: opts.connectedSince, truncated: false, byOrder: new Map(opts.byOrder.map(([id, verified]) => [id, { verified, eventAt: null }])) }) };
