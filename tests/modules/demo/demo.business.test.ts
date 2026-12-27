@@ -116,7 +116,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
       demo(async () => {
         const answer = await whoOwesWhatService.read(storeId);
         const cod = answer.owedToYou.payouts.find((p) => p.key === 'cod');
-        const card = answer.owedToYou.payouts.find((p) => p.key === 'card')!;
+        const card = answer.owedToYou.payouts.find((p) => p.key === (scenario === 'courier' ? 'paymob' : 'kashier'))!;
         expect(card).toMatchObject({ kind: 'PAYMENT_COMPANY', basis: 'PAYOUT_DAYS', payoutDays: 3, late: null, reason: null });
         expect(card.amount).toBeGreaterThan(0);
         expect(card.amountAfterFees).toBeLessThan(card.amount!);
@@ -154,6 +154,12 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(answers.some((a) => a.collected.amount === null)).toBe(scenario !== 'courier');
         const now = answers.find((a) => a.month === currentMonth)!;
         expect(now.paid.invoices.items.map((i) => i.name)).toContain('TikTok ads invoice');
+        // The courier and the payment company take their fee themselves.
+        const fees = answers.flatMap((a) => a.paid.fees.items);
+        expect(new Set(fees.map((f) => f.name))).toEqual(new Set(scenario === 'courier' ? ['Bosta', 'Paymob'] : ['Kashier']));
+        expect(fees.some((f) => (f.vat ?? 0) > 0)).toBe(true);
+        expect(fees.some((f) => f.missing === 'NOT_SAID')).toBe(scenario !== 'courier');
+        expect(now.paid.notIncluded).toEqual(scenario === 'courier' ? ['AD_PLATFORMS', 'CUSTOMS'] : ['AD_PLATFORMS', 'COURIER', 'CUSTOMS']);
         const items = answers.flatMap((a) => [...a.paid.expenses.items, ...a.paid.purchases.items]);
         // The bill that came late does not say its VAT in either store.
         expect(items.find((i) => i.name === 'Water bill')).toMatchObject({ vat: null, missing: 'NOT_SAID', canSay: true });

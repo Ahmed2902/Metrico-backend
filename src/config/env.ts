@@ -176,6 +176,12 @@ const envSchema = z.object({
     .url()
     .refine((value) => value.startsWith('https://'), 'BOSTA_API_BASE_URL must use https')
     .default('https://app.bosta.co/api/v2'),
+  // Paymob API. HTTPS only: the merchant's API key travels in the request.
+  PAYMOB_API_BASE_URL: z
+    .string()
+    .url()
+    .refine((value) => value.startsWith('https://'), 'PAYMOB_API_BASE_URL must use https')
+    .default('https://accept.paymob.com'),
   // Read as plain strings so a typo fails closed to manual_beta instead of stopping the server.
   META_ACCESS_MODE: z.string().optional(),
   META_SELF_SERVE_APPROVAL_CONFIRMED: z.string().optional(),

@@ -23,6 +23,7 @@ import { reconciliationService } from './modules/reconciliation/reconciliation.s
 import { shopifyService } from './modules/shopify/shopify.service.js';
 import { shipmentLinkService } from './modules/shipments/index.js';
 import { bostaHistoryImportService, bostaSyncService, bostaWebhookService } from './modules/bosta/index.js';
+import { gatewayFeesService } from './modules/payment-gateways/index.js';
 import { reportScheduleService } from './modules/report-schedules/index.js';
 import { businessAlertsService, urgentAlertsService } from './modules/business-alerts/index.js';
 import { syncAlertsService } from './modules/sync-alerts/index.js';
@@ -30,7 +31,7 @@ import { tiktokWebhookService } from './modules/tiktok/webhook/tiktok-webhook.se
 
 // No recurring queue scans or commerce reevaluation. A committed queue/event change sends a
 // durable signal; failed deliveries retain their explicit retry deadline. Reporting reconciliation
-// and retention maintenance are the only daily schedules; urgent alerts and reading Bosta are the only hourly ones.
+// and retention maintenance are the only daily schedules; urgent alerts and reading Bosta and Paymob are the only hourly ones.
 const workers = new WorkSignals(
   {
     shopifySync: async () => (await shopifyService.processManualSyncQueue(2)).claimed > 0,
@@ -101,6 +102,12 @@ const workers = new WorkSignals(
       await prisma.$executeRaw`SELECT metrico_schedule_work('courierSync', ${next}::timestamptz)`;
       await bostaSyncService.syncAll();
       await bostaHistoryImportService.runDue(10);
+    },
+    // What Paymob took from each card payment: its webhook does not say.
+    gatewayFees: async () => {
+      const next = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + 3_600_000 + 40 * 60_000);
+      await prisma.$executeRaw`SELECT metrico_schedule_work('gatewayFees', ${next}::timestamptz)`;
+      await gatewayFeesService.readAll();
     },
     // Takes VAT out of sales and profit, store by store, once a store's orders and refunds allow it. Daily, and after an order history was read.
     vatSwitch: async () => {

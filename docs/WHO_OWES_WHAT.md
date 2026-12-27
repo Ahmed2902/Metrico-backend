@@ -24,7 +24,7 @@ what is still owed on one of two bases, and names the basis.
 - With a courier only delivered parcels are owed. `notCollectedYet` is cash on parcels still on the way and on orders of the last 60 days
   without a parcel; it is in no total. A parcel that came back undelivered owes nothing.
 - Without a courier, cash orders are assumed delivered on their own day (`assumed: true`).
-- `fees` is what the courier (delivery and collection fee) or the company takes for these orders, `amountAfterFees` what should arrive.
+- `fees` is what the courier (delivery and collection fee) or the company takes for these orders, VAT included, `amountAfterFees` what should arrive.
   Null when one fee is not known. The fee for returned parcels is not in it.
 - A bank transfer, InstaPay, a gift card or a manual payment goes straight to the merchant: no company owes it. An order paid by a gift
   card and a company has an unknown amount at that company.

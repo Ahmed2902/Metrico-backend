@@ -7,6 +7,7 @@ import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoPurchases } from './demo.purchases.js';
+import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { addDemoVat, demoShareWithoutVat, seedDemoVatInvoices } from './demo.vat.js';
 import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
 
@@ -40,7 +41,6 @@ export function demoId(key: string) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 const round = (n: number) => Math.round(n * 100) / 100;
-const DEMO_GATEWAY_KEY = 'card';
 const DEMO_COD_GATEWAY_KEY = 'cash_on_delivery';
 const DEMO_BANK_GATEWAY_KEY = 'bank_transfer';
 /** Days ago with one order by bank transfer that the customer has not paid. The last one was paid in part, only without a courier. */
@@ -270,11 +270,12 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         ? { storeId: s.id, source: 'COURIER', effectiveFrom: start }
         : { storeId: s.id, source: 'MERCHANT_RULE', defaultAmount: flatShipping, currencyCode: s.currencyCode, effectiveFrom: start },
   });
+  const card = demoCardGateway(scenario);
   await client.paymentFeeRule.create({
     data: {
       storeId: s.id,
-      gatewayKey: DEMO_GATEWAY_KEY,
-      displayName: 'Card payments',
+      gatewayKey: card.key,
+      displayName: card.name,
       version: 1,
       percent: 2.9,
       fixedAmount: round(averagePrice * 0.005),
@@ -692,8 +693,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         gateways.push({
           storeId: s.id,
           orderId,
-          gatewayKey: unpaid ? DEMO_BANK_GATEWAY_KEY : cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY,
-          gatewayName: unpaid ? 'Bank transfer' : cod ? 'Cash on delivery' : 'Card payments',
+          gatewayKey: unpaid ? DEMO_BANK_GATEWAY_KEY : cod ? DEMO_COD_GATEWAY_KEY : card.key,
+          gatewayName: unpaid ? 'Bank transfer' : cod ? 'Cash on delivery' : card.name,
           amount: twoCompanies ? round(price - round(price / 2)) : price,
         });
         if (scenario === 'courier')
@@ -801,7 +802,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           rawJson: { demo: true },
         });
         const cod = scenario === 'courier' && sequence % 10 < 7;
-        gateways.push({ storeId: s.id, orderId, gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : DEMO_GATEWAY_KEY, gatewayName: cod ? 'Cash on delivery' : 'Card payments', amount: stalled.price });
+        gateways.push({ storeId: s.id, orderId, gatewayKey: cod ? DEMO_COD_GATEWAY_KEY : card.key, gatewayName: cod ? 'Cash on delivery' : card.name, amount: stalled.price });
         if (scenario === 'courier') courierOrders.push({ orderId, name: `Demo #organic-${dateText}-${n}`, processedAt, price: stalled.price, productIndex: 4, cod, sequence });
         lines.push({
           orderId,
@@ -940,6 +941,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
   await batches(gateways, (data) => client.orderPaymentGateway.createMany({ data }));
+  await seedDemoGateways(client, { storeId: s.id, scenario, currencyCode: s.currencyCode, averagePrice, now, id, orders, gateways });
   // The demo database has no triggers, so what they would have recorded is written here. On a real database the trigger has
   // already made the recording row while the variants were created, with today as its start.
   await client.variantPriceRecording.upsert({ where: { storeId: s.id }, create: { storeId: s.id, startedAt: start }, update: { startedAt: start } });

@@ -13,6 +13,9 @@ model PaymentGatewayConnection {
   credentialCiphertext String
   /// Random path token of the webhook URL we give the merchant. Unique, replaced on disconnect.
   webhookToken         String                 @unique
+  /// Paymob only: the encrypted API key its fees are read with. Null: not given.
+  apiKeyCiphertext     String?
+  apiKeyRejectedAt     DateTime?
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
 
@@ -35,8 +38,14 @@ model PaymentGatewayTransaction {
   kind                  String                 @db.VarChar(32)
   amount                Decimal?               @db.Decimal(20, 6)
   currencyCode          String?                @db.VarChar(3)
-  /// Null means the gateway did not report a fee (Unknown), never zero.
+  /// Everything the gateway took, VAT included. Null means it did not report a fee (Unknown), never zero.
   feeAmount             Decimal?               @db.Decimal(20, 6)
+  /// The VAT in `feeAmount`. Null: the gateway did not say.
+  feeVatAmount          Decimal?               @db.Decimal(20, 6)
+  /// What it pays out for this payment, and the day once it did.
+  settledAmount         Decimal?               @db.Decimal(20, 6)
+  settledAt             DateTime?
+  feeCheckedAt          DateTime?
   occurredAt            DateTime
   /// MATCHED, UNMATCHED or AMBIGUOUS, from an exact match of merchantOrderRef to the Shopify order.
   matchStatus           String                 @db.VarChar(12)

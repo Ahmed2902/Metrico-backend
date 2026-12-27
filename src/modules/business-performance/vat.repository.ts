@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import type { VatOrder } from './vat.js';
+import type { FeeCompany, VatOrder } from './vat.js';
 
 const PAGE = 1000;
 /** Above this the VAT of a month is not split per rate. Its total still is complete. */
@@ -27,11 +27,49 @@ export interface StoredVatInvoice {
   name: string;
   vatAmount: number;
   currencyCode: string;
+  covers: FeeCompany | null;
 }
-const INVOICE = { id: true, date: true, name: true, vatAmount: true, currencyCode: true } as const;
-const toInvoice = (row: Prisma.VatInvoiceGetPayload<{ select: typeof INVOICE }>): StoredVatInvoice => ({ ...row, vatAmount: Number(row.vatAmount) });
+const INVOICE = { id: true, date: true, name: true, vatAmount: true, currencyCode: true, covers: true } as const;
+const toInvoice = (row: Prisma.VatInvoiceGetPayload<{ select: typeof INVOICE }>): StoredVatInvoice => ({ ...row, vatAmount: Number(row.vatAmount), covers: row.covers as FeeCompany | null });
+
+const amount = (value: Prisma.Decimal | null | undefined) => Number(value ?? 0);
+export interface StoredFees {
+  company: FeeCompany;
+  currencyCode: string | null;
+  bills: number;
+  /** Bills with a fee, and what those add up to. */
+  known: number;
+  fee: number;
+  /** Null: the VAT follows from what the merchant said about the courier's fees. */
+  vat: { known: number; amount: number } | null;
+}
 
 export class VatRepository {
+  /** Which companies that take their fee themselves this store ever used. */
+  async feeCompanies(storeId: string): Promise<{ courier: { feeVat: 'NONE' | 'INSIDE' | 'ON_TOP' | null; feeVatPercent: number | null; codFeeIncluded: boolean | null } | null; gateways: number }> {
+    const [courier, gateways] = await Promise.all([
+      prisma.courierConnection.findUnique({ where: { storeId_provider: { storeId, provider: 'BOSTA' } }, select: { feeVat: true, feeVatPercent: true, codFeeIncluded: true } }),
+      prisma.paymentGatewayConnection.count({ where: { storeId } }),
+    ]);
+    return { courier: courier && { ...courier, feeVatPercent: courier.feeVatPercent === null ? null : Number(courier.feeVatPercent) }, gateways };
+  }
+
+  /** Fees of the parcels that ended in the range (the day Bosta bills them) and of the card payments made in it, per currency. */
+  async fees(storeId: string, from: Date, to: Date): Promise<StoredFees[]> {
+    const parcels: Prisma.CourierShipmentWhereInput = { storeId, provider: 'BOSTA', status: { in: ['DELIVERED', 'DELIVERY_FAILED', 'RETURNED'] }, successorShipmentId: null, statusOccurredAt: { gte: from, lte: to } };
+    const [courier, noCodFee, gateways] = await Promise.all([
+      prisma.courierShipment.groupBy({ by: ['currencyCode'], where: parcels, _count: { _all: true, shippingFeeAmount: true }, _sum: { shippingFeeAmount: true, codFeeAmount: true } }),
+      // Cash was collected and what Bosta takes for that is not known: the fee of the parcel is not complete.
+      prisma.courierShipment.groupBy({ by: ['currencyCode'], where: { ...parcels, status: 'DELIVERED', codAmount: { gt: 0 }, shippingFeeAmount: { not: null }, codFeeAmount: null }, _count: { _all: true } }),
+      prisma.paymentGatewayTransaction.groupBy({ by: ['provider', 'currencyCode'], where: { storeId, status: 'PAID', matchStatus: 'MATCHED', occurredAt: { gte: from, lte: to } }, _count: { _all: true, feeAmount: true, feeVatAmount: true }, _sum: { feeAmount: true, feeVatAmount: true } }),
+    ]);
+    const incomplete = new Map(noCodFee.map((r) => [r.currencyCode, r._count._all]));
+    return [
+      ...courier.map((r): StoredFees => ({ company: 'BOSTA', currencyCode: r.currencyCode, bills: r._count._all, known: r._count.shippingFeeAmount - (incomplete.get(r.currencyCode) ?? 0), fee: amount(r._sum.shippingFeeAmount) + amount(r._sum.codFeeAmount), vat: null })),
+      ...gateways.map((r): StoredFees => ({ company: r.provider, currencyCode: r.currencyCode, bills: r._count._all, known: r._count.feeAmount, fee: amount(r._sum.feeAmount), vat: { known: r._count.feeVatAmount, amount: amount(r._sum.feeVatAmount) } })),
+    ];
+  }
+
   /** Shopify's tax of the orders of a range. `unread`: orders whose tax is not known. */
   async collected(storeId: string, currency: string, from: Date, to: Date) {
     const where = counted(storeId, currency, from, to);
