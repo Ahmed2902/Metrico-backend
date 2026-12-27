@@ -44,6 +44,20 @@ describe('customer summary (AHM-261)', () => {
     expect(scrubbed).not.toContain('"newSales":100');
   });
 
+  it('has one point for every day: 0 without orders, null when nobody knows whose the orders were', () => {
+    const s = customerSummary({ facts, current: periodMetrics(facts, { from: '2026-12-09', to: '2026-12-13' }), previous: periodMetrics(facts, { from: '2026-12-04', to: '2026-12-08' }), currentMoney: null, previousMoney: null });
+    expect(s.series.current).toEqual([
+      { date: '2026-12-09', newSales: 0, returningSales: 0 },
+      { date: '2026-12-10', newSales: 100, returningSales: 0 },
+      { date: '2026-12-11', newSales: 200, returningSales: 0 },
+      { date: '2026-12-12', newSales: 0, returningSales: 100 },
+      { date: '2026-12-13', newSales: 0, returningSales: 0 },
+    ]);
+    expect(s.series.previous).toHaveLength(5);
+    const nobody = [f('9', null, '2026-12-10', null, 50, 10)];
+    expect(customerSummary({ facts: nobody, current: periodMetrics(nobody, range), previous: null, currentMoney: null, previousMoney: null }).series.current[0]).toEqual({ date: '2026-12-10', newSales: null, returningSales: null });
+  });
+
   it('carries no customer key', () => {
     const s = customerSummary({ facts, current, previous: null, currentMoney: { adSpend: 1, netProfit: 1 }, previousMoney: null });
     expect(JSON.stringify(s)).not.toMatch(/"customerKey"|"a"|"b"/);

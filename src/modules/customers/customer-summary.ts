@@ -1,3 +1,4 @@
+import { addDateDays } from '../../lib/store-dates.js';
 import { sumOf, type CustomerOrderFact, type PeriodMetrics, type Sum } from './customer-aggregates.js';
 
 /**
@@ -46,16 +47,24 @@ function figures(facts: CustomerOrderFact[], metrics: PeriodMetrics, money: Mone
   return { contributionCoverage: contribution.coverage, customers, newCustomers: metrics.newCustomers, salesPerCustomer, contributionPerCustomer, profitPerCustomer, costPerNewCustomer, ratio, ordersPerCustomer: metrics.ordersPerCustomer, repeatRate: metrics.repeatRate };
 }
 
-/** Net revenue per day for new and returning orders. Keys carry the word sales so a viewer's money scrub nulls them. */
+/**
+ * Net revenue per day for new and returning orders, one point for every day of the range, so two ranges line up day by day. A day
+ * without orders is 0. A day whose orders all lack Shopify's order count is null: nobody knows whose they were. Keys carry the word
+ * sales so a viewer's money scrub nulls them.
+ */
 function dailySeries(facts: CustomerOrderFact[], range: { from: string; to: string }) {
-  const days = new Map<string, { new: Array<number | null>; returning: Array<number | null> }>();
+  const days = new Map<string, { new: Array<number | null>; returning: Array<number | null>; unknown: number }>();
+  for (let date = range.from; date <= range.to; date = addDateDays(date, 1)) days.set(date, { new: [], returning: [], unknown: 0 });
   for (const f of facts) {
-    if (f.date < range.from || f.date > range.to || f.customerOrderIndex === null) continue;
-    const day = days.get(f.date) ?? { new: [], returning: [] };
-    (f.customerOrderIndex === 1 ? day.new : day.returning).push(f.netRevenue);
-    days.set(f.date, day);
+    const day = days.get(f.date);
+    if (!day) continue;
+    if (f.customerOrderIndex === null) day.unknown += 1;
+    else (f.customerOrderIndex === 1 ? day.new : day.returning).push(f.netRevenue);
   }
-  return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, d]) => ({ date, newSales: d.new.length ? sumOf(d.new).amount : 0, returningSales: d.returning.length ? sumOf(d.returning).amount : 0 }));
+  return [...days.entries()].map(([date, d]) => {
+    const none = d.unknown > 0 && d.new.length + d.returning.length === 0 ? null : 0;
+    return { date, newSales: d.new.length ? sumOf(d.new).amount : none, returningSales: d.returning.length ? sumOf(d.returning).amount : none };
+  });
 }
 
 export function customerSummary(input: { facts: CustomerOrderFact[]; current: PeriodMetrics; previous: PeriodMetrics | null; currentMoney: MoneyInput | null; previousMoney: MoneyInput | null }) {
