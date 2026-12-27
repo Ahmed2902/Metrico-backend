@@ -430,7 +430,8 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
     Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct === null ? null : Math.round(item.current.marginPct * 10) / 10]));
 
   it('shows margins that differ, Unknown for the product with no cost, and Unknown for a product that did not sell', async () => {
-    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60 });
+    // With a courier a few orders at the price before its change were delivered in these days, so Product 1 earned a little less on them.
+    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.7 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': null, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60 });
   });
 
   it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {
@@ -465,11 +466,11 @@ describe.each(SCENARIOS)('the %s demo store gives one number per period across M
     expect(adsSpend.amount).toBe(moneySpend.amount);
   });
 
-  // Products counts the orders customers placed. With a courier Money counts the delivered ones unless asked otherwise.
-  it('reports the same net product revenue on Money, counted by order, and on Products', async () => {
+  // Both count a sale on the day it is delivered with a courier, and on the day it is placed without one.
+  it('reports the same net product revenue on Money and on Products', async () => {
     const [money, products] = await inDemo(scenario, () =>
       Promise.all([
-        moneyService.read(storeId, moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false', basis: 'ORDER_PLACED' })),
+        moneyService.read(storeId, moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false' })),
         productLeaderboardService.read(storeId, { from, to, days: 30, limit: 20, sort: 'REVENUE' } as never, now),
       ]),
     );

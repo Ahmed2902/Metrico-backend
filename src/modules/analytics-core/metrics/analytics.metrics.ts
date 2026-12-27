@@ -72,6 +72,8 @@ export interface ProductMetrics {
   recalculating: boolean;
   /** Why each null amount is null. Only the null ones; `{}` when there are none. */
   unknownReasons: UnknownReasons;
+  /** Only with a courier. The money and `netUnits` are those of `countedUnits` (docs/COURIER_PROFIT.md). */
+  delivery?: { countedUnits: number; waitingUnits: number; notDeliveredUnits: number };
 }
 
 interface MetaAccumulator {
@@ -121,7 +123,7 @@ export function percentChange(current: number | null, comparison: number | null)
 }
 
 /** What says how a figure was read, not a figure: these never get a period-over-period change. */
-const READ_STATE_KEYS = ['unknownRevenueLines', 'recalculating', 'unknownReasons'] as const;
+const READ_STATE_KEYS = ['delivery', 'unknownRevenueLines', 'recalculating', 'unknownReasons'] as const;
 type MetricKey<T> = Exclude<keyof T & string, (typeof READ_STATE_KEYS)[number]>;
 
 export function metricChanges<T extends { [P in MetricKey<T>]: number | null }>(current: T, comparison: T): Record<MetricKey<T>, number | null> {
@@ -450,8 +452,17 @@ export function totalProductMetrics(products: Iterable<ProductMetrics>, options:
   let taxNotRead = false;
   let profitUnknown = false;
   let recalculating = false;
+  let netUnits = 0;
+  let delivery: ProductMetrics['delivery'];
 
   for (const product of products) {
+    netUnits += product.netUnits;
+    if (product.delivery) {
+      delivery ??= { countedUnits: 0, waitingUnits: 0, notDeliveredUnits: 0 };
+      delivery.countedUnits += product.delivery.countedUnits;
+      delivery.waitingUnits += product.delivery.waitingUnits;
+      delivery.notDeliveredUnits += product.delivery.notDeliveredUnits;
+    }
     orderCount += product.orderCount;
     soldUnits += product.soldUnits;
     refundedUnits += product.refundedUnits;
@@ -474,7 +485,8 @@ export function totalProductMetrics(products: Iterable<ProductMetrics>, options:
 
   const netProductRevenue = unreadable ? null : options.discountNet ? net : Math.max(0, productRevenue - refunds);
   // Coverage is weighted by revenue. Without a known revenue there is nothing to weight by, so units carry it.
-  const costCoverage = unreadable ? (soldUnits > 0 ? coveredUnits / soldUnits : 0) : weight > 0 ? coveredWeight / weight : 0;
+  // With a courier and nothing delivered yet the store earned 0, which is known and not a missing cost.
+  const costCoverage = unreadable ? (soldUnits > 0 ? coveredUnits / soldUnits : 0) : weight > 0 ? coveredWeight / weight : delivery?.countedUnits === 0 ? 1 : 0;
   const usableCogs = hasCogs && costCoverageIsComplete(costCoverage) ? cogs : null;
   const contributionBeforeAds =
     usableCogs === null || netProductRevenue === null || (options.discountNet && profitUnknown) ? null : netProductRevenue - usableCogs;
@@ -483,7 +495,8 @@ export function totalProductMetrics(products: Iterable<ProductMetrics>, options:
     orderCount,
     soldUnits,
     refundedUnits,
-    netUnits: Math.max(0, soldUnits - refundedUnits),
+    netUnits: delivery ? netUnits : Math.max(0, soldUnits - refundedUnits),
+    ...(delivery ? { delivery } : {}),
     ...amounts,
     cogs: usableCogs,
     costCoverage,

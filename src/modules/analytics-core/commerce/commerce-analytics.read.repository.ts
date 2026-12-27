@@ -1,5 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
+import type { CourierSales } from '../../../lib/closed-parcels.js';
 import { currentLineRuleSql, orderDiscountNetSql, salesWithoutTaxSql } from '../../feature-flags/index.js';
 import { lineNetTotalSql, lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 
@@ -16,12 +17,22 @@ export interface CommerceOrderAggregateRow {
   discounts: number;
 }
 
+/** Units by what the courier made of their orders: counted and not delivered on the day it did, waiting on the day the order was placed. */
+export interface ProductDelivery {
+  countedUnits: number;
+  countedRefundedUnits: number;
+  waitingUnits: number;
+  notDeliveredUnits: number;
+}
+
 export interface CommerceProductEconomicsAggregateRow {
   period: CommerceOrderPeriod;
   productId: string;
   orderCount: number;
   soldUnits: number;
   refundedUnits: number;
+  /** Only with `courierSales`. The money of this row is that of `countedUnits`. */
+  delivery?: ProductDelivery;
   /** Null, with `refunds`, when a line cannot be read (docs/ORDER_DISCOUNTS.md). */
   productRevenue: number | null;
   refunds: number | null;
@@ -68,6 +79,9 @@ type RawCommerceProductEconomicsAggregateRow = {
   unknown_revenue_lines: bigint | number | null;
   recalculating_lines: bigint | number | null;
   tax_not_read_lines: bigint | number | null;
+  counted_refunded_units: bigint | number | null;
+  waiting_units: bigint | number | null;
+  not_delivered_units: bigint | number | null;
   discount_net: boolean;
 };
 
@@ -87,6 +101,8 @@ export type CommerceAggregateInput = {
 };
 
 export type CommerceProductAggregateInput = CommerceAggregateInput & {
+  /** Given: the money is that of the orders that count as sales. `orderCount`, `soldUnits` and `refundedUnits` stay what was ordered. */
+  courierSales?: { current: CourierSales; comparison: CourierSales } | null;
   /** Restrict list-page economics to already-paged product identities. Omit for store-wide totals. */
   productIds?: string[];
 };
@@ -190,9 +206,28 @@ export class CommerceAnalyticsReadRepository {
           input.productIds.map((productId) => Prisma.sql`${productId}::uuid`),
         )})`
       : Prisma.empty;
+    // With a courier the units ordered are those of the orders placed in a period, and the money is that of the orders Money counts in it.
+    const courier = input.courierSales;
+    const ids = (list: string[], period: CommerceOrderPeriod, sale: string) => Prisma.sql`SELECT unnest(${list}::uuid[]) AS id, ${period}::text AS period, ${sale}::text AS sale`;
+    const sales = courier
+      ? Prisma.sql`sales AS (${Prisma.join(
+          (['CURRENT', 'COMPARISON'] as const).flatMap((period) => {
+            const read = period === 'CURRENT' ? courier.current : courier.comparison;
+            return [ids(read.counted, period, 'COUNTED'), ids(read.notDelivered, period, 'NOT_DELIVERED'), ids(read.waiting, period, 'WAITING')];
+          }),
+          ' UNION ALL ',
+        )}),`
+      : Prisma.empty;
+    const orSold = courier ? Prisma.sql`OR o."id" IN (SELECT id FROM sales)` : Prisma.empty;
+    const summedLines = courier
+      ? Prisma.sql`SELECT e.*, e.placed_period AS period, TRUE AS placed, NULL::text AS sale FROM enriched_lines e WHERE e.placed_period IS NOT NULL
+          UNION ALL
+          SELECT e.*, sales.period, FALSE, sales.sale FROM enriched_lines e INNER JOIN sales ON sales.id = e."orderId"`
+      : Prisma.sql`SELECT e.*, e.placed_period AS period, TRUE AS placed, 'COUNTED' AS sale FROM enriched_lines e`;
 
     const rows = await prisma.$queryRaw<RawCommerceProductEconomicsAggregateRow[]>(Prisma.sql`
-      WITH scoped_lines AS (
+      WITH ${sales}
+      scoped_lines AS (
         SELECT
           li."id",
           li."orderId",
@@ -213,8 +248,14 @@ export class CommerceAnalyticsReadRepository {
                 AND o."shopifyCreatedAt" BETWEEN ${input.currentFrom} AND ${input.currentTo}
               )
             ) THEN 'CURRENT'
-            ELSE 'COMPARISON'
-          END AS period
+            WHEN (
+              o."processedAt" BETWEEN ${input.comparisonFrom} AND ${input.comparisonTo}
+              OR (
+                o."processedAt" IS NULL
+                AND o."shopifyCreatedAt" BETWEEN ${input.comparisonFrom} AND ${input.comparisonTo}
+              )
+            ) THEN 'COMPARISON'
+          END AS placed_period
         FROM "OrderLineItem" li
         INNER JOIN "Order" o ON o."id" = li."orderId"
         WHERE li."productId" IS NOT NULL
@@ -234,6 +275,7 @@ export class CommerceAnalyticsReadRepository {
               o."processedAt" IS NULL
               AND o."shopifyCreatedAt" BETWEEN ${input.comparisonFrom} AND ${input.comparisonTo}
             )
+            ${orSold}
           )
       ),
       refund_line_totals AS (
@@ -273,25 +315,29 @@ export class CommerceAnalyticsReadRepository {
             WHEN scoped.created_at >= COALESCE(state."costsAffectedFrom", TIMESTAMP 'infinity') THEN state."costsChangedAt"
             ELSE TIMESTAMP 'epoch'
           END
-      )
+      ),
+      summed_lines AS (${summedLines})
       SELECT
         period,
         "productId" AS product_id,
-        COUNT(DISTINCT "orderId") AS order_count,
-        COALESCE(SUM("quantity"), 0) AS sold_units,
-        COALESCE(SUM(refunded_units), 0) AS refunded_units,
-        COALESCE(SUM(product_revenue), 0) AS product_revenue,
-        COALESCE(SUM(refunds), 0) AS refunds,
-        COALESCE(SUM(fact_cogs_net) FILTER (WHERE has_fact AND fact_cogs_net IS NOT NULL), 0) AS raw_cogs,
-        COALESCE(SUM("quantity") FILTER (WHERE has_fact AND fact_cogs_net IS NOT NULL), 0) AS cost_covered_units,
-        COALESCE(SUM("quantity"), 0) AS cost_relevant_units,
-        COALESCE(SUM(fact_revenue_net) FILTER (WHERE has_fact AND fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
-        COUNT(*) FILTER (WHERE NOT has_fact OR fact_revenue_net IS NULL) AS revenue_unknown_lines,
-        COUNT(*) FILTER (WHERE product_revenue IS NULL OR refunds IS NULL) AS unknown_revenue_lines,
-        COUNT(*) FILTER (WHERE fact_tax_not_read OR (readable_with_tax AND product_revenue IS NULL)) AS tax_not_read_lines,
-        COUNT(*) FILTER (WHERE NOT has_fact) AS recalculating_lines,
+        COUNT(DISTINCT "orderId") FILTER (WHERE placed) AS order_count,
+        COALESCE(SUM("quantity") FILTER (WHERE placed), 0) AS sold_units,
+        COALESCE(SUM(refunded_units) FILTER (WHERE placed), 0) AS refunded_units,
+        COALESCE(SUM(product_revenue) FILTER (WHERE sale = 'COUNTED'), 0) AS product_revenue,
+        COALESCE(SUM(refunds) FILTER (WHERE sale = 'COUNTED'), 0) AS refunds,
+        COALESCE(SUM(fact_cogs_net) FILTER (WHERE sale = 'COUNTED' AND has_fact AND fact_cogs_net IS NOT NULL), 0) AS raw_cogs,
+        COALESCE(SUM("quantity") FILTER (WHERE sale = 'COUNTED' AND has_fact AND fact_cogs_net IS NOT NULL), 0) AS cost_covered_units,
+        COALESCE(SUM("quantity") FILTER (WHERE sale = 'COUNTED'), 0) AS cost_relevant_units,
+        COALESCE(SUM(fact_revenue_net) FILTER (WHERE sale = 'COUNTED' AND has_fact AND fact_revenue_net IS NOT NULL), 0) AS fact_revenue_net,
+        COUNT(*) FILTER (WHERE sale = 'COUNTED' AND (NOT has_fact OR fact_revenue_net IS NULL)) AS revenue_unknown_lines,
+        COUNT(*) FILTER (WHERE sale = 'COUNTED' AND (product_revenue IS NULL OR refunds IS NULL)) AS unknown_revenue_lines,
+        COUNT(*) FILTER (WHERE sale = 'COUNTED' AND (fact_tax_not_read OR (readable_with_tax AND product_revenue IS NULL))) AS tax_not_read_lines,
+        COUNT(*) FILTER (WHERE sale = 'COUNTED' AND (NOT has_fact)) AS recalculating_lines,
+        COALESCE(SUM(refunded_units) FILTER (WHERE sale = 'COUNTED'), 0) AS counted_refunded_units,
+        COALESCE(SUM("quantity") FILTER (WHERE sale = 'WAITING'), 0) AS waiting_units,
+        COALESCE(SUM("quantity") FILTER (WHERE sale = 'NOT_DELIVERED'), 0) AS not_delivered_units,
         ${orderDiscountNetSql(Prisma.sql`${input.storeId}::uuid`)} AS discount_net
-      FROM enriched_lines
+      FROM summed_lines
       GROUP BY period, "productId"
       ORDER BY period, "productId"
     `);
@@ -302,6 +348,16 @@ export class CommerceAnalyticsReadRepository {
       orderCount: numeric(row.order_count),
       soldUnits: numeric(row.sold_units),
       refundedUnits: numeric(row.refunded_units),
+      ...(courier
+        ? {
+            delivery: {
+              countedUnits: numeric(row.cost_relevant_units),
+              countedRefundedUnits: numeric(row.counted_refunded_units),
+              waitingUnits: numeric(row.waiting_units),
+              notDeliveredUnits: numeric(row.not_delivered_units),
+            },
+          }
+        : {}),
       // A sum skips the lines it cannot read, so it is a total only when there are none.
       productRevenue: numeric(row.unknown_revenue_lines) > 0 ? null : numeric(row.product_revenue),
       refunds: numeric(row.unknown_revenue_lines) > 0 ? null : numeric(row.refunds),

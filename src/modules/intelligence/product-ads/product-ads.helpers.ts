@@ -1,6 +1,6 @@
 import { type UnifiedAdvertisingAccountRow, type UnifiedAdvertisingProvider } from '../../advertising/index.js';
 import type { IntelligenceStorefrontReadRepository } from '../read/intelligence-storefront.read.repository.js';
-import { REQUIRED_COST_COVERAGE, productEconomics, type UnknownReason, type UnknownReasons, type CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
+import { REQUIRED_COST_COVERAGE, soldEconomics, type UnknownReason, type UnknownReasons, type CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { type UnifiedMappingResolutionRow, type UnifiedProductAdMetricRow } from './product-ads.repository.js';
 
 
@@ -22,6 +22,8 @@ export type ProductCommerce = {
   cogs: number | null;
   costCoverage: number | null;
   contributionBeforeAds: number | null;
+  /** Only with a courier, as on the Products list. */
+  delivery?: { countedUnits: number; waitingUnits: number; notDeliveredUnits: number };
   /** Lines whose value or refund cannot be read (docs/ORDER_DISCOUNTS.md). */
   unknownRevenueLines: number;
   /** The profit waits for its stored rows. */
@@ -98,10 +100,9 @@ export function commerceFromAggregate(
     orderCount: row.orderCount,
     soldUnits: row.soldUnits,
     refundedUnits: row.refundedUnits,
-    netUnits: Math.max(0, row.soldUnits - row.refundedUnits),
     productRevenue: row.productRevenue,
     refunds: row.refunds,
-    ...productEconomics(row),
+    ...soldEconomics(row),
   };
 }
 

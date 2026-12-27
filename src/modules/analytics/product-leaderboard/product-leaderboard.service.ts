@@ -1,9 +1,10 @@
 import { AppError } from '../../../errors/app-error.js';
+import { courierSalesOf, type ReadCourierSales } from '../../../lib/closed-parcels.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
 import {
   compareKnownFirst,
   emptyProductMetrics,
-  productEconomics,
+  soldEconomics,
   productMarginPct,
   withMargin,
   metricChanges,
@@ -41,6 +42,8 @@ const SORT_METRIC: Record<ProductLeaderboardSort, string> = {
 /** What the list needs from other modules. Structural, so those modules are not imported here. */
 export interface ProductEnrichment {
   breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null; unknownReason?: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null }>> };
+  /** What the courier said about the orders, for a store whose sales count on delivery. Null for any other store. */
+  courierSales?: ReadCourierSales;
   stock: { read(storeId: string, now: Date): Promise<{ products: Map<string, { state: 'KNOWN' | 'UNKNOWN'; reason: string | null; available: number | null; daysOfCover: number | null; atRisk: boolean }> }> };
 }
 
@@ -53,10 +56,9 @@ function productMetrics(row: CommerceProductEconomicsAggregateRow): ProductMetri
     orderCount: row.orderCount,
     soldUnits: row.soldUnits,
     refundedUnits: row.refundedUnits,
-    netUnits: Math.max(0, row.soldUnits - row.refundedUnits),
     productRevenue: row.productRevenue,
     refunds: row.refunds,
-    ...productEconomics(row),
+    ...soldEconomics(row),
   };
 }
 
@@ -101,9 +103,13 @@ export class ProductLeaderboardService {
   async read(storeId: string, query: ProductLeaderboardQuery, now = new Date()) {
     const store = await this.loadStore(storeId);
     const windows = resolveAnalyticsWindows(query, store.ianaTimezone, now);
-    await this.freshen?.(storeId, windows.comparison.instantFrom, windows.current.instantTo);
+    const courierSales = await courierSalesOf(this.enrichment?.courierSales, storeId, windows);
+    // A parcel delivered in the window can be of an order from long before it.
+    const oldest = [windows.comparison.instantFrom, courierSales?.current.oldest, courierSales?.comparison.oldest].reduce<Date>((min, d) => (d && d < min ? d : min), windows.comparison.instantFrom);
+    await this.freshen?.(storeId, oldest, windows.current.instantTo);
     const rows = await this.commerceRepository.getProductEconomicsAggregates({
       storeId,
+      courierSales,
       currency: store.currencyCode,
       currentFrom: windows.current.instantFrom,
       currentTo: windows.current.instantTo,
@@ -173,7 +179,10 @@ export class ProductLeaderboardService {
     const extras = new Map(
       rankedIds.map((id) => {
         const metrics = current.get(id) ?? emptyProductMetrics();
-        const stockRow = stocks?.products.get(id) ?? null;
+        const forecast = stocks?.products.get(id) ?? null;
+        // No trusted forecast (too few sales, for one) does not make the units unknown: Shopify states them.
+        const counted = catalogStock(productById.get(id));
+        const stockRow = forecast?.state === 'UNKNOWN' && counted?.state === 'KNOWN' ? null : forecast;
         const contribution = contributions?.get(id) ?? null;
         const tags = productTags(
           {
@@ -238,6 +247,8 @@ export class ProductLeaderboardService {
     return {
       window: windowResponse(windows),
       currency: store.currencyCode,
+      /** Only with a courier: money, `netUnits` and profit are those of delivered orders, and each row has `delivery`. Units sold are what was ordered. */
+      ...(courierSales ? { revenueBasis: 'DELIVERED' as const } : {}),
       methodology: 'SHOPIFY_PRODUCT_ORDER_COHORT_NET_OF_LINKED_REFUNDS',
       ranking: {
         scope: 'STORE_WIDE_WINDOW_ACTIVITY',

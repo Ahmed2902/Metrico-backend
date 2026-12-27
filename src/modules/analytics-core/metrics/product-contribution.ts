@@ -63,6 +63,22 @@ export function productEconomics(row: ProductEconomicsAggregate) {
 }
 
 /**
+ * `productEconomics` with the units behind it. With a courier those are the units of the orders that count as sales
+ * (docs/COURIER_PROFIT.md); a product with none yet earned nothing, which is known and not a missing cost.
+ */
+export function soldEconomics(row: ProductEconomicsAggregate & { soldUnits: number; refundedUnits: number; delivery?: { countedUnits: number; countedRefundedUnits: number; waitingUnits: number; notDeliveredUnits: number } }) {
+  const economics = productEconomics(row);
+  if (!row.delivery) return { netUnits: Math.max(0, row.soldUnits - row.refundedUnits), ...economics };
+  const { countedRefundedUnits, ...delivery } = row.delivery;
+  return {
+    netUnits: Math.max(0, delivery.countedUnits - countedRefundedUnits),
+    ...economics,
+    ...(delivery.countedUnits === 0 ? { cogs: 0, costCoverage: 1, contributionBeforeAds: 0, unknownReasons: {} } : {}),
+    delivery,
+  };
+}
+
+/**
  * The reason beside each null amount. Revenue is read live, so only an unreadable line can hide it; profit also waits for the
  * stored rows. A product that sold nothing has no profit to explain, so nothing is given for it.
  */

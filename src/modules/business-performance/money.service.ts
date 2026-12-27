@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
-import type { OrderTrips } from '../../lib/closed-parcels.js';
+import type { CourierSales, OrderTrips } from '../../lib/closed-parcels.js';
 import { adFreshnessNotes, unifiedAdvertisingService, type UnifiedAdvertisingService } from '../advertising/index.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
 import { operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
@@ -217,19 +217,38 @@ export class MoneyService {
   /** The orders whose sale counts in a range, for a read that needs no costs. The same orders as `basisLevel`. Null: every order placed in the range. */
   async saleIds(storeId: string, from: string, to: string, timeZone: string): Promise<string[] | null> {
     if ((await this.defaultBasis(storeId)) === 'ORDER_PLACED') return null;
+    return (await this.courierOrders(storeId, from, to, timeZone)).counted;
+  }
+
+  /** The orders a range counts with a courier, and the ones that closed in it without a delivery, as `applyDeliveredBasis` dates them. */
+  private async courierOrders(storeId: string, from: string, to: string, timeZone: string) {
     const [placed, earlier] = await Promise.all([
       this.outcomes.orderOutcomes(storeId, { from, to, days: 1 }),
       this.outcomes.orderOutcomes(storeId, { from: addDateDays(from, -DELIVERED_LOOKBACK_DAYS), to: addDateDays(from, -1), days: 1 }, { closedIn: { from, to } }),
     ]);
     const { instantFrom, instantTo } = dateWindow(from, to, timeZone);
     const before = placed.connectedSince !== null && placed.connectedSince > instantFrom ? await this.repository.orderIdsBefore(storeId, instantFrom, instantTo, placed.connectedSince) : [];
-    const delivered = [...placed.byOrder, ...earlier.byOrder].filter(([id, { verified, eventAt }]) => {
-      if (verified !== 'DELIVERED') return false;
+    const closed = [...placed.byOrder, ...earlier.byOrder].filter(([id, { verified, eventAt }]) => {
+      if (verified === null) return false;
       if (eventAt === null) return placed.byOrder.has(id);
       const day = storeDate(eventAt, timeZone);
       return day >= from && day <= to;
     });
-    return [...delivered.map(([id]) => id), ...before.filter((id) => (placed.byOrder.get(id)?.verified ?? null) === null)];
+    const ids = (delivered: boolean) => closed.filter(([, { verified }]) => (verified === 'DELIVERED') === delivered).map(([id]) => id);
+    return { counted: [...ids(true), ...before.filter((id) => (placed.byOrder.get(id)?.verified ?? null) === null)], notDelivered: ids(false), placed: placed.byOrder };
+  }
+
+  /** `saleIds` with the orders it leaves out, for a reader that sums order lines itself: the Products list, products with ads, returns by product. */
+  async courierSales(storeId: string, from: string, to: string): Promise<CourierSales | null> {
+    if ((await this.defaultBasis(storeId)) === 'ORDER_PLACED') return null;
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const read = await this.courierOrders(storeId, from, to, store.ianaTimezone);
+    const { instantFrom, instantTo } = dateWindow(from, to, store.ianaTimezone);
+    const placed = await this.repository.orderIdsBefore(storeId, instantFrom, instantTo, new Date(instantTo.getTime() + 1));
+    const counted = new Set(read.counted);
+    const waiting = placed.filter((id) => !counted.has(id) && (read.placed.get(id)?.verified ?? null) === null);
+    return { counted: read.counted, notDelivered: read.notDelivered, waiting, oldest: await this.repository.oldestOrderAt(storeId, read.counted) };
   }
 
   /**

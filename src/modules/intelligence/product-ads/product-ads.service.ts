@@ -1,3 +1,4 @@
+import { courierSalesOf, type ReadCourierSales } from '../../../lib/closed-parcels.js';
 import { AppError } from '../../../errors/app-error.js';
 import { unifiedAdvertisingScopeService, type UnifiedAdvertisingScopeService } from '../../advertising/index.js';
 import { UnifiedAdvertisingRepository, type UnifiedAdvertisingAccountRow, type UnifiedAdvertisingMetricRow, type UnifiedAdvertisingPeriod, type UnifiedAdvertisingProvider } from '../../advertising/index.js';
@@ -26,7 +27,13 @@ export class UnifiedProductAdsService {
       new IntelligenceStorefrontReadRepository(),
     private readonly context: IntelligenceContextReadRepository =
       new IntelligenceContextReadRepository(),
+    private courierSales: ReadCourierSales | null = null,
   ) {}
+
+  /** Handed in by the composition root: the modules that know the courier depend on this one. */
+  useCourierSales(read: ReadCourierSales) {
+    this.courierSales = read;
+  }
 
   async list(storeId: string, query: UnifiedAdvertisingListQuery, now = new Date()) {
     const dataset = await this.load(storeId, query, now, {
@@ -127,6 +134,7 @@ export class UnifiedProductAdsService {
     ]);
 
     const productIds = candidates.productIds;
+    const courierSales = await courierSalesOf(this.courierSales, storeId, windows);
     const [mappings, resolutionRows, commerceRows, inventoryRows, storefrontRows, identities] =
       await Promise.all([
         this.repository.activeMappings(storeId, accountIds, productIds),
@@ -139,6 +147,7 @@ export class UnifiedProductAdsService {
           comparisonFrom: windows.comparison.instantFrom,
           comparisonTo: windows.comparison.instantTo,
           productIds,
+          courierSales,
         }),
         this.intelligenceCommerce.getInventoryEvidenceAggregates(storeId, productIds),
         this.storefront.getEvidence({

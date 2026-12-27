@@ -21,7 +21,7 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
 }));
 vi.mock('../../../src/modules/costs/cost.service.js', () => ({ costService: {} }));
 vi.mock('../../../src/modules/costs/returns.service.js', () => ({
-  returnsService: { returnSetting: mocks.returnSetting, setReturnSetting: mocks.setReturnSetting, openReturns: mocks.openReturns, orderReturn: mocks.orderReturn, setInspection: mocks.setInspection, addCost: mocks.addCost, productSummary: mocks.productSummary },
+  returnsService: { useCourierSales: () => undefined, returnSetting: mocks.returnSetting, setReturnSetting: mocks.setReturnSetting, openReturns: mocks.openReturns, orderReturn: mocks.orderReturn, setInspection: mocks.setInspection, addCost: mocks.addCost, productSummary: mocks.productSummary },
 }));
 
 import { app } from '../../../src/app.js';

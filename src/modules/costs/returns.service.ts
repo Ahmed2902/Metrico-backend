@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { closedParcelWhere, type OrderTrips } from '../../lib/closed-parcels.js';
+import { closedParcelWhere, type OrderTrips, type ReadCourierSales } from '../../lib/closed-parcels.js';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import type { ResolvedOrderCosts } from './cost-resolver.js';
@@ -25,7 +25,13 @@ export class ReturnsService {
     private readonly repository: ReturnsRepository = new ReturnsRepository(),
     private readonly costs: CostService = costService,
     private readonly now: () => Date = () => new Date(),
+    private courierSales: ReadCourierSales | null = null,
   ) {}
+
+  /** Handed in by the composition root: the modules that know the courier depend on this one. */
+  useCourierSales(read: ReadCourierSales) {
+    this.courierSales = read;
+  }
 
   private async store(storeId: string) {
     const store = await this.repository.storeInfo(storeId);
@@ -354,6 +360,13 @@ export class ReturnsService {
     const window = dateWindow(from, to, store.ianaTimezone);
 
     const results: Awaited<ReturnType<ReturnsService['assembled']>> = [];
+    // With a courier the money is that of the orders Money counts in the range; the units stay what was ordered (docs/COURIER_PROFIT.md).
+    const courier = (await this.courierSales?.(storeId, from, to)) ?? null;
+    const saleOf = new Map<string, 'COUNTED' | 'NOT_DELIVERED' | 'WAITING'>([
+      ...(courier?.counted ?? []).map((id) => [id, 'COUNTED'] as const),
+      ...(courier?.notDelivered ?? []).map((id) => [id, 'NOT_DELIVERED'] as const),
+      ...(courier?.waiting ?? []).map((id) => [id, 'WAITING'] as const),
+    ]);
     const rule = await this.repository.lineRule(storeId);
     const { backInStockUnlessLost } = await this.repository.setting(storeId);
     let cursor: string | undefined;
@@ -370,6 +383,15 @@ export class ReturnsService {
       if (page.length < PAGE) break;
     }
 
+    // Orders placed before the range whose parcel closed in it: their money counts here, their units were ordered earlier.
+    const seen = new Set(results.map((r) => r.orderId));
+    const earlier = new Set([...saleOf.keys()].filter((id) => !seen.has(id)));
+    if (!truncated)
+      for (let i = 0, ids = [...earlier]; i < ids.length; i += PAGE) {
+        const page = (await this.repository.ordersByIds(storeId, ids.slice(i, i + PAGE))).filter((order) => order.cancelledAt === null);
+        results.push(...(await this.assembled(storeId, store.currencyCode, page, backInStockUnlessLost)));
+      }
+
     type Row = {
       productId: string | null;
       title: string;
@@ -381,6 +403,9 @@ export class ReturnsService {
       taxNotReadLines: number;
       cogsNet: number;
       cogsUnknownLines: number;
+      countedUnits: number;
+      waitingUnits: number;
+      notDeliveredUnits: number;
       currencies: Set<string>;
     };
     const products = new Map<string, Row>();
@@ -388,13 +413,22 @@ export class ReturnsService {
     const loss = { orders: 0, recognised: 0, pending: 0, incomplete: 0, unknown: 0, currencies: new Set<string>() };
     for (const r of results) {
       unallocatedRefunds += r.economics.unallocatedRefunds.length;
+      const sale = courier ? saleOf.get(r.orderId) : 'COUNTED';
+      const placed = !earlier.has(r.orderId);
       for (const l of r.economics.lines) {
         const key = l.productId ?? `line:${l.lineId}`;
-        const row = products.get(key) ?? { productId: l.productId, title: l.title, unitsSold: 0, unitsRefunded: 0, unitsRestocked: 0, revenueNet: 0, revenueUnknownLines: 0, taxNotReadLines: 0, cogsNet: 0, cogsUnknownLines: 0, currencies: new Set<string>() };
+        const row = products.get(key) ?? { productId: l.productId, title: l.title, unitsSold: 0, unitsRefunded: 0, unitsRestocked: 0, revenueNet: 0, revenueUnknownLines: 0, taxNotReadLines: 0, cogsNet: 0, cogsUnknownLines: 0, countedUnits: 0, waitingUnits: 0, notDeliveredUnits: 0, currencies: new Set<string>() };
         row.currencies.add(r.currency);
-        row.unitsSold += l.units.sold;
-        row.unitsRefunded += l.units.refunded;
-        row.unitsRestocked += l.units.restocked + l.units.courierReturned;
+        if (placed) {
+          row.unitsSold += l.units.sold;
+          row.unitsRefunded += l.units.refunded;
+          row.unitsRestocked += l.units.restocked + l.units.courierReturned;
+        }
+        if (sale === 'WAITING') row.waitingUnits += l.units.sold;
+        else if (sale === 'NOT_DELIVERED') row.notDeliveredUnits += l.units.sold;
+        else if (sale === 'COUNTED') row.countedUnits += l.units.sold;
+        products.set(key, row);
+        if (sale !== 'COUNTED') continue;
         if (l.revenue.status === 'KNOWN') row.revenueNet = round(row.revenueNet + (l.revenue.net ?? 0));
         else {
           row.revenueUnknownLines += 1;
@@ -402,9 +436,8 @@ export class ReturnsService {
         }
         if (l.cogs.status === 'KNOWN') row.cogsNet = round(row.cogsNet + (l.cogs.net ?? 0));
         else row.cogsUnknownLines += 1;
-        products.set(key, row);
       }
-      if (r.returnLoss) {
+      if (placed && r.returnLoss) {
         loss.orders += 1;
         loss.currencies.add(r.currency);
         loss.recognised = round(loss.recognised + r.returnLoss.returnLoss.recognisedTotal);
@@ -419,6 +452,7 @@ export class ReturnsService {
       unitsSold: p.unitsSold,
       unitsRefunded: p.unitsRefunded,
       unitsRestocked: p.unitsRestocked,
+      ...(courier ? { delivery: { countedUnits: p.countedUnits, waitingUnits: p.waitingUnits, notDeliveredUnits: p.notDeliveredUnits } } : {}),
       netRevenue: p.revenueUnknownLines === 0 ? p.revenueNet : null,
       netRevenueKnownSubtotal: p.revenueNet,
       revenueStatus: p.revenueUnknownLines === 0 ? ('KNOWN' as const) : ('INCOMPLETE' as const),
@@ -446,6 +480,8 @@ export class ReturnsService {
     const netCogs = sum((p) => p.cogsNet);
     return {
       range: { from, to, timezone: store.ianaTimezone },
+      /** Only with a courier: the money is that of delivered orders, and each product has `delivery`. */
+      ...(courier ? { revenueBasis: 'DELIVERED' as const } : {}),
       basis: rule.withoutTax ? ('DISCOUNTED_TOTAL_WITHOUT_TAX' as const) : ('DISCOUNTED_TOTAL_EX_TAX' as const),
       /** Every product of the range together. Amounts in different currencies are never added: then they are null. */
       totals: {
