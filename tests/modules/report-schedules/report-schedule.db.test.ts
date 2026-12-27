@@ -55,6 +55,15 @@ describeDatabase('scheduled report delivery with a real database (AHM-219)', () 
     await expect(service.create(a.storeId, a.ownerId, input({ weekday: null }))).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  it('refuses a Viewer as a recipient, and still lets a schedule be changed when someone on it became one', async () => {
+    const { storeId, ownerId, memberId } = await setup();
+    const { service } = harness({ now: new Date('2026-03-12T10:00:00Z') });
+    const created = await service.create(storeId, ownerId, input({ memberUserIds: [memberId] }));
+    await prisma.storeMembership.updateMany({ where: { storeId, userId: memberId }, data: { role: 'VIEWER' } });
+    await expect(service.create(storeId, ownerId, input({ memberUserIds: [memberId] }))).rejects.toMatchObject({ code: 'REPORT_SCHEDULE_VIEWER_RECIPIENT' });
+    expect(await service.update(storeId, created.id, { sendTime: '09:00', memberUserIds: [memberId] })).toMatchObject({ sendTime: '09:00' });
+  });
+
   it('sends once at the due time, even if two workers run at the same moment, then moves to the next week', async () => {
     const { storeId, ownerId, memberId } = await setup();
     const clock = { now: new Date('2026-03-12T10:00:00Z') };

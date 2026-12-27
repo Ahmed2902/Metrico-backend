@@ -51,6 +51,12 @@ describe('sending a scheduled report', () => {
     expect(sent.map((m) => m.to).sort()).toEqual(['agency@example.com', 'owner@example.com']);
     expect(repository.finish).toHaveBeenCalledWith('d1', 's1', NOW, expect.objectContaining({ result: 'SENT', lastError: null, reportId: RID, periodFrom: '2026-03-09', periodTo: '2026-03-15', delivered: ['r-member', 'r-ext'] }));
   });
+  it('never sends a report to a member who is a Viewer now: they may not see money', async () => {
+    const { service, repository, sent } = setup();
+    repository.members.mockResolvedValue([{ userId: 'u1', role: 'VIEWER', user: { email: 'owner@example.com', name: 'Owner' } }]);
+    await service.processDue();
+    expect(sent.map((m) => m.to)).toEqual(['agency@example.com']);
+  });
   it('attaches the PDF, and gives outside recipients a one-click unsubscribe but members none', async () => {
     const { service, sent } = setup();
     await service.processDue();
@@ -134,7 +140,7 @@ describe('failures and retries', () => {
     const { service, repository, claimed } = setup({ attempts: 5 });
     claimed.schedule.recipients = [{ id: 'r-gone', userId: null, email: 'unsub@example.com', unsubscribedAt: NOW }];
     await service.processDue();
-    expect(repository.finish).toHaveBeenCalledWith('d1', 's1', NOW, expect.objectContaining({ result: 'FAILED', lastError: expect.stringContaining('No active recipients') }));
+    expect(repository.finish).toHaveBeenCalledWith('d1', 's1', NOW, expect.objectContaining({ result: 'FAILED', lastError: expect.stringContaining('Nobody on the list can be sent this report') }));
   });
 });
 
