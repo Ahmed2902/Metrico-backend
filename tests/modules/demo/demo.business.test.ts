@@ -5,6 +5,7 @@ import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalo
 
 import '../../../src/demo-dataset-steps.js';
 import '../../../src/product-list-wiring.js';
+import { adsService } from '../../../src/modules/ads/index.js';
 import { productLeaderboardService } from '../../../src/modules/analytics/index.js';
 import { addDateDays } from '../../../src/lib/store-dates.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
@@ -137,6 +138,16 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(totals.current.delivery!.waitingUnits).toBeGreaterThan(0);
         expect(totals.current.delivery!.notDeliveredUnits).toBeGreaterThan(0);
         expect(totals.current.delivery!.countedUnits).toBeGreaterThan(0);
+      }), 60_000);
+
+    it('sales from ads by product: never more than the product sold in all, on the same orders as the Products list', async () =>
+      demo(async () => {
+        const ads = await adsService.productSales(storeId, { days: 30 } as never);
+        const list = await productLeaderboardService.read(storeId, { from: ads.range.from, to: ads.range.to, days: 30, limit: 100, images: false } as never);
+        expect(ads.revenueBasis).toBe(scenario === 'courier' ? 'DELIVERED' : undefined);
+        expect(ads.items.length).toBeGreaterThan(0);
+        const all = new Map(list.items.map((i) => [i.product.id, i.current.netProductRevenue]));
+        for (const item of ads.items) expect(item.sales!, item.product.title).toBeLessThanOrEqual(all.get(item.product.id)! + 0.01);
       }), 60_000);
 
     it('expenses: departments, a cash-only loan and one late payment, in profit and cash (AHM-324)', async () =>

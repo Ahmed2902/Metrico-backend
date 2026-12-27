@@ -13,7 +13,7 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
 }));
 vi.mock('../../../src/modules/ads/ads.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof AdsServiceModule>()),
-  adsService: { overview: mocks.overview, entityList: mocks.entityList, regions: mocks.regions, trend: mocks.trend },
+  adsService: { useCourierSales: () => {}, overview: mocks.overview, entityList: mocks.entityList, regions: mocks.regions, trend: mocks.trend },
 }));
 
 vi.mock('../../../src/modules/ads/ads-board.service.js', () => ({ adsBoardService: { board: mocks.board } }));

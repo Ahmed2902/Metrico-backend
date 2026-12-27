@@ -1,3 +1,4 @@
+import type { ReadCourierSales } from '../../lib/closed-parcels.js';
 import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
@@ -90,7 +91,13 @@ export class AdsService {
     private readonly now: () => Date = () => new Date(),
     private readonly breakEven: Pick<BreakEvenService, 'forEntities'> = breakEvenService,
     private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
+    private courierSales: ReadCourierSales | null = null,
   ) {}
+
+  /** Handed in by the composition root: the module that knows which orders count depends on this one. */
+  useCourierSales(read: ReadCourierSales) {
+    this.courierSales = read;
+  }
 
   private async window(storeId: string, range: AdsRange) {
     const store = await this.repository.storeSettings(storeId);
@@ -352,9 +359,11 @@ export class AdsService {
   async productSales(storeId: string, rawRange: AdsRange) {
     const range = adsRangeSchema.parse(rawRange);
     const { store, from, to, window } = await this.window(storeId, range);
+    // With a courier: the orders Money and the Products list count in these days, so a product never sells more from ads than in all.
+    const delivered = (await this.courierSales?.(storeId, from, to)) ?? null;
     const [rows, coverage] = await Promise.all([
-      this.repository.productSales(storeId, window.instantFrom, window.instantTo, store.currencyCode),
-      this.repository.firstPartyResults(storeId, window.instantFrom, window.instantTo, store.currencyCode),
+      this.repository.productSales(storeId, window.instantFrom, window.instantTo, store.currencyCode, delivered?.counted),
+      this.repository.firstPartyResults(storeId, window.instantFrom, window.instantTo, store.currencyCode, delivered?.counted),
     ]);
     // With no attribution evidence at all nothing is known; with evidence, a bucket no sale falls in is a real 0.
     const known = coverage.ordersWithEvidence > 0;
@@ -378,7 +387,8 @@ export class AdsService {
       recalculating: rows.some((r) => (r.recalculatingLines ?? 0) > 0),
       orders: { withEvidence: coverage.ordersWithEvidence, total: coverage.totalOrders },
       items: [...products].map(([id, title]) => ({ product: { id, title }, sales: sum(rows.filter((r) => r.productId === id)), ...split(id) })).sort((a, b) => compareKnownFirst(a.sales, b.sales) || a.product.id.localeCompare(b.product.id)).slice(0, TOP_AD_PRODUCTS),
-      notes: ['Net sales of Shopify orders whose last non-direct visit was a paid ad. The ad platforms’ own numbers are not used here.', 'A campaign advertises a product when one of its ads is linked to it, by you or with high confidence.'],
+      ...(delivered ? { revenueBasis: 'DELIVERED' as const } : {}),
+      notes: [...(delivered ? ['Sales count when the courier delivers them, as on Money. Orders on their way are not in these amounts.'] : []), 'Net sales of Shopify orders whose last non-direct visit was a paid ad. The ad platforms’ own numbers are not used here.', 'A campaign advertises a product when one of its ads is linked to it, by you or with high confidence.'],
     };
   }
 

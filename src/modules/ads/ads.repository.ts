@@ -85,6 +85,9 @@ export interface CampaignTypeRow {
   campaigns: number;
 }
 
+/** The orders of a read: those placed between two instants, or the ones handed in (a store whose sales count on delivery). */
+const ordersIn = (from: Date, to: Date, orderIds?: readonly string[]) => (orderIds ? Prisma.sql`o."id" = ANY(${[...orderIds]}::uuid[])` : Prisma.sql`o."shopifyCreatedAt" BETWEEN ${from} AND ${to}`);
+
 /** Read-only queries for the Ads screen (AHM-194). Orders are genuine ones: no test, no cancelled, store currency. */
 export class AdsRepository {
   storeSettings(storeId: string) {
@@ -112,20 +115,20 @@ export class AdsRepository {
    * Orders credited to an ad channel by the first-party attribution evidence (current version only, paid touches),
    * and how many of the period's orders have any evidence at all, so a thin result is visible as thin.
    */
-  async firstPartyResults(storeId: string, from: Date, to: Date, currency: string) {
+  async firstPartyResults(storeId: string, from: Date, to: Date, currency: string, orderIds?: readonly string[]) {
     const [rows, coverage] = await Promise.all([
       prisma.$queryRaw<Array<{ provider: string | null; orders: bigint; revenue: Prisma.Decimal | null }>>(Prisma.sql`
         SELECT e."provider" AS provider, COUNT(*) AS orders, COALESCE(SUM(o."currentTotalAmount"), 0) AS revenue
         FROM "OrderAttributionEvidence" e
         JOIN "Order" o ON o."id" = e."orderId"
         WHERE e."storeId" = ${storeId}::uuid AND e."supersededAt" IS NULL AND e."state" = 'ATTRIBUTED' AND e."paid" = TRUE
-          AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
+          AND ${ordersIn(from, to, orderIds)} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
         GROUP BY e."provider"`),
       prisma.$queryRaw<Array<{ total: bigint; with_evidence: bigint }>>(Prisma.sql`
         SELECT COUNT(*) AS total,
                COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM "OrderAttributionEvidence" e WHERE e."orderId" = o."id" AND e."supersededAt" IS NULL)) AS with_evidence
         FROM "Order" o
-        WHERE o."storeId" = ${storeId}::uuid AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}`),
+        WHERE o."storeId" = ${storeId}::uuid AND ${ordersIn(from, to, orderIds)} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}`),
     ]);
     return {
       rows: rows.map((r): FirstPartyResultRow => ({ provider: r.provider, orders: num(r.orders), revenue: num(r.revenue) })),
@@ -167,7 +170,7 @@ export class AdsRepository {
   }
 
   /** Net sales per product of the orders `firstPartyResults` credits to an ad, by whether the winning campaign advertises the product (AHM-317). */
-  async productSales(storeId: string, from: Date, to: Date, currency: string): Promise<ProductSalesRow[]> {
+  async productSales(storeId: string, from: Date, to: Date, currency: string, orderIds?: readonly string[]): Promise<ProductSalesRow[]> {
     const switchedOn = orderDiscountNetSql(Prisma.sql`${storeId}::uuid`);
     const current = currentLineRuleSql(Prisma.sql`f`, Prisma.sql`${storeId}::uuid`);
     const rows = await prisma.$queryRaw<Array<{ productId: string; title: string; match: ProductSalesMatch; sales: Prisma.Decimal | null; unknownLines: bigint; recalculatingLines: bigint; discountNet: boolean }>>(Prisma.sql`
@@ -178,7 +181,7 @@ export class AdsRepository {
         FROM "OrderAttributionEvidence" e
         JOIN "Order" o ON o."id" = e."orderId"
         WHERE e."storeId" = ${storeId}::uuid AND e."supersededAt" IS NULL AND e."state" = 'ATTRIBUTED' AND e."paid" = TRUE
-          AND o."shopifyCreatedAt" BETWEEN ${from} AND ${to} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
+          AND ${ordersIn(from, to, orderIds)} AND o."isTest" = FALSE AND o."cancelledAt" IS NULL AND o."currencyCode" = ${currency}
       ), advertised AS (
         SELECT DISTINCT acc."provider"::text AS provider, c."providerEntityId" AS campaign, pm."productId"
         FROM "AdvertisingProductMapping" pm
