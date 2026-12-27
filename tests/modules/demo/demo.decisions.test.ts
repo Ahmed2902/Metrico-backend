@@ -7,6 +7,7 @@ import { errorHandler } from '../../../src/middleware/error-handler.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
+import { callAdvisorTool } from '../../../src/modules/mcp/tools/advisor-mcp-tools.js';
 import { inventoryRouter } from '../../../src/modules/inventory/inventory.routes.js';
 import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index.js';
 import { advisorFeedService, feedQuerySchema as advisorFeedQuerySchema } from '../../../src/modules/business-knowledge/advisor-feed.service.js';
@@ -75,6 +76,14 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(funds.accounts[0]!.daysLeft).toBeGreaterThan(1);
     expect(funds.accounts[0]!.daysLeft).toBeLessThan(2);
     expect((await active(scenario)).find((f) => f.ruleId === 'ads_account_funds_low')).toBeDefined();
+  });
+
+  it('tells a connected AI the profit Money shows, over the same days', async () => {
+    const [brief, money] = await inDemo(scenario, async () => [
+      (await callAdvisorTool(storeId, 'metrico_get_daily_brief', { days: 7 })) as Record<string, any>,
+      await moneyService.read(storeId, { days: 7, groupBy: 'month', compare: false }),
+    ] as const);
+    expect(brief.headline).toMatchObject({ available: true, data: { salesCountedOn: scenario === 'courier' ? 'DELIVERY' : 'ORDER', contributionAfterAds: { value: money.total.contributionAfterAds.amount }, netProfit: { value: money.total.netProfit.amount } } });
   });
 
   it('uses what the merchant typed: the hero product, the season ahead, the target cost per order and the report email', async () => {

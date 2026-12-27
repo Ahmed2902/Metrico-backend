@@ -30,7 +30,7 @@ An order placed since the courier was connected uses the courier's own fee. That
 
 ## Where it does not
 
-- Sales and stock pages show what customers ordered, from Shopify. So does profit before ads on the old analytics overview (`GET /analytics/overview`).
+- Sales and stock pages show what customers ordered, from Shopify. So does profit before ads on the old analytics overview (`GET /analytics/overview`). No screen shows it. The connected AI does not get it either: its daily brief takes profit from Money, and the overview says to ask Money.
 - A return after delivery takes the sale out of the month it was delivered in, as a Shopify refund does. A closed month keeps its figures.
 - A parcel the courier delivered in part has no final outcome, so the order stays pending.
 

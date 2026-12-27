@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { advisorReadService, brainService } from '../../business-knowledge/index.js';
+import { moneyService } from '../../business-performance/index.js';
 import { memoryService } from '../../memory/index.js';
 import { mcpToolExecutor } from './mcp-tools.js';
 import { type MemoryToolDefinition } from './memory-mcp-tools.js';
@@ -161,8 +162,12 @@ export async function callAdvisorTool(storeId: string, name: string, args: unkno
       const days = daysInput.parse(args ?? {}).days ?? 7;
       const [headline, attention, recommendations, pace, health, due] = await Promise.all([
         part(async () => {
-          const { metrics, currency } = await overviewMetrics(storeId, days);
-          return { days, currency, revenue: brief(metrics.revenue), orders: brief(metrics.orders), aov: brief(metrics.aov), refunds: brief(metrics.refunds), adSpend: brief(metrics.adSpend), blendedRoas: brief(metrics.blendedRoas), contributionAfterAds: brief(metrics.contributionAfterAds) };
+          const { overview, metrics, currency } = await overviewMetrics(storeId, days);
+          // Profit is Money's own, over the same days, so this never says another profit than the Money screen.
+          const { from, to } = overview.window.current;
+          const money = await moneyService.read(storeId, { from, to, days, groupBy: 'month', compare: true });
+          const profit = money.metrics as unknown as Record<string, Metric>;
+          return { days, currency, salesCountedOn: money.revenueBasis.applied === 'DELIVERED' ? 'DELIVERY' : 'ORDER', netProfit: brief(profit.netProfit), revenue: brief(metrics.revenue), orders: brief(metrics.orders), aov: brief(metrics.aov), refunds: brief(metrics.refunds), adSpend: brief(metrics.adSpend), blendedRoas: brief(metrics.blendedRoas), contributionAfterAds: brief(profit.contributionAfterAds) };
         }),
         part(() => mcpToolExecutor.call(storeId, 'metrico_get_needs_attention', {})),
         part(() => mcpToolExecutor.call(storeId, 'metrico_get_top_recommendations', { limit: 3 })),
