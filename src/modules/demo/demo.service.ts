@@ -84,10 +84,15 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), 
       now,
       scenario,
     );
+    // Nothing collects statistics by itself in this database. Without them the planner guesses, and the reads below and every
+    // demo page take about twice as long.
+    await db.exec('ANALYZE');
     // The demo database has no worker, so steps registered by the app (such as building per-line economics) run once here.
     await demoContext.run({ client }, async () => {
       for (const step of demoDatasetSteps) await step({ storeId: catalog.store.id, now });
     });
+    // Again, for the rows the steps wrote.
+    if (demoDatasetSteps.length > 0) await db.exec('ANALYZE');
     return { client, close };
   } catch (error) {
     await close().catch(() => undefined);

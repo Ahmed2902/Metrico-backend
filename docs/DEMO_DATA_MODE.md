@@ -71,6 +71,7 @@ Returned orders (`src/modules/demo/demo.returns.ts`): without a courier two orde
 - `X-Metrico-Data-Mode: demo` is accepted only on supported authenticated read surfaces. Mutations, event sending, integrations, billing and other operational surfaces reject this header. The UI also hides editing controls and keeps operational pages behind an explicit switch to Live Data.
 - Every demo response has `Cache-Control: no-store`, `X-Metrico-Data-Mode: demo`, and a `dataMode` metadata object; the workspace has a persistent Demo label.
 - Mode selection is tab-local and store-scoped. Switching back to Live Data is immediate and writes no merchant settings. Switching datasets clears account/entity filters and returns simulated detail identities to list pages.
+- A new demo dataset collects its database statistics (`ANALYZE`) after it is seeded and after the last build step: this database has no background job for it, and without them building the dataset and every demo page are much slower.
 - The demo pool holds at most three datasets per process (one per store and scenario), releases idle data after 15 minutes and evicts idle data when another one is requested. Active requests are protected from eviction; excess concurrent datasets get a retryable `DEMO_BUSY` response. Initialization is lazy and may take several seconds on the first read.
 
 ## Covered read surfaces

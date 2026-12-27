@@ -11,6 +11,7 @@ import { featureFlagService } from '../feature-flags/index.js';
 import { reportLinkService } from '../report-links/index.js';
 import { REPORT_TYPES, reportService } from '../reports/index.js';
 import { courierModeService } from '../delivery/index.js';
+import { canViewMoney, roleFromClaim } from '../stores/index.js';
 import { findReportTemplate, REPORT_TEMPLATES, type ReportTemplate } from './report-templates.js';
 import { ReportScheduleRepository, type ClaimedDelivery, type RecipientInput, type ScheduleRow } from './report-schedule.repository.js';
 import { buildReportEmail, buildSkippedEmail, type EmailSnapshot } from './schedule-email.js';
@@ -18,6 +19,8 @@ import { MAX_ATTEMPTS, nextSendAfter, periodFor, retryDelayMs, type ScheduleTimi
 
 export const MAX_SCHEDULES_PER_STORE = 20;
 export const MAX_EXTERNAL_RECIPIENTS = 10;
+/** A report is money (sales, costs, profit). An email or a PDF cannot be cut per role, so a member who may not see money gets none. */
+const mayGetReports = (member: { role: string }) => canViewMoney(roleFromClaim(member.role));
 
 /** The two switches beside the report email in Settings, and the ready-made report behind each. */
 const REVIEW_EMAILS = [
@@ -104,6 +107,7 @@ export class ReportScheduleService {
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     if ((await this.repository.count(storeId)) >= MAX_SCHEDULES_PER_STORE) throw new AppError(`At most ${MAX_SCHEDULES_PER_STORE} scheduled reports per store`, 409, 'REPORT_SCHEDULE_LIMIT');
     const data = this.dataOf(input, store.ianaTimezone);
+    await this.requireMoneyRoles(storeId, input.memberUserIds);
     const recipients = await this.recipientsOf(storeId, input.memberUserIds, input.externalEmails);
     return this.shape(storeId, await this.repository.create(storeId, userId, data, recipients));
   }
@@ -120,6 +124,9 @@ export class ReportScheduleService {
       memberUserIds: [],
       externalEmails: [],
     };
+    // Only people being added: someone already on the list who became a Viewer must not block other changes. They are skipped when it is sent.
+    const before = new Set(current.recipients.map((r) => r.userId));
+    await this.requireMoneyRoles(storeId, (input.memberUserIds ?? []).filter((userId) => !before.has(userId)));
     const data = { ...this.dataOf(merged, current.store.ianaTimezone), enabled: input.enabled ?? current.enabled };
     const recipients = input.memberUserIds || input.externalEmails
       ? await this.recipientsOf(
@@ -166,6 +173,12 @@ export class ReportScheduleService {
     if (input.frequency === 'MONTHLY' && (dayOfMonth === null || dayOfMonth < 1 || dayOfMonth > 31)) throw new AppError('Choose the day of the month (1 to 31)', 400, 'REPORT_SCHEDULE_INVALID');
     const timing: ScheduleTiming = { frequency: input.frequency, weekday, dayOfMonth, sendHour: Number(match[1]), sendMinute: Number(match[2]) };
     return { reportType: input.reportType, ...timing, format: input.format, enabled: true, nextSendAt: nextSendAfter(timing, timeZone, this.now()) };
+  }
+
+  private async requireMoneyRoles(storeId: string, userIds: string[]) {
+    if (userIds.length === 0) return;
+    const refused = (await this.repository.members(storeId, userIds)).filter((m) => !mayGetReports(m));
+    if (refused.length > 0) throw new AppError('A Viewer cannot see money, so they cannot be sent a report. Change their role first.', 400, 'REPORT_SCHEDULE_VIEWER_RECIPIENT');
   }
 
   private async recipientsOf(storeId: string, memberUserIds: string[], externalEmails: string[]): Promise<RecipientInput[]> {
@@ -330,7 +343,7 @@ export class ReportScheduleService {
       }
       const snapshot = (await this.deps.reports.get(storeId, reportId)) as unknown as EmailSnapshot;
       const recipients = await this.eligible(schedule);
-      if (recipients.length === 0 && delivered.size === 0) throw new AppError('No active recipients', 409, 'REPORT_SCHEDULE_NO_RECIPIENTS');
+      if (recipients.length === 0 && delivered.size === 0) throw new AppError('Nobody on the list can be sent this report: they left the store, unsubscribed, or are Viewers, who cannot see money.', 409, 'REPORT_SCHEDULE_NO_RECIPIENTS');
 
       const pdf = schedule.format === 'EMAIL_PDF' ? await this.deps.pdf(storeId, reportId) : null;
       let linkUrl: string | null = null;
@@ -388,9 +401,9 @@ export class ReportScheduleService {
     await this.repository.finish(delivery.id, schedule.id, this.now(), { result: 'SKIPPED_BLOCKED', lastError: note, delivered: [], reportId: null, periodFrom: period.from, periodTo: period.to, linkId: null });
   }
 
-  /** People who should get this send now: members still in the store, and outside addresses that have not unsubscribed. */
+  /** People who should get this send now: members still in the store who may see money, and outside addresses that have not unsubscribed. */
   private async eligible(schedule: ScheduleRow): Promise<Array<{ id: string; email: string; external: boolean }>> {
-    const members = new Map((await this.repository.members(schedule.storeId)).map((m) => [m.userId, m.user.email]));
+    const members = new Map((await this.repository.members(schedule.storeId)).filter(mayGetReports).map((m) => [m.userId, m.user.email]));
     const out: Array<{ id: string; email: string; external: boolean }> = [];
     for (const r of schedule.recipients) {
       if (r.userId) {

@@ -33,7 +33,8 @@ headers so mail clients can unsubscribe themselves. It is a POST on purpose: mai
   with the reason, which never contains an address. The next scheduled send still happens.
 - **Missed sends.** If the worker was down, a due schedule sends once and then continues from now; old occurrences are not replayed.
 - **Exactly once.** A due time becomes one delivery (unique on schedule + due time, rows locked with SKIP LOCKED), so two workers cannot double-send.
-- **Recipients.** Store members (address read from the account at send time; someone who left the store is skipped) and up to 10 outside addresses. Outside
+- **Recipients.** Store members (address read from the account at send time; someone who left the store is skipped, and so is a Viewer, who may not see money; adding a Viewer answers 400
+  `REPORT_SCHEDULE_VIEWER_RECIPIENT`) and up to 10 outside addresses. Outside
   recipients get an unsubscribe link; after unsubscribing they get nothing more, and that survives edits to the list.
 - **Limits.** 20 schedules per store.
 - **Worker.** Runs as the event-driven `reportSchedules` task: it is woken at the earliest next send or retry (the `metrico_next_work_deadline` function was
