@@ -103,12 +103,14 @@ describe('isolated demo through production repositories and rules', () => {
         where: { storeId, dimension: 'STORE' },
         _sum: { sessionCount: true, linkedPurchaseSessionCount: true },
       });
+      const fromTikTok = await prisma.storefrontAttributionDaily.aggregate({ where: { storeId, dimension: 'SOURCE', source: 'TIKTOK' }, _sum: { linkedPurchaseSessionCount: true } });
       expect(all.pagination.total).toBe(totals._sum.sessionCount);
       expect(all.pagination.total).toBeGreaterThan(0);
       const purchases = await journey.listSessions(storeId, {
         page: 1, limit: 25, source: 'TIKTOK', checkoutCompleted: true,
       });
-      expect(purchases.pagination.total).toBe(totals._sum.linkedPurchaseSessionCount);
+      expect(purchases.pagination.total).toBe(fromTikTok._sum.linkedPurchaseSessionCount);
+      expect(totals._sum.linkedPurchaseSessionCount).toBeGreaterThan(purchases.pagination.total);
       const session = purchases.items[0]!;
       expect(session.orderLinkStatus).toBe('LINKED');
       expect(session.order?.id).toBeTruthy();
@@ -263,7 +265,7 @@ describe('isolated demo through production repositories and rules', () => {
     }
   });
 
-  it('preserves Shopify identities and contains no billing, credentials, or deliveries', async () =>
+  it('preserves Shopify identities and contains no billing and no credential to send events with', async () =>
     demo(async () => {
       expect(await prisma.product.count()).toBe(4 + DEMO_STORY_PRODUCTS);
       expect(await prisma.productVariant.count()).toBe(4 + DEMO_STORY_PRODUCTS);
@@ -285,8 +287,9 @@ describe('isolated demo through production repositories and rules', () => {
         ),
       ).toBe(true);
       expect(await prisma.storeSubscription.count()).toBe(0);
-      expect(await prisma.conversionDestination.count()).toBe(0);
-      expect(await prisma.conversionDelivery.count()).toBe(0);
+      // Purchases are shown as sent to TikTok, but nothing in this database could send one.
+      expect(await prisma.conversionDestination.findMany({ select: { provider: true, accessTokenCiphertext: true } })).toEqual([{ provider: 'TIKTOK', accessTokenCiphertext: null }]);
+      expect(await prisma.conversionDelivery.count({ where: { OR: [{ clickId: { not: null } }, { testCodeCiphertext: { not: null } }] } })).toBe(0);
     }));
   it('uses the same totals across overview, hierarchy, daily facts, and native TikTok monitor', async () =>
     demo(async () => {

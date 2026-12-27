@@ -7,12 +7,14 @@ import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoBrain } from './demo.brain.js';
+import { addDemoShippingAndDiscounts, seedDemoCustomersAndRegions, seedDemoEventDelivery } from './demo.everyday.js';
 import { seedDemoProductStories, seedDemoProductWithoutCost } from './demo.products.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { seedDemoReturns } from './demo.returns.js';
 import { addDemoVat, demoShareWithoutVat, seedDemoVatInvoices } from './demo.vat.js';
-import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
+import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, demoUtm, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
+import { seedDemoVisits } from './demo.visits.js';
 
 // Only explicitly selected catalog fields cross from live storage into the simulation.
 export type DemoCatalog = {
@@ -81,6 +83,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       apiVersion: 'demo',
       scopes: ['read_orders', 'read_all_orders', 'read_products', 'read_inventory'],
       lastSyncedAt: now,
+      installedAt: start,
     },
   });
   const tt = await client.adConnection.create({
@@ -533,10 +536,10 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const sessionPurchases: DemoSessionPurchase[] = [];
   // Paid visits per campaign for the last two complete days of data (AHM-260). Four campaigns behave like a working funnel; the
   // "No purchases" campaign loses most visitors before they reach a product, so its landing page, not its ad, is what to fix.
-  const campaignTraffic: DemoCampaignTraffic[] = scenarios.map((_story, c) =>
+  const campaignTraffic: DemoCampaignTraffic[] = scenarios.map((story, c) =>
     c === scenarios.length - 1
-      ? { campaignExternalId: `demo-campaign-${c}`, perDay: 15, productViews: 3, addToCarts: 1, checkoutStarts: 0, checkoutCompletes: 0 }
-      : { campaignExternalId: `demo-campaign-${c}`, perDay: 15, productViews: 14, addToCarts: 3, checkoutStarts: 2, checkoutCompletes: 1 },
+      ? { campaignExternalId: `demo-campaign-${c}`, utmCampaign: demoUtm(story.name), perDay: 15, productViews: 3, addToCarts: 1, checkoutStarts: 0, checkoutCompletes: 0 }
+      : { campaignExternalId: `demo-campaign-${c}`, utmCampaign: demoUtm(story.name), perDay: 15, productViews: 14, addToCarts: 3, checkoutStarts: 2, checkoutCompletes: 1 },
   );
   const trafficDates: string[] = [];
   const gateways: Prisma.OrderPaymentGatewayCreateManyInput[] = [];
@@ -691,7 +694,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           currentTotalAmount: price,
           currentSubtotalAmount: price,
           currentTotalDiscountsAmount: 0,
-          // The demo store ships free, so what customers paid for shipping is known to be nothing.
+          // What customers paid for shipping, and discounts, come from `addDemoShippingAndDiscounts`.
           currentShippingAmount: 0,
           currentSubtotalLineItemsQuantity: 1,
           displayFinancialStatus: unpaid ?? 'PAID',
@@ -778,6 +781,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             shopifyOrderId: `demo-order-${dateText}-${i}-${n}`,
             processedAt,
             campaignExternalId: `demo-campaign-${ad.scenario}`,
+            utmCampaign: demoUtm(scenarios[ad.scenario]!.name),
             product: {
               ...ad.product,
               handle: catalog.products.find((product) => product.id === ad.product.productId)?.handle ?? null,
@@ -970,7 +974,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   const balance = round((weekSpend / 7) * 1.5);
   await client.advertisingAccount.update({ where: { id: accountId }, data: { providerData: { balance } } });
   await client.tikTokAdvertiser.update({ where: { id: accountId }, data: { balance } });
-  assignDemoCustomers(orders);
+  addDemoShippingAndDiscounts({ orders, lines, gateways, courierOrders, shippingCharge: Math.max(1, Math.round(flatShipping * 1.2)) });
   addDemoVat(orders, lines, { scenario, productIndexOf, now });
   await batches(orders, (data) => client.order.createMany({ data }));
   await batches(lines, (data) => client.orderLineItem.createMany({ data }));
@@ -994,8 +998,19 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);
   await seedDemoCampaignTraffic(client, s, campaignTraffic, trafficDates, now, id);
+  await seedDemoCustomersAndRegions(client, s.id);
+  await seedDemoEventDelivery(client, { storeId: s.id, currencyCode: s.currencyCode, now, id });
   await batches(behavior, (data) => client.storefrontBehaviorDaily.createMany({ data }));
   await batches(attribution, (data) => client.storefrontAttributionDaily.createMany({ data }));
+  await seedDemoVisits(client, {
+    storeId: s.id,
+    origin: `https://${s.myshopifyDomain}`,
+    now,
+    days: Array.from({ length: oldestDay + 1 }, (_, day) => ({ date: addDateDays(today, -day), startsAt: startOfStoreDate(addDateDays(today, -day), s.ianaTimezone), recent: day < 30 })),
+    // The campaign without purchases loses its visitors on its landing page: its few visits are written above.
+    campaigns: scenarios.map((story, c) => ({ externalId: `demo-campaign-${c}`, utm: demoUtm(story.name), brings: c < scenarios.length - 1 })),
+    products: catalog.products.map((_product, index) => variantsOf(index)[0]!),
+  });
   await client.pixelInstallation.create({
     data: {
       storeId: s.id,
@@ -1010,26 +1025,5 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   });
   await client.storefrontAttributionRollupState.create({
     data: { storeId: s.id, lastRolledUpAt: now },
-  });
-}
-
-/**
- * Gives the demo orders repeat customers: a fixed pool of store-scoped keys (never a name or contact), assigned in order of
- * purchase, so each customer's first order has index 1 and later ones count up. About a third of the orders come from a
- * customer who has bought before, which gives the Customers page a repeat rate, cohorts and returning customers to show.
- */
-export function assignDemoCustomers(orders: Array<{ processedAt?: unknown; customerKey?: string | null; customerOrderIndex?: number | null }>) {
-  const POOL = 120;
-  const seen = new Map<string, number>();
-  const time = (order: { processedAt?: unknown }) => (order.processedAt instanceof Date ? order.processedAt.getTime() : 0);
-  const ordered = [...orders].sort((a, b) => time(a) - time(b));
-  ordered.forEach((order, position) => {
-    // A deterministic spread that revisits earlier customers about one time in three.
-    const slot = position % 3 === 0 ? Math.floor(position / 3) % Math.max(1, Math.floor(POOL / 4)) : (position * 7) % POOL;
-    const key = `demo-customer-${String(slot).padStart(3, '0')}`;
-    const count = (seen.get(key) ?? 0) + 1;
-    seen.set(key, count);
-    order.customerKey = key;
-    order.customerOrderIndex = count;
   });
 }

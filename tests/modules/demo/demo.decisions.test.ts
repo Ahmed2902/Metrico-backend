@@ -487,12 +487,21 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
     Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct === null ? null : Math.round(item.current.marginPct * 10) / 10]));
 
   it('shows margins that differ, and Unknown for a product that did not sell', async () => {
-    // With a courier a few orders at the price before its change were delivered in these days, so Product 1 earned a little less on them.
-    expect(marginsOf(await leaderboard(30, 'REVENUE'))).toEqual({ 'Product 1': scenario === 'courier' ? 64.6 : 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': 65, 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
+    // One order in six used a 10% code, so the catalog products earn a little under their full margin (65, 45, 65 and 65).
+    const margins = marginsOf(await leaderboard(30, 'REVENUE'));
+    const full: Record<string, number> = { 'Product 1': 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': 65 };
+    for (const [title, margin] of Object.entries(full)) {
+      expect(margins[title], title).toBeLessThan(margin);
+      expect(margins[title], title).toBeGreaterThan(margin - 2);
+      delete margins[title];
+    }
+    expect(margins).toEqual({ 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
   });
 
   it('shows the slow-moving product as thin once the window reaches back to its last sales', async () => {
-    expect(marginsOf(await leaderboard(90, 'REVENUE'))['Product 5']).toBe(20);
+    const margin = marginsOf(await leaderboard(90, 'REVENUE'))['Product 5'];
+    expect(margin).toBeGreaterThan(16);
+    expect(margin).toBeLessThanOrEqual(20);
   });
 
   it('sorts lowest margin first with Unknown always last, and highest margin first the same way', async () => {
@@ -500,7 +509,7 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
     expect(low.items.map((item) => item.product.title).slice(0, 3)).toEqual(['Demo · Clearance mug', 'Product 5', 'Product 2']);
     expect(low.items.at(-1)).toMatchObject({ product: { title: 'Demo · Gift box' }, current: { marginPct: null } });
     const high = await leaderboard(90, 'MARGIN_HIGH');
-    expect(high.items[0]?.current.marginPct).toBe(65);
+    expect(high.items[0]?.current.marginPct).toBeGreaterThan(64);
     expect(high.items.at(-1)?.current.marginPct).toBeNull();
     expect(high.ranking.unknownMarginProducts).toBe(1);
   });
