@@ -77,7 +77,14 @@ export class ReportService {
     return { items: page.map((r) => this.summary(r)), nextCursor: rows.length > input.limit ? page[page.length - 1]!.id : null };
   }
 
-  private async make(storeId: string, store: { ianaTimezone: string }, userId: string | null, request: ReportRequest, version: number, supersedesId: string | null, reason: string | null) {
+  /** A report as it would be made now, without saving it: for looking at an email before turning it on. */
+  async preview(storeId: string, request: ReportRequest) {
+    const { store } = await this.validate(storeId, request);
+    const { missing, mode, content } = await this.produce(storeId, request);
+    return { title: REPORT_TYPES[request.type]!.title, period: { from: request.from, to: request.to, timezone: store.ianaTimezone }, version: 1, completeness: missing.length === 0 ? 'COMPLETE' : 'PARTIAL', courierMode: mode, missing, content: JSON.parse(JSON.stringify(content)) as Record<string, unknown> };
+  }
+
+  private async produce(storeId: string, request: ReportRequest) {
     const spec = REPORT_TYPES[request.type]!;
     const [sources, mode, versions] = await Promise.all([this.sources(storeId), courierModeService.get(storeId), this.repository.versionMarkers(storeId)]);
     const readiness = assessReadiness(spec, sources);
@@ -100,6 +107,11 @@ export class ReportService {
     if (Object.keys(content).length === 0) {
       throw new AppError('This report cannot be made yet: no section could be read.', 409, 'REPORT_BLOCKED', { missing });
     }
+    return { sources, mode, versions, content, missing };
+  }
+
+  private async make(storeId: string, store: { ianaTimezone: string }, userId: string | null, request: ReportRequest, version: number, supersedesId: string | null, reason: string | null) {
+    const { sources, mode, versions, content, missing } = await this.produce(storeId, request);
     const row = await this.repository.create({
       storeId,
       type: request.type,

@@ -5,6 +5,9 @@ import { findingId, subjectKey } from './finding-id.js';
 import { explainFinding } from './finding-explanation.js';
 import type { Finding, FindingArea, FindingContext, FindingRuleDescriptor } from './finding.types.js';
 
+/** "1 units" reads "1 unit", in the words of every rule. "2.1 units" and "11 units" stay. */
+export const oneOf = (text: string) => text.replace(/(?<![\d.,])1 (unit|day|order|week|variant|customer|parcel|ad)s\b/g, '1 $1');
+
 /**
  * Each domain registers the rules it owns. The rule functions themselves are not touched: they still
  * return a RecommendationDraft, and the registry turns that into a Finding.
@@ -42,7 +45,8 @@ export class FindingRegistry {
   }
 
   /** Null when no domain registered the rule. The caller reports it instead of guessing an area. */
-  toFinding(draft: RecommendationDraft, context: FindingContext): Finding | null {
+  toFinding(rawDraft: RecommendationDraft, context: FindingContext): Finding | null {
+    const draft = { ...rawDraft, title: oneOf(rawDraft.title), summary: oneOf(rawDraft.summary), suggestedAction: rawDraft.suggestedAction ? oneOf(rawDraft.suggestedAction) : rawDraft.suggestedAction };
     const descriptor = this.describe(draft.ruleId);
     if (!descriptor) return null;
     const currency = typeof draft.evidence?.currency === 'string' ? draft.evidence.currency : null;

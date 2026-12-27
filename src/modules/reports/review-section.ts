@@ -143,3 +143,83 @@ export function reviewDrivers(headline: ReviewMetric[]): string[] {
   }
   return lines;
 }
+
+export interface ReviewProfitLine {
+  key: string;
+  label: string;
+  /** Null when an input is missing. The words of a cost say "less", so a cost is a positive number. */
+  value: number | null;
+  previous: number | null;
+  changePct: number | null;
+  goodWhen: 'UP' | 'DOWN';
+}
+export interface ReviewProfit {
+  comparedWith: { from: string; to: string };
+  lines: ReviewProfitLine[];
+  netProfit: ReviewProfitLine;
+  /** Net profit as a share of net sales. */
+  marginPct: number | null;
+  /** How sales are counted, and what is still on its way. */
+  notes: string[];
+}
+
+const PROFIT_LINES: Array<{ key: string; label: string; goodWhen: 'UP' | 'DOWN'; pick: (t: Raw) => Raw | undefined }> = [
+  { key: 'netRevenue', label: 'Net sales', goodWhen: 'UP', pick: (t) => t.revenue?.netRevenue },
+  { key: 'shippingCharged', label: 'Shipping customers paid', goodWhen: 'UP', pick: (t) => t.revenue?.shippingCharged },
+  { key: 'cogs', label: 'Less product cost', goodWhen: 'DOWN', pick: (t) => t.costs?.cogs },
+  { key: 'shippingCost', label: 'Less shipping cost', goodWhen: 'DOWN', pick: (t) => t.costs?.shippingCost },
+  { key: 'paymentFees', label: 'Less payment fees', goodWhen: 'DOWN', pick: (t) => t.costs?.paymentFees },
+  { key: 'returnLoss', label: 'Less return losses', goodWhen: 'DOWN', pick: (t) => t.costs?.returnLoss },
+  { key: 'otherCosts', label: 'Less other order costs', goodWhen: 'DOWN', pick: (t) => t.costs?.otherCosts },
+  { key: 'adSpend', label: 'Less ad spend', goodWhen: 'DOWN', pick: (t) => t.adSpend },
+  { key: 'fixedCosts', label: 'Less salaries, rent and other fixed costs', goodWhen: 'DOWN', pick: (t) => t.fixedCosts },
+  { key: 'oneOffExpenses', label: 'Less one-off expenses', goodWhen: 'DOWN', pick: (t) => t.oneOffExpenses },
+];
+const changePctOf = (value: number | null, previous: number | null) => (value === null || previous === null || previous === 0 ? null : round(((value - previous) / Math.abs(previous)) * 100, 1));
+
+/** Pure: the money statement of the period (the Money page's own answer) as the lines of the review. A cost that is 0 in both periods is left out; an unknown one stays. */
+export function reviewProfit(current: Raw, previous: Raw): ReviewProfit {
+  const line = ({ key, label, goodWhen, pick }: (typeof PROFIT_LINES)[number]): ReviewProfitLine => {
+    const value = round(num(pick(current.total)?.amount));
+    const before = round(num(pick(previous.total)?.amount));
+    return { key, label, goodWhen, value, previous: before, changePct: changePctOf(value, before) };
+  };
+  const netProfit = line({ key: 'netProfit', label: 'Net profit', goodWhen: 'UP', pick: (t) => t.netProfit });
+  const sales = num(current.total?.revenue?.netRevenue?.amount);
+  const pending = (current.revenueBasis?.pendingDelivery ?? null) as Raw | null;
+  const notes: string[] = [];
+  if (pending) notes.push(`Sales are counted when they are delivered.${num(pending.orders) ? ` ${pending.orders} ${pending.orders === 1 ? 'order is' : 'orders are'} still on the way and not counted yet.` : ''}`);
+  return {
+    comparedWith: { from: previous.range.from, to: previous.range.to },
+    lines: PROFIT_LINES.map(line).filter((l) => l.key === 'netRevenue' || l.value !== 0 || (l.previous !== 0 && l.previous !== null)),
+    netProfit,
+    marginPct: netProfit.value === null || sales === null || sales <= 0 ? null : round((netProfit.value / sales) * 100, 1),
+    notes,
+  };
+}
+
+export interface ReviewAction {
+  findingId: string;
+  title: string;
+  subject: string | null;
+  /** What to do, in the Advisor's own words. */
+  action: string;
+  why: string;
+  /** What it is worth, only when the rule could work it out in full. */
+  atStake: { amount: number; currency: string; days: number | null } | null;
+}
+/** Pure: the first items of the Advisor's list, as it stands when the report is made. */
+export function reviewActions(items: Raw[]): ReviewAction[] {
+  return items.map(({ finding }) => {
+    const money = finding.decision?.moneyAtStake;
+    const amount = num(money?.expected);
+    return {
+      findingId: String(finding.id),
+      title: String(finding.title),
+      subject: finding.subject?.name ?? null,
+      action: String(finding.suggestion ?? finding.nextCheck),
+      why: String(finding.why),
+      atStake: money?.state === 'KNOWN' && amount !== null && amount > 0 && typeof money.currency === 'string' ? { amount, currency: money.currency, days: num(money.horizonDays) } : null,
+    };
+  });
+}
