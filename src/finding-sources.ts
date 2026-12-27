@@ -1,3 +1,5 @@
+// The product findings read the Products list, so the worker needs what the list is handed too, not only the API.
+import './product-list-wiring.js';
 import { adFundsFindingSource, adsDecisionFindingSource, adviceTrustService } from './modules/ads/index.js';
 import { adsTrendFindingSource, productFindingSource } from './modules/analytics/index.js';
 import { urgentFindingSource } from './modules/business-alerts/index.js';

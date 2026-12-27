@@ -43,3 +43,28 @@ export function countedOrderWhere(storeId: string, trips: OrderTrips | undefined
 }
 export type CountedOrderWhere = ReturnType<typeof countedOrderWhere>;
 export type ClosedParcelWhere = ReturnType<typeof closedParcelWhere>;
+
+/**
+ * The orders behind the money of a range of days, for a store whose sales count on delivery (docs/COURIER_PROFIT.md). For a reader that
+ * sums order lines itself, so it counts exactly the orders Money counts.
+ */
+export interface CourierSales {
+  /** The sales of the range, by the day they count. */
+  counted: string[];
+  /** The parcels that closed in the range without a delivery. */
+  notDelivered: string[];
+  /** Orders placed in the range with no final word from the courier: on their way, or without a parcel yet. */
+  waiting: string[];
+  /** When the oldest of the counted orders was placed: it can be long before the range. Null when there is none. */
+  oldest: Date | null;
+}
+
+/** Reads them for a range of store days. Null for a store that counts a sale on the day it is placed. */
+export type ReadCourierSales = (storeId: string, from: string, to: string) => Promise<CourierSales | null>;
+
+/** Both windows of a comparison. Null for a store that counts a sale on the day it is placed. */
+export async function courierSalesOf(read: ReadCourierSales | null | undefined, storeId: string, windows: { current: { fromDate: string; toDate: string }; comparison: { fromDate: string; toDate: string } }) {
+  if (!read) return null;
+  const [current, comparison] = await Promise.all([read(storeId, windows.current.fromDate, windows.current.toDate), read(storeId, windows.comparison.fromDate, windows.comparison.toDate)]);
+  return current && comparison ? { current, comparison } : null;
+}

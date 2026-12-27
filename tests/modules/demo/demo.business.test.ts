@@ -4,6 +4,8 @@ import { billingService } from '../../../src/modules/billing/billing.service.js'
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 
 import '../../../src/demo-dataset-steps.js';
+import '../../../src/product-list-wiring.js';
+import { productLeaderboardService } from '../../../src/modules/analytics/index.js';
 import { addDateDays } from '../../../src/lib/store-dates.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
@@ -125,6 +127,16 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         const shirts = await prisma.refund.aggregate({ where: { order: { name: { startsWith: 'Demo #misfit' }, ...(scenario === 'courier' ? { courierShipments: { some: { status: 'DELIVERED' } } } : {}) } }, _sum: { totalRefunded: true } });
         expect(Number(shirts._sum.totalRefunded)).toBeGreaterThan(0);
         expect(total.revenue.refunds.amount).toBeCloseTo(Number(shirts._sum.totalRefunded), 2);
+      }), 60_000);
+
+    it('products: with a courier the money is that of delivered orders, and units on their way or refused are listed beside it', async () =>
+      demo(async () => {
+        const { items, totals, revenueBasis } = await productLeaderboardService.read(storeId, { days: 30, limit: 50, images: false } as never);
+        expect(revenueBasis).toBe(scenario === 'courier' ? 'DELIVERED' : undefined);
+        if (scenario !== 'courier') return expect(items.every((i) => i.current.delivery === undefined)).toBe(true);
+        expect(totals.current.delivery!.waitingUnits).toBeGreaterThan(0);
+        expect(totals.current.delivery!.notDeliveredUnits).toBeGreaterThan(0);
+        expect(totals.current.delivery!.countedUnits).toBeGreaterThan(0);
       }), 60_000);
 
     it('expenses: departments, a cash-only loan and one late payment, in profit and cash (AHM-324)', async () =>

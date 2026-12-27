@@ -45,6 +45,16 @@ export class BusinessPerformanceRepository {
     return (await prisma.order.findMany({ where: { storeId, isTest: false, cancelledAt: null, AND: [{ shopifyCreatedAt: { gte: from, lte: to } }, { shopifyCreatedAt: { lt: before } }] }, select: { id: true } })).map((row) => row.id);
   }
 
+  /** When the oldest of these orders was placed. */
+  async oldestOrderAt(storeId: string, orderIds: string[]): Promise<Date | null> {
+    let oldest: Date | null = null;
+    for (let i = 0; i < orderIds.length; i += ORDER_PAGE) {
+      const { _min } = await prisma.order.aggregate({ where: { storeId, id: { in: orderIds.slice(i, i + ORDER_PAGE) } }, _min: { shopifyCreatedAt: true } });
+      if (_min.shopifyCreatedAt && (oldest === null || _min.shopifyCreatedAt < oldest)) oldest = _min.shopifyCreatedAt;
+    }
+    return oldest;
+  }
+
   /** Order names, as Shopify shows them. */
   async orderNames(storeId: string, orderIds: string[]) {
     const names = new Map<string, string>();

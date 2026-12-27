@@ -6,6 +6,9 @@ import { UnifiedAdvertisingRepository } from '../../../src/modules/advertising/i
 import { BusinessPerformanceRepository } from '../../../src/modules/business-performance/business-performance.repository.js';
 import { MoneyService } from '../../../src/modules/business-performance/money.service.js';
 import { ProfitAndLossService, profitAndLossMonthsQuerySchema, profitAndLossOrdersQuerySchema } from '../../../src/modules/business-performance/profit-and-loss.service.js';
+import { ProductLeaderboardService } from '../../../src/modules/analytics/product-leaderboard/product-leaderboard.service.js';
+import { orderLineEconomicsService } from '../../../src/modules/costs/index.js';
+import { ReturnsService } from '../../../src/modules/costs/returns.service.js';
 import { CourierReturnChargeService } from '../../../src/modules/costs/courier-return-charge.service.js';
 import { CustomersService } from '../../../src/modules/customers/customers.service.js';
 
@@ -79,6 +82,17 @@ function services(accountIds: string[] = []) {
   const money = new MoneyService(new BusinessPerformanceRepository(), undefined, undefined, undefined, undefined, advertising as never, NOW);
   return { money, pnl: new ProfitAndLossService(money, undefined, undefined, undefined, undefined, undefined, NOW), customers: new CustomersService(undefined, money, NOW) };
 }
+/** The Products list and the products of the returns report, handed the courier's word as src/product-list-wiring.ts does. */
+async function products(storeId: string, money: MoneyService) {
+  const courierSales = (id: string, from: string, to: string) => money.courierSales(id, from, to);
+  await orderLineEconomicsService.ensureWindow(storeId, d('2026-01-01'), d('2026-03-21'));
+  const leaderboard = new ProductLeaderboardService();
+  leaderboard.useEnrichment({ breakEven: { productContributions: async () => new Map() }, stock: { read: async () => ({ products: new Map() }) }, courierSales });
+  const returns = new ReturnsService(undefined, undefined, NOW);
+  returns.useCourierSales(courierSales);
+  const range = { from: '2026-03-01', to: '2026-03-20', days: 20 };
+  return { list: await leaderboard.read(storeId, { ...range, limit: 10, images: false } as never, NOW()), report: await returns.productSummary(storeId, range) };
+}
 const march = { from: '2026-03-01', to: '2026-03-20', days: 20, groupBy: 'month' as const, compare: false };
 
 describeDatabase('profit in every combination of ads, courier and Paymob', () => {
@@ -148,6 +162,13 @@ describeDatabase('profit in every combination of ads, courier and Paymob', () =>
     const orders = await pnl.orders(storeId, profitAndLossOrdersQuerySchema.parse({}));
     expect(orders.totals!.netSales).toBe(line('netSales'));
     expect(orders.totals!.shippingCost).toBe(line('shippingCost'));
+
+    // And so do the product pages: what was ordered stays 7 units, the money is that of the sales.
+    const { list, report } = await products(storeId, money);
+    expect([list.revenueBasis, report.revenueBasis]).toEqual(has.courier ? ['DELIVERED', 'DELIVERED'] : [undefined, undefined]);
+    expect(list.items[0]!.current).toMatchObject({ orderCount: 3, soldUnits: 7, netUnits: has.courier ? 6 : 7, netProductRevenue: line('netSales'), cogs: has.courier ? 600 : 700, contributionBeforeAds: has.courier ? 900 : 1100 });
+    expect(list.items[0]!.current.delivery).toEqual(has.courier ? { countedUnits: 6, waitingUnits: 0, notDeliveredUnits: 1 } : undefined);
+    expect(report.products[0]).toMatchObject({ unitsSold: 7, netRevenue: line('netSales'), netCogs: has.courier ? 600 : 700 });
     expect(orders.orders.map((o) => o.delivery).sort()).toEqual(has.courier ? ['DELIVERED', 'DELIVERED', 'NOT_DELIVERED'] : ['ASSUMED', 'ASSUMED', 'ASSUMED']);
   });
 });
@@ -222,5 +243,41 @@ describeDatabase('a store with a courier', () => {
     const read = await services().money.read(s.storeId, march);
     expect(read.revenueBasis.applied).toBe('ORDER_PLACED');
     expect(read.total).toMatchObject({ revenue: { netRevenue: { amount: 300 } }, costs: { shippingCost: { amount: 40 } } });
+  });
+});
+
+describeDatabase('product profit while parcels are on their way', () => {
+  it('counts the order from before the courier, waits for the one on its way, and says a product with none counted earned 0', async () => {
+    const s = await shop('2026-03-10');
+    await s.order('#1', '2026-03-05', 2, 250, 0);
+    await s.leg(await s.order('#2', '2026-03-12', 3, 250, 0), 'FORWARD', 'IN_TRANSIT', '2026-03-13', null, null);
+    await s.order('#3', '2026-03-13', 1, 250, 0, { fulfilled: false });
+    const { list, report } = await products(s.storeId, services().money);
+    expect(list.items[0]!.current).toMatchObject({ soldUnits: 6, netUnits: 2, netProductRevenue: 500, contributionBeforeAds: 300, delivery: { countedUnits: 2, waitingUnits: 4, notDeliveredUnits: 0 } });
+    expect(list.totals.current).toMatchObject({ netUnits: 2, netProductRevenue: 500, contributionBeforeAds: 300, delivery: { countedUnits: 2, waitingUnits: 4, notDeliveredUnits: 0 } });
+    expect(report.products[0]).toMatchObject({ unitsSold: 6, netRevenue: 500, delivery: { countedUnits: 2, waitingUnits: 4, notDeliveredUnits: 0 } });
+  });
+
+  it('a product with nothing delivered yet has a known 0, not a missing cost', async () => {
+    const s = await shop('2026-03-10');
+    await s.leg(await s.order('#1', '2026-03-12', 3, 250, 0), 'FORWARD', 'IN_TRANSIT', '2026-03-13', null, null);
+    const { list } = await products(s.storeId, services().money);
+    expect(list.items[0]!.current).toMatchObject({ soldUnits: 3, netUnits: 0, netProductRevenue: 0, contributionBeforeAds: 0, unknownReasons: {} });
+    expect(list.totals.current).toMatchObject({ contributionBeforeAds: 0 });
+  });
+
+  it('puts the money in the period the parcel was delivered in, as Money does, and the units in the one they were ordered in', async () => {
+    const s = await shop('2026-01-01');
+    await s.leg(await s.order('#1', '2026-02-20', 2, 250, 0), 'FORWARD', 'DELIVERED', '2026-03-03', 70, 0);
+    await s.leg(await s.order('#2', '2026-02-25', 1, 250, 0), 'FORWARD', 'RETURNED', '2026-03-04', 70, 0);
+    await s.order('#3', '2026-02-10', 1, 250, 0, { cancelled: true });
+    const { money } = services();
+    const { list, report } = await products(s.storeId, money);
+    const { total } = await money.read(s.storeId, march);
+    expect(total.revenue.netRevenue.amount).toBe(500);
+    expect(list.items[0]!.current).toMatchObject({ soldUnits: 0, netUnits: 2, netProductRevenue: 500, contributionBeforeAds: 300, delivery: { countedUnits: 2, waitingUnits: 0, notDeliveredUnits: 1 } });
+    // February ordered 3 units and has none of the money.
+    expect(list.items[0]!.comparison).toMatchObject({ soldUnits: 3, netUnits: 0, netProductRevenue: 0, contributionBeforeAds: 0 });
+    expect(report.products[0]).toMatchObject({ unitsSold: 0, netRevenue: 500, netCogs: 200, delivery: { countedUnits: 2, waitingUnits: 0, notDeliveredUnits: 1 } });
   });
 });

@@ -1,5 +1,5 @@
 export { CommerceAnalyticsReadRepository } from './commerce/commerce-analytics.read.repository.js';
-export type { CommerceProductEconomicsAggregateRow } from './commerce/commerce-analytics.read.repository.js';
+export type { CommerceProductEconomicsAggregateRow, ProductDelivery } from './commerce/commerce-analytics.read.repository.js';
 export { CommerceAnalyticsService } from './commerce/commerce-analytics.service.js';
 export type { FreshenEconomics } from './commerce/commerce-analytics.service.js';
 export { CanonicalCreativeVideoRetentionService } from './creative-retention/creative-video-retention.service.js';
@@ -7,7 +7,7 @@ export { CreativeVideoRetentionService } from './creative-retention/meta-creativ
 export type { CreativeVideoRetention } from './creative-retention/meta-creative-video-retention.service.js';
 export { METRIC_STATES, alignSeries, dayKeys, dailyMetricSeries, buildMetric, changeTone, metricChange } from './metrics/metric-shape.js';
 export type { Metric, MetricChange, MetricGoodWhen, MetricInput, MetricSeries, MetricSeriesPoint, MetricState } from './metrics/metric-shape.js';
-export { REQUIRED_COST_COVERAGE, costCoverageIsComplete, productEconomics, productMarginPct, withMargin } from './metrics/product-contribution.js';
+export { REQUIRED_COST_COVERAGE, costCoverageIsComplete, productEconomics, productMarginPct, soldEconomics, withMargin } from './metrics/product-contribution.js';
 export type { ProductEconomicsAggregate, UnknownReason, UnknownReasons } from './metrics/product-contribution.js';
 export { aggregateMeta, aggregateOrders, aggregateProducts, commerceRowDate, compareKnownFirst, emptyMetaMetrics, emptyProductMetrics, metricChanges, numeric, ORDER_VALUE_HOLDS, orderDate, percentChange, totalProductMetrics } from './metrics/analytics.metrics.js';
 export type { MetaMetricRow, MetaMetrics, ProductMetrics } from './metrics/analytics.metrics.js';
