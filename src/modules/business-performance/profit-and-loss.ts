@@ -22,6 +22,8 @@ export interface PnlNote {
   amount?: number;
   date?: string;
   count?: number;
+  /** `amount` is only the part that is known: some orders are not read yet. */
+  atLeast?: true;
 }
 
 /** One line of one month, before it is compared with another. */
@@ -144,7 +146,7 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
   ];
   const netSales = totalOf('netSales', 'Net sales', 'SALES', revenue.netRevenue, salesLines);
 
-  const vatNote: PnlNote[] = input.vatInSales ? [{ code: 'VAT_IN_SALES', amount: input.vatInSales.amount, count: input.vatInSales.orders }] : [];
+  const vatNote: PnlNote[] = input.vatInSales ? [{ code: 'VAT_IN_SALES', amount: input.vatInSales.amount, count: input.vatInSales.orders, ...(input.vatInSales.unread ? { atLeast: true as const } : {}) }] : [];
   salesLines[0]!.notes = vatNote;
 
   const productCosts = figure({
