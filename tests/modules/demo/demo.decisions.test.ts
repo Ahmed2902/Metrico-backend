@@ -339,6 +339,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
 
   it('reads the chain from ad to purchase for every campaign with enough visits, naming the landing page as the first break (AHM-260)', async () => {
     const read = await inDemo(scenario, () => storefrontService.campaignChains(storeId));
+    expect(read.notes[0]).toContain('The ad step counts the last 7 days, the steps on your store the last 14');
     expect(read.state).toBe('READY');
     // Visits from Google ads carry no campaign id, so they are paid visits no campaign is known for.
     expect(read.linkedShare).toBeGreaterThan(0.7);
