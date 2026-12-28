@@ -7,12 +7,13 @@
  *    input is Unknown, never zero, and it lowers `coverage`.
  *  - Derived lines (net revenue, contribution, net profit) are exact sums of the lines above them, so the statement adds up
  *    exactly: `netProfit = netRevenue + shippingCharged - cogs - shippingCost - paymentFees - returnLoss - otherCosts
- *    - adSpend - fixedCosts - oneOffExpenses`, on known amounts and on totals.
+ *    - adSpend - adVat - fixedCosts - oneOffExpenses`, on known amounts and on totals.
  *  - Amounts are in one currency (the store's). Nothing here converts.
  * Orders are dated by their creation day in the store timezone (cohort basis): a refund reduces the day the order was
  * placed, so a past day's figures can fall when a refund arrives. Return loss is dated by the day it was confirmed.
  */
-import { addDateDays } from '../../lib/store-dates.js';
+import { addDateDays, startOfReportingWeek } from '../../lib/store-dates.js';
+import type { AdVatRates } from '../costs/index.js';
 
 export type ValueState = 'KNOWN' | 'PARTIAL' | 'UNKNOWN';
 export type GroupBy = 'day' | 'week' | 'month';
@@ -138,6 +139,8 @@ export interface Statement {
   shippingProfitLoss: Line;
   contributionBeforeAds: Line;
   adSpend: Line & { byChannel: Record<AdProvider, Line & { connection: ChannelConnection }> };
+  /** VAT on the ad bills, for a business that does not get it back and said the rate (docs/VAT.md). Never part of `adSpend`, so ROAS stays on what the platforms report. */
+  adVat?: Line;
   contributionAfterAds: Line;
   fixedCosts: Line;
   oneOffExpenses: Line;
@@ -166,6 +169,7 @@ interface Accumulator {
   returnLossUnknown: number;
   ads: Record<AdProvider, Measure>;
   adsSeen: Record<AdProvider, boolean>;
+  adVat: Measure;
   fixed: number;
   fixedUnknown: number;
   oneOff: number;
@@ -196,6 +200,7 @@ const emptyAccumulator = (): Accumulator => ({
   returnLossUnknown: 0,
   ads: { META: measure(), TIKTOK: measure(), GOOGLE_ADS: measure() },
   adsSeen: { META: false, TIKTOK: false, GOOGLE_ADS: false },
+  adVat: measure(),
   fixed: 0,
   fixedUnknown: 0,
   oneOff: 0,
@@ -204,7 +209,7 @@ const emptyAccumulator = (): Accumulator => ({
   days: 0,
 });
 
-function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
+function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[], adVat: AdVatRates | null) {
   for (const o of orders) {
     if (!o.notDelivered) into.orders += 1;
     into.gross = add(into.gross, o.grossSales);
@@ -238,6 +243,8 @@ function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
       into.adsSeen[a.provider] = true;
       // The in-store-currency spend is one known item; each account in another currency is one unknown item.
       into.ads[a.provider] = add(into.ads[a.provider], { amount: a.amount, known: 1, total: 1 + a.unavailable });
+      const percent = adVat?.get(a.provider);
+      if (percent) into.adVat = add(into.adVat, { amount: round((a.amount * percent) / 100), known: 1, total: 1 + a.unavailable });
     }
   }
 }
@@ -249,7 +256,7 @@ function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[]) {
  */
 export type ChannelConnection = 'CONNECTED' | 'NOT_CONNECTED' | 'UNKNOWN';
 
-function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readonly string[] | null, withoutTax = false): Statement {
+function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readonly string[] | null, withoutTax = false, withAdVat = false): Statement {
   const grossSales = lineOf(acc.gross, ['SHOPIFY_ORDER_LINES']);
   const discounts = lineOf(acc.discounts, ['SHOPIFY_ORDER_LINES']);
   const refunds = lineOf(acc.refunds, ['SHOPIFY_REFUND_LINES']);
@@ -332,11 +339,13 @@ function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readon
   const adTotal = AD_PROVIDERS.reduce((m, p) => add(m, acc.ads[p]), measure());
   const adLine = lineOf(adTotal, AD_PROVIDERS.map((p) => `${p}_ADS`), noAdChannels ? ['NO_AD_CHANNEL_CONNECTED'] : []);
   const adSpend = { ...adLine, byChannel: channelLines };
+  const adVat = withAdVat ? lineOf(acc.adVat, ['MERCHANT_RULE']) : null;
 
   const contributionAfterAds = derive(
     [
       { line: contributionBeforeAds, sign: 1 },
       { line: adSpend, sign: -1 },
+      ...(adVat ? [{ line: adVat, sign: -1 as const }] : []),
     ],
     ['DERIVED'],
   );
@@ -369,6 +378,7 @@ function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readon
     shippingProfitLoss,
     contributionBeforeAds,
     adSpend,
+    ...(adVat ? { adVat } : {}),
     contributionAfterAds,
     fixedCosts,
     oneOffExpenses,
@@ -378,16 +388,10 @@ function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readon
 
 // --- grouping -----------------------------------------------------------------------------------------------------
 
-/** Monday of the week containing a `YYYY-MM-DD` date. */
-export function weekStart(date: string): string {
-  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay(); // 0 = Sunday
-  return addDateDays(date, -((weekday + 6) % 7));
-}
-
 export function bucketKey(date: string, groupBy: GroupBy): string {
   if (groupBy === 'day') return date;
   if (groupBy === 'month') return `${date.slice(0, 7)}-01`;
-  return weekStart(date);
+  return startOfReportingWeek(date);
 }
 
 export interface BuildInput {
@@ -402,6 +406,8 @@ export interface BuildInput {
   connectedChannels?: readonly string[] | null;
   /** The store counts sales without the tax inside prices: the statement then has `taxInPrices` and `taxCollected`. */
   withoutTax?: boolean;
+  /** VAT per ad platform that is a cost of this business (`adVatCostRates`): the statement then has `adVat`. */
+  adVat?: AdVatRates | null;
 }
 
 export interface BucketStatement {
@@ -436,13 +442,19 @@ export function buildMoneyStatement(input: BuildInput): { buckets: BucketStateme
   for (const [key, g] of groups) {
     const orders = ordersByKey.get(key) ?? [];
     const days = daysByKey.get(key) ?? [];
-    accumulate(g.acc, orders, days);
-    accumulate(total, orders, days);
+    accumulate(g.acc, orders, days, input.adVat ?? null);
+    accumulate(total, orders, days, input.adVat ?? null);
   }
   return {
-    buckets: [...groups.values()].map((g) => ({ from: g.from, to: g.to, statement: statementOf(g.acc, input.noAdChannels, input.connectedChannels, input.withoutTax) })),
-    total: statementOf(total, input.noAdChannels, input.connectedChannels, input.withoutTax),
+    buckets: [...groups.values()].map((g) => ({ from: g.from, to: g.to, statement: statementOf(g.acc, input.noAdChannels, input.connectedChannels, input.withoutTax, Boolean(input.adVat)) })),
+    total: statementOf(total, input.noAdChannels, input.connectedChannels, input.withoutTax, Boolean(input.adVat)),
   };
+}
+
+/** What 1 of reported ad spend costs the business: more than 1 with VAT it does not get back. Break-even rises by it. */
+export function adCostFactor(s: Pick<Statement, 'adSpend' | 'adVat'>): number {
+  if (!s.adVat || s.adSpend.knownAmount <= 0) return 1;
+  return 1 + s.adVat.knownAmount / s.adSpend.knownAmount;
 }
 
 /** Change of one line against the comparison period. Null when either side is not fully known. */

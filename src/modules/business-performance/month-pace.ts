@@ -14,6 +14,8 @@ export interface PaceDay {
   date: string;
   netRevenue: number | null;
   adSpend: number | null;
+  /** VAT on the ad bills, only for a business that does not get it back. */
+  adVat?: number | null;
   /** Per ad channel, when `unreadAds` is given. */
   adSpendByChannel?: Record<string, number | null>;
   contributionAfterAds: number | null;
@@ -59,7 +61,7 @@ export function dailyPace<T extends { date: string }>(completed: readonly T[], h
   return (date) => average * factors[weekday(date)]!;
 }
 
-function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: ReadonlyArray<{ date: string; share: number }>, channels: readonly UnreadAds[]) {
+function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: ReadonlyArray<{ date: string; share: number }>, channels: readonly UnreadAds[], adCost = 1) {
   const actual = sum(monthDays.map((d) => d[key]));
   // Ad spend of a full day that was not read yet: the day is left out of the pace, and what the unread channel still misses of its own pace is expected, never 0.
   const adsKnownThrough = channels.map((c) => c.knownThrough).sort()[0] ?? null;
@@ -80,7 +82,7 @@ function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], histor
   }
   if (actual === null || pace === null || missingAds === null) return { actual, projected: null };
   const rest = remaining.reduce((s, { date, share }) => s + pace(date) * share, 0);
-  return { actual, projected: round(actual + rest + (key === 'adSpend' ? missingAds : -missingAds)) };
+  return { actual, projected: round(actual + rest + (key === 'adSpend' ? missingAds : -missingAds * adCost)) };
 }
 
 /** What expenses add to this month, up to today and as a whole (AHM-324). They are known exactly, so they are not projected. */
@@ -97,9 +99,10 @@ const status = (projected: number, target: number): { status: PaceStatus; gap: n
 
 /**
  * `unreadAds`: the ad channels still being read and how far. Left out: every full day is known.
+ * `adCost`: what 1 of ad spend costs with the VAT the business does not get back. Left out: 1.
  * `todayLeft`: the share of today that is still to come, 0 to 1. Left out: today is taken as over.
  */
-export function monthPace(input: { today: string; todayLeft?: number; days: PaceDay[]; unreadAds?: readonly UnreadAds[]; expenses?: PaceExpenses | null; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
+export function monthPace(input: { today: string; todayLeft?: number; days: PaceDay[]; unreadAds?: readonly UnreadAds[]; adCost?: number; expenses?: PaceExpenses | null; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
   const month = input.today.slice(0, 7);
   const first = `${month}-01`;
   const total = daysInMonth(month);
@@ -117,7 +120,7 @@ export function monthPace(input: { today: string; todayLeft?: number; days: Pace
   const weekdayShaped = history.length >= PACE_CONFIG.weekdayHistoryDays;
   const sales = project('netRevenue', monthDays, completed, history, remaining, []);
   const adSpend = project('adSpend', monthDays, completed, history, remaining, input.unreadAds ?? []);
-  const contribution = project('contributionAfterAds', monthDays, completed, history, remaining, input.unreadAds ?? []);
+  const contribution = project('contributionAfterAds', monthDays, completed, history, remaining, input.unreadAds ?? [], input.adCost);
   const fixedSoFar = sum(monthDays.map((d) => d.fixedCosts));
   const oneOff = sum(monthDays.map((d) => d.oneOffExpenses));
   // Fixed costs are charged per day, so the whole month is what they are so far over the days so far, times the days in the month.
@@ -142,6 +145,7 @@ export function monthPace(input: { today: string; todayLeft?: number; days: Pace
     weekdayAdjusted: weekdayShaped,
     sales: { actual: sales.actual, projected: sales.projected },
     adSpend: { actual: adSpend.actual, projected: adSpend.projected },
+    ...(monthDays.some((d) => d.adVat !== undefined) ? { adVat: { actual: sum(monthDays.map((d) => d.adVat ?? null)) } } : {}),
     contributionAfterAds: { actual: contribution.actual, projected: contribution.projected },
     netProfit: { actual: profitSoFar, projected: profitProjected },
     target: target === null || sales.projected === null ? null : { ...status(sales.projected, target), target },

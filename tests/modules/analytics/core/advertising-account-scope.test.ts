@@ -21,6 +21,7 @@ function buildRepository() {
       },
     }),
     getLatestSuccessfulOrderHistorySync: vi.fn().mockResolvedValue(null),
+    getOrderSales: vi.fn().mockResolvedValue([]),
   } as unknown as AnalyticsRepository;
 }
 

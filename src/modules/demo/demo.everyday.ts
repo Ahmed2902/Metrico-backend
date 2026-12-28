@@ -81,7 +81,7 @@ export async function seedDemoCustomersAndRegions(client: PrismaClient, storeId:
   });
   for (let i = 0; i < rows.length; i += 200) {
     const values = rows.slice(i, i + 200).map((r) => Prisma.sql`(${r.orderId}::uuid, ${r.customerKey}, ${r.customerOrderIndex}::int)`);
-    await client.$executeRaw(Prisma.sql`UPDATE "Order" o SET "customerKey" = v.key, "customerOrderIndex" = v.n FROM (VALUES ${Prisma.join(values)}) AS v(id, key, n) WHERE o.id = v.id`);
+    await client.$executeRaw(Prisma.sql`UPDATE "Order" o SET "customerKey" = v.key, "customerOrderIndex" = v.n, "customerJourneyReady" = TRUE FROM (VALUES ${Prisma.join(values)}) AS v(id, key, n) WHERE o.id = v.id`);
     await client.orderRegion.createMany({ data: regions.slice(i, i + 200) });
   }
 }

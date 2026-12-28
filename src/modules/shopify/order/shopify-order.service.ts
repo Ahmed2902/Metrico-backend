@@ -16,7 +16,7 @@ import { withOrderCustomerFields } from './shopify-order.customer-fields.js';
 import { queryWithoutDeniedFields, runWithoutDeniedFields, withoutOrderVisits } from './shopify-order.optional-fields.js';
 import { withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
 import { withOrderRegionFields } from './shopify-order.region-fields.js';
-import { currentShippingTax, forApiVersion } from './shopify-order.tax-fields.js';
+import { currentShippingTax, refundedShippingOf, forApiVersion } from './shopify-order.tax-fields.js';
 
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
 import {
@@ -161,6 +161,12 @@ export class ShopifyOrderService {
         result.breakdown.refunds += reconciled.result.breakdown.refunds;
         result.breakdown.refundLineItems += reconciled.result.breakdown.refundLineItems;
       }
+    }
+
+    // Refunds read before Metrico asked for their shipping: without it, money given back on an order cannot be counted.
+    for (const refund of (await this.repository.findRefundsWithoutShippingRead?.(input.storeId)) ?? []) {
+      const loaded = await this.loadRefund(input, { id: refund.shopifyRefundId });
+      await this.saveRefundedShipping(input.storeId, loaded, loaded.refundShippingLines);
     }
 
     // Journey readiness can change without a new order update. Retry a bounded recent cohort.
@@ -338,6 +344,8 @@ export class ShopifyOrderService {
         );
       }
 
+      await this.saveRefundedShipping(input.storeId, refund, refundShippingLines);
+
       result.breakdown.refunds += 1;
       result.breakdown.refundLineItems += refund.refundLineItems.nodes.length;
       result.recordsRead += 1 + refund.refundLineItems.nodes.length;
@@ -357,9 +365,14 @@ export class ShopifyOrderService {
     }
   }
 
+  private async saveRefundedShipping(storeId: string, refund: Pick<ShopifyRefund, 'id' | 'totalRefundedSet'>, lines: ShopifyRefund['refundShippingLines']) {
+    const shipping = refundedShippingOf(lines, refund.totalRefundedSet.shopMoney.currencyCode);
+    if (shipping) await this.repository.saveRefundedShipping(storeId, refund.id, shipping);
+  }
+
   private async loadRefund(
     input: ShopifyRequestContext,
-    header: ShopifyOrderHeader['refunds'][number],
+    header: Pick<ShopifyOrderHeader['refunds'][number], 'id'>,
   ): Promise<ShopifyRefund> {
     const nodes: ShopifyRefund['refundLineItems']['nodes'] = [];
     const seenCursors = new Set<string>();

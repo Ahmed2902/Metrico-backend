@@ -139,6 +139,7 @@ export class MoneyMcpToolExecutor {
             returnLoss: { ...compactLine(c.returnLoss, base), pendingAmount: c.returnLoss.pendingAmount },
             otherCosts: { ...compactLine(c.otherCosts, base), byCategory: c.otherCosts.byCategory },
             adSpend: { ...compactLine(total.adSpend, base), byChannel: Object.fromEntries(Object.entries(total.adSpend.byChannel).map(([k, v]) => [k, compactLine(v, base)])) },
+            ...(total.adVat ? { adVat: compactLine(total.adVat, base) } : {}),
             fixedCosts: compactLine(total.fixedCosts, base),
             oneOffExpenses: compactLine(total.oneOffExpenses, base),
           },

@@ -130,6 +130,10 @@ export interface ProductEconomics {
   taxNotReadLines?: number;
 }
 
+/** Break-even when 1 of reported spend costs the business more than 1 (`adCostFactor`). */
+export const withAdCost = (result: BreakEven, adCost: number): BreakEven =>
+  adCost === 1 ? result : { ...result, roas: result.roas === null ? null : round(result.roas * adCost, 2), cpa: result.cpa === null ? null : round(result.cpa / adCost, 2) };
+
 export interface ProductContribution {
   productId: string;
   weight: number;
@@ -143,6 +147,8 @@ export interface ProductContribution {
   unknownLines: number;
   /** Why the ratios are null when it is not a missing cost. */
   unknownReason: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null;
+  /** What 1 of ad spend costs with the VAT the business does not get back. Left out: 1. */
+  adCost?: number;
 }
 
 export function productContribution(row: ProductEconomics, variable: Pick<StoreVariableCosts, 'ratio' | 'state'>): ProductContribution {

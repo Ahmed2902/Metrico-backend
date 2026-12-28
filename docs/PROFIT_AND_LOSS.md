@@ -38,7 +38,7 @@ A month before the store's first order or after the current one: 400 `PROFIT_AND
 | | `returnLosses` | - |
 | | `otherOrderCosts` | - |
 | | **`profitBeforeAds`** | total |
-| Ads | `ads:META`, `ads:TIKTOK`, `ads:GOOGLE_ADS`: a channel that is connected or had spend | - |
+| Ads | `ads:META`, `ads:TIKTOK`, `ads:GOOGLE_ADS`: a channel that is connected or had spend; `adVat`: "VAT on ad bills", only for a business that does not get VAT back (docs/VAT.md) | - |
 | | **`profitAfterAds`** | total |
 | Expenses | `expense:<group>`, one line for each group with a cost in the month, the largest first | - |
 | | **`netProfit`** | total |
@@ -108,7 +108,7 @@ A total is null when one of its parts is not fully known. Its `missing` is the l
 | `PAYMENT_FEE` | orders without a payment fee | `/app/finance?tab=costs` |
 | `SHIPPING_COST` | orders without a shipping cost | `/app/settings?tab=shipping` |
 | `RETURN_NOT_CHECKED` | returned orders nobody said anything about, see below | `/app/finance?tab=returns&month=YYYY-MM` |
-| `REFUND_WITHOUT_PRODUCT` | money given back that belongs to no line | `/app/orders` |
+| `REFUND_WITHOUT_PRODUCT` | money given back that belongs to no line, and nobody read how much of it was shipping | `/app/orders` |
 | `LINE_NOT_READABLE`, `TAX_NOT_READ` | `docs/ORDER_DISCOUNTS.md`, `docs/SALES_WITHOUT_TAX.md` | `/app/integrations#shopify-integration` |
 | `SHIPPING_CHARGE` | Shopify gave no shipping amount for an order | `/app/integrations#shopify-integration` |
 | `OTHER_COST` | an extra order cost that cannot be worked out | `/app/finance?tab=costs` |

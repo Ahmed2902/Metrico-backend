@@ -12,6 +12,7 @@
  * never also carries a SCALE, and the two stock rules on one campaign never both show. A number that cannot be worked out stays
  * Unknown; the amount at stake is Unknown whenever one of its inputs is, and Partial when an input is only an assumption.
  */
+import { wholeUnits } from '../../lib/suggested-units.js';
 import type { CampaignDecisionInput, DecisionWindow } from '../ads/index.js';
 import type { CampaignProductSpend } from '../ads/index.js';
 import type { ProductStock, SlowStock } from '../inventory/index.js';
@@ -232,7 +233,7 @@ function scaleBlockedDraft(entry: StockAdsCampaign, window: DecisionWindow, mapp
     if (cover >= stock.leadTimeDays) return [];
     const need = stock.leadTimeDays + stock.safetyBufferDays;
     const empty = Math.max(0, stock.leadTimeDays - cover);
-    const toOrder = Math.max(1, Math.ceil(pace * need) - (stock.available + (stock.incoming ?? 0)));
+    const toOrder = Math.max(1, wholeUnits(pace * need) - (stock.available + (stock.incoming ?? 0)));
     return [{ p, stock, extraUnits, pace, cover: round(cover, 1), empty, toOrder, now: stock.daysOfCover }];
   });
   if (rows.length === 0) return null;

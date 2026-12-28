@@ -32,7 +32,7 @@ Every line is `{ amount, knownAmount, state, coverage, sources, notes }`:
 
 - **Dating.** Orders are dated by the day they were created, in the store timezone. A refund reduces the day the order was
   placed. Return loss is dated by the day each cost was confirmed; unconfirmed costs show as `pendingAmount` and are not
-  in net profit. Weeks start on Monday. A bucket is clipped to the requested range.
+  in net profit. Weeks run Sunday to Saturday (TZ-04). A bucket is clipped to the requested range.
 - **Revenue** is product lines after discounts, ex-tax (see AHM-183: REV-07 is an open decision). Customer-paid shipping is
   its own line. Tax is not revenue.
 - **Excluded orders**: cancelled, test, and orders in another currency. They are counted under `orders` and `dataQuality`
@@ -70,7 +70,7 @@ line used.
 ## Known simplifications
 
 - Per-unit custom cost items use the net current quantity, while unit COGS reverses only for confirmed restocks.
-- Shipping refunds are not netted from `shippingCharged`.
+- `shippingCharged` is Shopify's shipping of the order as it is now, so refunded shipping is already off.
 - `VAT_IN_SALES` (warning, with `count`): the prices of these orders have VAT in them and Metrico does not take it out for this store yet
   (docs/SALES_WITHOUT_TAX.md), so sales and profit still hold it. The message says how much. The profit statement has the same as a note on
   gross sales and net profit, with `amount`.

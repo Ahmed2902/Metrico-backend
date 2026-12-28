@@ -19,7 +19,8 @@ export interface EconomicsLine {
 export function orderMoney(input: {
   date: string;
   lines: EconomicsLine[];
-  unallocatedRefunds: number;
+  /** Money given back without naming a product (`refundedOnOrder`). Null when it cannot be read. */
+  refundedOnOrder: number | null;
   /** Only for a store that counts sales without the tax inside prices: Shopify's tax of the order now, on products and shipping. Null when not read. */
   taxCollected?: number | null;
   costs: ResolvedOrderCosts;
@@ -47,8 +48,8 @@ export function orderMoney(input: {
     }
     cogsUnit = add(cogsUnit, line.cogs.status === 'KNOWN' && line.cogs.net !== null ? knownValue(line.cogs.net) : unknownValue());
   }
-  // A refund with money but no refund lines cannot be placed on a product (REV-09): the refund total is incomplete.
-  for (let i = 0; i < input.unallocatedRefunds; i++) refunds = add(refunds, unknownValue());
+  // No product carries it (REV-09), but the store's sales are lower by it.
+  if (input.refundedOnOrder !== 0) refunds = add(refunds, input.refundedOnOrder === null ? unknownValue() : knownValue(input.refundedOnOrder));
 
   let cogsCustom = measure();
   const other: Record<string, number> = {};

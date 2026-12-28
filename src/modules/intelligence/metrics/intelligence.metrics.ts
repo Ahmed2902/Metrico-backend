@@ -304,7 +304,7 @@ interface ProductEvidenceContext {
   windowDays: number;
 }
 
-type ProductStockRow = { productId: string; available: number };
+type ProductStockRow = { productId: string; available: number; forecastUnitsPerDay?: number | null };
 
 function rawProductStock(rows: InventoryRow[]): ProductStockRow[] {
   return rows.map((row) => ({
@@ -314,7 +314,7 @@ function rawProductStock(rows: InventoryRow[]): ProductStockRow[] {
 }
 
 function compactProductStock(rows: IntelligenceInventoryEvidenceRow[]): ProductStockRow[] {
-  return rows.map((row) => ({ productId: row.productId, available: row.available }));
+  return rows.map((row) => ({ productId: row.productId, available: row.available, forecastUnitsPerDay: row.forecastUnitsPerDay ?? null }));
 }
 
 function exactProductMappings(mappings: MappingRow[]): Map<string, ExactProductMapping> {
@@ -424,6 +424,7 @@ function finishProductEvidence(
   }
 
   const stockByProduct = new Map<string, number>();
+  const paceByProduct = new Map(stockRows.map((row) => [row.productId, row.forecastUnitsPerDay ?? null]));
   for (const row of stockRows) {
     stockByProduct.set(
       row.productId,
@@ -454,7 +455,7 @@ function finishProductEvidence(
       contributionBeforeAds === null ? null : contributionBeforeAds - paid.spend;
     const stockAvailable = stockByProduct.get(product.entityId) ?? null;
     const recentUnitsPerDay =
-      product.cogsUnits > 0 ? product.cogsUnits / Math.max(1, input.windowDays) : null;
+      paceByProduct.get(product.entityId) ?? (product.cogsUnits > 0 ? product.cogsUnits / Math.max(1, input.windowDays) : null);
     const daysCover =
       stockAvailable !== null && recentUnitsPerDay !== null && recentUnitsPerDay > 0
         ? Math.max(0, stockAvailable) / recentUnitsPerDay

@@ -16,6 +16,7 @@ const orderSelect = (rule: LineRule) => ({
   cancelledAt: true,
   displayFulfillmentStatus: true,
   ...orderTaxSelect(rule),
+  taxesIncluded: true,
   lineItems: {
     select: {
       id: true,
@@ -33,7 +34,7 @@ const orderSelect = (rule: LineRule) => ({
       refundLines: { select: { quantity: true, subtotal: true, tax: true, restocked: true, restockType: true, refund: { select: { id: true } } } },
     },
   },
-  refunds: { select: { id: true, totalRefunded: true, _count: { select: { lineItems: true } } } },
+  refunds: { select: { id: true, totalRefunded: true, shippingSubtotal: true, shippingTax: true, lineItems: { select: { subtotal: true, tax: true } } } },
 }) as const;
 type StoredOrder = Prisma.OrderGetPayload<{ select: ReturnType<typeof orderSelect> }>;
 export type ReturnsOrderRow = ReturnType<typeof withNetTotals<StoredOrder>>;

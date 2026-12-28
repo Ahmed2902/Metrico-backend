@@ -7,10 +7,13 @@ import {
   toCostLine,
   type ItemVersionRow,
 } from './cost.repository.js';
+import { billTotal, expenseCost } from './fee-vat.js';
 import { parseBulkNote, planBulkPercent } from './bulk-cost.js';
 import type { BulkPercentInput, CogsOverrideInput, CostItemCreateInput, CostItemVersionInput } from './cost.schema.js';
 
 const PAGE = 500;
+/** Unit costs keep six decimals, as they are stored. */
+const UNIT = 1_000_000;
 const MAX_VARIANTS_LISTED = 10_000;
 const MAX_BULK = 2_000;
 const MAX_ORDERS_FOR_COVERAGE = 50_000;
@@ -23,6 +26,10 @@ export interface UnitCost {
   /** Unit COGS plus per-unit custom COGS items, in the store currency. Null when Unknown. */
   unitCost: number | null;
   baseCost: number | null;
+  /** The base cost as it was entered, whatever is said about its VAT. */
+  enteredCost?: number | null;
+  /** What the supplier is paid for one unit, VAT included when the merchant said the rate. */
+  paidCost?: number | null;
   customCost: number;
   customItems: Array<{ itemKey: string; name: string; amount: number }>;
   currency: string;
@@ -41,6 +48,21 @@ export class CostService {
     const store = await this.repository.storeCurrency(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     return store;
+  }
+
+  /** What VAT the merchant said is in unit costs. Null: not said. */
+  async unitCostVat(storeId: string): Promise<{ vatPercent: number | null; vatOnTop: boolean }> {
+    const { unitCostVatPercent, unitCostVatOnTop } = await this.store(storeId);
+    return { vatPercent: unitCostVatPercent === null ? null : Number(unitCostVatPercent), vatOnTop: unitCostVatOnTop };
+  }
+
+  setUnitCostVat(storeId: string, { vatPercent, vatOnTop }: { vatPercent: number | null; vatOnTop: boolean }) {
+    return this.repository.setCostVat(storeId, { unitCostVatPercent: vatPercent, unitCostVatOnTop: vatPercent ? vatOnTop : false });
+  }
+
+  /** Does the business get back the VAT it pays? Null: not said. */
+  setGetsVatBack(storeId: string, getsVatBack: boolean | null) {
+    return this.repository.setCostVat(storeId, { getsVatBack });
   }
 
   // --- COGS overrides ---------------------------------------------------------------------------------------------
@@ -176,14 +198,23 @@ export class CostService {
 
   /** The cost rows that could apply to these variants and products, loaded once. Orders and stock valuation both resolve from these. */
   private async resolverInputs(storeId: string, variantIds: string[], productIds: string[]) {
-    const [collections, shopifyCosts, manualVariant, overrides, items] = await Promise.all([
+    const [store, collections, shopifyCosts, manualVariant, overrides, items] = await Promise.all([
+      this.store(storeId),
       this.repository.collectionsByProduct(productIds),
       this.repository.shopifyCosts(variantIds),
       this.repository.manualVariantCosts(variantIds),
       this.repository.overridesFor(storeId, productIds, variantIds),
       this.repository.allItems(storeId),
     ]);
-    return { collections, shopifyCosts, overrides: [...overrides, ...manualVariant], items: items as ItemRow[] };
+    const rule = { vatPercent: store.unitCostVatPercent == null ? null : Number(store.unitCostVatPercent), vatOnTop: store.unitCostVatOnTop ?? false };
+    // VAT the business gets back is no part of what a product cost, and VAT it does not get back is.
+    const cost = <T extends { amount: number }>(row: T): T => ({ ...row, amount: expenseCost(row.amount, rule, store.getsVatBack ?? null, UNIT) });
+    const entered = new Map([...shopifyCosts, ...overrides, ...manualVariant].map((row) => [row.id, row.amount]));
+    return {
+      collections, shopifyCosts: shopifyCosts.map(cost), overrides: [...overrides, ...manualVariant].map(cost), items: items as ItemRow[],
+      entered: (versionId: string | null) => (versionId === null ? null : (entered.get(versionId) ?? null)),
+      paid: (amount: number | null) => (amount === null ? null : billTotal(amount, rule, UNIT)),
+    };
   }
 
   /** Resolves a batch of orders. The cost rows are loaded once for the whole batch. */
@@ -231,7 +262,7 @@ export class CostService {
         const perUnit = line.items.filter((i) => i.category === 'COGS' && i.basis === 'PER_UNIT');
         const customItems = perUnit.filter((i) => i.amount !== null).map((i) => ({ itemKey: i.itemKey, name: i.name, amount: i.amount! }));
         const custom = customItems.reduce((sum, i) => sum + i.amount, 0);
-        const base = { currency: store.currencyCode, customItems, source: line.cogs.source, versionId: line.cogs.versionId };
+        const base = { currency: store.currencyCode, customItems, source: line.cogs.source, versionId: line.cogs.versionId, enteredCost: inputs.entered(line.cogs.versionId), paidCost: inputs.paid(inputs.entered(line.cogs.versionId)) };
         if (line.cogs.status !== 'KNOWN') return [v.variantId, { ...base, status: 'UNKNOWN' as const, unitCost: null, baseCost: null, customCost: custom, reason: line.cogs.reason ?? ('NO_COST' as const) }];
         if (perUnit.some((i) => i.amount === null)) return [v.variantId, { ...base, status: 'UNKNOWN' as const, unitCost: null, baseCost: line.cogs.unitCost, customCost: custom, reason: 'CUSTOM_COST_UNKNOWN' as const }];
         return [v.variantId, { ...base, status: 'KNOWN' as const, unitCost: line.cogs.unitCost! + custom, baseCost: line.cogs.unitCost, customCost: custom, reason: null }];
@@ -252,8 +283,11 @@ export class CostService {
       const override = open.get(v.variantId) ?? null;
       return {
         ...v,
-        unitCost: cost.unitCost,
+        // As it was entered: the merchant edits this figure, and what it costs without or with VAT follows from it.
+        unitCost: cost.unitCost === null || cost.enteredCost == null ? cost.unitCost : cost.enteredCost + cost.customCost,
         hasCost: cost.status === 'KNOWN',
+        /** What it counts as in profit: without VAT the business gets back, with VAT it does not. */
+        costInProfit: cost.unitCost,
         source: cost.source,
         /** A cost that was set as a share of the price, until the merchant edits it. */
         setAsPercentOfPrice: parseBulkNote(override?.note ?? null)?.percent ?? null,

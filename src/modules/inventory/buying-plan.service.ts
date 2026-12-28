@@ -38,8 +38,8 @@ export class BuyingPlanService {
     // Only what the plan lists needs a cost.
     const listed = items.filter((i) => planItem(i, null, coverDays, today, query.listDays) !== null);
     const costs = listed.length === 0 ? new Map<string, never>() : await this.costs.unitCostsAt(storeId, listed.map((i) => ({ variantId: i.variantId, productId: i.product.id })), this.now());
-    // The supplier is paid the purchase price, so the merchant's own extra costs per unit (packaging, labels) are left out.
-    const unitCosts = new Map([...costs].map(([variantId, cost]) => [variantId, cost.baseCost]));
+    // The supplier is paid the purchase price, with its VAT, so the merchant's own extra costs per unit (packaging, labels) are left out.
+    const unitCosts = new Map([...costs].map(([variantId, cost]) => [variantId, cost.paidCost ?? cost.baseCost]));
     const due = await dueSoon(outstanding, today, currency, this.convert);
     return buildBuyingPlan({ currency, today, coverDays, listDays: query.listDays, variants: items, unitCosts, terms, purchases: outstanding, due, truncated: truncated ? { shown: items.length, total: facts.total } : null });
   }

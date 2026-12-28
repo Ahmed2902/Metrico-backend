@@ -40,7 +40,7 @@ export class PerformanceAnalyticsWorkspace {
         commerceDate: 'SHOPIFY_ORDER_DATE_IN_MERCHANT_TIMEZONE',
         advertisingDate: 'META_PROVIDER_REPORT_DATE',
         currency: 'PERFORMANCE_ADVERTISING_FILTERED_TO_STORE_CURRENCY',
-        mer: 'SHOPIFY_CURRENT_ORDER_VALUE_DIVIDED_BY_SAME_CURRENCY_META_SPEND',
+        mer: 'SHOPIFY_NET_SALES_DIVIDED_BY_SAME_CURRENCY_META_SPEND',
       },
       ...trend,
     };

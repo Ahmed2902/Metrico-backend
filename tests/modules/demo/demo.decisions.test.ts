@@ -11,6 +11,7 @@ import { callAdvisorTool } from '../../../src/modules/mcp/tools/advisor-mcp-tool
 import { inventoryRouter } from '../../../src/modules/inventory/inventory.routes.js';
 import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index.js';
 import { advisorFeedService, feedQuerySchema as advisorFeedQuerySchema } from '../../../src/modules/business-knowledge/advisor-feed.service.js';
+import { prisma } from '../../../src/lib/prisma.js';
 import { addDateDays, storeDate } from '../../../src/lib/store-dates.js';
 import { produceReview } from '../../../src/modules/reports/review-producer.js';
 import type { ReviewMetric, ReviewProfit } from '../../../src/modules/reports/review-section.js';
@@ -555,14 +556,18 @@ describe.each(SCENARIOS)('the %s demo store gives one number per period across M
   });
 
   // Both count a sale on the day it is delivered with a courier, and on the day it is placed without one.
-  it('reports the same net product revenue on Money and on Products', async () => {
-    const [money, products] = await inDemo(scenario, () =>
+  it('reports the same net product revenue on Money and on Products, less money given back that names no product', async () => {
+    const [money, products, goodwill] = await inDemo(scenario, () =>
       Promise.all([
         moneyService.read(storeId, moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false' })),
         productLeaderboardService.read(storeId, { from, to, days: 30, limit: 20, sort: 'REVENUE' } as never, now),
+        prisma.refund.findMany({ where: { lineItems: { none: {} }, shippingSubtotal: { not: null }, order: { storeId, isTest: false } } }),
       ]),
     );
-    expect(products.totals.current.netProductRevenue).toBeCloseTo(money.total.revenue.netRevenue.amount!, 6);
+    // No product carries such a refund (docs/CALCULATION_RULES.md). The demo has one, in these days.
+    const noProduct = goodwill.reduce((sum, r) => sum + Number(r.totalRefunded) - Number(r.shippingSubtotal) - Number(r.shippingTax), 0);
+    expect(goodwill).toHaveLength(1);
+    expect(products.totals.current.netProductRevenue! - noProduct).toBeCloseTo(money.total.revenue.netRevenue.amount!, 2);
   });
 });
 

@@ -16,6 +16,8 @@ const LINES: Array<{ key: string; goodWhen: MetricGoodWhen; pick: (s: Statement)
   { key: 'returnLoss', goodWhen: 'down', pick: (s) => s.costs.returnLoss, shareOfRevenue: true },
   { key: 'otherCosts', goodWhen: 'down', pick: (s) => s.costs.otherCosts, shareOfRevenue: true },
   { key: 'adSpend', goodWhen: 'down', pick: (s) => s.adSpend, shareOfRevenue: true },
+  // Only for a business that pays VAT on its ads and does not get it back.
+  { key: 'adVat', goodWhen: 'down', pick: (s) => s.adVat, shareOfRevenue: true },
   { key: 'contributionAfterAds', goodWhen: 'up', pick: (s) => s.contributionAfterAds, shareOfRevenue: true },
   { key: 'fixedCosts', goodWhen: 'down', pick: (s) => s.fixedCosts, shareOfRevenue: true },
   { key: 'oneOffExpenses', goodWhen: 'down', pick: (s) => s.oneOffExpenses, shareOfRevenue: true },
@@ -29,7 +31,7 @@ type Day = { from: string; statement: Statement };
  * Unknown (never a smaller sum), so the parts always add up to it. The one place this sum is defined: the headline and each period use it.
  */
 export function totalCostsOf(s: Statement): number | null {
-  const amounts = [s.costs.cogs, s.costs.shippingCost, s.costs.paymentFees, s.costs.otherCosts, s.adSpend, s.fixedCosts, s.oneOffExpenses].map((line) => line.amount);
+  const amounts = [s.costs.cogs, s.costs.shippingCost, s.costs.paymentFees, s.costs.otherCosts, s.adSpend, ...(s.adVat ? [s.adVat] : []), s.fixedCosts, s.oneOffExpenses].map((line) => line.amount);
   return amounts.some((amount) => amount === null) ? null : amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
 }
 

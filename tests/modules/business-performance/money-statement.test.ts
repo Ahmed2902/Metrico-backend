@@ -8,7 +8,6 @@ import {
   lineChange,
   measure,
   unknownValue,
-  weekStart,
   type DayMoney,
   type Line,
   type Measure,
@@ -148,14 +147,14 @@ describe('money statement (AHM-184)', () => {
     expect(total.costs.otherCosts).toMatchObject({ amount: null, knownAmount: 15, state: 'PARTIAL', coverage: { known: 2, total: 3 } });
   });
 
-  it('groups by day, week (Monday) and month in store-local dates, clipped to the range', () => {
-    expect(weekStart('2026-03-01')).toBe('2026-02-23'); // a Sunday belongs to the week that began Monday the 23rd
-    expect(weekStart('2026-03-02')).toBe('2026-03-02');
+  it('groups by day, week (Sunday, TZ-04) and month in store-local dates, clipped to the range', () => {
+    expect(bucketKey('2026-03-01', 'week')).toBe('2026-03-01'); // a Sunday starts its week
+    expect(bucketKey('2026-03-07', 'week')).toBe('2026-03-01');
     expect(bucketKey('2026-03-15', 'month')).toBe('2026-03-01');
     const orders = ['2026-02-27', '2026-03-01', '2026-03-02', '2026-03-09', '2026-03-31', '2026-04-01'].map((d) => order(d));
     const week = build(orders, [], { from: '2026-02-27', to: '2026-04-01', groupBy: 'week' });
-    expect(week.buckets[0]).toMatchObject({ from: '2026-02-27', to: '2026-03-01' }); // clipped start of the first week
-    expect(week.buckets.map((b) => b.statement.orders)).toEqual([2, 1, 1, 0, 0, 2]);
+    expect(week.buckets[0]).toMatchObject({ from: '2026-02-27', to: '2026-02-28' }); // clipped start of the first week
+    expect(week.buckets.map((b) => b.statement.orders)).toEqual([1, 2, 1, 0, 0, 2]);
     const month = build(orders, [], { from: '2026-02-27', to: '2026-04-01', groupBy: 'month' });
     expect(month.buckets.map((b) => [b.from, b.to, b.statement.orders])).toEqual([
       ['2026-02-27', '2026-02-28', 1],

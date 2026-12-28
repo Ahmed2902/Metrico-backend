@@ -5,6 +5,8 @@ import type { Line, Statement } from './money-statement.js';
  * What moved net profit against the period before, in plain words. Pure. The lines are the parts of the statement, so
  * their effects add up to the change exactly: it states what moved, never a cause it cannot prove.
  */
+/** A store that has no such line. */
+const NONE: Line = { amount: 0, knownAmount: 0, state: 'KNOWN', coverage: null, sources: [], notes: [] };
 const PARTS: Array<{ name: string; up: string; down: string; sign: 1 | -1; pick: (s: Statement) => Line }> = [
   { name: 'net sales', up: 'Net sales rose', down: 'Net sales fell', sign: 1, pick: (s) => s.revenue.netRevenue },
   { name: 'shipping paid by customers', up: 'Customers paid more for shipping, up', down: 'Customers paid less for shipping, down', sign: 1, pick: (s) => s.revenue.shippingCharged },
@@ -14,6 +16,7 @@ const PARTS: Array<{ name: string; up: string; down: string; sign: 1 | -1; pick:
   { name: 'return losses', up: 'Return losses rose', down: 'Return losses fell', sign: -1, pick: (s) => s.costs.returnLoss },
   { name: 'other order costs', up: 'Other order costs rose', down: 'Other order costs fell', sign: -1, pick: (s) => s.costs.otherCosts },
   { name: 'ad spend', up: 'Ad spend rose', down: 'Ad spend fell', sign: -1, pick: (s) => s.adSpend },
+  { name: 'VAT on ad bills', up: 'VAT on ad bills rose', down: 'VAT on ad bills fell', sign: -1, pick: (s) => s.adVat ?? NONE },
   { name: 'fixed costs', up: 'Salaries, rent and other fixed costs rose', down: 'Salaries, rent and other fixed costs fell', sign: -1, pick: (s) => s.fixedCosts },
   { name: 'one-off expenses', up: 'One-off expenses rose', down: 'One-off expenses fell', sign: -1, pick: (s) => s.oneOffExpenses },
 ];

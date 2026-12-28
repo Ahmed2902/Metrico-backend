@@ -38,5 +38,10 @@ export async function seedDemoReturns(client: PrismaClient, input: {
       id: id(`refund:returned:${n}`), orderId, shopifyRefundId: `demo-refund-returned-${n}`, shopifyCreatedAt: refundedAt, processedAt: refundedAt, totalRefunded: price, currencyCode,
       lineItems: { create: { id: id(`refund-line:returned:${n}`), orderLineItemId: lineId, quantity: 1, restocked: false, restockType: 'NO_RESTOCK', price, subtotal: price, tax: 0 } },
     } });
+    // Money given back later without an item, read before Metrico asked Shopify how much of it was shipping: sales of that day are Unknown.
+    if (n === 1) {
+      const later = new Date(refundedAt.getTime() + DAY_MS);
+      await client.refund.create({ data: { id: id('refund:unread'), orderId, shopifyRefundId: 'demo-refund-unread', shopifyCreatedAt: later, processedAt: later, totalRefunded: Math.round(price * 10) / 100, currencyCode } });
+    }
   }
 }

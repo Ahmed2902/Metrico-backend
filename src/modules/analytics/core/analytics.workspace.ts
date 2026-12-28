@@ -85,8 +85,8 @@ export class AnalyticsWorkspace {
     const adEvidence = resolveLegacyAdvertisingEvidence(advertising.currencies, store.currencyCode);
     const currentSpend = adEvidence.current.spend;
     const comparisonSpend = adEvidence.comparison.spend;
-    const currentMer = legacyMer(commerce.current.netOrderValue, adEvidence.current);
-    const comparisonMer = legacyMer(commerce.comparison.netOrderValue, adEvidence.comparison);
+    const currentMer = legacyMer(commerce.current.netSales, adEvidence.current);
+    const comparisonMer = legacyMer(commerce.comparison.netSales, adEvidence.comparison);
     const bothPeriodsHaveSameCurrencyAdSpendEvidence =
       adEvidence.current.evidenceAvailable && adEvidence.comparison.evidenceAvailable;
 
@@ -137,7 +137,7 @@ export class AnalyticsWorkspace {
         commerce: 'SHOPIFY_CURRENT_ORDER_VALUE_BY_ORDER_COHORT',
         productEconomics: 'SHOPIFY_PRODUCT_ORDER_COHORT_NET_OF_LINKED_REFUNDS',
         advertising: 'META_PROVIDER_ATTRIBUTION_GROUPED_BY_CURRENCY',
-        blendedMer: 'SHOPIFY_CURRENT_ORDER_VALUE_DIVIDED_BY_SAME_CURRENCY_META_SPEND',
+        blendedMer: 'SHOPIFY_NET_SALES_DIVIDED_BY_SAME_CURRENCY_META_SPEND',
         profitLabel: 'CONTRIBUTION_AFTER_ADS_NOT_NET_PROFIT',
       },
       commerce,

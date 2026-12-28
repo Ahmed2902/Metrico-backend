@@ -218,6 +218,7 @@ export const REFUND_DETAILS_QUERY = `#graphql
       refundShippingLines(first: 10) {
         nodes {
           shippingLine { id }
+          subtotalAmountSet { ...MoneyBagFields }
           taxAmountSet { ...MoneyBagFields }
         }
         pageInfo { hasNextPage }

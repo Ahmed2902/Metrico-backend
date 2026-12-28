@@ -82,7 +82,7 @@ export class WhatIfService {
         const result = buildWhatIf(baseline, overrides);
         const fixed = statement.total.fixedCosts.state === 'KNOWN' && statement.total.oneOffExpenses.state === 'KNOWN' ? statement.total.fixedCosts.knownAmount + statement.total.oneOffExpenses.knownAmount : null;
         const adTarget = s.adTarget ?? (statement.total.adSpend.state === 'KNOWN' ? { kind: 'adSpend' as const, value: statement.total.adSpend.knownAmount } : null);
-        const ads = adTarget ? adPlan({ orders: statement.total.orders, price: result.scenario.price, profitPerOrder: result.scenario.profitPerOrder, fixedAndOneOff: fixed, target: adTarget }) : null;
+        const ads = adTarget ? adPlan({ orders: statement.total.orders, price: result.scenario.price, profitPerOrder: result.scenario.profitPerOrder, fixedAndOneOff: fixed, adCost: baseline.adCost ?? 1, target: adTarget }) : null;
         return { label: s.label, scenario: result.scenario, inputs: result.inputs, adPlan: ads, adPlanBasis: s.adTarget ? 'TYPED' : 'TODAYS_AD_SPEND' };
       }),
       missing: buildWhatIf(baseline, {}).missing,

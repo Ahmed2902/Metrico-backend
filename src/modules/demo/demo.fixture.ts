@@ -12,7 +12,7 @@ import { seedDemoProductStories, seedDemoProductWithoutCost } from './demo.produ
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { seedDemoReturns } from './demo.returns.js';
-import { addDemoVat, demoShareWithoutVat, seedDemoVatInvoices } from './demo.vat.js';
+import { addDemoVat, DEMO_COST_VAT, demoEnteredCost, demoShareWithoutVat, seedDemoVatInvoices } from './demo.vat.js';
 import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, demoUtm, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
 import { seedDemoVisits } from './demo.visits.js';
 
@@ -75,6 +75,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       shopifyCreatedAt: start,
       // One store gets its VAT back and the other does not, so both ways to count an expense can be looked at.
       getsVatBack: scenario === 'courier',
+      unitCostVatPercent: DEMO_COST_VAT,
+      unitCostVatOnTop: scenario !== 'courier',
     },
   });
   const shop = await client.shopifyConnection.create({
@@ -238,7 +240,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       await client.variantCost.create({
           data: {
             variantId: v.id,
-            amount: round(price * costShareFor(index) * (scenario === 'courier' ? demoShareWithoutVat(index) : 1)),
+            amount: demoEnteredCost(price * costShareFor(index) * (scenario === 'courier' ? demoShareWithoutVat(index) : 1), scenario),
             currency: s.currencyCode,
             source: 'MANUAL',
             effectiveFrom: start,

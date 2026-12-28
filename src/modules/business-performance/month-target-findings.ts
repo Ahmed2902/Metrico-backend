@@ -23,7 +23,8 @@ export function monthTargetDrafts(pace: MonthPaceRead): RecommendationDraft[] {
   const needed = (target - pace.sales.actual) / daysLeft;
   const expected = (pace.sales.projected - pace.sales.actual) / daysLeft;
   // Missing sales are not missing profit. What they are worth is what sales have left this month before ads.
-  const before = pace.contributionAfterAds.actual !== null && pace.adSpend.actual !== null ? pace.contributionAfterAds.actual + pace.adSpend.actual : null;
+  const parts = [pace.contributionAfterAds.actual, pace.adSpend.actual, pace.adVat ? pace.adVat.actual : 0];
+  const before = parts.includes(null) ? null : parts.reduce<number>((sum, part) => sum + part!, 0);
   const kept = before !== null && pace.sales.actual > 0 ? before / pace.sales.actual : null;
   const worth = kept !== null && kept > 0 ? round(missing * kept) : null;
   return [

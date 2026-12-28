@@ -24,6 +24,7 @@ function createService(input: {
   historyComplete: boolean;
   commerceRows?: unknown[];
   available?: number;
+  forecastUnitsPerDay?: number;
 }) {
   const scope = {
     resolve: vi.fn().mockResolvedValue({ states: [], allSelectedAccounts: [], accounts: [] }),
@@ -50,7 +51,7 @@ function createService(input: {
   };
   const inventory = {
     getInventoryEvidenceAggregates: vi.fn().mockResolvedValue([
-      { productId, available: input.available ?? 100 },
+      { productId, available: input.available ?? 100, forecastUnitsPerDay: input.forecastUnitsPerDay ?? null },
     ]),
   };
   const storefront = { getEvidence: vi.fn().mockResolvedValue([]) };
@@ -143,6 +144,14 @@ describe('Unified Product × Ads commerce authority', () => {
     });
     expect(item.current.inventory.unitsPerDay).toBe(0);
     expect(item.current.inventory.state).toBe('OVERSTOCK_WEAK_DEMAND');
+  });
+
+  it('takes the pace of the stock forecast, which leaves out the days without stock', async () => {
+    // 30 units in 30 days, but the product was in stock for 3 of them: 10 a day, so 100 units last 10 days and a reorder takes 14.
+    const pace = async (forecastUnitsPerDay?: number) =>
+      (await read(createService({ historyComplete: true, commerceRows: [partialRow], ...(forecastUnitsPerDay ? { forecastUnitsPerDay } : {}) }))).items[0]!.current.inventory;
+    expect(await pace()).toMatchObject({ unitsPerDay: 1, daysCover: 100, state: 'HEALTHY' });
+    expect(await pace(10)).toMatchObject({ unitsPerDay: 10, daysCover: 10, state: 'STOCKOUT_RISK' });
   });
 
   it('D. preserves normal current-period commerce when Shopify history is complete', async () => {

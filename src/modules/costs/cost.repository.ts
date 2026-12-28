@@ -60,7 +60,15 @@ const orderLinesSelect = (rule: LineRule) => ({
 
 export class CostRepository {
   storeCurrency(storeId: string) {
-    return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
+    return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true, getsVatBack: true, unitCostVatPercent: true, unitCostVatOnTop: true } });
+  }
+
+  /** Says what VAT is in unit costs, or whether the business gets VAT back. Every product cost can change by it, so all orders are worked out again. */
+  async setCostVat(storeId: string, data: { getsVatBack?: boolean | null; unitCostVatPercent?: number | null; unitCostVatOnTop?: boolean }) {
+    await prisma.$transaction(async (tx) => {
+      const store = await tx.store.update({ where: { id: storeId }, data, select: { unitCostVatPercent: true } });
+      if ('unitCostVatPercent' in data || Number(store.unitCostVatPercent ?? 0) > 0) await orderLineEconomicsRepository.touchCosts(storeId, new Date(), new Date(0), tx);
+    });
   }
 
   async scopeExists(storeId: string, scopeType: CostScopeType | 'PRODUCT' | 'VARIANT', scopeId: string): Promise<boolean> {

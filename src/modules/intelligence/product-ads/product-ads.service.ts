@@ -367,8 +367,9 @@ export class UnifiedProductAdsService {
         : null;
     const inventory = dataset.inventoryByProduct.get(productId);
     const currentNetUnits = currentCommerce.netUnits;
+    // The stock forecast's pace where there is one, so days of stock are the same here and on the Inventory pages.
     const unitsPerDay =
-      currentNetUnits === null ? null : currentNetUnits / dataset.windows.days;
+      inventory?.forecastUnitsPerDay ?? (currentNetUnits === null ? null : currentNetUnits / dataset.windows.days);
     const inventoryView = inventoryStatus({
       trusted: dataset.context.inventoryIntelligenceMode === 'TRUSTED',
       available: inventory?.available ?? null,
