@@ -61,6 +61,9 @@ export function buildReviewEmail(input: EmailInput) {
   const delivery: Raw | null = isRecord(review.delivery) ? review.delivery : null;
   const unavailable = (v: unknown) => (isRecord(v) && 'unavailable' in v ? String(v.unavailable ?? 'Could not be read') : null);
   const why: string[] = Array.isArray(review.why) ? review.why.map(String) : [];
+  // Reports saved before this existed always had a comparison.
+  const isCompared = review.comparison?.complete !== false;
+  const tag = (l: Raw) => (isCompared ? ` (${changeText(l.changePct)})` : '');
   const compare = monthly ? 'the month before' : review.period?.frequency === 'DAILY' ? 'the day before' : 'the week before';
   const decisions: Raw | null = isRecord(review.decisions) && !('unavailable' in review.decisions) ? review.decisions : null;
   const recorded: Raw[] = Array.isArray(decisions?.recorded) ? decisions!.recorded : [];
@@ -85,17 +88,17 @@ export function buildReviewEmail(input: EmailInput) {
       goalLines.push(goals.revenueShareOfMonthlyTargetPct === null || goals.revenueShareOfMonthlyTargetPct === undefined ? 'No monthly sales target is set in the Brain.' : `Sales reached ${plain(goals.revenueShareOfMonthlyTargetPct, 1)}% of the monthly target of ${money(goals.monthlyRevenueTarget, currency)}.`);
     }
   }
-  const deliveryLine = delivery ? (delivery.state === 'AVAILABLE' ? 'Courier outcomes are in the full report.' : String(delivery.reason ?? 'Delivery figures are not available.')) : null;
+  const deliveryLine = delivery ? (delivery.state === 'AVAILABLE' ? String(delivery.summary ?? 'Courier outcomes are in the full report.') : String(delivery.reason ?? 'Delivery figures are not available.')) : null;
 
   const text = [
     snapshot.title,
-    `${period} (${snapshot.period.timezone}), compared with ${compare}`,
+    `${period} (${snapshot.period.timezone})${isCompared ? `, compared with ${compare}` : ''}`,
     '',
     ...(partial ? [`PARTIAL REPORT. Missing: ${missing.length ? missing.join(' | ') : 'some sources were not ready'}`, ''] : []),
     ...('actions' in review ? ['What to do next', ...(actions.length ? actions.flatMap((a, i) => [`  ${i + 1}. ${a.title}${a.subject ? ` (${a.subject})` : ''}`, `     ${[a.action, worth(a)].filter(Boolean).join(' ')}`]) : [`  ${unavailable(review.actions) ?? 'Nothing urgent right now.'}`]), ''] : []),
-    ...(profit ? ['What you kept', ...(profitRows.length ? profitRows.map((l) => `  ${l.label}: ${money(l.value, currency)} (${changeText(l.changePct)})`) : [`  ${unavailable(profit) ?? 'Not available'}`]), ...profitNotes.map((l) => `  ${l}`), ''] : []),
+    ...(profit ? ['What you kept', ...(profitRows.length ? profitRows.map((l) => `  ${l.label}: ${money(l.value, currency)}${tag(l)}`) : [`  ${unavailable(profit) ?? 'Not available'}`]), ...profitNotes.map((l) => `  ${l}`), ''] : []),
     'How the period went',
-    ...(headline.length ? headline.map((m) => `  ${m.label}: ${formatMetric(m, currency)} (${changeText(m.changePct)})`) : [`  ${unavailable(review.headline) ?? 'Not available'}`]),
+    ...(headline.length ? headline.map((m) => `  ${m.label}: ${formatMetric(m, currency)}${tag(m)}`) : [`  ${unavailable(review.headline) ?? 'Not available'}`]),
     ...why.map((l) => `  ${l}`),
     '',
     'Best sellers',
@@ -116,11 +119,11 @@ export function buildReviewEmail(input: EmailInput) {
   const table = (rows: string[]) => `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;font-size:14px;">${rows.join('')}</table>`;
   const note = (message: string) => `<p style="margin:0;font-size:14px;color:#6b7280;">${escapeHtml(message)}</p>`;
 
+  const changeTag = (l: Raw) => !isCompared ? '' : ` <span style="color:${TONE[changeTone(l.changePct, l.goodWhen)]};font-size:12px;margin-left:8px;">${escapeHtml(changeText(l.changePct))}</span>`;
   const headlineHtml = headline.length
     ? table(
         headline.map((m) => {
-          const tone = TONE[changeTone(m.changePct, m.goodWhen)];
-          return row(escapeHtml(m.label), `<strong>${escapeHtml(formatMetric(m, currency))}</strong>`, ` <span style="color:${tone};font-size:12px;margin-left:8px;">${escapeHtml(changeText(m.changePct))}</span>`);
+          return row(escapeHtml(m.label), `<strong>${escapeHtml(formatMetric(m, currency))}</strong>`, changeTag(m));
         }),
       )
     : note(unavailable(review.headline) ?? 'Not available');
@@ -131,7 +134,6 @@ export function buildReviewEmail(input: EmailInput) {
     ? table(watch.map((w) => row(`<strong>${escapeHtml(String(w.title ?? 'Unnamed product'))}</strong><br><span style="color:#6b7280;font-size:12px;">${escapeHtml(String(w.detail))}</span>`, `<span style="font-size:12px;color:#b42318;">${escapeHtml(ISSUE_LABEL[w.issue] ?? String(w.issue))}</span>`)))
     : note(unavailable(review.watchlist) ?? 'Nothing flagged.');
 
-  const changeTag = (l: Raw) => ` <span style="color:${TONE[changeTone(l.changePct, l.goodWhen)]};font-size:12px;margin-left:8px;">${escapeHtml(changeText(l.changePct))}</span>`;
   const actionsHtml = actions.length
     ? actions.map((a, i) => `<div style="margin:0 0 10px;padding:12px 14px;background:#f7f6f2;border-radius:10px;font-size:14px;"><strong>${i + 1}. ${escapeHtml(String(a.title))}</strong>${a.subject ? ` <span style="color:#6b7280;">${escapeHtml(String(a.subject))}</span>` : ''}<br>${escapeHtml(String(a.action))}${worth(a) ? `<br><span style="color:#6b7280;font-size:12px;">${escapeHtml(worth(a))}</span>` : ''}</div>`).join('')
     : note(unavailable(review.actions) ?? 'Nothing urgent right now.');
@@ -145,7 +147,7 @@ export function buildReviewEmail(input: EmailInput) {
 <tr><td style="padding:28px 32px 4px;font-size:16px;font-weight:800;letter-spacing:-0.02em;">METRICO</td></tr>
 <tr><td style="padding:8px 32px 28px;">
 <h1 style="margin:0 0 4px;font-size:24px;letter-spacing:-0.02em;">${escapeHtml(snapshot.title)}</h1>
-<p style="margin:0 0 14px;color:#6b7280;font-size:13px;">${escapeHtml(period)} (${escapeHtml(snapshot.period.timezone)}), compared with ${escapeHtml(compare)}</p>
+<p style="margin:0 0 14px;color:#6b7280;font-size:13px;">${escapeHtml(period)} (${escapeHtml(snapshot.period.timezone)})${isCompared ? `, compared with ${escapeHtml(compare)}` : ''}</p>
 ${partial ? `<div style="margin:0 0 12px;padding:10px 12px;background:#fff7e6;border:1px solid #f3d9a4;border-radius:8px;font-size:13px;"><strong>Partial report.</strong> ${missing.length ? missing.map(escapeHtml).join('<br>') : 'Some sources were not ready.'}</div>` : ''}
 ${'actions' in review ? `${heading('What to do next')}${actionsHtml}\n` : ''}${profit ? `${heading('What you kept')}${profitHtml}\n` : ''}${heading('How the period went')}${headlineHtml}
 ${why.length ? why.map((l) => `<p style="margin:10px 0 0;font-size:13px;color:#6b7280;">${escapeHtml(l)}</p>`).join('') : ''}

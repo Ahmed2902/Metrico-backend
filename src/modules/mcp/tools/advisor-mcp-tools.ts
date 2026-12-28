@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { Metric } from '../../analytics-core/index.js';
 import { advisorReadService, brainService } from '../../business-knowledge/index.js';
 import { moneyService } from '../../business-performance/index.js';
 import { memoryService } from '../../memory/index.js';
@@ -89,14 +90,12 @@ async function part<T>(read: () => Promise<T>): Promise<Part<T>> {
 
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const round = (value: number | null, digits = 2) => (value === null ? null : Math.round(value * 10 ** digits) / 10 ** digits);
-type Metric = { value: number | null; knownValue: number | null; state: string; previous: number | null; change: number | null; goodWhen: string };
-const brief = (metric: Metric | undefined) =>
-  metric ? { value: metric.state === 'UNKNOWN' ? null : metric.value, previous: metric.previous, changePct: metric.change, state: metric.state, goodWhen: metric.goodWhen } : null;
+export const brief = (metric: Metric | undefined) =>
+  metric ? { value: metric.state === 'UNKNOWN' ? null : metric.value, previous: metric.previous, changePct: round(metric.change?.percent ?? null, 1), state: metric.state, goodWhen: metric.goodWhen } : null;
 
 async function overviewMetrics(storeId: string, days: number) {
   const overview = await advisorReadService.overview(storeId, days);
-  const metrics = overview.metrics as unknown as Record<string, Metric>;
-  return { overview, metrics, currency: overview.currency as string };
+  return { overview, metrics: overview.metrics, currency: overview.currency };
 }
 
 export const daysInput = z.object({ days: z.number().int().min(1).max(90).optional() }).strict();
@@ -166,7 +165,7 @@ export async function callAdvisorTool(storeId: string, name: string, args: unkno
           // Profit is Money's own, over the same days, so this never says another profit than the Money screen.
           const { from, to } = overview.window.current;
           const money = await moneyService.read(storeId, { from, to, days, groupBy: 'month', compare: true });
-          const profit = money.metrics as unknown as Record<string, Metric>;
+          const profit: Record<string, Metric> = money.metrics;
           return { days, period: { from, to }, currency, salesCountedOn: money.revenueBasis.applied === 'DELIVERED' ? 'DELIVERY' : 'ORDER', netProfit: brief(profit.netProfit), revenue: brief(metrics.revenue), orders: brief(metrics.orders), aov: brief(metrics.aov), refunds: brief(metrics.refunds), adSpend: brief(metrics.adSpend), blendedRoas: brief(metrics.blendedRoas), contributionAfterAds: brief(profit.contributionAfterAds) };
         }),
         part(() => mcpToolExecutor.call(storeId, 'metrico_get_needs_attention', {})),

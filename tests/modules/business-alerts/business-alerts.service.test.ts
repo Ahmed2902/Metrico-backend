@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../src/modules/analytics/index.js', () => ({ analyticsWorkspace: {}, productLeaderboardService: {} }));
-vi.mock('../../../src/modules/business-knowledge/index.js', () => ({ brainService: {} }));
+const reads = vi.hoisted(() => ({ overview: vi.fn(), products: vi.fn(), brain: vi.fn() }));
+vi.mock('../../../src/modules/analytics/index.js', () => ({ analyticsWorkspace: { overview: reads.overview }, productLeaderboardService: { read: reads.products } }));
+vi.mock('../../../src/modules/business-knowledge/index.js', () => ({ brainService: { read: reads.brain } }));
 
 import { buildBusinessAlertEmail } from '../../../src/modules/business-alerts/business-alerts.email.js';
-import { BusinessAlertsService, weekKey } from '../../../src/modules/business-alerts/business-alerts.service.js';
-import type { BusinessAlertInput } from '../../../src/modules/business-alerts/business-alert-rules.js';
+import { buildMetric } from '../../../src/modules/analytics-core/index.js';
+import { BusinessAlertsService, readInput, weekKey } from '../../../src/modules/business-alerts/business-alerts.service.js';
+import { evaluateBusinessAlerts, type BusinessAlertInput } from '../../../src/modules/business-alerts/business-alert-rules.js';
 
 const input: BusinessAlertInput = { currency: 'USD', orders: { value: 20, previous: 20, changePct: 0 }, adSpend: { value: 10 }, blendedRoas: { value: 3 }, targetRoas: 2, products: [{ title: 'Cap', advice: 'RESTOCK' }] };
 
@@ -51,6 +53,18 @@ describe('business alerts service', () => {
     const run = await service.processDaily(new Date('2026-12-22T04:00:00Z'));
     expect(run).toMatchObject({ emailsSent: 0, emailsFailed: 1, alertedStores: 0 });
     expect(repository.release).toHaveBeenCalled();
+  });
+
+  it('reads the overview as it really answers, so a fall in orders and a low return are noticed', async () => {
+    reads.overview.mockResolvedValue({ currency: 'EGP', metrics: { orders: buildMetric({ value: 12, previous: 40, goodWhen: 'up' }), adSpend: buildMetric({ value: 5000, goodWhen: 'down' }), blendedRoas: buildMetric({ value: 0.8, goodWhen: 'up' }) } });
+    reads.products.mockResolvedValue({ items: [{ product: { title: 'Cap' }, advice: null }] });
+    reads.brain.mockResolvedValue({ sections: { GOALS: { value: { targetRoas: 3 } } } });
+    const read = await readInput('s1');
+    expect(read.orders).toEqual({ value: 12, previous: 40, changePct: -70 });
+    expect(evaluateBusinessAlerts(read).map((a) => a.condition)).toEqual(['SALES_DROP', 'ROAS_BELOW_TARGET']);
+    // Unknown stays unknown: no alert is made from it.
+    reads.overview.mockResolvedValue({ currency: 'EGP', metrics: { orders: buildMetric({ value: null, previous: 40, goodWhen: 'up' }), adSpend: buildMetric({ value: null, goodWhen: 'down' }), blendedRoas: buildMetric({ value: null, goodWhen: 'up' }) } });
+    expect(evaluateBusinessAlerts(await readInput('s1'))).toEqual([]);
   });
 
   it('names weeks the ISO way', () => {

@@ -13,7 +13,7 @@ import { advisorFeedRouter } from '../../../src/modules/business-knowledge/index
 import { advisorFeedService, feedQuerySchema as advisorFeedQuerySchema } from '../../../src/modules/business-knowledge/advisor-feed.service.js';
 import { addDateDays, storeDate } from '../../../src/lib/store-dates.js';
 import { produceReview } from '../../../src/modules/reports/review-producer.js';
-import type { ReviewProfit } from '../../../src/modules/reports/review-section.js';
+import type { ReviewMetric, ReviewProfit } from '../../../src/modules/reports/review-section.js';
 import { brainRouter } from '../../../src/modules/business-knowledge/brain.routes.js';
 import { creativesRouter } from '../../../src/modules/creatives/creatives.routes.js';
 import { deliveryHealthRouter } from '../../../src/modules/delivery-health/delivery-health.routes.js';
@@ -162,7 +162,29 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(email).toMatchObject({ report: 'monthly', period: { from, to } });
     expect(email.text).toContain('What to do next');
     expect(email.text).toContain('What you kept');
+    // The month before is only partly in the demo's 60 days: said, and never shown as a jump of 1,300%.
+    if (!review.comparison.complete) {
+      expect(review.why).toEqual([review.comparison.note]);
+      expect((review.headline as ReviewMetric[]).every((m) => m.changePct === null)).toBe(true);
+      expect(email.text).toContain('Nothing is compared with the month before.');
+      expect(email.text).not.toMatch(/no comparison|, compared with|[+-]\d+(\.\d+)?%/);
+    }
+    if (scenario === 'courier') expect(email.text).toMatch(/Of \d+ orders with a final result, \d+ \(\d+%\) were delivered and kept, \d+ \(\d+%\) came back undelivered/);
     expect(await inDemo(scenario, () => datasets[scenario].client.reportSnapshot.count())).toBe(0);
+  });
+
+  it('the weekly review says how every number moved, in the review and in the email', async () => {
+    const email = await inDemo(scenario, () => reportScheduleService.previewEmail(storeId, 'weekly'));
+    const review = await inDemo(scenario, () => produceReview(storeId, { ...email.period, days: 7 }));
+    expect(review.comparison).toEqual({ from: addDateDays(email.period.from, -7), to: addDateDays(email.period.from, -1), complete: true, note: null });
+    const headline = review.headline as ReviewMetric[];
+    const moved = headline.filter((m) => m.value !== null && m.previous);
+    expect(moved.map((m) => m.key)).toEqual(expect.arrayContaining(['revenue', 'orders', 'adSpend']));
+    for (const m of moved) expect(m.changePct, m.key).toBeCloseTo(((m.value! - m.previous!) / m.previous!) * 100, 0);
+    expect(headline.every((m) => m.goodWhen !== 'NONE')).toBe(true);
+    expect(email.text).toContain(', compared with the week before');
+    expect(email.text).toMatch(/Orders: \d+ \([+-]?[\d.]+%\)/);
+    expect(review.why.join(' ')).toMatch(/^Sales (rose|fell) /);
   });
 
   it('raises the price cut after which the second product makes less profit, and not the rise that went well', async () => {

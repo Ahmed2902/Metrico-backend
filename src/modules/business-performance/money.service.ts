@@ -366,6 +366,12 @@ export class MoneyService {
     return { store, from, to, length };
   }
 
+  /** The store-local day of the first order Metrico knows of the store. Null without orders. */
+  async firstOrderDay(storeId: string): Promise<string | null> {
+    const [first, store] = await Promise.all([this.repository.firstOrderAt(storeId), this.repository.storeSettings(storeId)]);
+    return first !== null && store ? storeDate(first, store.ianaTimezone) : null;
+  }
+
   /**
    * The period to compare with. Null for last year when the store's first known order is later than its first day: sales Metrico never
    * read are not zero sales.
