@@ -18,13 +18,13 @@ const input = (over: Partial<ExpenseCreateInput> = {}): ExpenseCreateInput => {
 
 /** The real services over records in memory. `day` moves the clock. */
 function setup(today = '2026-03-10', sources = { ads: false, courier: false, paymentFees: false, stock: false }) {
-  const state = { today, rows: [] as ExpenseRow[], groups: [] as GroupRow[], departments: [{ id: 'd-x', name: 'X', nameKey: 'x', archivedAt: null }] as DepartmentRow[] };
+  const state = { today, getsVatBack: null as boolean | null, rows: [] as ExpenseRow[], groups: [] as GroupRow[], departments: [{ id: 'd-x', name: 'X', nameKey: 'x', archivedAt: null }] as DepartmentRow[] };
   const now = () => new Date(`${state.today}T10:00:00Z`);
   const live = () => state.rows.filter((r) => r.voidedAt === null);
   const saveStarter = (starter: GroupRow | null) => void (starter && !state.groups.some((g) => g.id === starter.id) && state.groups.push(starter));
   const save = <T extends { id: string }>(list: T[], row: T) => (list.splice(0, list.length, ...list.filter((r) => r.id !== row.id), row), row);
   const repository = {
-    storeInfo: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }),
+    storeInfo: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo', getsVatBack: state.getsVatBack }),
     between: async (_s: string, by: string, before: string, id?: string) => live().filter((r) => r.startDate <= by && (r.endDate === null || r.endDate >= before) && (!id || r.id === id)),
     forCash: async () => live(),
     tracked: async (_s: string, id?: string) => live().filter((r) => r.trackPaymentsFrom !== null && (!id || r.id === id)),
@@ -83,6 +83,27 @@ describe('creating and previewing', () => {
       nextPayment: { expenseId: answer.id, name: 'Team X', kind: 'EXPENSE', periodStart: '2026-03-01', date: '2026-03-28', covers: { from: '2026-03-01', to: '2026-03-31' }, planned: { amount: 5000, currency: 'EGP', storeAmount: 5000, reason: null }, paid: null, paidAssumed: false, changed: false, status: 'UPCOMING' },
     });
     expect(t.state.groups.map((g) => g.starterKey)).toEqual(['SALARIES']);
+  });
+
+  it('VAT the business gets back is no cost in profit; payments keep the whole amount', async () => {
+    const t = setup();
+    const past = async (over: Record<string, unknown>) => (await t.service.preview(STORE, input({ amount: 1140, ...over }))).pastMonths.amount;
+    const inside = { vatPercent: 14 };
+    // January and February are over: 2 × 1,140, or 2 × 1,000 without the VAT.
+    for (const [answer, amount] of [[null, 2280], [false, 2280], [true, 2000]] as const) {
+      t.state.getsVatBack = answer;
+      expect(await past(inside)).toBe(amount);
+    }
+    // On top: the VAT was never in the amount. Not said, or no VAT: nothing to take off.
+    expect(await past({ vatPercent: 14, vatOnTop: true })).toBe(2280);
+    expect(await past({})).toBe(2280);
+    expect(await past({ vatPercent: 0 })).toBe(2280);
+    // 100 at 14% holds 12.28, so 87.72 is the cost and the two add up to what was paid.
+    expect(await past({ ...inside, amount: 100 })).toBe(175.44);
+    expect((await t.service.preview(STORE, input({ amount: 1140, ...inside }))).payments[0]!.planned.storeAmount).toBe(1140);
+    // Removing it says what really leaves the profit of the months before.
+    const { id } = await t.add({ amount: 1140, ...inside, trackPayments: true });
+    expect(await t.service.removal(STORE, id)).toMatchObject({ pastMonths: [{ month: '2026-01', amount: 1000 }, { month: '2026-02', amount: 1000 }] });
   });
 
   it('a repeated request gives the first expense', async () => {

@@ -37,6 +37,7 @@ const add = <T>(rows: readonly T[], pick: (row: T) => number) => rows.reduce((su
 
 /** Every order with its own money and the day it counts, from the rows alone. */
 async function byHand() {
+  const { getsVatBack } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
   const [orders, costs, rules, payments, returnLosses, ads] = await Promise.all([
     prisma.order.findMany({ where: { storeId, isTest: false }, include: { lineItems: true, refunds: { include: { lineItems: true } }, paymentGateways: true, courierShipments: true } }),
     prisma.variantCost.findMany({ where: { variant: { product: { storeId } } } }),
@@ -58,7 +59,7 @@ async function byHand() {
       const refund = add(refunded, (l) => n(l.subtotal));
       const fees = add(o.paymentGateways, (g) => {
         const paid = payments.filter((p) => p.orderId === o.id);
-        if (['paymob', 'kashier'].includes(g.gatewayKey) && paid.length > 0) return add(paid, (p) => n(p.feeAmount));
+        if (['paymob', 'kashier'].includes(g.gatewayKey) && paid.length > 0) return add(paid, (p) => n(p.feeAmount) - (getsVatBack ? n(p.feeVatAmount) : 0));
         if (g.gatewayKey === 'cash_on_delivery' && out.length > 0) return add(out, (s) => n(s.codFeeAmount));
         const rule = rules.find((r) => r.gatewayKey === g.gatewayKey);
         return rule ? ((g.amount === null ? n(o.currentTotalAmount) + refund : n(g.amount)) * n(rule.percent)) / 100 + n(rule.fixedAmount) : 0;
@@ -140,6 +141,29 @@ for (const scenario of ['no-courier', 'courier'] as const) {
           expect(statement.netProfit.knownAmount, `net profit ${from}..${to}`).toBeCloseTo(profit, 1);
         }
         expect(add(money.buckets, (b) => b.statement.netProfit.knownAmount)).toBeCloseTo(money.total.netProfit.knownAmount, 1);
+      }));
+
+    it('expenses of the last whole month: spread over the months they cover, and without VAT where the business gets it back', async () =>
+      demo(async () => {
+        const month = lastMonth();
+        const { getsVatBack } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+        expect(getsVatBack).toBe(courier ? true : null);
+        const rows = await prisma.expense.findMany({ where: { storeId, kind: 'EXPENSE', voidedAt: null }, include: { versions: true, payments: true } });
+        const mine = rows.flatMap((e) => {
+          const starts = e.startDate.slice(0, 7), covers = e.coversMonth === 'BEFORE' ? addDateDays(`${starts}-01`, -1).slice(0, 7) : starts;
+          if (covers > month || (e.endDate !== null && e.endDate.slice(0, 7) < month) || (e.repeat === 'ONCE' && starts !== month)) return [];
+          const [version] = e.versions;
+          const paid = e.payments.find((p) => p.periodStart.slice(0, 7) === month);
+          if (paid?.skipped) return [];
+          const whole = n(paid?.paidAmount ?? paid?.plannedAmount ?? version!.amount);
+          const cost = getsVatBack && !e.vatOnTop ? whole / (1 + n(e.vatPercent) / 100) : whole;
+          return [{ name: e.name, cost: e.repeat === 'YEARLY' ? cost / 12 : cost, vat: whole - cost }];
+        });
+        expect(mine.length).toBeGreaterThan(4);
+        expect(mine.some((e) => e.vat > 1)).toBe(courier);
+        const statement = await profitAndLossService.read(storeId, { month, figures: 'now' } as never);
+        const lines = statement.lines.filter((l) => l.key.startsWith('expense:'));
+        expect(add(lines, (l) => l.knownAmount)).toBeCloseTo(add(mine, (e) => e.cost), 1);
       }));
 
     it('VAT: collected on the sales of the month; where it is still inside sales, Money and the statement say how much', async () =>

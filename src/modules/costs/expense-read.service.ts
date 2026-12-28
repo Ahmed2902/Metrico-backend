@@ -15,6 +15,8 @@ export interface CostContext {
   today: string;
   /** Minor units in one unit of the store currency. */
   unit: number;
+  /** The merchant said the business gets back the VAT it pays: that VAT is no cost in profit. */
+  getsVatBack: boolean;
 }
 /** One bill and the VAT rate the merchant says it has. The costs from before expenses have nowhere to say it. */
 export interface Bill {
@@ -57,7 +59,7 @@ export class ExpenseReadService {
   async context(storeId: string): Promise<CostContext> {
     const store = await this.repository.storeInfo(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    return { currency: store.currencyCode, timeZone: store.ianaTimezone, today: storeDate(this.now(), store.ianaTimezone), unit: 10 ** minorDigits(store.currencyCode) };
+    return { currency: store.currencyCode, timeZone: store.ianaTimezone, today: storeDate(this.now(), store.ianaTimezone), unit: 10 ** minorDigits(store.currencyCode), getsVatBack: store.getsVatBack === true };
   }
 
   /** The payments with their status and their amounts in the store currency. One rate per payment, for profit and cash alike. */
@@ -90,13 +92,13 @@ export class ExpenseReadService {
   }
 
   /** The payments of these expenses as costs of the days they cover, for payments with a covered day in the range. */
-  async profitCharges(expenses: readonly ExpenseRecord[], range: { from: string; to: string }, context: Pick<CostContext, 'currency' | 'today' | 'unit'>, names: { groups: ReadonlyMap<string, NamedGroup>; departments: ReadonlyMap<string, { id: string; name: string }> }): Promise<Charge[]> {
+  async profitCharges(expenses: readonly ExpenseRecord[], range: { from: string; to: string }, context: Pick<CostContext, 'currency' | 'today' | 'unit' | 'getsVatBack'>, names: { groups: ReadonlyMap<string, NamedGroup>; departments: ReadonlyMap<string, { id: string; name: string }> }): Promise<Charge[]> {
     const payments = expenses
       .filter((expense) => expense.kind === 'EXPENSE')
       .flatMap((expense) => coveredPayments(expense, range.from, range.to).map((payment) => ({ expense, payment })));
     return (await this.value(payments, context)).flatMap((p) => {
       const { groupId, departmentId } = p.payment.version;
-      const charge = profitCharge(p, context.unit, { group: (groupId && names.groups.get(groupId)) || null, department: (departmentId && names.departments.get(departmentId)) || null });
+      const charge = profitCharge(p, context, { group: (groupId && names.groups.get(groupId)) || null, department: (departmentId && names.departments.get(departmentId)) || null });
       return charge ? [charge] : [];
     });
   }
@@ -104,8 +106,8 @@ export class ExpenseReadService {
   /** What expenses add to the costs of a range. Null while the flag is off. */
   async charges(storeId: string, range: { from: string; to: string }, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<{ charges: Charge[]; moved: Map<string, string> } | null> {
     if (!(await this.enabled(storeId))) return null;
-    const [expenses, names, moved] = await Promise.all([this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from)), this.names(storeId), this.repository.movedCosts(storeId)]);
-    return { charges: await this.profitCharges(expenses, range, context, names), moved };
+    const [expenses, names, moved, store] = await Promise.all([this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from)), this.names(storeId), this.repository.movedCosts(storeId), this.repository.storeInfo(storeId)]);
+    return { charges: await this.profitCharges(expenses, range, { ...context, getsVatBack: store?.getsVatBack === true }, names), moved };
   }
 
   /** The bills of a range by the day they are due, for the VAT inside them (docs/VAT.md). A skipped one is no bill. Null while the flag is off. */

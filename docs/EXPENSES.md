@@ -6,7 +6,8 @@ A merchant records every payment the business makes, payroll included, once or r
 
 ## The idea
 The unit is one **payment**. It covers one **period**.
-- **Profit** counts the payment spread over the days it covers, whether it is paid or not.
+- **Profit** counts the payment spread over the days it covers, whether it is paid or not. VAT inside it is left out when the merchant said the
+  business gets VAT back (docs/VAT.md).
 - **The cash forecast** counts the whole payment once, on the day it is paid.
 - The two reads are separate in the code, so no payment can enter one figure in both ways.
 
