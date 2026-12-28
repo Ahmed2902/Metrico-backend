@@ -122,6 +122,13 @@ export class FindingOutcomeRepository {
     });
   }
 
+  /** How many decisions marked Done ended how, over the life of the store. */
+  async countByVerdict(storeId: string): Promise<Record<OutcomeVerdict, number>> {
+    const rows = await prisma.findingOutcome.groupBy({ by: ['verdict'], where: { storeId }, _count: { _all: true } });
+    const of = (verdict: OutcomeVerdict) => rows.find((r) => r.verdict === verdict)?._count._all ?? 0;
+    return { PENDING: of('PENDING'), WORKED: of('WORKED'), DID_NOT_WORK: of('DID_NOT_WORK'), INCONCLUSIVE: of('INCONCLUSIVE') };
+  }
+
   /** The newest outcome for each finding key. */
   async latestByKeys(storeId: string, keys: readonly string[]): Promise<Map<string, OutcomeRecord>> {
     if (keys.length === 0) return new Map();

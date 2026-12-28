@@ -15,7 +15,7 @@ Status: **Implemented + tested** (unit and DB tests). No provider call is involv
 | `ruleId`, `ruleVersion`, `category`, `severity` | From the rule |
 | `subject` | `{ type, id, name }`. `id` is null for the whole store |
 | `title`, `why` | The rule's title and summary |
-| `impact` | `{ amount, currency, state, score }`. `amount` is the decision's expected money at stake when the rule worked it out, otherwise **Unknown (null)**, never estimated or set to 0. `score` is the rule's 0 to 1 ordering score |
+| `impact` | `{ amount, low, high, horizonDays, basis, currency, state, score }`, and when read also `kind` and `period` (see What the amounts add up to). `amount` is the decision's expected money at stake when the rule worked it out, otherwise **Unknown (null)**, never estimated or set to 0. `score` is the rule's 0 to 1 ordering score |
 | `decision` | Optional, null for rules that give none (see Decisions below) |
 | `confidence` | `{ level HIGH/MEDIUM/LOW, score, limitations[] }` |
 | `evidence[]` | `{ key, label, value, unit, state, source }`. `state` is `KNOWN`, `PARTIAL` or `UNKNOWN`. A missing number has `value: null` and `UNKNOWN`. Values that depend on partly mapped ad spend or partly known product cost are `PARTIAL` |
@@ -23,6 +23,23 @@ Status: **Implemented + tested** (unit and DB tests). No provider call is involv
 | `freshness` | Observation and comparison window plus when it was evaluated |
 | `courierMode` | `none` or `bosta`, the courier connection the store had when it was generated |
 | `firstSeenAt`, `lastSeenAt` | Real history, kept across days |
+
+## What the amounts add up to
+
+`finding-impact.ts`. The amounts are estimates from the store's own last weeks (sales, ads, costs, stock) and a stated rule; `impact.basis` has the sum in words. They are not a proof. The only proof is what was measured after advice was followed, `trackRecord` on the feed.
+
+Each rule has its own span, so amounts are never added as they are. `impactSummary` on the feed is one figure for the **next 30 days**, over every finding of the list and not only the page:
+
+| `kind` | What it is | In the total |
+| --- | --- | --- |
+| `EVERY_WEEK` | Goes on until it is dealt with (most rules) | × 30 / 7 |
+| `ONE_TIME` | Lost once, over the days the finding looks ahead (stock) | Once; of more than 30 days, only the share in the 30 |
+| `TARGET_GAP` | The distance to the merchant's target, or a store-wide cost line or refund share. Its causes are findings of their own | No |
+| `CASH` | Money to pay, or tied up in stock | No |
+
+Money that two rules see from two sides counts once, by the larger side: ads on an empty shelf and the sales that shelf misses; discounts by code and in total; a product sold below cost and a price change; the store's checkout and a campaign's. Two findings about one campaign, product or variant also count once. So the total errs to the low side. `notCounted` says how many were left out and why. An amount without a known span is left out, never taken for a month. A Viewer gets no total.
+
+A new rule with an amount is `EVERY_WEEK` unless it is added to the list in `finding-impact.ts`.
 
 ## Decisions (AHM-250, project 12)
 

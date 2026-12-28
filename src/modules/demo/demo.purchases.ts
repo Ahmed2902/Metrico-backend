@@ -26,17 +26,18 @@ export async function seedDemoPurchases(client: PrismaClient, input: { storeId: 
     await client.inventoryPlanningOverride.create({ data: { id: id(`supplier-override:${productId}`), storeId, productId, supplierName: SUPPLIER } });
 
   await seedLateBill(client, input);
+  await seedPaidStock(client, input);
 
   const purchases = [
-    { key: 'ordered', variant: input.ordered, status: 'ORDERED' as const, units: 20, orderDate: addDateDays(today, -9), arrival: addDateDays(today, 5) },
-    { key: 'planned', variant: input.planned, status: 'PLANNED' as const, units: 12, orderDate: addDateDays(today, 6), arrival: addDateDays(today, 20) },
+    { key: 'ordered', variant: input.ordered, status: 'ORDERED' as const, notes: 'Second batch, same colours as last time. Ask for the size labels.', units: 20, orderDate: addDateDays(today, -9), arrival: addDateDays(today, 5) },
+    { key: 'planned', variant: input.planned, status: 'PLANNED' as const, notes: null, units: 12, orderDate: addDateDays(today, 6), arrival: addDateDays(today, 20) },
   ];
   for (const p of purchases) {
     const total = round(p.units * p.variant.unitCost);
     const deposit = round((total * DEPOSIT_PERCENT) / 100);
     const purchaseId = id(`purchase:${p.key}`);
     await client.stockPurchase.create({
-      data: { id: purchaseId, storeId, supplierKey: SUPPLIER_KEY, supplierName: SUPPLIER, status: p.status, orderDate: p.orderDate, expectedArrivalDate: p.arrival, currencyCode: input.currencyCode },
+      data: { id: purchaseId, storeId, supplierKey: SUPPLIER_KEY, supplierName: SUPPLIER, status: p.status, notes: p.notes, orderDate: p.orderDate, expectedArrivalDate: p.arrival, currencyCode: input.currencyCode },
     });
     await client.stockPurchaseLine.create({ data: { id: id(`purchase-line:${p.key}`), storeId, purchaseId, variantId: p.variant.variantId, position: 0, title: p.variant.title, units: p.units, unitCost: p.variant.unitCost } });
     await client.stockPurchasePayment.createMany({
@@ -46,6 +47,20 @@ export async function seedDemoPurchases(client: PrismaClient, input: { storeId: 
       ],
     });
   }
+}
+
+/** Bought, paid and received in one go, from someone without terms, and not a product of the shop yet. */
+async function seedPaidStock(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; planned: DemoPurchaseVariant; scenario: 'courier' | 'no-courier' }) {
+  const { storeId, currencyCode, id } = input;
+  const purchaseId = id('purchase:jeans');
+  const day = addDateDays(input.today, -8);
+  const unitCost = round(input.planned.unitCost * 0.4) || 0.01;
+  const total = round(60 * unitCost);
+  await client.stockPurchase.create({
+    data: { id: purchaseId, storeId, supplierKey: 'cairo denim', supplierName: 'Cairo Denim', status: 'RECEIVED', orderDate: day, receivedDate: day, currencyCode, notes: '20 of each size: S, M and L. Light blue with white stripes, for the new season.', vatAmount: input.scenario === 'courier' ? round((total * 14) / 114) : null },
+  });
+  await client.stockPurchaseLine.create({ data: { id: id('purchase-line:jeans'), storeId, purchaseId, variantId: null, position: 0, title: 'Striped jeans', units: 60, unitCost } });
+  await client.stockPurchasePayment.create({ data: { id: id('purchase-payment:jeans'), storeId, purchaseId, position: 0, label: 'OTHER', dueDate: day, amount: total, paidDate: day } });
 }
 
 async function seedLateBill(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; ordered: DemoPurchaseVariant; scenario: 'courier' | 'no-courier' }) {

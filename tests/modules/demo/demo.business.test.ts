@@ -178,7 +178,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
       demo(async () => {
         await expenseService.requireEnabled(storeId);
         const list = await expenseService.list(storeId, { page: 1, limit: 50 });
-        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Extra packing help', 'Packing team', ...(scenario === 'courier' ? ['Packing team, income tax'] : []), 'Packing team, insurance (company)', 'Packing team, insurance (employee)', 'Season helper', 'Store app plan', 'Van loan', 'Warehouse rent', 'Water bill']);
+        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Extra packing help', 'Packing team', ...(scenario === 'courier' ? ['Packing team, income tax'] : []), 'Packing team, insurance (company)', 'Packing team, insurance (employee)', 'Product photos', 'Season helper', 'Store app plan', 'Van loan', 'Warehouse rent', 'Water bill']);
         expect(list.items.find((e) => e.name === 'Packing team')).toMatchObject({ groupName: 'Salaries', departmentName: 'Packing', category: 'OPERATIONS', state: 'ACTIVE' });
         expect(list.withoutPaymentDay).toEqual([]);
         const late = await expenseService.payments(storeId, { status: 'LATE', page: 1, limit: 50 });

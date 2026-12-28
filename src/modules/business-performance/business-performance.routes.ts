@@ -10,6 +10,7 @@ import { requireCashForecast } from './cash-forecast-switch.js';
 import { cashForecastService } from './cash-forecast.service.js';
 import { cashBalanceSchema, cashForecastQuerySchema, cashSettingsSchema } from './cash-settings.schema.js';
 import { cashSettingsService } from './cash-settings.service.js';
+import { costsAndExpensesQuerySchema, costsAndExpensesService } from './costs-and-expenses.service.js';
 import { costPerDeliveredOrderService, costPerOrderQuerySchema } from './cost-per-delivered-order.service.js';
 import { monthPaceService } from './month-pace.service.js';
 import { healthScoreService } from './health-score.service.js';
@@ -35,6 +36,11 @@ businessPerformanceRouter.get('/', async (req, res) => {
 // Money in & out (04.6): gross sales to net profit, grouped by day, week or month, with a comparison period.
 businessPerformanceRouter.get('/money', async (req, res) => {
   res.json(await moneyService.read(req.context.storeId!, moneyQuerySchema.parse(req.query)));
+});
+
+// Everything the store pays for in one month, in one list: stock, salaries, bills, ads, fees.
+businessPerformanceRouter.get('/costs-and-expenses', async (req, res) => {
+  res.json(await costsAndExpensesService.read(req.context.storeId!, costsAndExpensesQuerySchema.parse(req.query)));
 });
 
 // One month from gross sales to net profit (AHM-325). Behind the store flag `profit-and-loss`.

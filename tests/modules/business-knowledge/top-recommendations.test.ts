@@ -88,7 +88,8 @@ describe('AdvisorFeedService.top', () => {
       sections: { GOALS: { value: { targetMarginPercent: null, targetCostPerOrder: null, targetRoas: null, monthlyRevenueTarget: null } }, PRODUCT_FACTS: { value: { items: [] } }, RULES: { value: { items: [] } }, SEASONALITY: { value: { items: [] } } },
     }),
   } as never;
-  const outcomes = { forKeys: vi.fn(async () => new Map()) };
+  const trackRecord = { done: 4, waiting: 1, worked: 2, didNotWork: 1, unclear: 0 };
+  const outcomes = { forKeys: vi.fn(async () => new Map()), trackRecord: async () => trackRecord };
   const service = () => new AdvisorFeedService(brain, () => new Date('2026-12-09T09:00:00Z'), undefined, undefined, outcomes as never);
 
   function stub(findings: StoredFinding[]) {
@@ -117,6 +118,19 @@ describe('AdvisorFeedService.top', () => {
     const query = { status: 'OPEN', page: 1, pageSize: 10 } as never;
     expect((await feed.feed('store', query, false)).context.rules).toEqual([{ id: 'r1', text: HIDDEN_BRAIN_TEXT }]);
     expect((await feed.feed('store', query, true)).context.rules).toEqual([{ id: 'r1', text: 'Never spend above 5000 a day' }]);
+  });
+
+  it('adds up every listed finding, not only those of the page, and gives a Viewer no total', async () => {
+    stub([finding('fnd_a', known(100)), finding('fnd_b', known(300)), finding('fnd_c', null)]);
+    const read = new AdvisorFeedService(brain, () => new Date('2026-12-09T09:00:00Z'), { courierPromptDismissed: async () => true } as never, undefined, outcomes as never);
+    const query = { status: 'OPEN', page: 1, pageSize: 1 } as never;
+    const feed = await read.feed('store', query, true);
+    expect(feed.items).toHaveLength(1);
+    expect(feed.impactSummary!.counted + feed.impactSummary!.notCounted.reduce((sum, r) => sum + r.count, 0)).toBe(3);
+    expect(feed.trackRecord).toEqual(trackRecord);
+    const viewer = await read.feed('store', query, false);
+    expect(viewer.impactSummary).toBeNull();
+    expect((viewer.items[0] as { impact: object }).impact).toMatchObject({ amount: null, low: null, high: null, basis: null, kind: null, period: null });
   });
 
   it('gives a Viewer no money findings and no amounts on the rest', async () => {

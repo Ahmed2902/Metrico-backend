@@ -28,6 +28,10 @@ What an ordinary store has around its orders is in `src/modules/demo/demo.everyd
 
 The funnel chain (AHM-260) reads each campaign's visits. The demo seeds 15 paid visits a day for each of the five campaigns over the last 14 days; four behave like a working funnel and "No purchases" loses most visitors before a product page. The same visits are added to the store's daily behaviour rollup, so the session list and the rollup agree. These visits carry a campaign id but no order link; the funnel's last stage is "the pixel saw checkout complete", not "an order was linked". Every demo order has a customer: a store-scoped key (no names or contacts), assigned in order of purchase so about three orders in four are somebody's first. The Customers page, cohorts and the advisor reads (`/advisor/*`) therefore have data in demo mode.
 
+For Costs and expenses (docs/COSTS_AND_EXPENSES.md) there is also a stock order that was bought, received and paid in one go ("60 striped jeans", with details), a one-time bill for photos, and details on the rent, the software, the loan and an order on its way.
+
+Advice that was followed (`demo.advice.ts`, `src/demo-dataset-steps.ts`): a raise of the "Creative fatigue" campaign four weeks ago that did not work, a restock twelve days ago that did, and a restock three days ago whose week is not over. The findings are made up; the results come from the same check a real store gets, on the demo's own ads, orders and stock.
+
 The stock buying plan has one supplier, Nile Textiles (30% deposit, the rest on arrival), set on products 1 and 3. Product 1 has an order on its way whose balance is due in five days, which raises `purchase_payment_due`; product 3 has a purchase that is only planned (`src/modules/demo/demo.purchases.ts`). Product 2 has neither, because its thin stock is what holds the best-sellers campaign.
 
 The cash forecast has a balance from today and one from last week, payout delays of 7 days (cash on delivery, only with a courier) and 3 days (card), and a lowest level (`src/modules/demo/demo.cash.ts`). The balance stays above the level, so `cash_runs_low` is not raised. No old monthly cost is seeded.

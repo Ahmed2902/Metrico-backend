@@ -96,6 +96,8 @@ describeDatabase('Did the advice work, with a real database (AHM-254)', () => {
     expect(view.before.values.spend).toBe(1000);
     expect(view.after!.values.spend).toBe(500);
 
+    expect(await outcomes.trackRecord(storeId)).toEqual({ done: 1, waiting: 0, worked: 1, didNotWork: 0, unclear: 0 });
+
     // A reviewed outcome is not measured again, and marking Done again starts a new one.
     expect(await outcomes.processDue()).toBe(0);
     await status.change(storeId, key, { status: 'NEW' }, null);

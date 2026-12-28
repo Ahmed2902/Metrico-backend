@@ -123,6 +123,12 @@ export class FindingOutcomeService {
     return true;
   }
 
+  /** The only proof there is that advice works in this store: what was measured after it was followed. */
+  async trackRecord(storeId: string) {
+    const count = await this.repository.countByVerdict(storeId);
+    return { done: count.PENDING + count.WORKED + count.DID_NOT_WORK + count.INCONCLUSIVE, waiting: count.PENDING, worked: count.WORKED, didNotWork: count.DID_NOT_WORK, unclear: count.INCONCLUSIVE };
+  }
+
   /** The newest outcome for each finding key, as the finding shows it. */
   async forKeys(storeId: string, keys: readonly string[]): Promise<Map<string, FindingOutcomeView>> {
     const records = await this.repository.latestByKeys(storeId, keys);

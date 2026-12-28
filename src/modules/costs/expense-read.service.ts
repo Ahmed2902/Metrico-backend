@@ -5,7 +5,7 @@ import { convertCostsBetween, inStoreCurrency, type CostConverter } from './cost
 import { paymentStatus, paymentsUntil, type ExpensePlan, type PlannedPayment } from './expense-schedule.js';
 import { billTotal } from './fee-vat.js';
 import { cashView, profitCharge, rateDay, type CashExpenses, type ExpenseRecord, type Money, type NamedGroup, type ValuedPayment } from './expense-views.js';
-import { ExpenseRepository, type DepartmentRow, type GroupRow } from './expense.repository.js';
+import { ExpenseRepository, type DepartmentRow, type ExpenseRow, type GroupRow } from './expense.repository.js';
 import { minorDigits, type Charge } from './operating-costs.js';
 
 export const EXPENSES_FLAG = 'expenses';
@@ -35,6 +35,12 @@ export interface Bill {
   vatPercent: number | null;
   /** The amount was entered without the VAT. */
   vatOnTop: boolean;
+}
+/** An expense with its payments of a period. */
+export interface DueExpense {
+  expense: ExpenseRow;
+  group: GroupRow | null;
+  payments: ValuedPayment[];
 }
 /** The first payment comes up to a month after the start and can cover the month before it. A payment covers at most a year. */
 const startedBy = (date: string) => addDateDays(date, 62);
@@ -127,6 +133,35 @@ export class ExpenseReadService {
       return { source: 'EXPENSE', id: p.expense.id, name: p.expense.name, group: group?.name ?? null, usuallyNoVat: group?.starterKey === 'SALARIES', date: p.payment.date, amount: (p.paid ?? p.planned).storeAmount, vatPercent: byId.get(p.expense.id)!.vatPercent, vatOnTop: byId.get(p.expense.id)!.vatOnTop };
     });
     return { bills, moved };
+  }
+
+  /**
+   * Every expense with a payment due in a period, cash only ones included, and with `late` also those with an older payment that is still
+   * not paid (docs/COSTS_AND_EXPENSES.md). A salary is up to four of them. Null while the flag is off.
+   */
+  async due(storeId: string, range: { from: string; to: string }, late: boolean, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<{ expenses: DueExpense[]; moved: Map<string, string> } | null> {
+    if (!(await this.enabled(storeId))) return null;
+    const [rows, tracked, names, moved] = await Promise.all([this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from)), late ? this.repository.tracked(storeId) : [], this.names(storeId), this.repository.movedCosts(storeId)]);
+    const all = [...new Map([...rows, ...tracked].map((row) => [row.id, row])).values()];
+    const found = all.flatMap((expense) => {
+      const from = late && expense.trackPaymentsFrom !== null && expense.trackPaymentsFrom < range.from ? expense.trackPaymentsFrom : range.from;
+      return paymentsUntil(expense, range.to, from)
+        .filter((p) => p.date <= range.to && (p.date >= range.from || (late && paymentStatus(expense, p, context.today).status === 'LATE')))
+        .map((payment) => ({ expense, payment }));
+    });
+    const payments = new Map<string, ValuedPayment[]>();
+    for (const p of await this.value(found, context)) payments.set(p.expense.id, [...(payments.get(p.expense.id) ?? []), p]);
+    // Also one without a payment in the period: what it costs is spread over the days it covers.
+    const covers = (expense: ExpensePlan) => coveredPayments(expense, range.from, range.to).length > 0;
+    return {
+      moved,
+      expenses: all
+        .filter((expense) => payments.has(expense.id) || covers(expense))
+        .map((expense) => {
+          const groupId = (payments.get(expense.id)?.at(-1)?.payment.version ?? expense.versions.at(-1))?.groupId ?? null;
+          return { expense, group: (groupId && names.groups.get(groupId)) || null, payments: payments.get(expense.id) ?? [] };
+        }),
+    };
   }
 
   /**

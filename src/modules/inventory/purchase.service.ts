@@ -138,11 +138,17 @@ export class StockPurchaseService {
       if (existing) return { purchase: purchaseView(existing), created: false };
     }
     const { currency, today } = await this.store(storeId);
-    if (input.status === 'ORDERED') this.notAfterToday(input.orderDate, today, 'order');
+    if (input.status !== 'PLANNED') this.notAfterToday(input.orderDate, today, 'order');
+    const receivedDate = input.status === 'RECEIVED' ? (input.receivedDate ?? input.orderDate) : null;
+    if (receivedDate !== null) {
+      this.notAfterToday(receivedDate, today, 'received');
+      if (receivedDate < input.orderDate) throw new AppError('The received date must not be before the order date', 400, 'PURCHASE_RECEIVED_BEFORE_ORDER');
+    }
+    for (const payment of input.payments ?? []) if (payment.paidDate) this.notAfterToday(payment.paidDate, today, 'paid');
     this.vatFits(input.vatAmount ?? null, purchaseTotal(input.lines));
     await this.checkVariants(storeId, input.lines);
     const supplierKey = supplierKeyOf(input.supplierName);
-    const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: null };
+    const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate };
     const terms = input.payments || supplierKey === null ? null : await this.repository.termsFor(storeId, supplierKey);
     const payments = input.payments ? input.payments.map(typedPayment) : paymentsFromTerms(terms, purchaseTotal(input.lines), dates);
     const result = await this.repository.create(storeId, {
@@ -150,6 +156,7 @@ export class StockPurchaseService {
       supplierKey,
       supplierName: input.supplierName,
       status: input.status,
+      receivedDate,
       orderDate: input.orderDate,
       expectedArrivalDate: input.expectedArrivalDate,
       notes: input.notes || null,
@@ -226,6 +233,16 @@ export class StockPurchaseService {
       this.vatFits(vatAmount, purchaseTotal(current.lines));
       return { header: { vatAmount } };
     });
+  }
+
+  /** The details the merchant wrote, also of a purchase that is received or cancelled. */
+  async setNotes(storeId: string, id: string, notes: string | null): Promise<PurchaseView> {
+    return this.change(storeId, id, () => ({ header: { notes: notes || null } }));
+  }
+
+  /** Purchases ordered in a period or with a payment due or made in it. With `late` also those with an older payment that is still not paid. */
+  touching(storeId: string, from: string, to: string, late: boolean): Promise<PurchaseRow[]> {
+    return this.repository.touching(storeId, from, to, late);
   }
 
   received(storeId: string, from: string, to: string): Promise<PurchaseRow[]> {

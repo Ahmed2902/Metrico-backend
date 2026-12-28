@@ -64,6 +64,7 @@ Requests and lists (v1.1)
 | `PUT /inventory/suppliers/terms` | `SupplierTerms` | `SupplierTerms` |
 | `GET /inventory/purchases` | | `{ currency, items: Purchase[], pagination: { page, limit, total } }` |
 | `POST /inventory/purchases` | `{ supplierName: string\|null, status: 'PLANNED'\|'ORDERED', orderDate, expectedArrivalDate: string\|null, notes: string\|null, lines: [{ variantId: string\|null, title, units, unitCost: number\|null }], payments?: [{ label, dueDate, amount }] }` | `Purchase` |
+| `PUT /inventory/purchases/:id/notes` | `{ notes: string\|null }`, also of a received or cancelled purchase | `Purchase` |
 | `PUT /inventory/purchases/:id` | the same without `status`; a payment sent with its `id` keeps its `paidDate` | `Purchase` |
 | `POST /inventory/purchases/:id/status` | `{ status, date?: 'YYYY-MM-DD' }` (ordered or received date) | `Purchase` |
 | `POST /inventory/purchases/:id/payments/:paymentId/paid` | `{ paidDate: 'YYYY-MM-DD'\|null }` (null undoes it) | `Purchase` |
@@ -77,6 +78,7 @@ Requests and lists (v1.1)
 Fixed meanings (v1.4)
 - The deposit is due on `orderDate`. The balance follows `balanceDue`: the order date, the arrival date, or `balanceDays` after arrival (the received date once received, else the expected one).
 - `fromTerms` is true for a payment the server built from the supplier terms. While unpaid it follows the purchase: a changed order, arrival or received date moves its due date, and a changed total changes its amount (the balance is the total minus what is paid or already fixed by hand). A payment the merchant typed or edited has `fromTerms: false` and never moves. A paid payment never moves.
+- `POST /inventory/purchases` also takes `status: 'RECEIVED'` with an optional `receivedDate` (the order date when left out), and a `paidDate` on a payment: bought, here and paid in one step. No date can be after today.
 - Later changes to a supplier's terms do not touch existing purchases.
 - `dueNext30Days` adds unpaid payments due up to 30 days from today, overdue ones included. If one has no date or cannot be converted it is null, and `dueNext30DaysReason` says why.
 - The dates for ordered, received and paid are today or earlier; a later one is refused.

@@ -47,8 +47,17 @@ const totalMessage = { path: ['lines'], message: 'The total of the purchase is t
 const arrivalMessage = { path: ['expectedArrivalDate'], message: 'The arrival date must not be before the order date' };
 
 export const purchaseCreateSchema = z
-  .object({ ...fields, clientRequestId: z.uuid().optional(), status: z.enum(['PLANNED', 'ORDERED']), payments: z.array(payment).max(50).optional() })
+  .object({
+    ...fields,
+    clientRequestId: z.uuid().optional(),
+    /** RECEIVED: bought and here already, in one step. It arrived on `receivedDate`, or on the order date when that is left out. */
+    status: z.enum(['PLANNED', 'ORDERED', 'RECEIVED']),
+    receivedDate: date.optional(),
+    /** `paidDate`: it is paid already. */
+    payments: z.array(payment.extend({ paidDate: date.nullable().optional() })).max(50).optional(),
+  })
   .strict()
+  .refine((v) => v.receivedDate === undefined || v.status === 'RECEIVED', { path: ['receivedDate'], message: 'Only a received purchase has a received date' })
   .refine(arrivalAfterOrder, arrivalMessage)
   .refine(totalWithinLimit, totalMessage);
 export type PurchaseCreateInput = z.infer<typeof purchaseCreateSchema>;
@@ -69,6 +78,7 @@ export type PurchaseUpdateInput = z.infer<typeof purchaseUpdateSchema>;
 export const purchaseStatusSchema = z.object({ status: z.enum(PURCHASE_STATUSES), date: date.optional() }).strict();
 export type PurchaseStatusInput = z.infer<typeof purchaseStatusSchema>;
 export const paymentPaidSchema = z.object({ paidDate: date.nullable() }).strict();
+export const purchaseNotesSchema = z.object({ notes: fields.notes }).strict();
 export const purchaseVatSchema = z.object({ vatAmount: money.nullable() }).strict();
 export const purchaseParamsSchema = z.object({ id: z.uuid() });
 export const purchasePaymentParamsSchema = z.object({ id: z.uuid(), paymentId: z.uuid() });

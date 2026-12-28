@@ -17,6 +17,8 @@ export interface Charge {
   id: string;
   name: string;
   category: string;
+  /** Only on a cost from before expenses. */
+  notes?: string | null;
   /** `YYYY-MM` for a fixed charge (the month it belongs to), `YYYY-MM-DD` for a one-off and for a payment of an expense. */
   when: string;
   /** In the store currency, or null when it could not be converted. */

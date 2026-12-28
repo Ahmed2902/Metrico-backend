@@ -32,3 +32,5 @@ export { findingOutcomeService, FindingOutcomeService, outcomeView, judgeOutcome
 export type { FindingOutcomeView, OutcomeAction, OutcomeMeasureInput, OutcomeMeasurer, OutcomeSnapshot, OutcomeTarget, OutcomeVerdict, OutcomeWindow } from './findings/index.js';
 export { changeOf, moneyRange, unknownMoney, decisionPrecedence, resolveDecisionPrecedence, FINDING_DECISION_ACTIONS, DECISION_DOMAINS } from './findings/index.js';
 export type { DecisionBecause, DecisionBlocker, DecisionChange, DecisionDomain, DecisionDraft, DecisionMoneyAtStake, DecisionTarget, FindingDecision, FindingDecisionAction } from './findings/index.js';
+export { impactKind, impactView, summariseImpact } from './findings/index.js';
+export type { FindingImpactView, ImpactKind, ImpactSummary, NotCountedReason } from './findings/index.js';

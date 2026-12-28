@@ -70,11 +70,11 @@ export function rankTop(findings: StoredFinding[], storeCurrency: string, limit:
 
 /** A decision as a Viewer may see it: the action and target stay, every amount goes. */
 export function scrubDecisionMoney<T extends { decision: StoredFinding['decision']; impact: StoredFinding['impact'] }>(finding: T): T {
-  if (!finding.decision) return { ...finding, impact: { ...finding.impact, amount: null, currency: null, state: 'UNKNOWN' } };
+  if (!finding.decision) return { ...finding, impact: { ...finding.impact, amount: null, low: null, high: null, basis: null, currency: null, state: 'UNKNOWN' } };
   const { moneyAtStake, change } = finding.decision;
   return {
     ...finding,
-    impact: { ...finding.impact, amount: null, currency: null, state: 'UNKNOWN' },
+    impact: { ...finding.impact, amount: null, low: null, high: null, basis: null, currency: null, state: 'UNKNOWN' },
     decision: {
       ...finding.decision,
       change: change ? { ...change, from: null, to: null, currency: null } : null,

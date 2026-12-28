@@ -8,6 +8,8 @@ import {
   EFFECTIVE_STATUSES,
   FINDING_AREAS,
   effectiveStatus,
+  impactView,
+  summariseImpact,
   findingRegistry,
   findingOutcomeService,
   findingStatusService,
@@ -60,7 +62,7 @@ export class AdvisorFeedService {
     private readonly now: () => Date = () => new Date(),
     private readonly statuses: Pick<typeof findingStatusService, 'change' | 'events' | 'dismissCourierPrompt' | 'courierPromptDismissed'> = findingStatusService,
     private readonly registry: Pick<typeof findingRegistry, 'describe'> = findingRegistry,
-    private readonly outcomes: Pick<typeof findingOutcomeService, 'forKeys'> = findingOutcomeService,
+    private readonly outcomes: Pick<typeof findingOutcomeService, 'forKeys' | 'trackRecord'> = findingOutcomeService,
     private readonly repository: Pick<BrainRepository, 'variantIds'> = new BrainRepository(),
   ) {}
 
@@ -124,7 +126,7 @@ export class AdvisorFeedService {
     const total = ranked.length;
     const start = (query.page - 1) * query.pageSize;
     const pageRanked = ranked.slice(start, start + query.pageSize);
-    const outcomeOf = await this.outcomeFor(storeId, pageRanked.map((x) => x.finding), includeMoney);
+    const [outcomeOf, trackRecord] = await Promise.all([this.outcomeFor(storeId, pageRanked.map((x) => x.finding), includeMoney), this.outcomes.trackRecord(storeId)]);
     const pageItems: unknown[] = pageRanked.map(({ finding, rank }) => this.summary(includeMoney ? finding : scrubDecisionMoney(finding), rank, statusById.get(finding.id)!, ctx.allSeasons, outcomeOf(finding)));
     // One prompt, always last, so it never pushes a real finding off the first page.
     if (showPrompt && start + query.pageSize >= ranked.length && start <= ranked.length) pageItems.push(COURIER_PROMPT);
@@ -135,6 +137,10 @@ export class AdvisorFeedService {
       total,
       items: pageItems,
       counts,
+      /** What the listed findings are worth together, over all pages. Null for someone who may not see money. */
+      impactSummary: includeMoney ? summariseImpact(ranked.map((x) => x.finding), ctx.currencyCode) : null,
+      /** Decisions marked Done and what was measured afterwards. */
+      trackRecord,
       courierMode,
       /** Whether findings have been generated yet. `lastSucceededAt` null means the first run is still to come. */
       generation: { status: generation.status, lastSucceededAt: generation.lastSucceededAt },
@@ -175,6 +181,7 @@ export class AdvisorFeedService {
     return {
       kind: 'FINDING' as const,
       ...rest,
+      impact: { ...rest.impact, ...impactView(finding) },
       status,
       resolvedAt: status === 'RESOLVED' ? finding.clearedAt : null,
       evidenceCount: evidence.length,
@@ -196,6 +203,7 @@ export class AdvisorFeedService {
     const outcome = (await this.outcomeFor(storeId, [finding], includeMoney))(finding);
     return {
       ...rest,
+      impact: { ...rest.impact, ...impactView(includeMoney ? finding : scrubDecisionMoney(finding)) },
       status,
       resolvedAt: status === 'RESOLVED' ? finding.clearedAt : null,
       outcome,
