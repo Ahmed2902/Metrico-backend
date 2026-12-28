@@ -6,8 +6,8 @@ import type { CourierSales, OrderTrips } from '../../lib/closed-parcels.js';
 import { profitWhy } from './profit-why.js';
 import { adFreshnessNotes, unifiedAdvertisingService, type UnifiedAdvertisingService } from '../advertising/index.js';
 import { analyticsRangeQuerySchema, compareWithSchema } from '../analytics-core/index.js';
-import { operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
-import type { OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
+import { adBill, adVatCostRates, adVatRates, operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
+import type { StoreAdVat, OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
 import { COURIER_PROFIT, featureFlagService } from '../feature-flags/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { adSpendDays } from './ad-spend-days.js';
@@ -17,7 +17,7 @@ import { buildMoneyFlow, courierCash } from './money-flow.js';
 import { profitAndLossOrder } from './profit-and-loss-pages.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type OrderDelivery, type RevenueBasis } from './revenue-basis.js';
 import { buildCourierMetrics, buildMoneyMetrics, totalCostsOf } from './money-metrics.js';
-import { buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
+import { AD_PROVIDERS, buildMoneyStatement, lineChange, type AdProvider, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
 
 export const MONEY_CONTRACT_VERSION = 1;
 
@@ -167,16 +167,31 @@ export class MoneyService {
     return { rows, shipping, counts: { total: orders.rows.length, cancelled, otherCurrency, counted: rows.length }, withoutTax: orders.withoutTax === true, truncated: orders.truncated || shipping.truncated || fees.truncated };
   }
 
+  /** What each ad platform spent in a range, as the statement counts it. A channel without an account and without spend is left out. */
+  async adBills(storeId: string, range: { from: string; to: string }): Promise<Array<{ provider: AdProvider; spend: number; complete: boolean }>> {
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) return [];
+    const spend = await adSpendDays({ advertising: this.advertising, flags: this.flags }, storeId, { ...range, today: storeDate(this.now(), store.ianaTimezone), timeZone: store.ianaTimezone });
+    if (spend.connectedChannels === null) return [];
+    return AD_PROVIDERS.flatMap((provider) => {
+      const days = [...spend.byDate.values()].flat().filter((day) => day.provider === provider);
+      const amount = days.reduce((sum, day) => sum + day.amount, 0);
+      return amount > 0 || spend.connectedChannels!.includes(provider) ? [{ provider, spend: amount, complete: days.every((day) => day.unavailable === 0) }] : [];
+    });
+  }
+
   /**
    * What the cash forecast needs from the statement, in one pass over the orders: each order's costs besides the product, and
    * ad spend per day. The same figures as the Money screen, so the two agree. A day with spend in another currency is null.
    */
   async cashInputs(storeId: string, range: { ordersFrom: string; adsFrom: string; to: string }, currency: string) {
-    const [level, ads] = await Promise.all([this.orderLevel(storeId, range.ordersFrom, range.to, currency), this.advertising.dailySpend(storeId, range.adsFrom, range.to)]);
+    const [level, ads, store] = await Promise.all([this.orderLevel(storeId, range.ordersFrom, range.to, currency), this.advertising.dailySpend(storeId, range.adsFrom, range.to), this.repository.storeSettings(storeId)]);
+    // The platform charges its VAT with the bill, whoever gets it back later.
+    const vat = adVatRates(store);
     const adSpend = new Map<string, number | null>();
     for (const day of ads.days) {
       const before = adSpend.has(day.date) ? adSpend.get(day.date)! : 0;
-      adSpend.set(day.date, before === null || day.unavailable > 0 ? null : before + day.amount);
+      adSpend.set(day.date, before === null || day.unavailable > 0 ? null : before + adBill(day.amount, day.provider, vat));
     }
     return {
       truncated: level.truncated,
@@ -338,7 +353,7 @@ export class MoneyService {
   }
 
   /** Everything the statement needs for one store-local date range. */
-  private async gather(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string }, basis: RevenueBasis) {
+  private async gather(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string } & StoreAdVat, basis: RevenueBasis) {
     const { level, delivered } = await this.basisLevel(storeId, from, to, store, basis);
     const today = storeDate(this.now(), store.ianaTimezone);
     const [operating, spend, returnLoss] = await Promise.all([
@@ -401,7 +416,7 @@ export class MoneyService {
     if (delivered && delivered.counted.withoutDeliveryDate > 0) quality.push({ code: 'DELIVERY_DATE_MISSING', severity: 'WARNING', message: 'The courier confirmed these deliveries without a date, so they are counted on the day the order was placed.', count: delivered.counted.withoutDeliveryDate });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, returnsBySetting, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses, rows: level.rows, truncated: level.truncated, taxNotRead, basis };
+    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, adVat: adVatCostRates(store), shipping, quality, counts, returnsBySetting, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses, rows: level.rows, truncated: level.truncated, taxNotRead, basis };
   }
 
   /** `VatInSales` of a period's sales. A parcel that came back is no sale. */
@@ -417,7 +432,7 @@ export class MoneyService {
    */
   async period(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string }) {
     const current = await this.gather(storeId, from, to, store, await this.defaultBasis(storeId));
-    const { total } = buildMoneyStatement({ from, to, groupBy: 'month', orders: current.moneyOrders, days: current.days, noAdChannels: current.noAdChannels, connectedChannels: current.connectedChannels, withoutTax: current.withoutTax });
+    const { total } = buildMoneyStatement({ from, to, groupBy: 'month', orders: current.moneyOrders, days: current.days, noAdChannels: current.noAdChannels, connectedChannels: current.connectedChannels, withoutTax: current.withoutTax, adVat: current.adVat });
     const vatInSales = await this.vatInSales(storeId, current);
     if (vatInSales) current.quality.push(vatInSalesNote(vatInSales, store.currencyCode));
     return { ...current, vatInSales, total: withExpenses(total, current.expenses) };
@@ -460,13 +475,13 @@ export class MoneyService {
 
     const current = await this.gather(storeId, from, to, store, basis);
     const { noAdChannels, connectedChannels } = current;
-    const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax });
+    const { buckets, total } = buildMoneyStatement({ from, to, groupBy: query.groupBy, orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax, adVat: current.adVat });
     total.costs.returnLoss.pendingAmount = current.pendingReturnLoss;
     total.costs.returnLoss.notes.push(...current.quality.filter((item) => item.code === 'RETURNS_BY_SETTING').map((item) => item.message));
     const dayBuckets =
       query.groupBy === 'day'
         ? buckets
-        : buildMoneyStatement({ from, to, groupBy: 'day', orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax }).buckets;
+        : buildMoneyStatement({ from, to, groupBy: 'day', orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax, adVat: current.adVat }).buckets;
     let previousForMetrics: { total: Statement; days: Array<{ from: string; statement: Statement }>; hasData: boolean } | null = null;
     let previousCourier: ReturnType<typeof courierCash> | null = null;
 
@@ -481,7 +496,7 @@ export class MoneyService {
       // A quiet first day or two is normal in a small shop.
       if (firstDay !== null && firstDay > addDateDays(prevFrom, 2) && firstDay <= prevTo) current.quality.push(comparisonPartlyCovered(firstDay));
       const previous = await this.gather(storeId, prevFrom, prevTo, store, basis);
-      const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: previous.noAdChannels, withoutTax: previous.withoutTax });
+      const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: previous.noAdChannels, withoutTax: previous.withoutTax, adVat: previous.adVat });
       const prevTotal = prevBuilt.total;
       if (current.shipping.courierConnected) {
         const prevWindow = dateWindow(prevFrom, prevTo, store.ianaTimezone);
@@ -537,7 +552,7 @@ export class MoneyService {
           ? 'Product lines after discounts and refunds, without the VAT inside prices, which is the line "VAT collected from customers". Customer-paid shipping is its own line, also without its VAT.'
           : 'Product lines after discounts and refunds, at your Shopify prices: VAT is included when your prices include it. Customer-paid shipping is its own line.',
         returnLoss: 'Dated by the day each cost was confirmed. Unconfirmed costs are pending and not in net profit.',
-        derived: 'netProfit = netRevenue + shippingCharged - cogs - shippingCost - paymentFees - returnLoss - otherCosts - adSpend - fixedCosts - oneOffExpenses',
+        derived: 'netProfit = netRevenue + shippingCharged - cogs - shippingCost - paymentFees - returnLoss - otherCosts - adSpend - adVat - fixedCosts - oneOffExpenses',
         unknown: 'A missing input is Unknown: the line has amount null and a state of PARTIAL or UNKNOWN. knownAmount adds only what is known.',
       },
       courier: {

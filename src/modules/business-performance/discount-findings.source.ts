@@ -5,6 +5,7 @@ import { BusinessPerformanceRepository } from './business-performance.repository
 import { taxNotReadIn, variableCostRatio } from './break-even.js';
 import { DiscountEconomicsRepository } from './discount-economics.repository.js';
 import { DISCOUNT_FINDINGS_DAYS, discountFindingDrafts } from './discount-findings.js';
+import { adCostFactor } from './money-statement.js';
 import { moneyQuerySchema, moneyService, type MoneyService } from './money.service.js';
 
 /**
@@ -44,7 +45,7 @@ export function createDiscountFindingSource(
       range: { from: statement.range.from, to: statement.range.to },
       days: Math.round((Date.parse(`${statement.range.to}T00:00:00Z`) - Date.parse(`${statement.range.from}T00:00:00Z`)) / 86_400_000) + 1,
       variableRatio: { ratio, known: variable.state === 'KNOWN' && ratio !== null },
-      adCostPerOrder: adSpend.state === 'KNOWN' && adSpend.amount !== null && orders > 0 ? adSpend.amount / orders : null,
+      adCostPerOrder: adSpend.state === 'KNOWN' && adSpend.amount !== null && orders > 0 ? (adSpend.amount * adCostFactor(statement.total)) / orders : null,
       groups,
     });
   };

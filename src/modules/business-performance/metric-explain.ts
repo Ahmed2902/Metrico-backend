@@ -1,4 +1,4 @@
-import type { Line, Statement } from './money-statement.js';
+import { adCostFactor, type Line, type Statement } from './money-statement.js';
 
 /**
  * "How it adds up" (AHM-289). Pure. One explain per headline metric: the formula in plain words, each input with its value, state and
@@ -86,8 +86,9 @@ function build(metric: ExplainMetric, s: Statement, courier: CourierFlow | null)
         fromLine('returnLoss', 'Return loss', -1, c.returnLoss, 'DELIVERY'),
         fromLine('otherCosts', 'Other costs', -1, c.otherCosts, 'COSTS'),
         fromLine('adSpend', 'Ad spend', -1, s.adSpend, 'ADS'),
+        ...(s.adVat ? [fromLine('adVat', 'VAT on ad bills', -1, s.adVat, 'MONEY')] : []),
       ];
-      return { label: 'Contribution after ads', formula: 'Contribution after ads = sales + shipping charged − product cost − shipping cost − payment fees − return loss − other costs − ad spend.', unit: 'AMOUNT', headline: s.contributionAfterAds, inputs, computed: summed(inputs) };
+      return { label: 'Contribution after ads', formula: 'Contribution after ads = sales + shipping charged − product cost − shipping cost − payment fees − return loss − other costs − ad spend' + (s.adVat ? ' − the VAT on ad bills, which you do not get back.' : '.'), unit: 'AMOUNT', headline: s.contributionAfterAds, inputs, computed: summed(inputs) };
     }
     case 'netProfit': {
       const inputs = [
@@ -110,8 +111,8 @@ function build(metric: ExplainMetric, s: Statement, courier: CourierFlow | null)
     case 'breakEvenRoas': {
       const inputs = [fromLine('netRevenue', 'Sales (numerator)', 0, r.netRevenue, 'MONEY'), fromLine('contributionBeforeAds', 'Contribution before ads (divisor)', 0, s.contributionBeforeAds, 'MONEY')];
       const [sales, before] = [r.netRevenue.amount, s.contributionBeforeAds.amount];
-      const value = sales !== null && before !== null && before > 0 ? round(sales / before) : null;
-      return { label: 'Break-even ROAS', formula: 'Break-even ROAS = sales ÷ contribution before ads: the return an ad must reach before it pays for itself.', unit: 'RATIO', headline: { amount: value, knownAmount: value ?? 0, state: value === null ? 'UNKNOWN' : 'KNOWN' }, inputs, computed: value, unavailable: before !== null && before <= 0 ? 'Orders do not cover their own costs before ads, so no ROAS breaks even.' : undefined };
+      const value = sales !== null && before !== null && before > 0 ? round((sales / before) * adCostFactor(s)) : null;
+      return { label: 'Break-even ROAS', formula: 'Break-even ROAS = sales ÷ contribution before ads: the return an ad must reach before it pays for itself' + (s.adVat ? ', raised by the VAT on ad bills.' : '.'), unit: 'RATIO', headline: { amount: value, knownAmount: value ?? 0, state: value === null ? 'UNKNOWN' : 'KNOWN' }, inputs, computed: value, unavailable: before !== null && before <= 0 ? 'Orders do not cover their own costs before ads, so no ROAS breaks even.' : undefined };
     }
     case 'deliveryRate': {
       if (!courier || !courier.connected) return { label: 'Delivery rate', formula: 'Delivery rate = delivered parcels ÷ (delivered + returned parcels).', unit: 'PERCENT', headline: { amount: null, knownAmount: 0, state: 'UNKNOWN' }, inputs: [], computed: null, unavailable: 'Connect a courier to see this.' };

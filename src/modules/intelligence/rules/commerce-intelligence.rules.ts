@@ -1,3 +1,4 @@
+import { wholeUnits } from '../../../lib/suggested-units.js';
 import { moneyRange, unknownMoney } from '../findings/decision.js';
 import type { DecisionDraft } from '../findings/decision.types.js';
 import type {
@@ -245,7 +246,7 @@ export function inventoryRunwayRiskRule(
   }
 
   const leadTimeDemand = evidence.recentUnitsPerDay * Math.max(0, planning.restockLeadTimeDays);
-  const reorderPoint = Math.ceil(leadTimeDemand + Math.max(0, planning.lowStockThreshold));
+  const reorderPoint = wholeUnits(leadTimeDemand + Math.max(0, planning.lowStockThreshold));
   if (evidence.stockAvailable > reorderPoint) return null;
 
   const shortfall = Math.max(0, reorderPoint - evidence.stockAvailable);

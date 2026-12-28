@@ -56,7 +56,9 @@ async function byHand() {
       const back = o.courierShipments.find((s) => ['RETURN_TO_SENDER', 'CUSTOMER_RETURN'].includes(s.kind) && s.status === 'RETURNED');
       const outcome = back ? 'NOT_DELIVERED' : last?.status === 'DELIVERED' ? 'DELIVERED' : 'PENDING';
       const methods = o.paymentGateways.map((g) => g.gatewayKey);
-      const refund = add(refunded, (l) => n(l.subtotal));
+      // Money given back without an item: what is left without its shipping. A refund whose shipping was never read is of a month long ago.
+      const loose = add(o.refunds.filter((r) => r.lineItems.length === 0 && r.shippingSubtotal !== null), (r) => n(r.totalRefunded) - n(r.shippingSubtotal) - n(r.shippingTax));
+      const refund = add(refunded, (l) => n(l.subtotal)) + loose;
       const fees = add(o.paymentGateways, (g) => {
         const paid = payments.filter((p) => p.orderId === o.id);
         if (['paymob', 'kashier'].includes(g.gatewayKey) && paid.length > 0) return add(paid, (p) => n(p.feeAmount) - (getsVatBack ? n(p.feeVatAmount) : 0));
@@ -126,18 +128,20 @@ for (const scenario of ['no-courier', 'courier'] as const) {
             shippingCharged: add(sales, (o) => o.shipping - (courier ? o.shippingVat : 0)),
             productCosts: add(sales, (o) => o.cogs), fees: add(costs, (o) => o.fees),
             adSpend: add(hand.ads.filter((m) => m.date.toISOString().slice(0, 10) >= from && m.date.toISOString().slice(0, 10) <= to), (m) => n(m.spend)),
+            // TikTok's bill has 14% VAT on top: a cost only where the business does not get it back.
+            adVat: courier ? 0 : 0.14 * add(hand.ads.filter((m) => m.date.toISOString().slice(0, 10) >= from && m.date.toISOString().slice(0, 10) <= to), (m) => n(m.spend)),
             returnLoss: add(hand.returnLosses.filter((c) => day(c.confirmedAt!) >= from && day(c.confirmedAt!) <= to), (c) => n(c.amount)),
             ...(courier ? { shippingCost: add(costs, (o) => o.shippingCost) } : {}),
           };
           const { revenue, costs: line } = statement;
           const app: Record<string, number> = {
             orders: statement.orders, grossSales: revenue.grossSales.knownAmount, discounts: revenue.discounts.knownAmount, refunds: revenue.refunds.knownAmount, netSales: revenue.netRevenue.knownAmount,
-            shippingCharged: revenue.shippingCharged.knownAmount, productCosts: line.cogs.knownAmount, fees: line.paymentFees.knownAmount, adSpend: statement.adSpend.knownAmount, returnLoss: line.returnLoss.knownAmount,
+            shippingCharged: revenue.shippingCharged.knownAmount, productCosts: line.cogs.knownAmount, fees: line.paymentFees.knownAmount, adSpend: statement.adSpend.knownAmount, adVat: statement.adVat?.knownAmount ?? 0, returnLoss: line.returnLoss.knownAmount,
             ...(courier ? { shippingCost: line.shippingCost.knownAmount } : {}),
           };
           for (const [key, value] of Object.entries(mine)) expect(app[key], `${key} ${from}..${to}`).toBeCloseTo(value, 1);
           const { cogs, shippingCost, paymentFees, otherCosts, returnLoss } = line;
-          const profit = revenue.netRevenue.knownAmount + revenue.shippingCharged.knownAmount - add([cogs, shippingCost, paymentFees, otherCosts, returnLoss, statement.adSpend, statement.fixedCosts, statement.oneOffExpenses], (l) => l.knownAmount);
+          const profit = revenue.netRevenue.knownAmount + revenue.shippingCharged.knownAmount - add([cogs, shippingCost, paymentFees, otherCosts, returnLoss, statement.adSpend, ...(statement.adVat ? [statement.adVat] : []), statement.fixedCosts, statement.oneOffExpenses], (l) => l.knownAmount);
           expect(statement.netProfit.knownAmount, `net profit ${from}..${to}`).toBeCloseTo(profit, 1);
         }
         expect(add(money.buckets, (b) => b.statement.netProfit.knownAmount)).toBeCloseTo(money.total.netProfit.knownAmount, 1);

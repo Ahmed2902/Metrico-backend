@@ -32,13 +32,14 @@ export function addDemoVat(orders: Prisma.OrderCreateManyInput[], lines: Prisma.
   }
 }
 
-/** What the merchant added by hand: the VAT on an ads invoice this month or last, and on customs a month earlier. */
+/** What the merchant said and added by hand: TikTok puts 14% VAT on its bill, the VAT on an invoice for the shop's software this month, and on customs a month earlier. */
 export async function seedDemoVatInvoices(client: PrismaClient, input: { storeId: string; currencyCode: string; today: string; id: (key: string) => string; averagePrice: number }) {
   const { storeId, currencyCode, today, id, averagePrice } = input;
   await client.storeFeatureFlag.create({ data: { storeId, key: 'vat-report', enabled: true } });
+  await client.adBillVat.create({ data: { storeId, provider: 'TIKTOK', percent: 14 } });
   await client.vatInvoice.createMany({
     data: [
-      { id: id('vat-invoice:ads'), storeId, date: today, name: 'TikTok ads invoice', vatAmount: round(averagePrice * 0.4), currencyCode },
+      { id: id('vat-invoice:software'), storeId, date: today, name: 'Shop software invoice', vatAmount: round(averagePrice * 0.1), currencyCode },
       { id: id('vat-invoice:customs'), storeId, date: addDateDays(today, -36), name: 'Customs on fabric', vatAmount: round(averagePrice * 0.7), currencyCode },
     ],
   });

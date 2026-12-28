@@ -3,6 +3,7 @@ import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { brainService, type BrainService } from '../business-knowledge/index.js';
 import { operatingCostService, type OperatingCostService } from '../costs/index.js';
 import { monthPace, PACE_CONFIG, type PaceDay } from './month-pace.js';
+import { adCostFactor } from './money-statement.js';
 import { moneyService, type MoneyService } from './money.service.js';
 
 /** Month-to-date pace for the Home card and the Money line (AHM-295). Same daily Money statement as the Money screen, so the numbers agree. */
@@ -30,6 +31,7 @@ export class MonthPaceService {
       date: b.from,
       netRevenue: b.statement.revenue.netRevenue.amount,
       adSpend: b.statement.adSpend.amount,
+      ...(b.statement.adVat ? { adVat: b.statement.adVat.amount } : {}),
       adSpendByChannel: Object.fromEntries(Object.entries(b.statement.adSpend.byChannel).map(([provider, line]) => [provider, line.amount])),
       contributionAfterAds: b.statement.contributionAfterAds.amount,
       fixedCosts: b.statement.fixedCosts.amount,
@@ -44,7 +46,7 @@ export class MonthPaceService {
       /** Set when ad spend of a full day of this month is not read yet. */
       adSpendKnownThrough: adsKnownThrough !== null && adsKnownThrough < addDateDays(today, -1) ? adsKnownThrough : null,
       courier: { connected: statement.courier.mode !== 'NO_COURIER', note: statement.courier.mode === 'NO_COURIER' ? 'Sales are assumed at order creation.' : undefined },
-      ...monthPace({ today, todayLeft, days, unreadAds, expenses, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
+      ...monthPace({ today, todayLeft, days, unreadAds, adCost: statement.total ? adCostFactor(statement.total) : 1, expenses, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
     };
   }
 }

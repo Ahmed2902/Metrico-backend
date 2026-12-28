@@ -41,7 +41,7 @@ const SORT_METRIC: Record<ProductLeaderboardSort, string> = {
 
 /** What the list needs from other modules. Structural, so those modules are not imported here. */
 export interface ProductEnrichment {
-  breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null; unknownReason?: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null }>> };
+  breakEven: { productContributions(storeId: string): Promise<Map<string, { contributionRatio: number | null; adCost?: number; unknownReason?: 'RECALCULATING' | 'TAX_NOT_READ' | 'UNREADABLE_LINES' | null }>> };
   /** What the courier said about the orders, for a store whose sales count on delivery. Null for any other store. */
   courierSales?: ReadCourierSales;
   stock: { read(storeId: string, now: Date): Promise<{ products: Map<string, { state: 'KNOWN' | 'UNKNOWN'; reason: string | null; available: number | null; daysOfCover: number | null; atRisk: boolean }> }> };
@@ -199,7 +199,7 @@ export class ProductLeaderboardService {
             tags,
             returnRate: { value: returnRatePct(metrics.soldUnits, metrics.refundedUnits), basis: 'SHOPIFY_REFUNDS' as const, unitsSold: metrics.soldUnits, unitsRefunded: metrics.refundedUnits },
             breakEvenRoas: contribution
-              ? { value: breakEvenRoas(contribution.contributionRatio), reason: contribution.contributionRatio === null ? (contribution.unknownReason ?? 'COST_OR_REVENUE_UNKNOWN') : contribution.contributionRatio <= 0 ? 'NO_POSITIVE_CONTRIBUTION' : null }
+              ? { value: breakEvenRoas(contribution.contributionRatio, contribution.adCost), reason: contribution.contributionRatio === null ? (contribution.unknownReason ?? 'COST_OR_REVENUE_UNKNOWN') : contribution.contributionRatio <= 0 ? 'NO_POSITIVE_CONTRIBUTION' : null }
               : { value: null, reason: 'NOT_AVAILABLE' },
             stock: stockRow
               ? { state: stockRow.state, reason: stockRow.reason, available: stockRow.available, daysOfCover: stockRow.daysOfCover, atRisk: stockRow.atRisk }

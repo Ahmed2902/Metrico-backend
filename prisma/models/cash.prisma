@@ -56,6 +56,18 @@ model PayoutMark {
 
 /// VAT on an invoice Metrico has no other record of, such as ads, courier fees or customs, entered by the merchant (AHM-330,
 /// docs/VAT.md). Never deleted: a removed one counts nowhere.
+/// The VAT an ad platform adds to its bill, as the merchant said it. No row: not said. 0: none.
+model AdBillVat {
+  storeId   String              @db.Uuid
+  provider  AdvertisingProvider
+  percent   Decimal             @db.Decimal(5, 2)
+  updatedAt DateTime            @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, provider])
+}
+
 model VatInvoice {
   id              String    @id @default(uuid()) @db.Uuid
   storeId         String    @db.Uuid
@@ -67,7 +79,7 @@ model VatInvoice {
   vatAmount       Decimal   @db.Decimal(20, 6)
   /// The store currency when it was entered.
   currencyCode    String
-  /// BOSTA, PAYMOB or KASHIER: the company whose fees of the month this invoice is about. Its fees are then not counted beside it.
+  /// BOSTA, PAYMOB, KASHIER, META, TIKTOK or GOOGLE_ADS: the company whose fees of the month this invoice is about. Its fees are then not counted beside it.
   covers          String?
   createdByUserId String?   @db.Uuid
   createdAt       DateTime  @default(now())

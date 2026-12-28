@@ -15,7 +15,7 @@ import { can } from './capabilities.js';
 export const canViewMoney = (role: StoreRoleClaim | null | undefined) => can(role, 'viewMoney');
 
 const MONEY_WORD =
-  /^(revenues?|sales?|profit(s|ability|able)?|margins?|costs?|cogs|spend(s|ing)?|spent|roas|mer|cpa|cpc|cpm|cpo|cpv|roi|fees?|prices?|priced|amounts?|aov|ltv|refunds?|refunded|discount(s|ed)?|tax(es)?|valuations?|payouts?|budgets?|contribution|shipping|cod|impact|income|earnings?|worth|gmv|turnover|minor|subtotal|loss|losses|money|expenses?|charges?|charged|overcharged?|balances?)$/;
+  /^(revenues?|sales?|profit(s|ability|able)?|margins?|costs?|cogs|spend(s|ing)?|spent|roas|mer|cpa|cpc|cpm|cpo|cpv|roi|fees?|prices?|priced|amounts?|aov|ltv|refunds?|refunded|discount(s|ed)?|tax(es)?|vat|valuations?|payouts?|budgets?|contribution|shipping|cod|impact|income|earnings?|worth|gmv|turnover|minor|subtotal|loss|losses|money|expenses?|charges?|charged|overcharged?|balances?)$/;
 /** A cash section holds counts of shipments too: it keeps its shape and loses its figures. A bare cash number is hidden. */
 const CASH_WORD = /^cash$/;
 /** Money only when it is the whole name: `netUnits` counts. */

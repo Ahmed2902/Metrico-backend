@@ -27,9 +27,9 @@ export function returnRatePct(soldUnits: number, refundedUnits: number): number 
   return soldUnits > 0 ? Math.round((refundedUnits / soldUnits) * 1000) / 10 : null;
 }
 
-/** Break-even ROAS from the product's contribution before ads per 1 of revenue. Null when the contribution is Unknown or not above 0. */
-export function breakEvenRoas(contributionRatio: number | null): number | null {
-  return contributionRatio !== null && contributionRatio > 0 ? Math.round((1 / contributionRatio) * 100) / 100 : null;
+/** Break-even ROAS from the product's contribution before ads per 1 of revenue, raised by VAT on ads the business does not get back (`adCost`). Null when the contribution is Unknown or not above 0. */
+export function breakEvenRoas(contributionRatio: number | null, adCost = 1): number | null {
+  return contributionRatio !== null && contributionRatio > 0 ? Math.round((adCost / contributionRatio) * 100) / 100 : null;
 }
 
 export function productTags(input: ProductTagInput, storeReturnRatePct: number | null): ProductTag[] {

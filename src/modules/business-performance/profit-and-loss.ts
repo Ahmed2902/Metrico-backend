@@ -192,6 +192,8 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
       : gap(channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < input.to) ? 'ADS_STOPPED' : channel?.knownFrom && channel.knownFrom > `${input.month}-01` ? 'ADS_BEFORE_FIRST_READ' : 'ADS_OTHER_CURRENCY', null, `/app/integrations#${AD_SETTINGS[provider]}-integration`);
     adLines.push(figure({ key: `ads:${provider}`, id: provider, label: AD_LABEL[provider], section: 'ADS', ...ofLine(line), missing: why(line, missing), notes }));
   }
+  if (total.adVat && (total.adVat.state !== 'KNOWN' || total.adVat.knownAmount !== 0))
+    adLines.push(figure({ key: 'adVat', label: 'VAT on ad bills', section: 'ADS', ...ofLine(total.adVat), missing: why(total.adVat, adLines.find((line) => line.missing.length > 0)?.missing ?? []), notes: [] }));
   const afterAds = totalOf('profitAfterAds', 'Profit after ads', 'ADS', total.contributionAfterAds, [beforeAds, ...adLines]);
   afterAds.notes = adNotes;
 
@@ -306,6 +308,7 @@ const DAY_LINES: Record<string, (s: Statement) => Line | undefined> = {
   taxInPrices: (s) => s.revenue.taxInPrices,
   shippingCharged: (s) => s.revenue.shippingCharged,
   returnLosses: (s) => s.costs.returnLoss,
+  adVat: (s) => s.adVat,
 };
 
 const sum = (measures: Measure[]) => measures.reduce((a, b) => ({ amount: round(a.amount + b.amount), known: a.known + b.known, total: a.total + b.total }), { amount: 0, known: 0, total: 0 });

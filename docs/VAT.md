@@ -29,29 +29,37 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
 | Stock purchases | `vatAmount`, typed from the invoice, in the currency of the purchase | The day it was received |
 | Fees of Bosta | What the merchant said about them (docs/BOSTA_CONNECTION.md) | The day the parcel ended |
 | Fees of Paymob and Kashier | As they report it (docs/PAYMENT_GATEWAYS.md) | The day of the payment |
-| Other invoices | `VatInvoice`, entered by hand: ads, customs | The date on the invoice |
+| Bills of Meta, TikTok and Google | The rate the merchant said, on top of the spend the platform reports | The days of the spend |
+| Other invoices | `VatInvoice`, entered by hand: customs, software | The date on the invoice |
 
 - `vatPercent` and `vatAmount` null mean "not said", 0 means "no VAT". One item that is not said makes `amount` null, with `knownAmount`
   ("at least") and `notSaid`. Without any record at all it is null too (`NOTHING_RECORDED`).
 - `fees` has one row per company and month. `bills` is its parcels or payments, `unknownBills` those whose fee or VAT is not known; `amount` and
   `vat` are those of the rest. `NOT_SAID`: a fee is known and its VAT is not. `FEE_NOT_KNOWN`: the company has not reported a fee.
-- An invoice with `covers` (`BOSTA`, `PAYMOB`, `KASHIER`) takes the place of that company's fees of the month, so the VAT is never counted twice.
+- `ads` has one row per platform with spend in the month. Its rate is said once per platform (`adBills`, `PUT /business-performance/vat/ad-bills`); no rate is `NOT_SAID`, 0 is
+  "no VAT", and spend that is not fully known is `FEE_NOT_KNOWN`. The platforms report spend without VAT, and their bill adds it by the country and by whether the business gave its
+  tax number ([TikTok in Egypt](https://ads.tiktok.com/help/article/egypt-vat), [Google Ads](https://support.google.com/google-ads/answer/2375370)), so Metrico asks and never guesses a rate.
+- An invoice with `covers` (`BOSTA`, `PAYMOB`, `KASHIER`, `META`, `TIKTOK`, `GOOGLE_ADS`) takes the place of that company's fees or ad bill of the month, so the VAT is never counted twice.
   Left out, it follows from the name of the invoice. Null: it is about something else.
 - `missing`: `NOT_SAID`, `FEE_NOT_KNOWN`, `NO_EXCHANGE_RATE`, `NOTHING_RECORDED`.
 - The monthly and one-off costs from before expenses have no field for VAT (`canSay: false`). Give a monthly cost a payment day, or enter a
   one-off cost again as an expense.
 - `usuallyNoVat` is a hint on salaries. The merchant still says it.
-- `notIncluded` names the bills Metrico never sees; the courier and payment companies only where none was ever connected. Their VAT is only here when added as an invoice.
+- `notIncluded` names the bills Metrico never sees; the courier, payment companies and ad platforms only where none was ever connected. Their VAT is only here when added as an invoice.
 - An expense's `vatPercent` and `vatOnTop` hold for all its payments, earlier ones too.
 
 **What counts in profit.** `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`, `{ getsVatBack }`) is said once: does the business get
 back the VAT it pays? VAT it gets back is not a cost, VAT it does not get back is one.
 
-| `getsVatBack` | Expense with VAT inside | Expense with VAT on top | Fee of the courier or a payment company |
-| --- | --- | --- | --- |
-| yes | without its VAT | as entered, it has none in it | without its VAT |
-| no | as entered, its VAT is in it | with its VAT added | with its VAT |
-| null | as entered | as entered | as the company reported it |
+| `getsVatBack` | Expense with VAT inside | Expense with VAT on top | Fee of the courier or a payment company | Ad bill |
+| --- | --- | --- | --- | --- |
+| yes | without its VAT | as entered, it has none in it | without its VAT | the spend |
+| no | as entered, its VAT is in it | with its VAT added | with its VAT | the spend, and its VAT as its own line |
+| null | as entered | as entered | as the company reported it | the spend |
+
+**VAT on ads is its own line** (`adVat` in Money, "VAT on ad bills" in the profit and loss), there only for a business that does not get VAT back and said a rate above 0. Ad spend,
+ROAS and MER stay on what the platforms report. The profit an ad must earn does count it: break-even ROAS is higher by the rate and the break-even cost per order lower, in
+Money, on the Ads and Products pages, in "What if" and in the recommendations. The product rows of Product × Ads and the cost per new customer stay on the reported spend. The cash forecast has the VAT in ad payments whatever the answer.
 
 (Expenses: decided by Ahmed on 28 December 2026.) An expense whose VAT is not said counts as entered, whatever the answer. The answer holds for
 earlier months too; a closed month keeps its figures and says that they changed. Only profit follows it. Payments are what leaves the bank, so
@@ -75,6 +83,7 @@ Under `/v1/stores/:storeId`. Reading needs `viewMoney`, writing `editCosts`. 404
 - `GET /business-performance/vat/months?from=2026-01&to=2026-03`: at most twelve months (six when left out) with their `total`.
 - `POST /business-performance/vat/invoices` with `{ clientRequestId?, date, name, vatAmount, covers? }` in the store currency: 201, or 200 for a repeated
   request. 400 `VAT_INVOICE_IN_FUTURE`. `DELETE /business-performance/vat/invoices/:id`: the row stays as history and counts nowhere.
+- `PUT /business-performance/vat/ad-bills` with `{ provider: META | TIKTOK | GOOGLE_ADS, vatPercent }`, 0 to 100, or null for "not said".
 - `vatPercent` (0 to 100, or null) and `vatOnTop` (false when left out of a new one) on `POST /costs/expenses`, its preview, `PATCH /costs/expenses/:id` and in every answer.
 - `vatAmount` on `POST` and `PUT /inventory/purchases`, in every answer, and `PUT /inventory/purchases/:id/vat` with `{ vatAmount }`, also for a
   received purchase. 400 `PURCHASE_VAT_TOO_HIGH` above the total.
@@ -85,5 +94,5 @@ MCP: `metrico_get_vat`, without the names of single expenses.
 
 Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`), `20270111000000_expense_vat_on_top` one column,
 `20270112000000_bosta_fees` the columns for the fees and `Store.getsVatBack`,
-`20270113000000_gateway_fees` those of the payment companies and `VatInvoice.covers`. To go back, switch the flag off or deploy the
+`20270113000000_gateway_fees` those of the payment companies and `VatInvoice.covers`, `20270117000000_ad_bill_vat` the table `AdBillVat` (it also sets `covers` of the ads invoices entered before). To go back, switch the flag off or deploy the
 version before; nothing else reads them.

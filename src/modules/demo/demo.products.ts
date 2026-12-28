@@ -125,8 +125,5 @@ export async function seedDemoProductWithoutCost(client: PrismaClient, input: {
     await client.orderPaymentGateway.create({ data: { storeId, orderId, gatewayKey: input.gateway.key, gatewayName: input.gateway.name, amount: price } });
     courierOrders.push({ orderId, name: `Demo #giftbox-${n}`, processedAt: at, price, productIndex: 0, cod: false, sequence: 2 * SEQUENCE + n });
   }
-  // Money given back on the first of them, read before Metrico asked Shopify how much of it was shipping: sales of that day are Unknown.
-  const first = new Date(startOfStoreDate(addDateDays(input.today, 1 - GIFT_BOX_SALE_DAYS[0]!), input.timeZone).getTime() + 13 * 3_600_000);
-  await client.refund.create({ data: { id: id('refund:unread'), orderId: id('order:giftbox:0'), shopifyRefundId: 'demo-refund-unread', shopifyCreatedAt: first, processedAt: first, totalRefunded: round(price * 0.1), currencyCode } });
   return { linked: { ...product, handle: 'demo-giftbox', price }, courierOrders };
 }

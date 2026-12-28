@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import type { FeeCompany, VatOrder } from './vat.js';
+import { adVatRates, AD_VAT_SELECT } from '../costs/index.js';
+import type { AdCompany, FeeCompany, VatCompany, VatOrder } from './vat.js';
 
 const PAGE = 1000;
 /** Above this the VAT of a month is not split per rate. Its total still is complete. */
@@ -32,10 +33,10 @@ export interface StoredVatInvoice {
   name: string;
   vatAmount: number;
   currencyCode: string;
-  covers: FeeCompany | null;
+  covers: VatCompany | null;
 }
 const INVOICE = { id: true, date: true, name: true, vatAmount: true, currencyCode: true, covers: true } as const;
-const toInvoice = (row: Prisma.VatInvoiceGetPayload<{ select: typeof INVOICE }>): StoredVatInvoice => ({ ...row, vatAmount: Number(row.vatAmount), covers: row.covers as FeeCompany | null });
+const toInvoice = (row: Prisma.VatInvoiceGetPayload<{ select: typeof INVOICE }>): StoredVatInvoice => ({ ...row, vatAmount: Number(row.vatAmount), covers: row.covers as VatCompany | null });
 
 const amount = (value: Prisma.Decimal | null | undefined) => Number(value ?? 0);
 export interface StoredFees {
@@ -117,6 +118,17 @@ export class VatRepository {
 
   async setGetsVatBack(storeId: string, getsVatBack: boolean | null) {
     await prisma.store.update({ where: { id: storeId }, data: { getsVatBack } });
+  }
+
+  /** The VAT each ad platform adds to its bill, as the merchant said it. */
+  async adVat(storeId: string) {
+    return adVatRates(await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: AD_VAT_SELECT }));
+  }
+
+  /** Null: not said any more. */
+  async setAdVat(storeId: string, provider: AdCompany, percent: number | null) {
+    if (percent === null) await prisma.adBillVat.deleteMany({ where: { storeId, provider } });
+    else await prisma.adBillVat.upsert({ where: { storeId_provider: { storeId, provider } }, create: { storeId, provider, percent }, update: { percent } });
   }
 
   async invoices(storeId: string, from: string, to: string): Promise<StoredVatInvoice[]> {

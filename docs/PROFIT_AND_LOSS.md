@@ -38,7 +38,7 @@ A month before the store's first order or after the current one: 400 `PROFIT_AND
 | | `returnLosses` | - |
 | | `otherOrderCosts` | - |
 | | **`profitBeforeAds`** | total |
-| Ads | `ads:META`, `ads:TIKTOK`, `ads:GOOGLE_ADS`: a channel that is connected or had spend | - |
+| Ads | `ads:META`, `ads:TIKTOK`, `ads:GOOGLE_ADS`: a channel that is connected or had spend; `adVat`: "VAT on ad bills", only for a business that does not get VAT back (docs/VAT.md) | - |
 | | **`profitAfterAds`** | total |
 | Expenses | `expense:<group>`, one line for each group with a cost in the month, the largest first | - |
 | | **`netProfit`** | total |

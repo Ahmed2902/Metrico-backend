@@ -293,6 +293,7 @@ model Store {
   expenseGroups                   ExpenseGroup[]
   expenseDepartments              ExpenseDepartment[]
   expenses                        Expense[]
+  adBillVats                      AdBillVat[]
   expenseVersions                 ExpenseVersion[]
   expensePayments                 ExpensePayment[]
   variantPriceChanges             VariantPriceChange[]

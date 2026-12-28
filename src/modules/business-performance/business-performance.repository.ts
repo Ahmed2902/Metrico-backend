@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { AD_VAT_SELECT } from '../costs/index.js';
 import { parcelPayment, parcelCash, parcelOrderSelect } from '../shipments/index.js';
 import { courierKeeps } from './courier-keeps.js';
 
@@ -17,7 +18,7 @@ export class BusinessPerformanceRepository {
   storeSettings(storeId: string) {
     return prisma.store.findUnique({
       where: { id: storeId },
-      select: { currencyCode: true, ianaTimezone: true },
+      select: { currencyCode: true, ianaTimezone: true, ...AD_VAT_SELECT },
     });
   }
 

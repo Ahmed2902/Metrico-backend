@@ -14,6 +14,7 @@ document of each feature. Checked against the sources below on 28 December 2026.
 | Sale with a courier | Counts when it is delivered. A refused parcel is no sale and keeps the cost of its trip | IFRS 15: revenue when the customer has the goods |
 | Product cost | Goes with the sale. Comes back only when the item is back in stock | IAS 2: cost of goods sold with the revenue |
 | VAT the business gets back | Not a cost. VAT it does not get back is one (docs/VAT.md) | IAS 2 and the usual treatment of input VAT |
+| VAT on ad bills | Its own line, only when it is not got back and the merchant said the rate. ROAS keeps the reported spend; break-even counts the VAT | The platforms report spend without VAT and bill it on top |
 | Payments and what is still to pay | With VAT, whatever the answer above | A payable is the whole invoice |
 | Monthly and yearly costs | Spread over the days they cover. Cash takes them whole | Accrual accounting |
 | Sales pace, days of stock | Units a day over the days with stock. Days without stock are left out | Usual demand planning |
@@ -36,7 +37,6 @@ A figure that cannot be read is Unknown, never 0. That is stricter than any of t
 ## Not known to Metrico
 
 - VAT on product costs, and on the costs entered before expenses: they count as they were entered.
-- VAT on the bills of Meta, TikTok and Google: their reports give the spend without it (docs/VAT.md).
 - Freight and customs of a stock purchase, unless they are in the unit cost that was entered. IAS 2 has them in the cost of the goods.
 
 ## Sources

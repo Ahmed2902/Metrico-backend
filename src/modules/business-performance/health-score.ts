@@ -1,4 +1,4 @@
-import type { Statement } from './money-statement.js';
+import { adCostFactor, type Statement } from './money-statement.js';
 
 /**
  * Business health score (AHM-297). Pure. One number from 0 to 100 made of five parts with fixed weights, each explained.
@@ -73,7 +73,7 @@ export function adEfficiencyPart(statement: Statement): HealthPart {
   if (spend <= 0) return part('adEfficiency', { leftOut: 'No ad spend in this period.' });
   const roas = revenue / spend;
   if (contribution <= 0) return part('adEfficiency', { score: 0, value: round(roas, 2), valueLabel: `${round(roas, 2)}x return on ad spend`, detail: 'Orders do not cover their own costs before ads, so no ad spend can break even.' });
-  const breakEven = revenue / contribution;
+  const breakEven = (revenue / contribution) * adCostFactor(statement);
   const share = roas / breakEven;
   return part('adEfficiency', {
     score: ((share - HEALTH_CONFIG.roasFloor) / (HEALTH_CONFIG.roasCeiling - HEALTH_CONFIG.roasFloor)) * 100,

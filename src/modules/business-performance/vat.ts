@@ -174,11 +174,17 @@ export function vatByRate(orders: readonly VatOrder[], digits: number): VatByRat
 /** Companies that take their fee themselves. An invoice may say it is about one of them. */
 export const FEE_COMPANIES = { BOSTA: 'Bosta', PAYMOB: 'Paymob', KASHIER: 'Kashier' } as const;
 export type FeeCompany = keyof typeof FEE_COMPANIES;
+/** Ad platforms bill their spend, and may add VAT to it that their reports do not show. */
+export const AD_COMPANIES = { META: 'Meta ads', TIKTOK: 'TikTok ads', GOOGLE_ADS: 'Google Ads' } as const;
+export type AdCompany = keyof typeof AD_COMPANIES;
+export type VatCompany = FeeCompany | AdCompany;
+export const VAT_COMPANIES = [...Object.keys(FEE_COMPANIES), ...Object.keys(AD_COMPANIES)] as [VatCompany, ...VatCompany[]];
+const NAMED: Array<[RegExp, VatCompany]> = [[/bosta/i, 'BOSTA'], [/paymob/i, 'PAYMOB'], [/kashier/i, 'KASHIER'], [/tiktok/i, 'TIKTOK'], [/google ads/i, 'GOOGLE_ADS'], [/\b(meta|facebook|instagram)\b/i, 'META']];
 /** The company a name is about, for an invoice that does not say. */
-export const feeCompanyIn = (name: string): FeeCompany | null => (Object.keys(FEE_COMPANIES) as FeeCompany[]).find((company) => name.toUpperCase().includes(company)) ?? null;
+export const vatCompanyIn = (name: string): VatCompany | null => NAMED.find(([pattern]) => pattern.test(name))?.[1] ?? null;
 export type VatMissing = 'NOT_SAID' | 'NO_EXCHANGE_RATE' | 'FEE_NOT_KNOWN';
 export interface VatPaidItem {
-  source: Bill['source'] | 'PURCHASE' | 'INVOICE' | 'COURIER' | 'PAYMENT_COMPANY';
+  source: Bill['source'] | 'PURCHASE' | 'INVOICE' | 'COURIER' | 'PAYMENT_COMPANY' | 'AD_PLATFORM';
   id: string;
   name: string | null;
   group: string | null;
@@ -198,8 +204,8 @@ export interface VatPaidItem {
   canSay: boolean;
   /** Parcels or payments of `bills` whose fee or VAT is not known. `vat` is that of the rest. */
   unknownBills: number;
-  /** An invoice only: the company whose own fees it replaces this month. */
-  covers: FeeCompany | null;
+  /** An invoice only: the company whose own fees or ad bill it replaces this month. */
+  covers: VatCompany | null;
 }
 /** The fees one company took in the period, in the store currency. */
 export interface VatFees {
@@ -228,10 +234,20 @@ export interface VatInvoiceRow {
   name: string;
   date: string;
   vat: number | null;
-  covers: FeeCompany | null;
+  covers: VatCompany | null;
+}
+/** What one ad platform spent in the period, in the store currency. */
+export interface VatAds {
+  company: AdCompany;
+  date: string;
+  /** The part that is known when not `complete`. */
+  spend: number;
+  complete: boolean;
+  /** What the merchant said is added to the bill. Null: not said. */
+  vatPercent: number | null;
 }
 
-export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonly VatPurchase[]; invoices: readonly VatInvoiceRow[]; fees?: readonly VatFees[] }, unit: number): VatPaidItem[] {
+export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonly VatPurchase[]; invoices: readonly VatInvoiceRow[]; fees?: readonly VatFees[]; ads?: readonly VatAds[] }, unit: number): VatPaidItem[] {
   const byBill = new Map<string, VatPaidItem>();
   for (const bill of input.bills) {
     const { vatPercent } = bill;
@@ -262,7 +278,15 @@ export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonl
   const fees = (input.fees ?? []).filter((f) => !covered.has(f.company)).map(({ company, ...f }): VatPaidItem => ({
     source: company === 'BOSTA' ? 'COURIER' : 'PAYMENT_COMPANY', id: company, name: FEE_COMPANIES[company], group: null, usuallyNoVat: false, canSay: company === 'BOSTA', covers: null, ...f,
   }));
-  return [...byBill.values(), ...purchases, ...fees, ...invoices];
+  // No spend, no bill.
+  const ads = (input.ads ?? []).filter((a) => !covered.has(a.company) && (a.spend > 0 || !a.complete)).map(({ company, date, spend, complete, vatPercent }): VatPaidItem => {
+    const missing = vatPercent === null ? 'NOT_SAID' : vatPercent > 0 && !complete ? 'FEE_NOT_KNOWN' : null;
+    return {
+      source: 'AD_PLATFORM', id: company, name: AD_COMPANIES[company], group: null, usuallyNoVat: false, date, bills: 1, amount: complete || spend > 0 ? Math.round(spend * unit) / unit : null, vatPercent, vatOnTop: true,
+      vat: vatPercent === null ? null : vatOfBill(spend, vatPercent, true, unit), missing, canSay: true, unknownBills: missing === null ? 0 : 1, covers: null,
+    };
+  });
+  return [...byBill.values(), ...purchases, ...fees, ...ads, ...invoices];
 }
 
 export interface VatPaidTotal {

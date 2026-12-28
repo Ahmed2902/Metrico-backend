@@ -201,6 +201,7 @@ const PROFIT_LINES: Array<{ key: string; label: string; goodWhen: 'UP' | 'DOWN';
   { key: 'returnLoss', label: 'Less return losses', goodWhen: 'DOWN', pick: (t) => t.costs?.returnLoss },
   { key: 'otherCosts', label: 'Less other order costs', goodWhen: 'DOWN', pick: (t) => t.costs?.otherCosts },
   { key: 'adSpend', label: 'Less ad spend', goodWhen: 'DOWN', pick: (t) => t.adSpend },
+  { key: 'adVat', label: 'Less VAT on ad bills', goodWhen: 'DOWN', pick: (t) => t.adVat },
   { key: 'fixedCosts', label: 'Less salaries, rent and other fixed costs', goodWhen: 'DOWN', pick: (t) => t.fixedCosts },
   { key: 'oneOffExpenses', label: 'Less one-off expenses', goodWhen: 'DOWN', pick: (t) => t.oneOffExpenses },
 ];
@@ -220,7 +221,8 @@ export function reviewProfit(current: Raw, previous: Raw): ReviewProfit {
   if (pending) notes.push(`Sales are counted when they are delivered.${num(pending.orders) ? ` ${pending.orders} ${pending.orders === 1 ? 'order is' : 'orders are'} still on the way and not counted yet.` : ''}`);
   return {
     comparedWith: { from: previous.range.from, to: previous.range.to },
-    lines: PROFIT_LINES.map(line).filter((l) => l.key === 'netRevenue' || l.value !== 0 || (l.previous !== 0 && l.previous !== null)),
+    // Only a business that pays VAT on its ads and does not get it back has that line.
+    lines: PROFIT_LINES.filter(({ key, pick }) => key !== 'adVat' || pick(current.total) || pick(previous.total)).map(line).filter((l) => l.key === 'netRevenue' || l.value !== 0 || (l.previous !== 0 && l.previous !== null)),
     netProfit,
     marginPct: netProfit.value === null || sales === null || sales <= 0 ? null : round((netProfit.value / sales) * 100, 1),
     notes,

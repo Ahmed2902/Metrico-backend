@@ -9,7 +9,7 @@
  * A missing input is Unknown (null), never zero.
  */
 import { variableCostRatio, type BreakEvenMissing } from './break-even.js';
-import type { Statement, ValueState } from './money-statement.js';
+import { adCostFactor, type Statement, type ValueState } from './money-statement.js';
 
 const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 10 ** places;
 
@@ -39,6 +39,8 @@ export interface WhatIfBaseline {
   currentRoas: number | null;
   /** Set when the store counts sales without the VAT inside prices: price and shipping charged are then without it. */
   withoutTax?: true;
+  /** What 1 of ad spend costs with the VAT the business does not get back. Left out: 1. */
+  adCost?: number;
   orders: number;
   state: ValueState;
   missing: BreakEvenMissing[];
@@ -70,6 +72,7 @@ export function baselineFromStatement(statement: Statement, delivery: { rate: nu
     deliveryRateSource: rate === null ? 'NOT_SET' : 'COURIER_CONFIRMED',
     currentRoas: spend.state === 'KNOWN' && spend.knownAmount > 0 && net > 0 ? round(net / spend.knownAmount) : null,
     ...(statement.revenue.taxInPrices ? { withoutTax: true as const } : {}),
+    ...(statement.adVat ? { adCost: adCostFactor(statement) } : {}),
     orders,
     state: variable.state,
     missing: variable.missing,
@@ -130,13 +133,14 @@ export function evaluate(baseline: WhatIfBaseline, overrides: WhatIfOverrides = 
   const profit = price - productCost - shipping - fees - other - returnLoss + charged;
   const ratio = profit / price;
   const never = ratio <= MIN_USABLE_RATIO;
-  const roas = never ? null : round(1 / ratio);
+  const adCost = baseline.adCost ?? 1;
+  const roas = never ? null : round(adCost / ratio);
   return {
     price,
     profitPerOrder: round(profit),
     contributionMargin: round(ratio, 4),
     breakEvenRoas: roas,
-    breakEvenCpa: never ? null : round(price * ratio),
+    breakEvenCpa: never ? null : round((price * ratio) / adCost),
     neverBreaksEven: never,
     roasHeadroom: roas !== null && baseline.currentRoas !== null ? round(baseline.currentRoas - roas) : null,
     unknownInputs,
@@ -185,8 +189,8 @@ export type AdTargetKind = (typeof AD_TARGET_KINDS)[number];
  * want, and the others follow. Orders are the range's order count; profit per order is the scenario's profit before ads.
  * Fixed costs and one-offs are subtracted when known; if they are Unknown the planned net profit is Unknown, never a smaller guess.
  */
-export function adPlan(input: { orders: number; price: number | null; profitPerOrder: number | null; fixedAndOneOff: number | null; target: { kind: AdTargetKind; value: number } }) {
-  const { orders, price, profitPerOrder, fixedAndOneOff, target } = input;
+export function adPlan(input: { orders: number; price: number | null; profitPerOrder: number | null; fixedAndOneOff: number | null; /** What 1 of ad spend costs with its VAT. */ adCost?: number; target: { kind: AdTargetKind; value: number } }) {
+  const { orders, price, profitPerOrder, fixedAndOneOff, target, adCost = 1 } = input;
   const empty = { roas: null, adSpend: null, adCostPerOrder: null, netProfit: null, netMargin: null };
   if (orders <= 0 || price === null || profitPerOrder === null) return empty;
   const revenue = orders * price;
@@ -195,9 +199,9 @@ export function adPlan(input: { orders: number; price: number | null; profitPerO
   if (target.kind === 'roas') spend = target.value > 0 ? revenue / target.value : null;
   else if (target.kind === 'adSpend') spend = target.value;
   else if (target.kind === 'adCostPerOrder') spend = target.value * orders;
-  else spend = before - (fixedAndOneOff ?? 0) - target.value;
+  else spend = (before - (fixedAndOneOff ?? 0) - target.value) / adCost;
   if (spend === null || spend < 0) return empty;
-  const netProfit = fixedAndOneOff === null ? null : round(before - spend - fixedAndOneOff);
+  const netProfit = fixedAndOneOff === null ? null : round(before - spend * adCost - fixedAndOneOff);
   return {
     roas: spend > 0 ? round(revenue / spend) : null,
     adSpend: round(spend),

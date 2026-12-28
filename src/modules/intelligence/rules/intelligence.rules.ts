@@ -1,3 +1,4 @@
+import { wholeUnits } from '../../../lib/suggested-units.js';
 import { costCoverageIsComplete } from '../../analytics-core/index.js';
 import { unknownMoney } from '../findings/decision.js';
 import type {
@@ -59,7 +60,7 @@ function inventoryReorderState(
   const leadTimeDays = Math.max(0, planning.restockLeadTimeDays);
   const lowStockThreshold = Math.max(0, planning.lowStockThreshold);
   const leadTimeDemand = input.recentUnitsPerDay * leadTimeDays;
-  const reorderPoint = Math.ceil(leadTimeDemand + lowStockThreshold);
+  const reorderPoint = wholeUnits(leadTimeDemand + lowStockThreshold);
   const criticalDays = Math.max(1, leadTimeDays / 2);
   const criticalDemand = input.recentUnitsPerDay * criticalDays;
   const shortfall = Math.max(0, reorderPoint - input.stockAvailable);
