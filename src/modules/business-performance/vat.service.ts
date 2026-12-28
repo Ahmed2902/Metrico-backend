@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
 import { dateWindow, storeDate } from '../../lib/store-dates.js';
-import { feeParts, minorDigits, operatingCostService } from '../costs/index.js';
+import { costService, feeParts, minorDigits, operatingCostService, type CostService } from '../costs/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { convertPurchaseAmount, purchaseTotal, stockPurchaseService, type PurchaseConverter, type StockPurchaseService } from '../inventory/index.js';
 import { moneyService, type MoneyService } from './money.service.js';
@@ -26,6 +26,7 @@ export const vatInvoiceSchema = z
   .strict();
 export const vatInvoiceParamsSchema = z.object({ id: z.uuid() });
 export const adVatSchema = z.object({ provider: z.enum(Object.keys(AD_COMPANIES) as [AdCompany, ...AdCompany[]]), vatPercent: z.number().min(0).max(100).multipleOf(0.01).nullable() }).strict();
+export const productCostVatSchema = z.object({ vatPercent: z.number().min(0).max(100).multipleOf(0.01).nullable(), vatOnTop: z.boolean().default(false) }).strict();
 export const vatBackSchema = z.object({ getsVatBack: z.boolean().nullable() }).strict();
 export type VatInvoiceInput = z.infer<typeof vatInvoiceSchema>;
 
@@ -47,7 +48,7 @@ interface Scope {
 /** The VAT page (AHM-330, docs/VAT.md). Reads what is stored; no provider is called, and no figure is a tax return. */
 export class VatService {
   constructor(
-    private readonly repository: Pick<VatRepository, 'collected' | 'orders' | 'invoices' | 'addInvoice' | 'removeInvoice' | 'getsVatBack' | 'setGetsVatBack' | 'fees' | 'feeCompanies' | 'adVat' | 'setAdVat'> = new VatRepository(),
+    private readonly repository: Pick<VatRepository, 'collected' | 'orders' | 'invoices' | 'addInvoice' | 'removeInvoice' | 'getsVatBack' | 'fees' | 'feeCompanies' | 'adVat' | 'setAdVat'> = new VatRepository(),
     private readonly store: Pick<BusinessPerformanceRepository, 'storeSettings' | 'firstOrderAt'> = new BusinessPerformanceRepository(),
     private readonly costs: Pick<typeof operatingCostService, 'bills'> = operatingCostService,
     private readonly purchases: Pick<StockPurchaseService, 'received'> = stockPurchaseService,
@@ -56,6 +57,7 @@ export class VatService {
     private readonly convert: PurchaseConverter = convertPurchaseAmount,
     private readonly now: () => Date = () => new Date(),
     private readonly money: Pick<MoneyService, 'saleIds' | 'adBills'> = moneyService,
+    private readonly productCosts: Pick<CostService, 'unitCostVat' | 'setUnitCostVat' | 'setGetsVatBack'> = costService,
   ) {}
 
   private async scope(storeId: string): Promise<Scope> {
@@ -149,7 +151,7 @@ export class VatService {
     const { range, complete } = monthRanges(picked, scope.today);
     const window = dateWindow(range.from, range.to, scope.timeZone);
     const ids = await this.money.saleIds(storeId, range.from, range.to, scope.timeZone);
-    const [collected, orders, items, closing, getsVatBack, companies, adVat, adBills] = await Promise.all([
+    const [collected, orders, items, closing, getsVatBack, companies, adVat, adBills, productCostVat] = await Promise.all([
       this.collected(storeId, scope, picked, ids),
       this.repository.orders(storeId, scope.currency, window.instantFrom, window.instantTo, ids),
       this.bought(storeId, scope, range),
@@ -158,6 +160,7 @@ export class VatService {
       this.repository.feeCompanies(storeId),
       this.repository.adVat(storeId),
       this.money.adBills(storeId, { from: range.from, to: range.to > scope.today ? scope.today : range.to }),
+      this.productCosts.unitCostVat(storeId),
     ]);
     const adPlatforms = (Object.keys(AD_COMPANIES) as AdCompany[]).filter((provider) => adVat.has(provider) || adBills.some((bill) => bill.provider === provider));
     const paid = vatPaidTotal(items, scope.unit);
@@ -171,6 +174,8 @@ export class VatService {
       getsVatBack,
       /** The ad platforms of this store and the VAT each adds to its bill. Null: not said. */
       adBills: adPlatforms.map((provider) => ({ provider, name: AD_COMPANIES[provider], vatPercent: adVat.get(provider) ?? null })),
+      /** What the merchant said about the VAT in unit costs. `vatPercent` null: not said, and product costs count as they were entered. */
+      productCostVat,
       /** `byRate` null: too many orders to split. The total does not need the split. */
       collected: { ...collected, byRate: orders && vatByRate(orders, scope.digits) },
       paid: { ...paid, expenses: of('EXPENSE', 'OLD_MONTHLY_COST', 'OLD_ONE_OFF_COST'), purchases: of('PURCHASE'), fees: of('COURIER', 'PAYMENT_COMPANY'), ads: of('AD_PLATFORM'), invoices: of('INVOICE'),
@@ -218,8 +223,15 @@ export class VatService {
 
   async setGetsVatBack(storeId: string, input: z.infer<typeof vatBackSchema>) {
     await this.scope(storeId);
-    await this.repository.setGetsVatBack(storeId, input.getsVatBack);
+    await this.productCosts.setGetsVatBack(storeId, input.getsVatBack);
     return input;
+  }
+
+  /** The VAT in the unit costs of products. It holds for every cost and every month. */
+  async setProductCostVat(storeId: string, input: z.infer<typeof productCostVatSchema>) {
+    await this.scope(storeId);
+    await this.productCosts.setUnitCostVat(storeId, input);
+    return this.productCosts.unitCostVat(storeId);
   }
 
   /** The VAT an ad platform adds to its bill. It holds for every month, earlier ones too. */

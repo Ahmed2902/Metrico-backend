@@ -51,7 +51,7 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
 **What counts in profit.** `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`, `{ getsVatBack }`) is said once: does the business get
 back the VAT it pays? VAT it gets back is not a cost, VAT it does not get back is one.
 
-| `getsVatBack` | Expense with VAT inside | Expense with VAT on top | Fee of the courier or a payment company | Ad bill |
+| `getsVatBack` | Expense or product cost with VAT inside | Expense or product cost with VAT on top | Fee of the courier or a payment company | Ad bill |
 | --- | --- | --- | --- | --- |
 | yes | without its VAT | as entered, it has none in it | without its VAT | the spend |
 | no | as entered, its VAT is in it | with its VAT added | with its VAT | the spend, and its VAT as its own line |
@@ -64,8 +64,14 @@ Money, on the Ads and Products pages, in "What if" and in the recommendations. T
 (Expenses: decided by Ahmed on 28 December 2026.) An expense whose VAT is not said counts as entered, whatever the answer. The answer holds for
 earlier months too; a closed month keeps its figures and says that they changed. Only profit follows it. Payments are what leaves the bank, so
 VAT on top is in them whatever the answer (`toPay` of a payment: 100 at 14% on top is 114): the sums paid and still to pay, late bills, Who owes
-what and the cash forecast. `planned` and `paid` stay the amounts as typed, without VAT on top, and so is `amount` when a payment is marked paid. Product costs, stock purchases and the costs from before expenses
+what and the cash forecast. `planned` and `paid` stay the amounts as typed, without VAT on top, and so is `amount` when a payment is marked paid. The costs from before expenses
 count as they were entered.
+
+**VAT in product costs** is said once for the store (`productCostVat`, `PUT /business-performance/vat/product-costs`): the rate, and whether it is inside the unit costs or comes on
+top of them. It holds for Shopify's costs, the merchant's own and those set as a share of the price, on every order, returned and damaged items and the value of the stock. Null: not said,
+and they count as entered. After a change Metrico works out all orders again in the background. The list of costs keeps showing the figure as it was entered (`unitCost`), with what it counts
+as beside it (`costInProfit`). The buying plan and the cash forecast use what the supplier is paid, VAT included, whatever the answer. VAT paid still comes from the invoice of each stock purchase, never from
+this rate. Custom costs per item (packaging, labels) count as entered.
 
 What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
 written as a cost once, by the answer of that day.
@@ -84,6 +90,7 @@ Under `/v1/stores/:storeId`. Reading needs `viewMoney`, writing `editCosts`. 404
 - `POST /business-performance/vat/invoices` with `{ clientRequestId?, date, name, vatAmount, covers? }` in the store currency: 201, or 200 for a repeated
   request. 400 `VAT_INVOICE_IN_FUTURE`. `DELETE /business-performance/vat/invoices/:id`: the row stays as history and counts nowhere.
 - `PUT /business-performance/vat/ad-bills` with `{ provider: META | TIKTOK | GOOGLE_ADS, vatPercent }`, 0 to 100, or null for "not said".
+- `PUT /business-performance/vat/product-costs` with `{ vatPercent, vatOnTop }`, 0 for no VAT, null for "not said".
 - `vatPercent` (0 to 100, or null) and `vatOnTop` (false when left out of a new one) on `POST /costs/expenses`, its preview, `PATCH /costs/expenses/:id` and in every answer.
 - `vatAmount` on `POST` and `PUT /inventory/purchases`, in every answer, and `PUT /inventory/purchases/:id/vat` with `{ vatAmount }`, also for a
   received purchase. 400 `PURCHASE_VAT_TOO_HIGH` above the total.
@@ -94,5 +101,5 @@ MCP: `metrico_get_vat`, without the names of single expenses.
 
 Migration `20270110000000_vat_page` adds two nullable columns and one table (`VatInvoice`), `20270111000000_expense_vat_on_top` one column,
 `20270112000000_bosta_fees` the columns for the fees and `Store.getsVatBack`,
-`20270113000000_gateway_fees` those of the payment companies and `VatInvoice.covers`, `20270117000000_ad_bill_vat` the table `AdBillVat` (it also sets `covers` of the ads invoices entered before). To go back, switch the flag off or deploy the
+`20270113000000_gateway_fees` those of the payment companies and `VatInvoice.covers`, `20270117000000_ad_bill_vat` the table `AdBillVat` (it also sets `covers` of the ads invoices entered before), `20270118000000_unit_cost_vat` two columns on `Store`. To go back, switch the flag off or deploy the
 version before; nothing else reads them.

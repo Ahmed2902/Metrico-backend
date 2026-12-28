@@ -5,6 +5,10 @@ const round = (n: number) => Math.round(n * 100) / 100;
 /** Per product of the catalog. The fourth is something without VAT, as books or basic food are in many countries. */
 const VAT_BY_PRODUCT = [{ title: 'VAT', rate: 14 }, { title: 'VAT', rate: 14 }, { title: 'Reduced VAT', rate: 5 }, null];
 const vatOf = (productIndex: number) => VAT_BY_PRODUCT[productIndex % VAT_BY_PRODUCT.length] ?? null;
+/** VAT in what the demo's products cost to buy. */
+export const DEMO_COST_VAT = 14;
+/** A unit cost as the merchant typed it: with its VAT inside where the store gets VAT back, before the VAT where it does not. What it costs the business is `cost` in both. */
+export const demoEnteredCost = (cost: number, scenario: 'courier' | 'no-courier') => (scenario === 'courier' ? cost * (1 + DEMO_COST_VAT / 100) : cost / (1 + DEMO_COST_VAT / 100));
 /** The part of a price that is not VAT. */
 export const demoShareWithoutVat = (productIndex: number) => 100 / (100 + (vatOf(productIndex)?.rate ?? 0));
 

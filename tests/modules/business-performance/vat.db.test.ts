@@ -125,6 +125,15 @@ describeDatabase('VAT with a real database', () => {
     expect((await withAds.read(storeId, {})).adBills[1]!.vatPercent).toBeNull();
   });
 
+  it('keeps what the merchant says about the VAT in product costs', async () => {
+    const storeId = await createStore();
+    expect((await service.read(storeId)).productCostVat).toEqual({ vatPercent: null, vatOnTop: false });
+    await service.setProductCostVat(storeId, { vatPercent: 14, vatOnTop: true });
+    expect((await service.read(storeId)).productCostVat).toEqual({ vatPercent: 14, vatOnTop: true });
+    // It says what a cost holds, not what was paid: that comes from the invoices of the stock.
+    expect((await service.read(storeId)).paid.missing).toEqual(['NOTHING_RECORDED']);
+  });
+
   it('is off where the store is switched off', async () => {
     const storeId = await createStore();
     await prisma.storeFeatureFlag.create({ data: { storeId, key: 'vat-report', enabled: false } });

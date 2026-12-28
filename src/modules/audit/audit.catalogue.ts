@@ -86,6 +86,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
 
   // Costs and shipping
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/integrations\/(?<provider>bosta)\/fees$/, target: { type: 'provider', group: 'provider' }, pick: ['vat'], summary: () => 'Changed what Bosta’s fees include' },
+  { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/product-costs$/, pick: ['vatPercent', 'vatOnTop'], summary: () => 'Changed the VAT in product costs' },
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/ad-bills$/, pick: ['provider', 'vatPercent'], summary: () => 'Changed the VAT on ad bills' },
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/gets-vat-back$/, pick: ['getsVatBack'], summary: () => 'Changed whether the business gets VAT back' },
   { action: 'cost.shipping_source_changed', method: 'PUT', pattern: /^\/costs\/shipping\/setting$/, pick: ['source'], summary: (c) => `Changed the shipping cost source${text(c.body.source) ? ` to ${text(c.body.source)}` : ''}` },

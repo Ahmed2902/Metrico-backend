@@ -116,10 +116,6 @@ export class VatRepository {
     return (await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { getsVatBack: true } })).getsVatBack;
   }
 
-  async setGetsVatBack(storeId: string, getsVatBack: boolean | null) {
-    await prisma.store.update({ where: { id: storeId }, data: { getsVatBack } });
-  }
-
   /** The VAT each ad platform adds to its bill, as the merchant said it. */
   async adVat(storeId: string) {
     return adVatRates(await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: AD_VAT_SELECT }));

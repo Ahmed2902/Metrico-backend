@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { addDateDays, startOfStoreDate } from '../../lib/store-dates.js';
 import type { DemoCourierOrder } from './demo.courier.js';
+import { demoEnteredCost } from './demo.vat.js';
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
@@ -43,7 +44,7 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
     await client.product.create({ data: { id: productId, storeId, shopifyProductId, title: story.title, handle: `demo-${story.key}`, status: 'ACTIVE', tracksInventory: true, totalInventory: story.stock, publishedAt: start } });
     await client.productCollection.create({ data: { productId, collectionId: input.collectionId } });
     await client.productVariant.create({ data: { id: variantId, storeId, productId, shopifyVariantId, title: 'Default', sku: `DEMO-${story.key.toUpperCase()}`, price: story.price, availableForSale: true, inventoryPolicy: 'DENY', inventoryQuantity: story.stock } });
-    await client.variantCost.create({ data: { variantId, amount: round(story.price * story.costShare), currency: currencyCode, source: 'MANUAL', effectiveFrom: start } });
+    await client.variantCost.create({ data: { variantId, amount: round(demoEnteredCost(story.price * story.costShare, input.scenario)), currency: currencyCode, source: 'MANUAL', effectiveFrom: start } });
     await client.inventoryItem.create({ data: { id: itemId, storeId, variantId, shopifyInventoryItemId: `demo-item-${story.key}`, tracked: true } });
     await client.inventoryLevelCurrent.create({ data: { inventoryItemId: itemId, locationId: input.locationId, available: story.stock, onHand: story.stock, lastReconciledAt: now } });
 
