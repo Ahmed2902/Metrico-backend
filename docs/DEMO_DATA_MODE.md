@@ -78,7 +78,8 @@ Returned orders (`src/modules/demo/demo.returns.ts`): without a courier two orde
 - Every demo response has `Cache-Control: no-store`, `X-Metrico-Data-Mode: demo`, and a `dataMode` metadata object; the workspace has a persistent Demo label.
 - Mode selection is tab-local and store-scoped. Switching back to Live Data is immediate and writes no merchant settings. Switching datasets clears account/entity filters and returns simulated detail identities to list pages.
 - A new demo dataset collects its database statistics (`ANALYZE`) after it is seeded and after the last build step: this database has no background job for it, and without them building the dataset and every demo page are much slower.
-- The demo pool holds at most three datasets per process (one per store and scenario), releases idle data after 15 minutes and evicts idle data when another one is requested. Active requests are protected from eviction; excess concurrent datasets get a retryable `DEMO_BUSY` response. Initialization is lazy and may take several seconds on the first read.
+- The demo runs in the process of the API, on the live server with 1 GB and half a processor. So each query first makes way for other work when 8 ms have passed (`pglite-adapter.ts`), a new database is a copy of an empty one made by `npm run build` (`demo.template.ts`) instead of being created, and datasets are filled one after the other. Filling one takes about a minute there.
+- The demo pool holds at most two datasets open per process (one per store and scenario), closes idle data after 15 minutes and evicts idle data when another one is requested. The files of up to four closed ones are kept for two hours after they were filled, and opened again within a second or two. Active requests are protected from eviction; excess concurrent datasets get a retryable `DEMO_BUSY` response. Initialization is lazy and may take several seconds on the first read.
 
 ## Covered read surfaces
 

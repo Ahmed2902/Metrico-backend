@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import type { PGlite, Transaction as PgTransaction } from '@electric-sql/pglite';
 import {
   ColumnTypeEnum as C,
@@ -45,9 +46,21 @@ function value(v: unknown, oid: number): unknown {
   if (oid === 20 || oid === 1700) return String(v);
   return v;
 }
-function queryable(db: PGlite | PgTransaction): SqlQueryable {
-  const query = async (q: SqlQuery) =>
-    db.query<Record<string, unknown>>(
+/** Longest the demo works before the rest of the process gets a turn. */
+const TURN_MS = 8;
+let turnStarted = 0;
+/**
+ * PGlite runs in this process and answers without any real waiting, so a row of its queries never lets anything else run: no page, no
+ * health check. Every query therefore starts by handing over when the last turn was a while ago.
+ */
+export async function giveWay(): Promise<void> {
+  if (performance.now() - turnStarted < TURN_MS) return;
+  await setImmediate();
+  turnStarted = performance.now();
+}
+
+function queryable(db: PGlite | PgTransaction, inTurn: <T>(run: () => Promise<T>) => Promise<T>): SqlQueryable {
+  const query = (q: SqlQuery) => inTurn(() => db.query<Record<string, unknown>>(
       q.sql,
       q.args.map((arg, i) => {
         if (arg === null) return null;
@@ -55,7 +68,7 @@ function queryable(db: PGlite | PgTransaction): SqlQueryable {
         if (type?.scalarType === 'datetime' && typeof arg === 'string') return new Date(arg);
         return arg;
       }),
-    );
+    ));
   return {
     ...info,
     async queryRaw(q) {
@@ -72,11 +85,23 @@ function queryable(db: PGlite | PgTransaction): SqlQueryable {
   };
 }
 export function demoAdapter(db: PGlite): SqlDriverAdapterFactory {
+  // One at a time, as the engine does anyway: many reads asked for at once must also make way between each other. The queries of a
+  // transaction are not in this line, or they would wait behind reads that wait for the transaction to end.
+  let line: Promise<unknown> = Promise.resolve();
+  const inLine = <T>(run: () => Promise<T>): Promise<T> => {
+    const next = line.then(giveWay).then(run);
+    line = next.catch(() => undefined);
+    return next;
+  };
+  const inTransaction = async <T>(run: () => Promise<T>): Promise<T> => {
+    await giveWay();
+    return run();
+  };
   return {
     ...info,
     async connect() {
       return {
-        ...queryable(db),
+        ...queryable(db, inLine),
         getConnectionInfo: () => ({ schemaName: 'public', supportsRelationJoins: false }),
         async executeScript(sql) {
           await db.exec(sql);
@@ -99,7 +124,7 @@ export function demoAdapter(db: PGlite): SqlDriverAdapterFactory {
           const work = db
             .transaction(async (tx) => {
               ready({
-                ...queryable(tx),
+                ...queryable(tx, inTransaction),
                 options: { usePhantomQuery: true },
                 async commit() {
                   finish(true);
