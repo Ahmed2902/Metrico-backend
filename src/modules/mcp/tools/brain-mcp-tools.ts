@@ -42,7 +42,7 @@ export const BRAIN_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'metrico_list_findings',
     title: 'List Metrico findings',
     description:
-      'List Metrico findings: deterministic, advice-only signals ranked by impact and the merchant goals, each with area, subject, why it was flagged, confidence, status and what to check next. Filter by area and status (default: open). Impact money is often unknown and is returned as null, never 0. Use metrico_get_finding for the full evidence of one finding. Metrico cannot act on any finding. Read-only.',
+      'List Metrico findings: deterministic, advice-only signals ranked by impact and the merchant goals, each with area, subject, why it was flagged, confidence, status and what to check next. Filter by area and status (default: open). Impact money is often unknown and is returned as null, never 0. Each amount says its period (a week, once, or cash that is no loss), so never add the amounts yourself: impactSummary is what the listed findings are worth together over the next 30 days, with nothing counted twice. These are estimates from the store\u2019s own recent weeks; trackRecord is how advice that was followed turned out. Use metrico_get_finding for the full evidence of one finding. Metrico cannot act on any finding. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -200,6 +200,8 @@ export class BrainMcpReads {
       returned: items.length,
       items,
       counts: result.counts,
+      impactSummary: result.impactSummary,
+      trackRecord: result.trackRecord,
       courierMode: result.courierMode,
       goalsSet: result.context.goals !== null,
       more: shown < findingTotal ? { hint: `${findingTotal - shown} more findings. Ask for page ${input.page + 1}.`, nextPage: input.page + 1 } : null,

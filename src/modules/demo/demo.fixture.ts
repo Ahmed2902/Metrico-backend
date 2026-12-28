@@ -9,6 +9,7 @@ import { seedDemoExpenses } from './demo.expenses.js';
 import { seedDemoBrain } from './demo.brain.js';
 import { addDemoShippingAndDiscounts, seedDemoCustomersAndRegions, seedDemoEventDelivery } from './demo.everyday.js';
 import { seedDemoProductStories, seedDemoProductWithoutCost } from './demo.products.js';
+import { seedDemoStockHistory } from './demo.advice.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { seedDemoReturns } from './demo.returns.js';
@@ -333,6 +334,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     return { productId: first.productId, variantId: first.variantId, title: first.title, unitCost: round(first.price * costShareFor(index)) };
   };
   if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2), scenario });
+  await seedDemoStockHistory(client, { storeId: s.id, today, products: variantsOf(0, 3).map((item, i) => ({ variantId: item.variantId, available: stockFor(i === 0 ? 0 : 3), unitsPerDay: 3 })) });
   await seedDemoBrain(client, { storeId: s.id, today, now, id, averagePrice, heroProductId: (variants[2] ?? variants[0])?.productId ?? null, scenario });
   await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice, courier: scenario === 'courier' });
   // Stands for the person who closed a month in the demo (docs/MONTH_CLOSING.md). It cannot sign in: this database is temporary.

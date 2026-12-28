@@ -91,6 +91,25 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(brief.headline).toMatchObject({ available: true, data: { salesCountedOn: scenario === 'courier' ? 'DELIVERY' : 'ORDER', contributionAfterAds: { value: expect.closeTo(money.total.contributionAfterAds.amount!, 2) }, netProfit: { value: expect.closeTo(money.total.netProfit.amount!, 2) } } });
   });
 
+  it('says what the open advice is worth over thirty days, once each, and how earlier advice turned out', async () => {
+    const feed = await inDemo(scenario, () => advisorFeedService.feed(storeId, advisorFeedQuerySchema.parse({ status: 'OPEN', pageSize: 50 })));
+    const items = feed.items as Array<{ ruleId: string; impact: { amount: number | null; kind: string | null } }>;
+    const summary = feed.impactSummary!;
+    const plainSum = items.reduce((sum, i) => sum + (i.impact?.amount ?? 0), 0);
+    const reasons = new Set(summary.notCounted.map((r) => r.reason));
+    for (const reason of ['SAME_MONEY', 'TARGET_GAP', 'CASH', 'NO_AMOUNT'] as const) expect(reasons).toContain(reason);
+    // The slow stock and the gap to the target are far larger than what acting on the advice brings back.
+    expect(summary.expected!).toBeLessThan(plainSum / 2);
+    expect(summary.low!).toBeLessThan(summary.expected!);
+    expect(summary.byArea.reduce((sum, a) => sum + a.expected, 0)).toBeCloseTo(summary.expected!, 0);
+
+    // One that worked, one that did not and one still waiting, each measured on the demo's own orders, ads and stock.
+    expect(feed.trackRecord).toEqual({ done: 3, waiting: 1, worked: 1, didNotWork: 1, unclear: 0 });
+    const all = await inDemo(scenario, () => advisorFeedService.feed(storeId, advisorFeedQuerySchema.parse({ status: 'ALL', pageSize: 50 })));
+    const outcomes = (all.items as Array<{ ruleId: string; outcome?: { verdict: string; summary: string | null } | null }>).filter((i) => i.outcome);
+    expect(Object.fromEntries(outcomes.map((i) => [i.ruleId, i.outcome!.verdict]))).toEqual({ ads_headroom_above_break_even: 'DID_NOT_WORK', inventory_stockout_before_restock: 'WORKED', inventory_reorder_now: 'PENDING' });
+  });
+
   it('uses what the merchant typed: the hero product, the season ahead, the target cost per order and the report email', async () => {
     const feed = await inDemo(scenario, () => advisorFeedService.feed(storeId, advisorFeedQuerySchema.parse({ status: 'ALL', pageSize: 50 })));
     const items = feed.items as Array<{ ruleId: string; rank: { reasons: Array<{ code: string }> }; confidence: { limitations: Array<{ code: string }> } }>;

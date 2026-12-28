@@ -1,4 +1,4 @@
-import { livePrisma } from '../../lib/prisma.js';
+import { livePrisma, prisma } from '../../lib/prisma.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
 
 export class DemoCatalogRepository {
@@ -57,3 +57,13 @@ export class DemoCatalogRepository {
 }
 
 export const demoCatalogRepository = new DemoCatalogRepository();
+
+/** What the earlier advice of the demo is about: a campaign that got more budget four weeks ago and the two products that sell every day. Reads the demo store. */
+export async function demoAdviceSubjects(storeId: string) {
+  const [campaign, stock] = await Promise.all([
+    prisma.advertisingCampaign.findFirst({ where: { account: { storeId }, name: { contains: 'Creative fatigue' } }, select: { id: true, name: true } }),
+    prisma.inventoryForecastSnapshot.findMany({ where: { storeId }, distinct: ['variantId'], orderBy: { variantId: 'asc' }, select: { variant: { select: { id: true, product: { select: { title: true } } } } } }),
+  ]);
+  const products = stock.map(({ variant }) => ({ id: variant.id, name: variant.product.title }));
+  return { campaign, restocked: products[0] ?? null, waiting: products[1] ?? null };
+}

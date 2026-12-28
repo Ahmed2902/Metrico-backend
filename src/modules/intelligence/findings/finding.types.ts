@@ -41,6 +41,12 @@ export interface FindingSubject {
 export interface FindingImpact {
   /** Money at stake. Null (UNKNOWN) unless the rule can compute it. Never invented. */
   amount: number | null;
+  /** The careful and the high end, and the days the amount is for. Missing on findings stored before they were kept. */
+  low?: number | null;
+  high?: number | null;
+  horizonDays?: number | null;
+  /** How the amount was worked out, or why there is none. Kept here because a finding can lose its decision to another one. */
+  basis?: string | null;
   currency: string | null;
   state: ValueState;
   /** The rule's 0..1 ordering score. It is not money. */

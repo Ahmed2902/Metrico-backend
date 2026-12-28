@@ -99,8 +99,8 @@ export class FindingRegistry {
       decision,
       // Money at stake comes only from a rule that worked it out (its decision). Otherwise it stays Unknown, never 0.
       impact: decision && decision.moneyAtStake.state !== 'UNKNOWN'
-        ? { amount: decision.moneyAtStake.expected, currency: decision.moneyAtStake.currency ?? currency, state: decision.moneyAtStake.state, score: draft.impactScore }
-        : { amount: null, currency, state: 'UNKNOWN', score: draft.impactScore },
+        ? { amount: decision.moneyAtStake.expected, low: decision.moneyAtStake.low, high: decision.moneyAtStake.high, horizonDays: decision.moneyAtStake.horizonDays, basis: decision.moneyAtStake.basis, currency: decision.moneyAtStake.currency ?? currency, state: decision.moneyAtStake.state, score: draft.impactScore }
+        : { amount: null, basis: decision?.moneyAtStake.basis ?? null, currency, state: 'UNKNOWN', score: draft.impactScore },
       confidence: { level: draft.evidenceQuality, score: draft.confidenceScore, limitations: draft.limitations.map((l) => ({ code: l.code, message: l.message })) },
       evidence,
       nextCheck: descriptor.nextCheck,

@@ -1,6 +1,8 @@
 export { findingRegistry, buildDefaultFindingRegistry } from './default-registry.js';
 export { FindingRegistry } from './finding-registry.js';
 export { findingId } from './finding-id.js';
+export { impactKind, impactView, summariseImpact } from './finding-impact.js';
+export type { FindingImpactView, ImpactKind, ImpactSummary, NotCountedReason } from './finding-impact.js';
 export { currentRecommendations, findingsService, FindingsService } from './findings.service.js';
 export type { FindingDraftSource } from './findings.service.js';
 export { FINDING_AREAS } from './finding.types.js';
