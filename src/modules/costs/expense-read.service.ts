@@ -15,8 +15,8 @@ export interface CostContext {
   today: string;
   /** Minor units in one unit of the store currency. */
   unit: number;
-  /** The merchant said the business gets back the VAT it pays: that VAT is no cost in profit. */
-  getsVatBack: boolean;
+  /** Whether the business gets back the VAT it pays: then that VAT is no cost in profit. Null: the merchant has not said. */
+  getsVatBack: boolean | null;
 }
 /** One bill and the VAT rate the merchant says it has. The costs from before expenses have nowhere to say it. */
 export interface Bill {
@@ -59,7 +59,7 @@ export class ExpenseReadService {
   async context(storeId: string): Promise<CostContext> {
     const store = await this.repository.storeInfo(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    return { currency: store.currencyCode, timeZone: store.ianaTimezone, today: storeDate(this.now(), store.ianaTimezone), unit: 10 ** minorDigits(store.currencyCode), getsVatBack: store.getsVatBack === true };
+    return { currency: store.currencyCode, timeZone: store.ianaTimezone, today: storeDate(this.now(), store.ianaTimezone), unit: 10 ** minorDigits(store.currencyCode), getsVatBack: store.getsVatBack ?? null };
   }
 
   /** The payments with their status and their amounts in the store currency. One rate per payment, for profit and cash alike. */
@@ -107,7 +107,7 @@ export class ExpenseReadService {
   async charges(storeId: string, range: { from: string; to: string }, context: Pick<CostContext, 'currency' | 'today' | 'unit'>): Promise<{ charges: Charge[]; moved: Map<string, string> } | null> {
     if (!(await this.enabled(storeId))) return null;
     const [expenses, names, moved, store] = await Promise.all([this.repository.between(storeId, startedBy(range.to), notEndedBefore(range.from)), this.names(storeId), this.repository.movedCosts(storeId), this.repository.storeInfo(storeId)]);
-    return { charges: await this.profitCharges(expenses, range, { ...context, getsVatBack: store?.getsVatBack === true }, names), moved };
+    return { charges: await this.profitCharges(expenses, range, { ...context, getsVatBack: store?.getsVatBack ?? null }, names), moved };
   }
 
   /** The bills of a range by the day they are due, for the VAT inside them (docs/VAT.md). A skipped one is no bill. Null while the flag is off. */

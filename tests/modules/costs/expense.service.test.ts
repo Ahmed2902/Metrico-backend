@@ -85,7 +85,7 @@ describe('creating and previewing', () => {
     expect(t.state.groups.map((g) => g.starterKey)).toEqual(['SALARIES']);
   });
 
-  it('VAT the business gets back is no cost in profit; payments keep the whole amount', async () => {
+  it('VAT the business gets back is no cost in profit, VAT it does not get back is one; payments stay as entered', async () => {
     const t = setup();
     const past = async (over: Record<string, unknown>) => (await t.service.preview(STORE, input({ amount: 1140, ...over }))).pastMonths.amount;
     const inside = { vatPercent: 14 };
@@ -94,10 +94,15 @@ describe('creating and previewing', () => {
       t.state.getsVatBack = answer;
       expect(await past(inside)).toBe(amount);
     }
-    // On top: the VAT was never in the amount. Not said, or no VAT: nothing to take off.
-    expect(await past({ vatPercent: 14, vatOnTop: true })).toBe(2280);
-    expect(await past({})).toBe(2280);
-    expect(await past({ vatPercent: 0 })).toBe(2280);
+    // On top of 1,140: 159.60 more a month, a cost only for who does not get it back.
+    for (const [answer, amount] of [[null, 2280], [true, 2280], [false, 2599.2]] as const) {
+      t.state.getsVatBack = answer;
+      expect(await past({ vatPercent: 14, vatOnTop: true })).toBe(amount);
+      // Not said, or no VAT: nothing to take off or add.
+      expect(await past({})).toBe(2280);
+      expect(await past({ vatPercent: 0, vatOnTop: true })).toBe(2280);
+    }
+    t.state.getsVatBack = true;
     // 100 at 14% holds 12.28, so 87.72 is the cost and the two add up to what was paid.
     expect(await past({ ...inside, amount: 100 })).toBe(175.44);
     expect((await t.service.preview(STORE, input({ amount: 1140, ...inside }))).payments[0]!.planned.storeAmount).toBe(1140);
