@@ -46,6 +46,13 @@ describe('lostAndStuck', () => {
     expect(totals.unknownParcels).toBe(1);
   });
 
+  it('is Unknown, never the product cost alone, when nobody gave the cash of the parcel', () => {
+    const { rows, totals } = lostAndStuck([shipment({ id: 'a', orderId: 'o1', codAmount: null }), shipment({ id: 'b', orderId: 'o2', codAmount: 0 })], costs({ o1: 200, o2: 100 }), now);
+    expect(rows.find((r) => r.shipmentId === 'a')!.amountAtStake).toBeNull();
+    expect(rows.find((r) => r.shipmentId === 'b')!.amountAtStake).toBe(100);
+    expect(totals).toMatchObject({ amountAtStake: null, knownAmountAtStake: 100, unknownParcels: 1 });
+  });
+
   it('is Unknown when the shipment has no linked order', () => {
     const { rows } = lostAndStuck([shipment({ orderId: null, orderName: null })], costs({}), now);
     expect(rows[0]!.amountAtStake).toBeNull();

@@ -18,6 +18,18 @@ describe('month-to-date pace (AHM-295)', () => {
     expect(out.target).toEqual({ status: 'AHEAD', gap: 100, target: 3000 });
   });
 
+  it('expects the rest of today, so a store exactly on its target is on it at any hour', () => {
+    // 9 full days of 100 and a quarter of today's 100, at 6 in the morning. Target 3,100 = 31 x 100.
+    const morning = [...days(9), day(10, { netRevenue: 25, adSpend: 5, contributionAfterAds: 7.5 })];
+    const out = monthPace({ today: '2026-12-10', todayLeft: 0.75, days: morning, goals: { monthlyRevenueTarget: 3100, targetMarginPercent: null } });
+    if (out.state !== 'PROJECTED') throw new Error('expected a projection');
+    expect(out.sales).toEqual({ actual: 925, projected: 3100 });
+    expect(out.adSpend.projected).toBe(620);
+    expect(out.contributionAfterAds.projected).toBe(930);
+    expect(out.target).toMatchObject({ gap: 0 });
+    expect(out.target?.status).not.toBe('BEHIND');
+  });
+
   it('equals the actual on the last day of the month', () => {
     const out = monthPace({ today: '2026-12-31', days: days(31), goals: noGoals });
     if (out.state !== 'PROJECTED') throw new Error('expected a projection');

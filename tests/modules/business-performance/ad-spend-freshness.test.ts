@@ -59,7 +59,7 @@ describe('the profit statement and the month pace', () => {
     }));
     const zero = { amount: 0, known: 1, total: 1 };
     const service = new MoneyService(
-      { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: CAIRO }), courierCash: async () => [], gatewayCash: async () => ({ connected: false, rows: [] }) } as never,
+      { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: CAIRO }), courierCash: async () => [], vatInPrices: async () => ({ orders: 0, amount: 0 }), firstOrderAt: async () => null, gatewayCash: async () => ({ connected: false, rows: [] }) } as never,
       { returnLossByDay: async () => ({ days: new Map(), pending: 0 }) } as never,
       undefined, undefined,
       { operating: async () => ({ days: [], unavailable: [] }) } as never,
@@ -228,30 +228,31 @@ describe('the profit statement and the month pace', () => {
     expect(ads.channels.every((c) => c.dataQuality.items.length === 0)).toBe(true);
   });
 
+  // At noon in Cairo: half of today is still to come.
   const pace = (service: MoneyService) => new MonthPaceService(service, { read: async () => ({ sections: {} }) } as never, NOW).read('s1');
 
   it('month pace expects the days that were not read at the pace, not at 0', async () => {
-    // Read on 18 March: 18 and 19 March are missing. 17 days of 20 = 340 so far. Pace 20: 2 missing days and 11 to come, 13 x 20 = 260.
+    // Read on 18 March: 18 and 19 March are missing. 17 days of 20 = 340 so far. Pace 20: 2 missing days, half of today and 11 to come, 13.5 x 20 = 270.
     const { service } = setup(true, [channel('META', readOn('2026-03-18'))], spent('META', '2026-01-01', '2026-03-17'));
     const out = await pace(service);
     if (out.state !== 'PROJECTED') throw new Error('expected a projection');
     expect(out.adSpendKnownThrough).toBe('2026-03-17');
-    expect(out.adSpend).toEqual({ actual: 340, projected: 600 });
-    // 20 days of 100 less 340 = 1,660 so far. 11 days of 80 to come, less 40 for the two missing days: 2,500. By hand: 31 x 100 - 600.
-    expect(out.contributionAfterAds).toEqual({ actual: 1660, projected: 2500 });
-    expect(out.sales.projected).toBe(3100);
+    expect(out.adSpend).toEqual({ actual: 340, projected: 610 });
+    // 20 days of 100 less 340 = 1,660 so far. 11.5 days of 80 to come, less 40 for the two missing days: 2,540. By hand: 31.5 x 100 - 610.
+    expect(out.contributionAfterAds).toEqual({ actual: 1660, projected: 2540 });
+    expect(out.sales.projected).toBe(3150);
   });
 
   it('month pace adds only what the unread channel misses, not the spend of the channel that was read', async () => {
     // Meta 20 a day, read to 19 March. TikTok 10 a day, read on 18 March, when 4 of that day was already in. So far 19 x 20 + 17 x 10 + 4 = 554.
-    // Missing: 6 of 18 March and 10 of 19 March. 11 days to come at 30 = 330. 554 + 16 + 330 = 900, which is 30 days of 30.
+    // Missing: 6 of 18 March and 10 of 19 March. 11.5 days to come at 30 = 345. 554 + 16 + 345 = 915, which is 30.5 days of 30.
     const spend = [...spent('META', '2026-01-01', '2026-03-19'), ...spent('TIKTOK', '2026-01-01', '2026-03-17', 10), ...spent('TIKTOK', '2026-03-18', '2026-03-18', 4)];
     const out = await pace(setup(true, [channel('META', readOn(TODAY)), channel('TIKTOK', readOn('2026-03-18'))], spend).service);
     if (out.state !== 'PROJECTED') throw new Error('expected a projection');
     expect(out.adSpendKnownThrough).toBe('2026-03-17');
-    expect(out.adSpend).toEqual({ actual: 554, projected: 900 });
-    // 20 days of 100 less 554 = 1,446 so far. 31 x 100 - 900 = 2,200.
-    expect(out.contributionAfterAds).toEqual({ actual: 1446, projected: 2200 });
+    expect(out.adSpend).toEqual({ actual: 554, projected: 915 });
+    // 20 days of 100 less 554 = 1,446 so far. 31.5 x 100 - 915 = 2,235.
+    expect(out.contributionAfterAds).toEqual({ actual: 1446, projected: 2235 });
   });
 
   it('month pace is the same as before when only today is missing, and has no profit when a channel stopped', async () => {
@@ -262,6 +263,6 @@ describe('the profit statement and the month pace', () => {
     if (stopped.state !== 'PROJECTED') throw new Error('expected a projection');
     expect(stopped.adSpend).toEqual({ actual: null, projected: null });
     expect(stopped.netProfit.projected).toBeNull();
-    expect(stopped.sales.projected).toBe(3100);
+    expect(stopped.sales.projected).toBe(3150);
   });
 });

@@ -20,6 +20,7 @@ afterEach(async () => {
       await tx.courierConnection.deleteMany({ where: { storeId } });
       await tx.orderRegion.deleteMany({ where: { storeId } });
       await tx.orderLineItem.deleteMany({ where: { order: { storeId } } });
+      await tx.orderPaymentGateway.deleteMany({ where: { order: { storeId } } });
       await tx.order.deleteMany({ where: { storeId } });
       await tx.store.delete({ where: { id: storeId } });
     });
@@ -59,5 +60,19 @@ describeDatabase('courier outcomes with a real database (AHM-213)', () => {
     expect(out.unmatchedShipments).toBe(1);
     expect(out.byRegion.find((g) => g.key === 'EG-C')).toMatchObject({ label: 'Cairo', delivered: 1 });
     expect(out.byRegion.find((g) => g.key === 'UNKNOWN')).toMatchObject({ label: 'Unknown region' });
+
+    // A refused order that was cancelled in Shopify afterwards is still a refusal. One that was cancelled before it left is no order.
+    await mkShipment((await mkOrder('#6', 8, { cancelledAt: ago(1) })).id, { status: 'RETURNED', statusOccurredAt: ago(2) });
+    await mkShipment((await mkOrder('#7', 8, { cancelledAt: ago(7) })).id, { status: 'CANCELLED' });
+    // Paid online: the parcel has no cash and that is a known 0. Refused, with the way back as a parcel of its own: no cash comes from it.
+    const paid = await mkOrder('#8', 3, { displayFinancialStatus: 'PAID', paymentGateways: { create: { storeId: store.id, gatewayKey: 'paymob', gatewayName: 'Paymob' } } });
+    await mkShipment(paid.id, { status: 'IN_TRANSIT', codAmount: null, currencyCode: null });
+    const refused = await mkOrder('#9', 4);
+    await mkShipment(refused.id, { status: 'DELIVERY_FAILED', codAmount: 900 });
+    await mkShipment(refused.id, { kind: 'RETURN_TO_SENDER', status: 'RETURN_IN_PROGRESS', codAmount: 0 });
+    const later = await new CourierOutcomesService(undefined, () => NOW).read(store.id, { days: 30 });
+    expect(later.funnel).toMatchObject({ DELIVERED: 1, RETURNED: 2 });
+    expect(later.returnToOriginRate).toMatchObject({ of: 3 });
+    expect(later.cashAtRisk).toMatchObject({ byCurrency: [{ currencyCode: 'EGP', amount: 300 }], shipmentsWithoutAmount: 0 });
   });
 });

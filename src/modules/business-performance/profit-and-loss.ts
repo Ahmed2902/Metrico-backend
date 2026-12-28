@@ -87,6 +87,8 @@ export interface PnlInput {
   pendingReturnLoss: number;
   /** Returned orders that count as back in stock only because of the store's setting (AHM-328). */
   returnsBySetting?: number;
+  /** VAT inside prices that sales and profit still hold (`VAT_IN_SALES`). Null: none, or it is taken out. */
+  vatInSales?: { orders: number; amount: number } | null;
 }
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -141,6 +143,9 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
     ...(revenue.taxInPrices ? [sales('taxInPrices', 'VAT collected from customers', -1, revenue.taxInPrices)] : []),
   ];
   const netSales = totalOf('netSales', 'Net sales', 'SALES', revenue.netRevenue, salesLines);
+
+  const vatNote: PnlNote[] = input.vatInSales ? [{ code: 'VAT_IN_SALES', amount: input.vatInSales.amount, count: input.vatInSales.orders }] : [];
+  salesLines[0]!.notes = vatNote;
 
   const productCosts = figure({
     key: 'productCosts', label: 'Product costs', section: 'PRODUCT', ...ofLine(costs.cogs),
@@ -208,7 +213,7 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
       }),
     );
   const net = totalOf('netProfit', 'Net profit', 'EXPENSES', total.netProfit, [afterAds, ...expenseLines]);
-  net.notes = [...pending, ...adNotes];
+  net.notes = [...vatNote, ...pending, ...adNotes];
 
   const outside: PnlFigure[] = [
     ...(total.taxCollected ? [figure({ key: 'taxCollected', label: 'All VAT customers paid, shipping included', section: 'OUTSIDE', kind: 'INFO', sign: 0, ...ofLine(total.taxCollected), missing: why(total.taxCollected, gaps.ordersTaxNotRead > 0 ? gap('TAX_NOT_READ', gaps.ordersTaxNotRead, INTEGRATIONS) : []) })] : []),

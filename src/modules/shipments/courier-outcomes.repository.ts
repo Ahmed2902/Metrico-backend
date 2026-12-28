@@ -1,5 +1,6 @@
 import type { CountedOrderWhere } from '../../lib/closed-parcels.js';
 import { prisma } from '../../lib/prisma.js';
+import { parcelPayment, parcelCash, parcelOrderSelect } from './parcel-cash.js';
 import type { OutcomeOrder } from './courier-outcomes.js';
 import type { RevenueShipment } from './courier-revenue.js';
 
@@ -27,16 +28,20 @@ export class CourierOutcomesRepository {
     return row?.createdAt ?? null;
   }
 
-  /** Real (non-test, not cancelled) orders created in the window, newest first, with what the courier says about them. */
+  /**
+   * Real orders created in the window, newest first, with what the courier says about them. A cancelled one counts only when its parcel came
+   * back: a refused order is often cancelled in Shopify afterwards, and leaving it out would make the refusal rate too low (as in Money, REV-16).
+   */
   async orders(storeId: string, from: Date, to: Date): Promise<{ orders: Array<OutcomeOrder & { regionKey: string | null }>; truncated: boolean }> {
     const rows = await prisma.order.findMany({
-      where: { storeId, isTest: false, cancelledAt: null, shopifyCreatedAt: { gte: from, lte: to } },
+      where: { storeId, isTest: false, shopifyCreatedAt: { gte: from, lte: to }, OR: [{ cancelledAt: null }, { courierShipments: { some: { storeId, status: 'RETURNED' } } }] },
       orderBy: { shopifyCreatedAt: 'desc' },
       take: OUTCOME_ORDER_LIMIT + 1,
       select: {
         id: true,
         shopifyCreatedAt: true,
         region: { select: { regionKey: true } },
+        ...parcelOrderSelect,
         lineItems: { select: { productId: true, title: true } },
         courierShipments: {
           select: {
@@ -68,7 +73,7 @@ export class CourierOutcomesRepository {
           successorShipmentId: s.successorShipmentId,
           everDelivered: s.events.length > 0,
           deliveredAt: s.events[0]?.occurredAt ?? null,
-          codAmount: num(s.codAmount),
+          codAmount: parcelCash({ kind: s.kind, codAmount: num(s.codAmount), payment: parcelPayment(row) }),
           currencyCode: s.currencyCode,
           shippingFee: num(s.shippingFeeAmount),
         })),

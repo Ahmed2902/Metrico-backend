@@ -4,7 +4,7 @@
  * never from Shopify's payment status.
  */
 import { isCodGateway, resolveCourierReturnFee, type CourierFeeShipment } from '../costs/index.js';
-import { deriveCourierRevenueEvidence, summariseCourierOutcomes, type OutcomeShipment } from '../shipments/index.js';
+import { comingBack, deriveCourierRevenueEvidence, summariseCourierOutcomes, type OutcomeShipment } from '../shipments/index.js';
 import { storeDate } from '../../lib/store-dates.js';
 import type { CashDelivery, CashOrder, UnknownCost } from './cash-forecast.js';
 
@@ -62,7 +62,9 @@ function deliveryOf(row: CashOrderRow, connectedSince: Date | null, timeZone: st
   // The customer sent it back after it was delivered: the courier did collect the cash. Paying it back is on the refunds line.
   if (verifiedOutcome === 'RETURNED') return { state: 'DELIVERED', date: day(recognisedAt) };
   if (verifiedOutcome === 'FAILED') return { state: 'NOT_COLLECTED', date: day(eventAt) };
-  return verifiedOutcome === 'CANCELLED' ? 'CANCELLED' : { state: 'ON_THE_WAY' };
+  if (verifiedOutcome === 'CANCELLED') return 'CANCELLED';
+  // Refused and still on its way back: nothing will be collected.
+  return comingBack(row.shipments) ? { state: 'NOT_COLLECTED', date: null } : { state: 'ON_THE_WAY' };
 }
 
 const PAID = new Set(['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED']);

@@ -6,10 +6,14 @@ export interface ClosedIn {
   to: string;
 }
 
-/** Which orders a read takes besides the usual ones. `closedIn` keeps only orders with a parcel closed in those days. */
+/** Which orders a read takes besides the usual ones. `closedIn` keeps only orders with a parcel closed in those days, `orderId` only that one. */
 export interface OrderTrips {
   closedIn?: ClosedIn;
+  orderId?: string;
 }
+
+/** `where` for the one order of a read about one order. */
+export const oneOrderWhere = (trips: OrderTrips | undefined) => (trips?.orderId ? { id: trips.orderId } : {});
 
 /** `where` for orders with a parcel the courier delivered, brought back or cancelled in those days. Its last status decides, so an order with several parcels can match and still not be closed. */
 export function closedParcelWhere(storeId: string, closedIn: ClosedIn | undefined, timeZone: string) {
@@ -39,7 +43,7 @@ export function datedInWhere(storeId: string, window: { from: Date; to: Date }) 
  */
 export function countedOrderWhere(storeId: string, trips: OrderTrips | undefined, timeZone: string) {
   if (!trips) return { cancelledAt: null };
-  return { AND: [closedParcelWhere(storeId, trips.closedIn, timeZone), { OR: [{ cancelledAt: null }, { courierShipments: { some: { storeId, status: 'RETURNED' as const } } }] }] };
+  return { AND: [oneOrderWhere(trips), closedParcelWhere(storeId, trips.closedIn, timeZone), { OR: [{ cancelledAt: null }, { courierShipments: { some: { storeId, status: 'RETURNED' as const } } }] }] };
 }
 export type CountedOrderWhere = ReturnType<typeof countedOrderWhere>;
 export type ClosedParcelWhere = ReturnType<typeof closedParcelWhere>;

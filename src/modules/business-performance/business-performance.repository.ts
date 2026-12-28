@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { parcelPayment, parcelCash, parcelOrderSelect } from '../shipments/index.js';
 import { courierKeeps } from './courier-keeps.js';
 
 /** Orders per query. Large enough to keep the round trips few, small enough that the id lists Prisma builds stay short. */
@@ -40,6 +41,21 @@ export class BusinessPerformanceRepository {
     return out;
   }
 
+  /** The orders of a list with VAT inside their prices, and Shopify's own tax of them as it is now (shipping included). */
+  async vatInPrices(storeId: string, orderIds: string[]): Promise<{ orders: number; amount: number }> {
+    let orders = 0;
+    let amount = 0;
+    for (let i = 0; i < orderIds.length; i += ORDER_PAGE) {
+      const { _count, _sum } = await prisma.order.aggregate({
+        where: { storeId, id: { in: orderIds.slice(i, i + ORDER_PAGE) }, taxesIncluded: true, currentTotalTaxAmount: { gt: 0 } },
+        _count: { _all: true }, _sum: { currentTotalTaxAmount: true },
+      });
+      orders += _count._all;
+      amount += Number(_sum.currentTotalTaxAmount ?? 0);
+    }
+    return { orders, amount: Math.round(amount * 100) / 100 };
+  }
+
   /** Orders placed in a range, before an instant: not tests, not cancelled. */
   async orderIdsBefore(storeId: string, from: Date, to: Date, before: Date): Promise<string[]> {
     return (await prisma.order.findMany({ where: { storeId, isTest: false, cancelledAt: null, AND: [{ shopifyCreatedAt: { gte: from, lte: to } }, { shopifyCreatedAt: { lt: before } }] }, select: { id: true } })).map((row) => row.id);
@@ -75,24 +91,40 @@ export class BusinessPerformanceRepository {
   async courierCash(storeId: string, from: Date, to: Date) {
     const rows = await prisma.courierShipment.findMany({
       where: { storeId, provider: 'BOSTA', status: { in: ['DELIVERED', 'RETURNED'] }, statusOccurredAt: { gte: from, lte: to } },
-      select: { status: true, codAmount: true, shippingFeeAmount: true, codFeeAmount: true, currencyCode: true, connection: { select: { feeVat: true, feeVatPercent: true } } },
+      select: { status: true, kind: true, codAmount: true, shippingFeeAmount: true, codFeeAmount: true, currencyCode: true, connection: { select: { feeVat: true, feeVatPercent: true } }, linkedOrder: { select: parcelOrderSelect } },
     });
     return rows.map((r) => ({
       status: r.status as 'DELIVERED' | 'RETURNED',
-      codAmount: r.codAmount === null ? null : Number(r.codAmount),
+      codAmount: parcelCash({ kind: r.kind, codAmount: r.codAmount === null ? null : Number(r.codAmount), payment: parcelPayment(r.linkedOrder) }),
       shippingFee: courierKeeps(r.shippingFeeAmount, r.connection),
       codFee: courierKeeps(r.codFeeAmount, r.connection),
       currencyCode: r.currencyCode,
     }));
   }
 
-  /** Closed courier parcels with the instant they closed, for per-day courier figures (RTO exposure). */
-  async courierClosedDaily(storeId: string, from: Date, to: Date) {
+  /**
+   * The parcels that came back in the window without being delivered, with the cash the courier would have collected and the instant they
+   * came back. One row per trip back: with Bosta the way back can be a parcel of its own, and then the cash is on the first one. A return the
+   * customer asked for is not here, its cash was collected.
+   */
+  async courierNotCollected(storeId: string, from: Date, to: Date) {
     const rows = await prisma.courierShipment.findMany({
-      where: { storeId, provider: 'BOSTA', status: { in: ['DELIVERED', 'RETURNED'] }, statusOccurredAt: { gte: from, lte: to } },
-      select: { status: true, codAmount: true, currencyCode: true, statusOccurredAt: true },
+      where: {
+        storeId, provider: 'BOSTA', status: 'RETURNED', successorShipmentId: null, statusOccurredAt: { gte: from, lte: to },
+        kind: { notIn: ['CUSTOMER_RETURN', 'CASH_COLLECTION'] }, events: { none: { status: 'DELIVERED' } },
+      },
+      select: {
+        kind: true, codAmount: true, currencyCode: true, statusOccurredAt: true,
+        linkedOrder: { select: { ...parcelOrderSelect, courierShipments: { where: { successorShipmentId: null, kind: { in: ['FORWARD', 'EXCHANGE', 'UNKNOWN'] } }, select: { status: true, codAmount: true } } } },
+      },
     });
-    return rows.flatMap((r) => (r.statusOccurredAt ? [{ status: r.status as 'DELIVERED' | 'RETURNED', codAmount: r.codAmount === null ? null : Number(r.codAmount), currencyCode: r.currencyCode, at: r.statusOccurredAt }] : []));
+    return rows.flatMap((r) => {
+      const outbound = r.linkedOrder?.courierShipments ?? [];
+      // Both parcels say they came back: the first one is in this list already.
+      if (r.statusOccurredAt === null || (r.kind === 'RETURN_TO_SENDER' && outbound.some((s) => s.status === 'RETURNED'))) return [];
+      const outboundCod = outbound.filter((s) => s.status !== 'DELIVERED' && s.status !== 'CANCELLED').map((s) => (s.codAmount === null ? null : Number(s.codAmount)));
+      return [{ codAmount: parcelCash({ kind: r.kind, codAmount: r.codAmount === null ? null : Number(r.codAmount), payment: parcelPayment(r.linkedOrder), outboundCod }), currencyCode: r.currencyCode, at: r.statusOccurredAt }];
+    });
   }
 
   /** Card payments the gateways report as paid in the instant window, and whether any gateway is connected. For the money flow. */

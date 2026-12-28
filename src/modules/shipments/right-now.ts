@@ -9,7 +9,8 @@
  *   NOT_PICKED_UP    CREATED
  *   COMING_BACK      RETURN_IN_PROGRESS
  * Delivered, returned, cancelled and failed shipments never appear. Cash collections carry no goods and are left out. Cash at
- * stake is the cash on delivery of the shipments in a group; a shipment with no amount is counted, not added as 0.
+ * stake is the cash on delivery of the shipments in a group; a shipment with no amount is counted, not added as 0. A parcel coming back
+ * brings no cash, a known 0.
  */
 export const RIGHT_NOW_GROUPS = ['WAITING_ON_YOU', 'OUT_FOR_DELIVERY', 'IN_TRANSIT', 'NOT_PICKED_UP', 'COMING_BACK'] as const;
 export type RightNowGroup = (typeof RIGHT_NOW_GROUPS)[number];
@@ -46,7 +47,7 @@ const round = (value: number) => Math.round(value * 100) / 100;
 
 export function rightNowBoard(shipments: readonly RightNowShipment[], now: Date) {
   const groups = RIGHT_NOW_GROUPS.map((group) => {
-    const members = shipments.filter((s) => s.kind !== 'CASH_COLLECTION' && STATUS_GROUP[s.status] === group);
+    const members = shipments.filter((s) => s.kind !== 'CASH_COLLECTION' && STATUS_GROUP[s.status] === group).map((s) => (group === 'COMING_BACK' ? { ...s, codAmount: 0, currencyCode: null } : s));
     const ages = members.map((s) => Math.max(0, Math.floor((now.getTime() - s.statusSince.getTime()) / DAY)));
     const withCash = members.filter((s) => s.codAmount !== null);
     const limit = OLD_AFTER_DAYS[group];

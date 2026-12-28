@@ -37,6 +37,14 @@ describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
     expect(Object.keys(amounts(input()))).toEqual(['grossSales', 'discounts', 'refunds', 'netSales', 'productCosts', 'grossProfit', 'shippingCharged', 'shippingCost', 'paymentFees', 'returnLosses', 'otherOrderCosts', 'profitBeforeAds', 'ads:META', 'ads:TIKTOK', 'profitAfterAds', 'expense:Salaries', 'expense:Rent', 'expense:Software', 'netProfit']);
   });
 
+  it('says how much VAT sales and profit still hold, on both lines, and changes no figure', () => {
+    const lines = byKey(input({ vatInSales: { orders: 7, amount: 1148.17 } }));
+    const note = { code: 'VAT_IN_SALES', amount: 1148.17, count: 7 };
+    expect(lines.get('grossSales')!.notes).toEqual([note]);
+    expect(lines.get('netProfit')!.notes[0]).toEqual(note);
+    expect(lines.get('netProfit')!.amount).toBe(12_000);
+  });
+
   it('a product without a cost: every profit below it is Unknown and says what is missing; sales stay', () => {
     const total = statement([order({ cogsUnit: { amount: 33_400, known: 1, total: 2 } })]);
     const lines = byKey(input({ total, gaps: { ...noGaps, unitsWithoutCost: 3 } }));

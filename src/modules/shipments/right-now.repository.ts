@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { parcelPayment, parcelCash, parcelOrderSelect } from './parcel-cash.js';
 import type { RightNowShipment } from './right-now.js';
 
 const num = (value: { toString(): string } | null) => (value === null ? null : Number(value.toString()));
@@ -25,9 +26,9 @@ export class PrismaRightNowStore implements RightNowStore {
       where: { storeId, successorShipmentId: null, status: { in: ['CREATED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'RETURN_IN_PROGRESS', 'EXCEPTION'] } },
       orderBy: { createdAt: 'asc' },
       take: RIGHT_NOW_LIMIT,
-      select: { status: true, kind: true, statusOccurredAt: true, lastSeenAt: true, codAmount: true, currencyCode: true },
+      select: { status: true, kind: true, statusOccurredAt: true, lastSeenAt: true, codAmount: true, currencyCode: true, linkedOrder: { select: parcelOrderSelect } },
     });
-    return rows.map((r) => ({ status: r.status, kind: r.kind, statusSince: r.statusOccurredAt ?? r.lastSeenAt, codAmount: num(r.codAmount), currencyCode: r.currencyCode }));
+    return rows.map((r) => ({ status: r.status, kind: r.kind, statusSince: r.statusOccurredAt ?? r.lastSeenAt, codAmount: parcelCash({ kind: r.kind, codAmount: num(r.codAmount), payment: parcelPayment(r.linkedOrder) }), currencyCode: r.currencyCode }));
   }
   async unfulfilledOrders(storeId: string) {
     const where = { storeId, isTest: false, cancelledAt: null } as const;

@@ -7,7 +7,7 @@
  * - LOST_OR_DAMAGED: the courier's own status text says lost or damaged. The normalised status has no such value, so this is read
  *   from the text the courier sent. It is built against mocks until a real Bosta account confirms the wording (AHM-204).
  * - Money at stake = product cost + cash that was to be collected. It is Unknown when the product cost is Unknown, never 0.
- *   A parcel with no cash on delivery (prepaid) has no cash at stake, which is a known 0.
+ *   A prepaid parcel has no cash at stake, which is a known 0. A parcel whose cash nobody gave (`parcelCash`) makes it Unknown too.
  */
 import { COURIER_HEALTH_THRESHOLDS } from './courier-health.js';
 
@@ -40,7 +40,7 @@ export interface LostStuckRow {
   codAmount: number | null;
   /** Product cost of the order. Null when any line has no cost, or the parcel has no linked order. */
   productCost: number | null;
-  /** productCost + codAmount, null whenever productCost is null. */
+  /** productCost + codAmount, null whenever one of them is null. */
   amountAtStake: number | null;
   lastEvent: { occurredAt: string; label: string } | null;
 }
@@ -83,7 +83,7 @@ export function lostAndStuck(
     // A cost in another currency than the cash is not added to it.
     const sameCurrency = !cost || s.codAmount === null || s.currencyCode === null || cost.currency === s.currencyCode;
     const productCost = cost?.total ?? null;
-    const amountAtStake = productCost === null || !sameCurrency ? null : round(productCost + (s.codAmount ?? 0));
+    const amountAtStake = productCost === null || s.codAmount === null || !sameCurrency ? null : round(productCost + s.codAmount);
     rows.push({
       kind,
       shipmentId: s.id,

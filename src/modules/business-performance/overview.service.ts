@@ -17,7 +17,7 @@ export class BusinessOverviewService {
   constructor(
     private readonly money: Pick<MoneyService, 'read'> = moneyService,
     private readonly brain: Pick<BrainService, 'read'> = brainService,
-    private readonly repository: Pick<BusinessPerformanceRepository, 'courierClosedDaily'> = new BusinessPerformanceRepository(),
+    private readonly repository: Pick<BusinessPerformanceRepository, 'courierNotCollected'> = new BusinessPerformanceRepository(),
     private readonly returns: Pick<ReturnsService, 'read'> = returnsService,
     private readonly rightNow: Pick<RightNowService, 'read'> = rightNowService,
     private readonly pace: Pick<MonthPaceService, 'read'> = monthPaceService,
@@ -36,7 +36,7 @@ export class BusinessOverviewService {
 
     const [brainRead, closed, board, returnsRead, pace, monthStatement, claims] = await Promise.all([
       this.brain.read(storeId),
-      courierConnected ? this.repository.courierClosedDaily(storeId, window.instantFrom, window.instantTo).catch(() => null) : Promise.resolve([]),
+      courierConnected ? this.repository.courierNotCollected(storeId, window.instantFrom, window.instantTo).catch(() => null) : Promise.resolve([]),
       courierConnected ? this.rightNow.read(storeId).catch(() => null) : Promise.resolve(null),
       courierConnected ? this.returns.read(storeId, { days: query.days, from: query.from, to: query.to }).catch(() => null) : Promise.resolve(null),
       this.pace.read(storeId).catch(() => null),
@@ -47,7 +47,7 @@ export class BusinessOverviewService {
     const goals = (brainRead.sections as unknown as Record<string, { value: { targetMarginPercent?: number | null } }>).GOALS?.value;
 
     // RTO exposure: cash on delivery of parcels that came back, per day they closed. Parcels in another currency are left out.
-    const returned = (closed ?? []).filter((r) => r.status === 'RETURNED' && (r.currencyCode === null || r.currencyCode === statement.currency));
+    const returned = (closed ?? []).filter((r) => r.currencyCode === null || r.currencyCode === statement.currency);
     const byDay = new Map<string, { amount: number; missing: number }>();
     for (const r of returned) {
       const day = storeDate(r.at, tz);

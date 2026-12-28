@@ -82,6 +82,12 @@ const OUTCOMES: OrderOutcome[] = ['NO_SHIPMENT', 'IN_PROGRESS', 'DELIVERED', 'PA
 const MIN_GROUP_FINAL = 5;
 const MAX_GROUPS = 25;
 const DAY = 86_400_000;
+/** The goods are on their way back to the shop without a delivery, so no cash comes from this order. With Bosta the way back can be a parcel of its own. */
+export function comingBack(shipments: ReadonlyArray<{ kind: string; status: string; successorShipmentId?: string | null | undefined }>): boolean {
+  const live = shipments.filter((s) => !s.successorShipmentId && s.kind !== 'CUSTOMER_RETURN');
+  return !live.some((s) => s.kind !== 'RETURN_TO_SENDER' && s.status === 'DELIVERED') && live.some((s) => (s.kind === 'RETURN_TO_SENDER' && s.status !== 'CANCELLED') || s.status === 'RETURN_IN_PROGRESS');
+}
+
 const AT_RISK_STATUSES = ['CREATED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'EXCEPTION', 'DELIVERY_FAILED'];
 
 function rate(part: number, final: number): RateValue {
@@ -200,7 +206,9 @@ export function summariseCourierOutcomes(orders: OutcomeOrder[]): CourierOutcome
       } else withoutDates += 1;
     }
 
-    // Cash still out with the courier: a live outbound shipment that has not been delivered or returned.
+    // Cash still out with the courier: a live outbound shipment that has not been delivered or returned. A parcel on its way back brings no cash,
+    // also when the way back is a parcel of its own and the first one stays "failed".
+    if (evidence.verifiedOutcome !== null || comingBack(order.shipments)) continue;
     const live = order.shipments.filter((s) => !s.successorShipmentId && (s.kind === 'FORWARD' || s.kind === 'EXCHANGE' || s.kind === 'UNKNOWN'));
     for (const shipment of live) {
       if (!AT_RISK_STATUSES.includes(shipment.status)) continue;
@@ -227,7 +235,7 @@ export function summariseCourierOutcomes(orders: OutcomeOrder[]): CourierOutcome
         ? { state: 'NO_DELIVERED_ORDERS', value: null, sample: 0, withoutDates }
         : { state: 'AVAILABLE', value: Math.round((days / daySample) * 10) / 10, sample: daySample, withoutDates },
     cashAtRisk: {
-      byCurrency: [...cash.entries()].map(([currencyCode, amount]) => ({ currencyCode, amount })).sort((a, b) => a.currencyCode.localeCompare(b.currencyCode)),
+      byCurrency: [...cash.entries()].map(([currencyCode, amount]) => ({ currencyCode, amount: Math.round(amount * 100) / 100 })).sort((a, b) => a.currencyCode.localeCompare(b.currencyCode)),
       shipmentsWithoutAmount: noAmount,
       shipmentsWithoutCurrency: noCurrency,
     },

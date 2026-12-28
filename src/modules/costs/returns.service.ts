@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { closedParcelWhere, type OrderTrips, type ReadCourierSales } from '../../lib/closed-parcels.js';
+import { closedParcelWhere, oneOrderWhere, type OrderTrips, type ReadCourierSales } from '../../lib/closed-parcels.js';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import type { ResolvedOrderCosts } from './cost-resolver.js';
@@ -80,7 +80,7 @@ export class ReturnsService {
     let cursor: string | undefined;
     let truncated = false;
     for (;;) {
-      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule, closedParcelWhere(storeId, trips?.closedIn, store.ianaTimezone));
+      const page = await this.repository.orders(storeId, window.instantFrom, window.instantTo, PAGE, cursor, rule, { ...oneOrderWhere(trips), ...closedParcelWhere(storeId, trips?.closedIn, store.ianaTimezone) });
       if (page.length === 0) break;
       const batch = await this.assembledWithCosts(storeId, store.currencyCode, page, backInStockUnlessLost);
       batch.forEach((b, i) => out.push({ ...b, orderDate: storeDate(page[i]!.shopifyCreatedAt, store.ianaTimezone), cancelled: page[i]!.cancelledAt !== null, ...(rule.withoutTax ? { taxCollected: toNum(page[i]!.currentTotalTaxAmount) } : {}) }));

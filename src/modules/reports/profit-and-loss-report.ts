@@ -108,6 +108,7 @@ export function profitAndLossView(section: unknown): ProfitAndLossView {
     for (const note of records(line.notes)) {
       const noted = num(note.amount);
       if (note.code === 'RETURNS_NOT_CONFIRMED') remarks.push(noted === null ? 'Some return costs are not confirmed yet, so they are not counted.' : `${currency} ${money(noted)} of return costs is not confirmed yet, so it is not counted.`);
+      if (note.code === 'VAT_IN_SALES') remarks.push(`Still has ${noted === null ? '' : `${currency} ${money(noted)} of `}VAT in it, because your prices include VAT. Metrico takes it out by itself once it has checked the tax of your past orders.`);
       if (note.code === 'ADS_KNOWN_UP_TO' && note.date) remarks.push(`Ad spend known up to ${String(note.date)}.`);
       if (note.code === 'ADS_DISCONNECTED' && note.date) remarks.push(`This channel was disconnected. Spend after ${String(note.date)} is not counted.`);
       if (note.code === 'RETURNS_BY_SETTING') remarks.push(`${many(num(note.count), 'returned order counts', 'returned orders count', 'Some returned orders count')} as back in stock because of your setting, not because anyone checked.`);
