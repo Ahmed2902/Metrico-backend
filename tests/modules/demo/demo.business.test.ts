@@ -8,6 +8,7 @@ import '../../../src/product-list-wiring.js';
 import { customersService } from '../../../src/modules/customers/index.js';
 import { deliveryHealthService } from '../../../src/modules/delivery-health/index.js';
 import { storefrontService } from '../../../src/modules/storefront/index.js';
+import { sessionParamsSchema } from '../../../src/modules/storefront/storefront.service.js';
 import { adsService } from '../../../src/modules/ads/index.js';
 import { productLeaderboardService } from '../../../src/modules/analytics/index.js';
 import { addDateDays } from '../../../src/lib/store-dates.js';
@@ -213,6 +214,21 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(answer.youOwe.plannedPurchases).toBe(1);
         expect(answer.totals.youOwe.amount).toBeGreaterThan(0);
       }), 60_000);
+
+    it('every id is one the routes accept, and every visit of the list opens', async () =>
+      demo(async () => {
+        const tables = await prisma.$queryRaw<Array<{ name: string }>>`SELECT table_name::text AS name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'id' AND data_type = 'uuid'`;
+        expect(tables.length).toBeGreaterThan(50);
+        const wrong: string[] = [];
+        for (const { name } of tables) {
+          const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(`SELECT id::text AS id FROM "${name}" WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' LIMIT 1`);
+          if (rows[0]) wrong.push(`${name} ${rows[0].id}`);
+        }
+        expect(wrong).toEqual([]);
+        const { items: sessions } = await storefrontService.sessions(storeId, { page: 1, limit: 20 } as never);
+        expect(sessions).toHaveLength(20);
+        for (const { id } of sessions) expect(await storefrontService.session(storeId, sessionParamsSchema.parse({ id }).id)).toBeTruthy();
+      }));
 
     it('VAT: rates, sales without VAT, older orders that are not split, and bills that do not say (AHM-330)', async () =>
       demo(async () => {

@@ -8,6 +8,9 @@ const EVENT_DAYS = 3;
 /** A repeatable number in [0, 1) for one visit and purpose. */
 const unit = (salt: string) => Prisma.sql`((hashtext(key || ${salt}::text)::bigint + 2147483648) / 4294967296.0)`;
 
+/** A repeatable id made in SQL, in the form `demoId` gives: the version and variant of a real UUID, which the routes check. */
+const uuid = (text: Prisma.Sql) => Prisma.sql`overlay(overlay(md5(${text}) placing '4' from 13 for 1) placing 'a' from 17 for 1)::uuid`;
+
 /**
  * The visits behind the orders the pixel saw, and the many visits that bought nothing. Written in bulk by the database itself, because
  * row by row they would slow the demo down. The daily counts are added up from the same rows, so a page that reads visits and a page
@@ -60,7 +63,7 @@ export async function seedDemoVisits(client: PrismaClient, input: {
       SELECT key, day, GREATEST(ended_at - (180 + 500 * ${unit('long')}) * interval '1 second', day_start), ended_at, source, campaign, TRUE, TRUE, TRUE, TRUE, order_id, external_order, product_id, variant_id, external_product, external_variant
       FROM (SELECT bought.*, days.starts_at AS day_start FROM bought JOIN days USING (day)) b
     )
-    SELECT v.*, md5('demo-visit:' || ${storeId}::text || key)::uuid AS id, c.utm,
+    SELECT v.*, ${uuid(Prisma.sql`'demo-visit:' || ${storeId}::text || key`)} AS id, c.utm,
       'demo-visitor-' || floor(${unit('who')} * 9000)::int AS visitor,
       CASE WHEN ${unit('device')} < 0.78 THEN 'MOBILE' WHEN ${unit('device')} < 0.96 THEN 'DESKTOP' ELSE 'TABLET' END AS device
     FROM visits v LEFT JOIN campaigns c ON c.external_id = v.campaign
@@ -78,7 +81,7 @@ export async function seedDemoVisits(client: PrismaClient, input: {
     FROM demo_visit`);
   await client.$executeRaw(Prisma.sql`
     INSERT INTO "StorefrontSessionTouch" ("id", "sessionId", "ordinal", "eventAt", "source", "landingPageUrl", "referrerUrl", "utmSource", "utmMedium", "utmCampaign", "tiktokCampaignExternalId", "acquisitionChannel", "acquisitionProvider", "acquisitionBasis", "acquisitionPaid", "acquisitionVersion")
-    SELECT md5('touch:' || id)::uuid, id, 0, started_at, (CASE source WHEN 'EMAIL' THEN 'UTM' ELSE source END)::"StorefrontJourneySource", ${origin}::text || '/',
+    SELECT ${uuid(Prisma.sql`'touch:' || id`)}, id, 0, started_at, (CASE source WHEN 'EMAIL' THEN 'UTM' ELSE source END)::"StorefrontJourneySource", ${origin}::text || '/',
       CASE source WHEN 'GOOGLE' THEN 'https://www.google.com/' WHEN 'REFERRER' THEN 'https://example.com/demo-guide' END,
       CASE source WHEN 'TIKTOK' THEN 'tiktok' WHEN 'EMAIL' THEN 'newsletter' END, CASE source WHEN 'TIKTOK' THEN 'paid_social' WHEN 'EMAIL' THEN 'email' END, CASE source WHEN 'TIKTOK' THEN utm WHEN 'EMAIL' THEN 'weekly-news' END, campaign,
       CASE source WHEN 'TIKTOK' THEN 'PAID_SOCIAL' WHEN 'GOOGLE' THEN 'ORGANIC_SEARCH' WHEN 'DIRECT' THEN 'DIRECT' WHEN 'REFERRER' THEN 'REFERRAL' ELSE 'EMAIL' END, CASE WHEN source IN ('TIKTOK', 'GOOGLE') THEN source END,
@@ -86,11 +89,11 @@ export async function seedDemoVisits(client: PrismaClient, input: {
     FROM demo_visit`);
   await client.$executeRaw(Prisma.sql`
     INSERT INTO "StorefrontSessionProduct" ("id", "sessionId", "identityKey", "shopifyProductExternalId", "shopifyVariantExternalId", "productId", "variantId", "resolutionStatus", "viewCount", "addToCartCount", "firstSeenAt", "lastSeenAt")
-    SELECT md5('product:' || id)::uuid, id, external_variant, external_product, external_variant, product_id, variant_id, 'EXACT', 1, carted::int, started_at, ended_at FROM demo_visit WHERE viewed`);
+    SELECT ${uuid(Prisma.sql`'product:' || id`)}, id, external_variant, external_product, external_variant, product_id, variant_id, 'EXACT', 1, carted::int, started_at, ended_at FROM demo_visit WHERE viewed`);
   await client.$executeRaw(Prisma.sql`
     INSERT INTO "StorefrontEvent" ("id", "storeId", "eventId", "sessionId", "anonymousVisitorId", "eventName", "eventAt", "receivedAt", "consentState", "adSharingAllowed", "pageUrl", "landingPageUrl", "utmSource", "utmMedium", "utmCampaign", "deviceClass",
       "productExternalId", "variantExternalId", "quantity", "shopifyOrderExternalId", "retentionExpiresAt")
-    SELECT md5('event:' || v.id || e.name || e.at)::uuid, ${storeId}::uuid, 'demo-' || md5('event:' || v.id || e.name || e.at), 'demo-' || v.id, v.visitor, e.name::"StorefrontEventName", v.started_at + (v.ended_at - v.started_at) * e.at, v.ended_at, 'GRANTED', FALSE,
+    SELECT ${uuid(Prisma.sql`'event:' || v.id || e.name || e.at`)}, ${storeId}::uuid, 'demo-' || md5('event:' || v.id || e.name || e.at), 'demo-' || v.id, v.visitor, e.name::"StorefrontEventName", v.started_at + (v.ended_at - v.started_at) * e.at, v.ended_at, 'GRANTED', FALSE,
       ${origin}::text || '/', ${origin}::text || '/', CASE WHEN v.source = 'TIKTOK' THEN 'tiktok' WHEN v.source = 'EMAIL' THEN 'newsletter' END, CASE WHEN v.source = 'TIKTOK' THEN 'paid_social' WHEN v.source = 'EMAIL' THEN 'email' END, CASE WHEN v.source = 'EMAIL' THEN 'weekly-news' ELSE v.utm END, v.device,
       CASE WHEN e.name IN ('PRODUCT_VIEW', 'ADD_TO_CART') THEN v.external_product END, CASE WHEN e.name IN ('PRODUCT_VIEW', 'ADD_TO_CART') THEN v.external_variant END, CASE WHEN e.name = 'ADD_TO_CART' THEN 1 END,
       CASE WHEN e.name = 'CHECKOUT_COMPLETED' THEN v.external_order END, ${new Date(now.getTime() + 90 * 86_400_000)}::timestamp
@@ -113,7 +116,7 @@ export async function seedDemoVisits(client: PrismaClient, input: {
   await add(Prisma.sql`product_id`, Prisma.sql`b."dimension" = 'PRODUCT' AND b."productId" = v.product_id`);
   await client.$executeRaw(Prisma.sql`
     INSERT INTO "StorefrontAttributionDaily" ("id", "storeId", "bucketDate", "dimension", "dimensionKey", "source", "touchedSessionCount", "linkedPurchaseSessionCount", "firstTouchPurchaseSessionCount", "lastTouchPurchaseSessionCount", "singleTouchPurchaseSessionCount", "updatedAt")
-    SELECT md5('attribution:' || ${storeId}::text || day || source)::uuid, ${storeId}::uuid, day, 'SOURCE', source, source::"StorefrontJourneySource", COUNT(*), COUNT(order_id), COUNT(order_id), COUNT(order_id), COUNT(order_id), ${now}::timestamp
+    SELECT ${uuid(Prisma.sql`'attribution:' || ${storeId}::text || day || source`)}, ${storeId}::uuid, day, 'SOURCE', source, source::"StorefrontJourneySource", COUNT(*), COUNT(order_id), COUNT(order_id), COUNT(order_id), COUNT(order_id), ${now}::timestamp
     FROM (SELECT day, order_id, CASE source WHEN 'EMAIL' THEN 'UTM' ELSE source END AS source FROM demo_visit) v GROUP BY day, source
     ON CONFLICT ("storeId", "bucketDate", "dimension", "dimensionKey") DO UPDATE SET
       "touchedSessionCount" = "StorefrontAttributionDaily"."touchedSessionCount" + EXCLUDED."touchedSessionCount", "linkedPurchaseSessionCount" = "StorefrontAttributionDaily"."linkedPurchaseSessionCount" + EXCLUDED."linkedPurchaseSessionCount",
