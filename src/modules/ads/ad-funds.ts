@@ -75,7 +75,7 @@ function remainingOf(input: AdFundsAccountInput): { limitedBy: 'SPEND_CAP' | 'BA
     if (balance <= 0) return { reason: 'TikTok reports a balance of 0. Either it ran out or this account pays by invoice. Check it in TikTok Ads Manager.' };
     return { limitedBy: 'BALANCE', remaining: balance, spendCap: null };
   }
-  return { reason: `${providerLabel(input.provider).displayLabel} balance and spending limit are not read yet.` };
+  return { reason: `${providerLabel(input.provider).label} balance and spending limit are not read yet.` };
 }
 
 export function evaluateAdFunds(input: AdFundsAccountInput, warningDays: number, now: Date): AdFundsAccount {

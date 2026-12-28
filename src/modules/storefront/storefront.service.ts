@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
-import { adsService, type AdsService } from '../ads/index.js';
+import { ADS_DECISION_CONFIG, adsService, type AdsService } from '../ads/index.js';
 import { orderValueOf, readOrderSalesOfDays } from '../analytics-core/index.js';
 import { billingService } from '../billing/index.js';
 import {
@@ -180,7 +180,7 @@ export class StorefrontService {
       contractVersion: STOREFRONT_CONTRACT_VERSION,
       ...read,
       state: read.chains.length > 0 ? ('READY' as const) : read.linkedShare === null ? ('NO_PAID_SESSIONS' as const) : read.linkedShare < FUNNEL_CHAIN_CONFIG.minLinkedShare ? ('TOO_FEW_LINKED' as const) : ('NOT_ENOUGH_SESSIONS' as const),
-      notes: ['A stage is broken when its rate is under 60% of your other campaigns at the same stage. Only the first broken stage is named.', 'Purchase here means the pixel saw checkout complete.'],
+      notes: [`The ad step counts the last ${ADS_DECISION_CONFIG.windowDays} days, the steps on your store the last ${read.range.days}, whatever dates the page shows.`, 'A stage is broken when its rate is under 60% of your other campaigns at the same stage. Only the first broken stage is named.', 'Purchase here means the pixel saw checkout complete.'],
     };
   }
 
