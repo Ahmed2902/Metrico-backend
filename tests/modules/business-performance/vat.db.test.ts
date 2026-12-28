@@ -103,6 +103,37 @@ describeDatabase('VAT with a real database', () => {
     expect(await prisma.vatInvoice.count({ where: { storeId } })).toBe(1);
   });
 
+  it('puts the VAT the merchant said on top of the ad spend, per platform', async () => {
+    const storeId = await createStore();
+    await order(storeId, '2026-03-02T10:00:00Z');
+    const bills = [{ provider: 'META', spend: 200, complete: true }, { provider: 'TIKTOK', spend: 50, complete: true }];
+    const withAds = new VatService(undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => new Date('2026-03-20T09:00:00Z'), { saleIds: async () => null, adBills: async () => bills } as never);
+    const before = await withAds.read(storeId, {});
+    expect(before.adBills).toEqual([{ provider: 'META', name: 'Meta ads', vatPercent: null }, { provider: 'TIKTOK', name: 'TikTok ads', vatPercent: null }]);
+    expect(before.paid).toMatchObject({ amount: null, missing: ['NOT_SAID'] });
+    expect(before.paid.notIncluded).not.toContain('AD_PLATFORMS');
+    await withAds.setAdVat(storeId, { provider: 'META', vatPercent: 14 });
+    await withAds.setAdVat(storeId, { provider: 'TIKTOK', vatPercent: 5 });
+    await withAds.setAdVat(storeId, { provider: 'TIKTOK', vatPercent: 0 });
+    const after = await withAds.read(storeId, {});
+    expect(after.adBills.map((b) => b.vatPercent)).toEqual([14, 0]);
+    expect(after.paid).toMatchObject({ amount: 28, missing: [], ads: { knownAmount: 28 } });
+    // An invoice for the same bill takes its place: never both.
+    await withAds.addInvoice(storeId, null, { date: '2026-03-03', name: 'Facebook invoice', vatAmount: 30 });
+    expect((await withAds.read(storeId, {})).paid).toMatchObject({ amount: 30, ads: { items: [{ id: 'TIKTOK', vat: 0 }] }, invoices: { items: [{ covers: 'META' }] } });
+    await withAds.setAdVat(storeId, { provider: 'TIKTOK', vatPercent: null });
+    expect((await withAds.read(storeId, {})).adBills[1]!.vatPercent).toBeNull();
+  });
+
+  it('keeps what the merchant says about the VAT in product costs', async () => {
+    const storeId = await createStore();
+    expect((await service.read(storeId)).productCostVat).toEqual({ vatPercent: null, vatOnTop: false });
+    await service.setProductCostVat(storeId, { vatPercent: 14, vatOnTop: true });
+    expect((await service.read(storeId)).productCostVat).toEqual({ vatPercent: 14, vatOnTop: true });
+    // It says what a cost holds, not what was paid: that comes from the invoices of the stock.
+    expect((await service.read(storeId)).paid.missing).toEqual(['NOTHING_RECORDED']);
+  });
+
   it('is off where the store is switched off', async () => {
     const storeId = await createStore();
     await prisma.storeFeatureFlag.create({ data: { storeId, key: 'vat-report', enabled: false } });

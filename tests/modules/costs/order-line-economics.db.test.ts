@@ -126,6 +126,41 @@ describeDatabase('Product profit from the canonical per-line economics (AHM-241)
     expect(await read(s.storeId)).toMatchObject({ cogs: 160, contributionBeforeAds: 300, marginPct: 65.22 });
   });
 
+  it('follows what the merchant says about the VAT in product costs, on the product, the statement and the list of costs', async () => {
+    const s = await setup();
+    await economics.rebuildOrders(s.storeId, [s.orderA.id, s.orderB.id]);
+    const cogs = async () => {
+      await economics.ensureWindow(s.storeId, d('2026-03-05', '00:00:00'), d('2026-03-06', '23:59:59'));
+      const current = await read(s.storeId);
+      expect((await statement(s.storeId)).total.costs.cogs.amount).toBe(current.cogs);
+      return current.cogs;
+    };
+    const unit = async () => (await costs.unitCostsAt(s.storeId, [{ variantId: s.variantA.id, productId: s.productId }])).get(s.variantA.id);
+
+    // VAT on top, but not said whether it comes back: as entered.
+    await costs.setUnitCostVat(s.storeId, { vatPercent: 14, vatOnTop: true });
+    expect(await cogs()).toBe(120);
+    // Not got back: 120 and its 14%. The figures of before the answer are not shown any more.
+    await costs.setGetsVatBack(s.storeId, false);
+    expect((await read(s.storeId)).cogs).toBeNull();
+    expect(await cogs()).toBe(136.8);
+    expect(await unit()).toMatchObject({ unitCost: 57, enteredCost: 50, paidCost: 57 });
+    // Got back: the cost never had VAT in it. The supplier is still paid with VAT.
+    await costs.setGetsVatBack(s.storeId, true);
+    expect(await cogs()).toBe(120);
+    expect(await unit()).toMatchObject({ unitCost: 50, enteredCost: 50, paidCost: 57 });
+    // Inside and got back: 120 less its VAT at 20%.
+    await costs.setUnitCostVat(s.storeId, { vatPercent: 20, vatOnTop: false });
+    expect(await cogs()).toBeCloseTo(100, 4);
+    expect(await unit()).toMatchObject({ enteredCost: 50, paidCost: 50 });
+    const { variants } = await costs.listVariantCosts(s.storeId, { onlyMissing: false, page: 1, limit: 10 });
+    expect(variants.find((v) => v.variantId === s.variantA.id)).toMatchObject({ unitCost: 50, costInProfit: expect.closeTo(41.6667, 3) });
+    // Taken back: as entered again.
+    await costs.setUnitCostVat(s.storeId, { vatPercent: null, vatOnTop: true });
+    expect(await costs.unitCostVat(s.storeId)).toEqual({ vatPercent: null, vatOnTop: false });
+    expect(await cogs()).toBe(120);
+  });
+
   it('changes with a custom COGS item and matches the statement', async () => {
     const s = await setup();
     await economics.rebuildOrders(s.storeId, [s.orderA.id, s.orderB.id]);

@@ -242,6 +242,9 @@ model Store {
   inventorySlowMovingDays      Int                          @default(90)
   /// The business gets back the VAT it pays on what it buys. Null: the merchant has not said.
   getsVatBack                  Boolean?
+  /// VAT in the unit costs of products: inside them, or on top of them. Null: the merchant has not said. 0: none.
+  unitCostVatPercent           Decimal?                     @db.Decimal(5, 2)
+  unitCostVatOnTop             Boolean                      @default(false)
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
 
@@ -293,6 +296,7 @@ model Store {
   expenseGroups                   ExpenseGroup[]
   expenseDepartments              ExpenseDepartment[]
   expenses                        Expense[]
+  adBillVats                      AdBillVat[]
   expenseVersions                 ExpenseVersion[]
   expensePayments                 ExpensePayment[]
   variantPriceChanges             VariantPriceChange[]

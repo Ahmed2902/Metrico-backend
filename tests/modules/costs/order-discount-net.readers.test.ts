@@ -44,7 +44,7 @@ const taxOf = (l: Line) => (l.tax ? { taxesIncluded: l.tax.included, currentTota
 
 /** Every reader of the contract on the same rows, each through its own repository, with only the database replaced. */
 async function readAll(lines: Line[], on: boolean, withoutTax = false) {
-  const orders = lines.map((l, i) => ({ id: `order-${i}`, name: `#${i}`, shopifyCreatedAt: at, currencyCode: 'EGP', cancelledAt: null, displayFulfillmentStatus: 'FULFILLED', lineItems: [lineRow(l, i)], ...taxOf(l), refunds: l.refunds.map((_, n) => ({ id: `r-${i}-${n}`, totalRefunded: null, _count: { lineItems: 1 } })) }));
+  const orders = lines.map((l, i) => ({ id: `order-${i}`, name: `#${i}`, shopifyCreatedAt: at, currencyCode: 'EGP', cancelledAt: null, displayFulfillmentStatus: 'FULFILLED', lineItems: [lineRow(l, i)], ...taxOf(l), refunds: l.refunds.map((_, n) => ({ id: `r-${i}-${n}`, totalRefunded: null, lineItems: [{ subtotal: null, tax: null }] })) }));
   db.storeFeatureFlag.findMany.mockResolvedValue([...(on ? [{ key: 'order-discount-net' }] : []), ...(withoutTax ? [{ key: 'sales-without-tax' }] : [])]);
   db.order.findMany.mockResolvedValue(orders);
   db.orderLineItem.findMany.mockResolvedValue(orders.map((o) => ({ ...o.lineItems[0]!, product, variant: null, order: { id: o.id, name: o.name, processedAt: at, shopifyCreatedAt: at, cancelledAt: null, currencyCode: 'EGP', taxesIncluded: o.taxesIncluded, currentTotalTaxAmount: o.currentTotalTaxAmount, _count: o._count } })));
@@ -55,7 +55,7 @@ async function readAll(lines: Line[], on: boolean, withoutTax = false) {
   };
   const returns = new ReturnsService(new ReturnsRepository(), costs as never, () => NOW);
   const range = await returns.rangeOrders(STORE, '2026-03-05', '2026-03-05');
-  const orderMonies = range.rows.map((row) => orderMoney({ date: row.orderDate, lines: row.view.economics.lines, unallocatedRefunds: 0, ...(range.withoutTax ? { taxCollected: row.taxCollected } : {}), costs: row.resolvedCosts, shipping: null, fees: null }));
+  const orderMonies = range.rows.map((row) => orderMoney({ date: row.orderDate, lines: row.view.economics.lines, refundedOnOrder: 0, ...(range.withoutTax ? { taxCollected: row.taxCollected } : {}), costs: row.resolvedCosts, shipping: null, fees: null }));
   const money = orderMonies.map((order) => orderValues(order).netRevenue);
   const statement = buildMoneyStatement({ from: '2026-03-05', to: '2026-03-05', groupBy: 'day', orders: orderMonies, days: [], noAdChannels: true, withoutTax: range.withoutTax }).total;
   const summary = await returns.productSummary(STORE, { from: '2026-03-05', to: '2026-03-05', days: 1 });

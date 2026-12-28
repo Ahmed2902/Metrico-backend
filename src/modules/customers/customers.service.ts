@@ -5,7 +5,7 @@ import { env } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, comparisonRange, storeDate } from '../../lib/store-dates.js';
 import { COMPARISON_NOT_COVERED, orderValues, moneyService, type MoneyService } from '../business-performance/index.js';
-import { analyticsRangeQuerySchema, compareWithSchema } from '../analytics-core/index.js';
+import { analyticsRangeQuerySchema, compareWithSchema, orderValueOf, readOrderSalesOfDays } from '../analytics-core/index.js';
 import { buildSegments } from './customer-segments.js';
 import { identityCause } from './identity-cause.js';
 import { CustomersRepository } from './customers.repository.js';
@@ -35,6 +35,7 @@ export class CustomersService {
     private readonly repository = new CustomersRepository(),
     private readonly money: Pick<MoneyService, 'salesPlaced'> & Partial<Pick<MoneyService, 'read' | 'comparisonPeriod'>> = moneyService,
     private readonly now: () => Date = () => new Date(),
+    private readonly orderSales: typeof readOrderSalesOfDays = readOrderSalesOfDays,
   ) {}
 
   /**
@@ -131,8 +132,11 @@ export class CustomersService {
     const lastImport = keyed < facts.length ? await this.repository.lastOrderImport(storeId).catch(() => null) : null;
     const why = keyed < facts.length ? identityCause({ customerSyncEnabled: env.SHOPIFY_ORDER_CUSTOMER_SYNC, lastImportMode: lastImport?.mode ?? null, lastImportWasDenied: lastImport?.deniedRecently ?? false }) : null;
     const courierConnected = level.shipping.courierConnected;
-    const period = periodMetrics(facts, { from, to });
-    const previous = compared ? periodMetrics(facts, compared) : null;
+    // Average order value as on Home: every order placed, before returns, without VAT and shipping.
+    const sold = await this.orderSales(storeId, store, { from, to }, compared);
+    const orderValue = (of: 'CURRENT' | 'COMPARISON') => ({ aov: { new: orderValueOf(sold, of, 'NEW'), returning: orderValueOf(sold, of, 'RETURNING') } });
+    const period = { ...periodMetrics(facts, { from, to }), ...orderValue('CURRENT') };
+    const previous = compared ? { ...periodMetrics(facts, compared), ...orderValue('COMPARISON') } : null;
     const [currentMoney, previousMoney] = await Promise.all([this.moneyFigures(storeId, from, to), compared ? this.moneyFigures(storeId, compared.from, compared.to) : Promise.resolve(null)]);
     return {
       contractVersion: CUSTOMERS_CONTRACT_VERSION,
@@ -149,6 +153,7 @@ export class CustomersService {
       basis: {
         newOrReturning: "From Shopify's own order count for the customer on each order. An order with no count is Unknown, never guessed.",
         revenue: 'Net revenue after discounts and refunds, ex-tax, the same as the Money screen. Unknown where an input is missing.',
+        averageOrderValue: 'Products after discounts over the orders placed, before returns, without VAT and shipping: the same as on Home.',
         contribution: 'Net revenue plus shipping charged, less product cost, shipping cost, payment fees and other costs. Before ads and return loss, which are not tied to one customer.',
         revenueTiming: level.leftOut ? ('DELIVERED_BY_ORDER_DATE' as const) : ('ASSUMED_AT_ORDER_CREATION' as const),
       },

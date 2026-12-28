@@ -227,6 +227,8 @@ export async function callAdvisorTool(storeId: string, name: string, args: unkno
         const price = (aov.value - aov.previous) * orders.value;
         drivers.push({ driver: 'More or fewer orders', effect: round(volume), note: `${orders.previous} → ${orders.value} orders at last period’s average order value` });
         drivers.push({ driver: 'Average order value', effect: round(price), note: `${round(aov.previous)} → ${round(aov.value)} per order` });
+        // Sales are orders times their average value, less what went back: what is left of the difference is returns.
+        if (revenue.value !== null) drivers.push({ driver: 'Returns', effect: round(revenue.value - revenue.previous - volume - price), note: 'More or less value sent back or refunded on these orders' });
       }
       drivers.sort((a, b) => Math.abs(b.effect ?? 0) - Math.abs(a.effect ?? 0));
       const movers = await part(() => mcpToolExecutor.call(storeId, 'metrico_get_sales_changes', { days: days >= 28 ? 28 : 7 }));

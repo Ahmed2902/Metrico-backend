@@ -128,10 +128,11 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(open.orders.every((o) => o.returnedUnits === 1 && o.restockedUnits === 0 && o.orderDate < o.lastRefundDate!)).toBe(true);
         // They are from before the 60 days of the other pages, so nothing there becomes Unknown because of them.
         const { total } = await moneyService.read(storeId, { days: 60, groupBy: 'month', compare: false });
-        // Only the refunds of the slim-fit shirt are in it (demo.products.ts). With a courier a refused parcel was never a sale, so its refund lowers nothing.
+        // Only the refunds of the slim-fit shirt and the one without a product are in it (demo.products.ts). With a courier a refused parcel was never a sale, so its refund lowers nothing.
         const shirts = await prisma.refund.aggregate({ where: { order: { name: { startsWith: 'Demo #misfit' }, ...(scenario === 'courier' ? { courierShipments: { some: { status: 'DELIVERED' } } } : {}) } }, _sum: { totalRefunded: true } });
         expect(Number(shirts._sum.totalRefunded)).toBeGreaterThan(0);
-        expect(total.revenue.refunds.amount).toBeCloseTo(Number(shirts._sum.totalRefunded), 2);
+        const { totalRefunded: goodwill, shippingSubtotal, shippingTax } = await prisma.refund.findFirstOrThrow({ where: { lineItems: { none: {} }, shippingSubtotal: { not: null } } });
+        expect(total.revenue.refunds.amount).toBeCloseTo(Number(shirts._sum.totalRefunded) + Number(goodwill) - Number(shippingSubtotal) - Number(shippingTax), 2);
       }), 60_000);
 
     it('products: with a courier the money is that of delivered orders, and units on their way or refused are listed beside it', async () =>
@@ -246,13 +247,16 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(answers.some((a) => a.collected.byRate!.notSplit !== null)).toBe(true);
         expect(answers.some((a) => a.collected.amount === null)).toBe(scenario !== 'courier');
         const now = answers.find((a) => a.month === currentMonth)!;
-        expect(now.paid.invoices.items.map((i) => i.name)).toContain('TikTok ads invoice');
+        expect(now.paid.invoices.items.map((i) => i.name)).toContain('Shop software invoice');
+        expect(now.adBills).toEqual([{ provider: 'TIKTOK', name: 'TikTok ads', vatPercent: 14 }]);
+        const [bill] = now.paid.ads.items;
+        expect(bill!.vat! / bill!.amount!).toBeCloseTo(0.14, 3);
         // The courier and the payment company take their fee themselves.
         const fees = answers.flatMap((a) => a.paid.fees.items);
         expect(new Set(fees.map((f) => f.name))).toEqual(new Set(scenario === 'courier' ? ['Bosta', 'Paymob'] : ['Kashier']));
         expect(fees.some((f) => (f.vat ?? 0) > 0)).toBe(true);
         expect(fees.some((f) => f.missing === 'NOT_SAID')).toBe(scenario !== 'courier');
-        expect(now.paid.notIncluded).toEqual(scenario === 'courier' ? ['AD_PLATFORMS', 'CUSTOMS'] : ['AD_PLATFORMS', 'COURIER', 'CUSTOMS']);
+        expect(now.paid.notIncluded).toEqual(scenario === 'courier' ? ['CUSTOMS'] : ['COURIER', 'CUSTOMS']);
         const items = answers.flatMap((a) => [...a.paid.expenses.items, ...a.paid.purchases.items]);
         // The bill that came late does not say its VAT in either store.
         expect(items.find((i) => i.name === 'Water bill')).toMatchObject({ vat: null, missing: 'NOT_SAID', canSay: true });

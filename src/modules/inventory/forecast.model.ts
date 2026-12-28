@@ -10,6 +10,7 @@
  *
  * A number that cannot be worked out is null with the reason, never 0.
  */
+import { wholeUnits } from '../../lib/suggested-units.js';
 import type { DayDemand, DayStockStatus, Velocity } from './demand.model.js';
 import type { VariantStock } from './inventory.model.js';
 
@@ -195,7 +196,7 @@ export function forecastFor(input: ForecastInput): Forecast {
   }
   const daysOfCover = outNow ? 0 : round(available / v);
   const withIncoming = round(Math.max(position, 0) / v);
-  const reorderPoint = Math.ceil(v * coverDays);
+  const reorderPoint = wholeUnits(v * coverDays);
   const exactDays = position <= reorderPoint ? 0 : (position - reorderPoint) / v;
   const daysUntilReorder = round(exactDays);
   const status: ReorderStatus = position <= reorderPoint ? 'REORDER_NOW' : daysUntilReorder <= REORDER_SOON_DAYS ? 'REORDER_SOON' : 'OK';

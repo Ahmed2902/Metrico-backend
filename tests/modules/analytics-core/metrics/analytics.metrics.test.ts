@@ -45,7 +45,6 @@ describe('analytics metrics', () => {
     expect(result.orderValue).toBe(80);
     expect(result.refunds).toBe(20);
     expect(result.netOrderValue).toBe(80);
-    expect(result.aov).toBe(80);
   });
 
   it('nets product refunds but reverses COGS only for restocked units', () => {

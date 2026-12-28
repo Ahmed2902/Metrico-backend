@@ -14,6 +14,7 @@ import {
   orderDate,
   totalProductMetrics,
   type CommerceMetrics,
+  type OrderTotals,
   type ProductMetrics,
 } from '../metrics/analytics.metrics.js';
 import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
@@ -24,6 +25,7 @@ import type {
   CommerceOrderPeriod,
   CommerceProductEconomicsAggregateRow,
 } from './commerce-analytics.read.repository.js';
+import { sumOrderSales, type OrderSalesRow } from '../metrics/order-sales.js';
 import { pagination, splitCommerce, splitOrders, windowResponse } from '../metrics/analytics.shared.js';
 import type { AnalyticsWindows } from '../metrics/analytics.shared.js';
 
@@ -102,7 +104,7 @@ function aggregateOrderFacts(
   rows: CommerceOrderAggregateRow[],
   period: CommerceOrderPeriod,
   segment?: CommerceCustomerSegment,
-): CommerceMetrics {
+): OrderTotals {
   const scoped = rows.filter(
     (row) => row.period === period && (segment === undefined || row.segment === segment),
   );
@@ -121,7 +123,6 @@ function aggregateOrderFacts(
     refunds,
     netOrderValue: orderValue,
     discounts,
-    aov: orders > 0 ? orderValue / orders : null,
     newOrders: segmentOrders('NEW'),
     returningOrders: segmentOrders('RETURNING'),
     unknownCustomerOrders: segmentOrders('UNKNOWN'),
@@ -154,6 +155,12 @@ function productMetricsByPeriod(
 /** True when any product of the answer waits for its stored rows, in either period. */
 const anyRecalculating = (...periods: Map<string, ProductMetrics>[]) => periods.some((period) => [...period.values()].some((metrics) => metrics.recalculating));
 
+/** Order totals with what those orders sold beside them. */
+const withSales = (totals: OrderTotals, sales: OrderSalesRow[], period: CommerceOrderPeriod, segment?: CommerceCustomerSegment): CommerceMetrics => ({
+  ...totals,
+  ...sumOrderSales(sales.filter((row) => row.period === period && (segment === undefined || row.segment === segment))),
+});
+
 export type FreshenEconomics = (storeId: string, from: Date, to: Date) => Promise<unknown>;
 
 export class CommerceAnalyticsService {
@@ -179,13 +186,15 @@ export class CommerceAnalyticsService {
     };
   }
 
+  private orderSales(store: StoreContext, windows: AnalyticsWindows) {
+    return this.repository.getOrderSales({ ...this.orderAggregateInput(store, windows), timeZone: store.ianaTimezone });
+  }
+
   async summary(store: StoreContext, windows: AnalyticsWindows) {
     if (this.readRepository) {
-      const rows = await this.readRepository.getOrderAggregates(
-        this.orderAggregateInput(store, windows),
-      );
-      const current = aggregateOrderFacts(rows, 'CURRENT');
-      const comparison = aggregateOrderFacts(rows, 'COMPARISON');
+      const [rows, sales] = await Promise.all([this.readRepository.getOrderAggregates(this.orderAggregateInput(store, windows)), this.orderSales(store, windows)]);
+      const current = withSales(aggregateOrderFacts(rows, 'CURRENT'), sales, 'CURRENT');
+      const comparison = withSales(aggregateOrderFacts(rows, 'COMPARISON'), sales, 'COMPARISON');
       return {
         current,
         comparison,
@@ -198,9 +207,10 @@ export class CommerceAnalyticsService {
       windows.comparison.instantFrom,
       windows.current.instantTo,
     );
+    const sales = await this.orderSales(store, windows);
     const split = splitOrders(rows, windows, orderDate);
-    const current = aggregateOrders(split.current, store.currencyCode);
-    const comparison = aggregateOrders(split.comparison, store.currencyCode);
+    const current = withSales(aggregateOrders(split.current, store.currencyCode), sales, 'CURRENT');
+    const comparison = withSales(aggregateOrders(split.comparison, store.currencyCode), sales, 'COMPARISON');
 
     return {
       current,
@@ -442,16 +452,14 @@ export class CommerceAnalyticsService {
 
   async customers(store: StoreContext, windows: AnalyticsWindows) {
     if (this.readRepository) {
-      const rows = await this.readRepository.getOrderAggregates(
-        this.orderAggregateInput(store, windows),
-      );
-      const current = aggregateOrderFacts(rows, 'CURRENT');
-      const comparison = aggregateOrderFacts(rows, 'COMPARISON');
+      const [rows, sales] = await Promise.all([this.readRepository.getOrderAggregates(this.orderAggregateInput(store, windows)), this.orderSales(store, windows)]);
+      const current = withSales(aggregateOrderFacts(rows, 'CURRENT'), sales, 'CURRENT');
+      const comparison = withSales(aggregateOrderFacts(rows, 'COMPARISON'), sales, 'COMPARISON');
       const currentKnown = current.newOrders + current.returningOrders;
       const comparisonKnown = comparison.newOrders + comparison.returningOrders;
       const segmentPair = (kind: CommerceCustomerSegment) => {
-        const segmentCurrent = aggregateOrderFacts(rows, 'CURRENT', kind);
-        const segmentComparison = aggregateOrderFacts(rows, 'COMPARISON', kind);
+        const segmentCurrent = withSales(aggregateOrderFacts(rows, 'CURRENT', kind), sales, 'CURRENT', kind);
+        const segmentComparison = withSales(aggregateOrderFacts(rows, 'COMPARISON', kind), sales, 'COMPARISON', kind);
         return {
           current: segmentCurrent,
           comparison: segmentComparison,
@@ -486,18 +494,16 @@ export class CommerceAnalyticsService {
       windows.current.instantTo,
     );
     const split = splitOrders(rows, windows, orderDate);
-    const segment = (values: OrderRow[], kind: 'NEW' | 'RETURNING' | 'UNKNOWN') =>
-      aggregateOrders(
-        values.filter((row) => customerSegment(row) === kind),
-        store.currencyCode,
-      );
-    const current = aggregateOrders(split.current, store.currencyCode);
-    const comparison = aggregateOrders(split.comparison, store.currencyCode);
+    const sales = await this.orderSales(store, windows);
+    const segment = (values: OrderRow[], period: CommerceOrderPeriod, kind: CommerceCustomerSegment) =>
+      withSales(aggregateOrders(values.filter((row) => customerSegment(row) === kind), store.currencyCode), sales, period, kind);
+    const current = withSales(aggregateOrders(split.current, store.currencyCode), sales, 'CURRENT');
+    const comparison = withSales(aggregateOrders(split.comparison, store.currencyCode), sales, 'COMPARISON');
     const currentKnown = current.newOrders + current.returningOrders;
     const comparisonKnown = comparison.newOrders + comparison.returningOrders;
     const segmentPair = (kind: 'NEW' | 'RETURNING' | 'UNKNOWN') => {
-      const segmentCurrent = segment(split.current, kind);
-      const segmentComparison = segment(split.comparison, kind);
+      const segmentCurrent = segment(split.current, 'CURRENT', kind);
+      const segmentComparison = segment(split.comparison, 'COMPARISON', kind);
       return {
         current: segmentCurrent,
         comparison: segmentComparison,
@@ -585,7 +591,9 @@ export class CommerceAnalyticsService {
         const committed = item.currentLevels.reduce((sum, level) => sum + level.committed, 0);
         const onHand = item.currentLevels.reduce((sum, level) => sum + level.onHand, 0);
         const unitsSold = units.get(item.variant.id) ?? 0;
-        const unitsPerDay = unitsSold / windows.days;
+        // The stock forecast's pace leaves out the days without stock. A plain average only where there is no recent forecast.
+        const forecast = item.variant.forecastSnapshots?.[0]?.unitsPerDay ?? null;
+        const unitsPerDay = forecast === null ? unitsSold / windows.days : Number(forecast);
 
         return {
           inventoryItemId: item.id,

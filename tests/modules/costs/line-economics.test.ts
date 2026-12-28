@@ -149,6 +149,17 @@ describe('product net revenue and COGS reversals (AHM-183)', () => {
       expect(r.lines[0]!.revenue.net).toBe(360);
       expect(r.totals.revenue).toMatchObject({ status: 'INCOMPLETE', net: null, knownSubtotal: 360 });
     });
+    it('once its amount is known, the order counts it and no product does', () => {
+      const r = resolveLineEconomics(order({ refundsWithoutLines: [{ refundId: 'rx', amount: 120 }], refundedOnOrder: 100 }));
+      expect(r.refundedOnOrder).toBe(100);
+      expect(r.lines[0]!.revenue.net).toBe(360);
+      expect(r.totals.revenue).toMatchObject({ status: 'KNOWN', net: 260, unknownLines: 0 });
+    });
+    it('a cancelled order has no sale it could come off', () => {
+      const r = resolveLineEconomics(order({ cancelledAt: new Date('2026-03-02T00:00:00Z'), refundsWithoutLines: [{ refundId: 'rx', amount: 120 }], refundedOnOrder: 120 }));
+      expect(r.refundedOnOrder).toBe(0);
+      expect(r.totals.revenue.net).toBe(0);
+    });
     it('a zero-value refund without lines is not a gap', () => {
       expect(resolveLineEconomics(order({ refundsWithoutLines: [{ refundId: 'rx', amount: 0 }] })).flags).toEqual([]);
     });

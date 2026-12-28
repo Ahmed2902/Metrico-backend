@@ -171,6 +171,22 @@ describeDatabase('profit in every combination of ads, courier and Paymob', () =>
     expect(report.products[0]).toMatchObject({ unitsSold: 7, netRevenue: line('netSales'), netCogs: has.courier ? 600 : 700 });
     expect(orders.orders.map((o) => o.delivery).sort()).toEqual(has.courier ? ['DELIVERED', 'DELIVERED', 'NOT_DELIVERED'] : ['ASSUMED', 'ASSUMED', 'ASSUMED']);
   });
+
+  it('counts the VAT on the ad bill for a business that does not get it back, the same on Money, the statement and the VAT page', async () => {
+    const { storeId, money, pnl } = await build({ ads: true, courier: false, paymob: true });
+    await prisma.adBillVat.create({ data: { storeId, provider: 'META', percent: 14 } });
+    expect((await money.read(storeId, march)).total).toMatchObject({ netProfit: { amount: 971.5 } });
+    await prisma.store.update({ where: { id: storeId }, data: { getsVatBack: false } });
+    const { total } = await money.read(storeId, march);
+    // The payment company's fee keeps its VAT as before; only the 14 of the ad bill is new.
+    expect(total).toMatchObject({ adSpend: { amount: 100 }, adVat: { amount: 14 }, netProfit: { amount: 957.5 } });
+    const statement = await pnl.read(storeId, { month: '2026-03' });
+    expect(statement.lines.find((l) => l.key === 'adVat')).toMatchObject({ label: 'VAT on ad bills', amount: 14 });
+    expect(statement.lines.find((l) => l.key === 'netProfit')!.amount).toBe(957.5);
+    const day = await pnl.months(storeId, profitAndLossMonthsQuerySchema.parse({}));
+    expect(day.lines.find((l) => l.key === 'adVat')!.cells.at(-1)!.amount).toBe(14);
+    expect(await money.adBills(storeId, { from: '2026-03-01', to: '2026-03-20' })).toEqual([{ provider: 'META', spend: 100, complete: true }]);
+  });
 });
 
 describeDatabase('a store with a courier', () => {

@@ -23,10 +23,13 @@ export interface SuggestedUnitsInput {
   coming: number;
 }
 
-/** Units the period needs, before any stock is taken off. The small tolerance stops a floating-point tail from adding a unit. */
+/** Up to whole units. A stored pace has four decimals, so 24.0002 is 24 and never a unit more. */
+export const wholeUnits = (units: number) => Math.ceil(units - 0.01);
+
+/** Units the period needs, before any stock is taken off. */
 export function unitsNeeded(input: Pick<SuggestedUnitsInput, 'unitsPerDay' | 'leadTimeDays' | 'safetyBufferDays' | 'coverDays' | 'daysUntilOrder'>): number {
   const days = (input.daysUntilOrder ?? 0) + input.leadTimeDays + input.safetyBufferDays + (input.coverDays ?? DEFAULT_COVER_DAYS);
-  return Math.ceil(input.unitsPerDay * days - 1e-9);
+  return wholeUnits(input.unitsPerDay * days);
 }
 
 export function suggestedUnits(input: SuggestedUnitsInput): number {

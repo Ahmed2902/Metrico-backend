@@ -1,7 +1,9 @@
 import { prisma } from '../../../lib/prisma.js';
+import { memoizeRequestRead } from '../../../lib/request-read-cache.js';
 import { lineRuleOf } from '../../feature-flags/index.js';
 import { lineTaxSelect, orderTaxSelect } from '../../shopify/index.js';
 import { connectionFor } from '../../ad-connections/index.js';
+import { readOrderSales, type OrderSalesInput } from './order-sales.read.repository.js';
 import { selectedAccountIdsOf, selectedAccountsSelect } from '../../ad-connections/index.js';
 
 interface MetaEvidenceFilter {
@@ -93,6 +95,11 @@ export class AnalyticsRepository {
       orderBy: { syncedAt: 'desc' },
       select: { syncedAt: true },
     });
+  }
+
+  /** What the placed orders sold, for the average order value, sales and MER. */
+  getOrderSales(input: OrderSalesInput) {
+    return memoizeRequestRead(`analytics:order-sales:${JSON.stringify(input)}`, () => readOrderSales(input));
   }
 
   getOrders(storeId: string, from: Date, to: Date) {
@@ -338,6 +345,8 @@ export class AnalyticsRepository {
               displayName: true,
               productId: true,
               product: { select: { id: true, shopifyProductId: true, title: true, status: true } },
+              // The newest stored stock forecast, while it is recent.
+              forecastSnapshots: { where: { storeId, capturedAt: { gt: new Date(Date.now() - 3 * 86_400_000) } }, orderBy: { date: 'desc' }, take: 1, select: { unitsPerDay: true } },
             },
           },
           currentLevels: {

@@ -2,6 +2,7 @@ import type { AnalyticsRepository } from '../read/meta-analytics.repository.js';
 import { costCoverageIsComplete, productEconomics, unknownReasonsOf, type UnknownReasons } from './product-contribution.js';
 import type { LineEconomicsFact } from '../read/line-economics.read.repository.js';
 import { lineSales } from '../../shopify/index.js';
+import type { OrderSales } from './order-sales.js';
 
 type MetaRow = Awaited<ReturnType<AnalyticsRepository['getMetaRows']>>[number];
 type OrderRow = Awaited<ReturnType<AnalyticsRepository['getOrders']>>[number];
@@ -20,12 +21,6 @@ const PURCHASE_ACTION_PRIORITY = [
   'purchase',
 ];
 
-/**
- * What "order value" and the figures made of it (average order value, MER) hold: Shopify's order total, which is what customers
- * paid. The one place that says so (docs/SALES_WITHOUT_TAX.md, "Not changed").
- */
-export const ORDER_VALUE_HOLDS = 'VAT and shipping included';
-
 export interface MetaMetrics {
   sourceRows: number;
   spend: number;
@@ -41,18 +36,21 @@ export interface MetaMetrics {
   averageDailyFrequency: number | null;
 }
 
-export interface CommerceMetrics {
+/** Shopify's own order totals: what customers paid, VAT and shipping included. */
+export interface OrderTotals {
   orders: number;
   units: number;
   orderValue: number;
   refunds: number;
   netOrderValue: number;
   discounts: number;
-  aov: number | null;
   newOrders: number;
   returningOrders: number;
   unknownCustomerOrders: number;
 }
+
+/** Order totals beside what the orders sold. Sales, order value and MER come from the second (docs/CALCULATION_RULES.md). */
+export interface CommerceMetrics extends OrderTotals, OrderSales {}
 
 export interface ProductMetrics {
   orderCount: number;
@@ -123,7 +121,7 @@ export function percentChange(current: number | null, comparison: number | null)
 }
 
 /** What says how a figure was read, not a figure: these never get a period-over-period change. */
-const READ_STATE_KEYS = ['delivery', 'unknownRevenueLines', 'recalculating', 'unknownReasons'] as const;
+const READ_STATE_KEYS = ['delivery', 'knownNetSales', 'unknownRevenueLines', 'recalculating', 'unknownReasons'] as const;
 type MetricKey<T> = Exclude<keyof T & string, (typeof READ_STATE_KEYS)[number]>;
 
 export function metricChanges<T extends { [P in MetricKey<T>]: number | null }>(current: T, comparison: T): Record<MetricKey<T>, number | null> {
@@ -273,7 +271,7 @@ export function commerceRowDate(row: CommerceRow): Date {
   return row.order.processedAt ?? row.order.shopifyCreatedAt;
 }
 
-export function aggregateOrders(rows: OrderRow[], currency: string): CommerceMetrics {
+export function aggregateOrders(rows: OrderRow[], currency: string): OrderTotals {
   let units = 0;
   let orderValue = 0;
   let refunds = 0;
@@ -311,7 +309,6 @@ export function aggregateOrders(rows: OrderRow[], currency: string): CommerceMet
     refunds,
     netOrderValue: orderValue,
     discounts,
-    aov: orders > 0 ? orderValue / orders : null,
     newOrders,
     returningOrders,
     unknownCustomerOrders,

@@ -170,6 +170,22 @@ export class ShopifyOrderRepository {
     await prisma.order.updateMany({ where: { id: orderId, storeId }, data: { currentShippingTaxAmount: tax } });
   }
 
+  /** The shipping a refund gave back, when it is not what we have. The row is left alone otherwise, so its age still says when it changed. */
+  async saveRefundedShipping(storeId: string, shopifyRefundId: string, shipping: { subtotal: string; tax: string }): Promise<void> {
+    await prisma.refund.updateMany({
+      where: { shopifyRefundId, order: { storeId }, OR: [{ shippingSubtotal: null }, { shippingTax: null }, { NOT: { shippingSubtotal: shipping.subtotal, shippingTax: shipping.tax } }] },
+      data: { shippingSubtotal: shipping.subtotal, shippingTax: shipping.tax },
+    });
+  }
+
+  /** Refunds with money and no product line whose shipping part was never read. A few a day: a store has only a handful. */
+  findRefundsWithoutShippingRead(storeId: string) {
+    return prisma.refund.findMany({
+      where: { order: { storeId }, shippingSubtotal: null, lineItems: { none: {} }, OR: [{ totalRefunded: null }, { totalRefunded: { not: 0 } }] },
+      select: { shopifyRefundId: true }, orderBy: { shopifyCreatedAt: 'desc' }, take: 50,
+    });
+  }
+
   async upsertRefundWithLineItems(
     storeId: string,
     order: PersistedShopifyOrder,

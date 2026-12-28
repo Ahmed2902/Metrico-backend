@@ -1,12 +1,14 @@
 import { isDemoData } from '../../lib/data-mode.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import {
+  adCostFactor,
   moneyQuerySchema,
   moneyService,
   productContribution,
   rollUpBreakEven,
   taxNotReadIn,
   variableCostRatio,
+  withAdCost,
   type BreakEven,
   type MoneyService,
   type ProductContribution,
@@ -77,6 +79,7 @@ interface StoreInputs {
   products: Map<string, ProductContribution>;
   /** Stored rows wait to be rebuilt after a switch of the line rule: every product's break-even is unknown. */
   recalculating: boolean;
+  adCost: number;
 }
 
 /**
@@ -136,7 +139,8 @@ export class BreakEvenService {
     const rows = recalculating ? economics.map((row) => ({ ...row, recalculatingLines: Math.max(1, row.recalculatingLines ?? 0) })) : economics;
     const statementLoss = statement.total.costs.returnLoss.knownAmount;
     const withLoss = (row: ProductEconomics): ProductEconomics => ({ ...row, returnLoss: perProduct ? statementLoss * ((returnLoss.get(row.productId) ?? 0) / recorded) : 0 });
-    return { currency: store.currencyCode, variable, recalculating, products: new Map(rows.map((row: ProductEconomics) => [row.productId, productContribution(withLoss(row), variable)])) };
+    const adCost = adCostFactor(statement.total);
+    return { currency: store.currencyCode, variable, recalculating, adCost, products: new Map(rows.map((row: ProductEconomics) => [row.productId, { ...productContribution(withLoss(row), variable), ...(adCost === 1 ? {} : { adCost }) }])) };
   }
 
   /** What each product leaves per 1 of its revenue before ads, with the return loss it carries (AHM-266). For tests and for surfaces that rank products. */
@@ -258,7 +262,7 @@ export class BreakEvenService {
     const coveredSpend = [...adSpend.values()].filter((ad) => ad.mapped).reduce((sum, ad) => sum + ad.spend, 0);
     const spend = adIds.size > 0 && anySpendRows && total > 0 ? { covered: coveredSpend, total } : null;
 
-    const result = rollUpBreakEven({ products, mappedProductCount: mappedProductIds.size, spend, variable: inputs.variable });
+    const result = withAdCost(rollUpBreakEven({ products, mappedProductCount: mappedProductIds.size, spend, variable: inputs.variable }), inputs.adCost);
     // The CPA is in the store currency. An ad account in another currency gets the ratio but no CPA.
     if (entity.currency !== null && entity.currency !== inputs.currency && result.cpa !== null) {
       return { ...result, cpa: null, missing: [...result.missing, { code: 'AD_SPEND_BY_AD_UNAVAILABLE', message: `Break-even cost per order is worked in ${inputs.currency}; this ad account uses ${entity.currency}.` }] };

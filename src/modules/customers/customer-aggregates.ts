@@ -87,7 +87,6 @@ export interface PeriodMetrics {
   repeatRate: number | null;
   ordersPerCustomer: number | null;
   netRevenue: { total: Sum; new: Sum; returning: Sum; unknown: Sum };
-  aov: { new: number | null; returning: number | null };
   /** Mean days from a customer's first to second order, for customers whose second order fell in the period. */
   daysToSecondOrder: { average: number | null; customers: number };
 }
@@ -139,7 +138,6 @@ export function periodMetrics(facts: CustomerOrderFact[], range: { from: string;
     repeatRate: ratio(repeat, byCustomer.size),
     ordersPerCustomer: byCustomer.size > 0 ? round(inRange.filter((f) => f.customerKey).length / byCustomer.size, 4) : null,
     netRevenue: { total: revenue('all'), new: newRevenue, returning: returningRevenue, unknown: revenue('unknown') },
-    aov: { new: per(newRevenue, count('new')), returning: per(returningRevenue, count('returning')) },
     daysToSecondOrder: { average: gaps.length > 0 ? round(gaps.reduce((s, g) => s + g, 0) / gaps.length, 1) : null, customers: gaps.length },
   };
 }

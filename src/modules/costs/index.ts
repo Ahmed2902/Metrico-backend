@@ -22,6 +22,7 @@ export type { ReturnsService } from './returns.service.js';
 export type { ShippingCostService } from './shipping.service.js';
 export { orderLineEconomicsService } from './order-line-economics.service.js';
 export type { OrderLineEconomicsService } from './order-line-economics.service.js';
+export { AD_VAT_SELECT, adBill, adVatCostRates, adVatRates, type AdVatRates, type StoreAdVat } from './ad-vat.js';
 export { feeCost, feeParts, vatOfBill, type FeeVatMode, type FeeVatRule } from './fee-vat.js';
 export { courierLabel, isCodGateway, resolveCourierCodFee, resolveCourierReturnFee, resolveCourierShippingFee } from './courier-fee-resolver.js';
 export type { CourierFeeShipment } from './courier-fee-resolver.js';

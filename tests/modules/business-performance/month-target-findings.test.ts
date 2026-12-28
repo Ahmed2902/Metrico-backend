@@ -20,6 +20,9 @@ describe('month behind the sales target', () => {
 
   it('keeps the amount Unknown while a cost is missing', () => {
     expect(monthTargetDrafts(pace({ contributionAfterAds: { actual: null, projected: null } }))[0]!.decision!.moneyAtStake).toMatchObject({ low: null, state: 'UNKNOWN' });
+    // VAT on ads lowers what is left after them and not what a sale leaves before them.
+    const worth = (over: object) => monthTargetDrafts(pace(over))[0]!.decision!.moneyAtStake.low;
+    expect(worth({ contributionAfterAds: { actual: 720, projected: 2160 }, adVat: { actual: 280 } })).toBe(worth({}));
   });
 
   it('is silent without a target, on pace, too early, on the last day, and when the projection is Unknown', () => {

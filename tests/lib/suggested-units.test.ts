@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { suggestedUnits } from '../../src/lib/suggested-units.js';
+import { suggestedUnits, wholeUnits } from '../../src/lib/suggested-units.js';
 
 const base = { unitsPerDay: 2, leadTimeDays: 14, safetyBufferDays: 7, available: 20, coming: 0 };
 
@@ -9,6 +9,10 @@ describe('suggested units', () => {
     expect(suggestedUnits(base)).toBe(82); // 2 × (14 + 7 + 30) − 20
     expect(suggestedUnits({ ...base, coverDays: 60 })).toBe(142);
     expect(suggestedUnits({ ...base, coming: 50 })).toBe(32);
+  });
+
+  it('does not order one more for a pace that was rounded', () => {
+    expect([wholeUnits(24.0002), wholeUnits(24.02), wholeUnits(24)]).toEqual([24, 25, 24]);
   });
 
   it('is never below zero, and zero without a pace', () => {

@@ -10,7 +10,7 @@
  *  - REV-08: a return adjusts product revenue only by exact, confirmed quantities and values (a refund line with a
  *    quantity and a subtotal). A refund line with no subtotal leaves the line's net revenue Unknown.
  *  - REV-09: a refund with money but no refund lines cannot be attributed to a product. It stays Unknown at product level
- *    and is listed as an unallocated refund, never spread.
+ *    and is listed as an unallocated refund, never spread. The order's own sales are lower by it (`orderRefund`).
  *  - REV-11: refund transactions are evidence only; this module never reads them, so a value is not deducted twice.
  *  - REV-12/13: an exchange's replacement value comes only from a Shopify transaction. Without one it is flagged and the
  *    revenue stays Unknown, never invented. The replacement's COGS counts, and it adds no revenue of its own, so there
@@ -86,6 +86,8 @@ export interface OrderEconomicsInput {
   lines: LineInput[];
   /** Refunds that carry money but no refund line rows. */
   refundsWithoutLines: Array<{ refundId: string; amount: number | null }>;
+  /** What those refunds take off the order's sales: `orderRefund`. Null when it cannot be read. */
+  refundedOnOrder?: number | null;
   exchanges?: ExchangeInput[];
   courierReturns?: CourierReturnInput[];
 }
@@ -159,6 +161,8 @@ export function resolveLineEconomics(order: OrderEconomicsInput): {
   lines: LineEconomics[];
   exchanges: ExchangeEconomics[];
   unallocatedRefunds: Array<{ refundId: string; amount: number | null }>;
+  /** Money given back without naming a product, without its shipping. It lowers the order's sales and no product's. Null: not known. */
+  refundedOnOrder: number | null;
   totals: {
     revenue: { status: 'KNOWN' | 'INCOMPLETE'; net: number | null; knownSubtotal: number; unknownLines: number };
     cogs: { status: 'KNOWN' | 'INCOMPLETE'; net: number | null; knownSubtotal: number; unknownLines: number };
@@ -252,9 +256,11 @@ export function resolveLineEconomics(order: OrderEconomicsInput): {
   const unallocatedRefunds = order.refundsWithoutLines.filter((r) => r.amount === null || r.amount !== 0);
   if (unallocatedRefunds.length > 0) orderFlags.push('UNALLOCATED_REFUND');
 
+  const refundedOnOrder = order.cancelledAt || unallocatedRefunds.length === 0 ? 0 : (order.refundedOnOrder ?? null);
+
   const revKnown = [...lines.map((l) => l.revenue), ...exchanges.map((x) => ({ status: x.revenue.status, net: x.revenue.amount }))];
-  const revUnknownLines = revKnown.filter((r) => r.status === 'UNKNOWN').length + unallocatedRefunds.length;
-  const revSubtotal = round(revKnown.reduce((s, r) => s + (r.status === 'KNOWN' ? ((r as { net: number | null }).net ?? 0) : 0), 0));
+  const revUnknownLines = revKnown.filter((r) => r.status === 'UNKNOWN').length + (refundedOnOrder === null ? unallocatedRefunds.length : 0);
+  const revSubtotal = round(revKnown.reduce((s, r) => s + (r.status === 'KNOWN' ? ((r as { net: number | null }).net ?? 0) : 0), 0) - (refundedOnOrder ?? 0));
   const cogsParts = [...lines.map((l) => l.cogs), ...exchanges.map((x) => ({ status: x.cogs.status, net: x.cogs.amount }))];
   const cogsUnknown = cogsParts.filter((c) => c.status === 'UNKNOWN').length;
   const cogsSubtotal = round(cogsParts.reduce((s, c) => s + (c.status === 'KNOWN' ? ((c as { net: number | null }).net ?? 0) : 0), 0));
@@ -265,6 +271,7 @@ export function resolveLineEconomics(order: OrderEconomicsInput): {
     lines,
     exchanges,
     unallocatedRefunds,
+    refundedOnOrder,
     totals: {
       revenue: { status: revUnknownLines === 0 ? 'KNOWN' : 'INCOMPLETE', net: revUnknownLines === 0 ? revSubtotal : null, knownSubtotal: revSubtotal, unknownLines: revUnknownLines },
       cogs: { status: cogsUnknown === 0 ? 'KNOWN' : 'INCOMPLETE', net: cogsUnknown === 0 ? cogsSubtotal : null, knownSubtotal: cogsSubtotal, unknownLines: cogsUnknown },

@@ -48,6 +48,7 @@ export function profitBreakdown(statement: Statement, rto: RtoCash): BreakdownLi
     fromLine('returnLoss', 'Return loss', 'subtract', statement.costs.returnLoss),
     fromLine('otherCosts', 'Other costs', 'subtract', statement.costs.otherCosts),
     fromLine('adSpend', 'Ad spend', 'subtract', statement.adSpend, 'Ad spend is read live from the platforms, so today moves while campaigns run.'),
+    ...(statement.adVat ? [fromLine('adVat', 'VAT on ad bills', 'subtract' as const, statement.adVat, 'You said you do not get VAT back, so it is a cost.')] : []),
     fromLine('fixedCosts', 'Fixed costs', 'subtract', statement.fixedCosts),
     fromLine('oneOffExpenses', 'One-off expenses', 'subtract', statement.oneOffExpenses),
     fromLine('netProfit', 'Net profit', 'total', statement.netProfit),

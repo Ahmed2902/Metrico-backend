@@ -24,7 +24,8 @@ loads rows and calls them. Fixtures FXT-REV-003 (30 cases) and FXT-CST-001 run t
   `DISCOUNTED_TOTAL_WITHOUT_TAX` ([SALES_WITHOUT_TAX.md](SALES_WITHOUT_TAX.md)).
 - **A return adjusts revenue only by exact refund lines** (quantity and subtotal). A refund line with no subtotal makes that
   line's net revenue Unknown. A refund that carries money but no refund lines is listed under `unallocatedRefunds` and is
-  never spread across products (REV-09).
+  never spread across products (REV-09). The order's own sales are lower by it (`refundedOnOrder`): without the shipping in it, and without
+  money that pays out goods returned earlier. Null, and the order's total Unknown, when the shipping part was never read.
 - **COGS reverses** only for units Shopify confirms restocked (`restockType` RETURN, CANCEL or LEGACY_RESTOCK), units a
   courier confirms restocked (project 08), and units cancelled before fulfilment (REV-14).
 - **Quantity**: the sold quantity is the original `quantity`; refund rows are counted once. `currentQuantity` is only a
