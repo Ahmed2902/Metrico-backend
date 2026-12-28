@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Bill } from '../../../src/modules/costs/index.js';
-import { vatByRate, vatDifference, vatOfBill, vatPaidItems, vatPaidTotal, type VatOrder, type VatOrderLine } from '../../../src/modules/business-performance/vat.js';
+import { vatByRate, vatDifference, vatPaidItems, vatPaidTotal, type VatOrder, type VatOrderLine } from '../../../src/modules/business-performance/vat.js';
+import { vatOfBill } from '../../../src/modules/costs/index.js';
 
 const tax = (amount: string, ratePercentage: number | undefined = 14, title = 'VAT') => ({ title, ...(ratePercentage === undefined ? {} : { ratePercentage }), priceSet: { shopMoney: { amount, currencyCode: 'EGP' } } });
 const line = (price: number, taxLines: unknown, over: Partial<VatOrderLine> = {}): VatOrderLine => ({

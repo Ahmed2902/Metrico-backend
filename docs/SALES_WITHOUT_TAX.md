@@ -59,7 +59,7 @@ product sales − discounts − refunds − **VAT in prices** = net sales
 - Shipping charged is shown without tax.
 - Payment fees are still worked out on what the customer paid, tax included: that is what the provider charges on.
 - The cash forecast keeps the tax in money coming in, with today's note that paying it on is not in it.
-- Costs, expenses and ad spend count as they are entered. If a cost was entered with VAT that the merchant gets back, profit is too low. The screen says so once; Metrico does not guess it.
+- Product costs and ad spend count as they are entered. An expense whose VAT was said counts without it for a business that gets VAT back (docs/VAT.md, "What counts in profit"). Metrico guesses neither.
 
 ## Worked examples (14% VAT in the price, a unit costs the customer 114.00, of which 14.00 is tax)
 

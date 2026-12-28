@@ -42,14 +42,23 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
   one-off cost again as an expense.
 - `usuallyNoVat` is a hint on salaries. The merchant still says it.
 - `notIncluded` names the bills Metrico never sees; the courier and payment companies only where none was ever connected. Their VAT is only here when added as an invoice.
-- Who gets VAT back enters an expense without it and says `vatOnTop`: then profit counts the cost without VAT and this page still has the VAT.
 - An expense's `vatPercent` and `vatOnTop` hold for all its payments, earlier ones too.
 
-Costs, purchases and expenses count in profit as they were entered (docs/SALES_WITHOUT_TAX.md).
+**What counts in profit.** `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`, `{ getsVatBack }`) is said once: does the business get
+back the VAT it pays? VAT it gets back is not a cost.
 
-**Fees taken by the courier and the payment companies** are the exception, because nobody enters them. `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`,
-`{ getsVatBack }`) is said once: does the business get back the VAT it pays? Yes: a fee counts in profit without its VAT. No: with it.
-Null: as the company reported it. What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
+| `getsVatBack` | Expense with VAT inside | Expense with VAT on top | Fee of the courier or a payment company |
+| --- | --- | --- | --- |
+| yes | without its VAT | as entered, it has none in it | without its VAT |
+| no | as entered | as entered | with its VAT |
+| null | as entered | as entered | as the company reported it |
+
+(Expenses: decided by Ahmed on 28 December 2026.) An expense whose VAT is not said counts as entered, whatever the answer. The answer holds for
+earlier months too; a closed month keeps its figures and says that they changed. Only profit follows it: payments, the cash forecast and what is
+still to pay keep the whole amount, because that is what leaves the bank. Product costs, stock purchases and the costs from before expenses
+count as they were entered.
+
+What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
 written as a cost once, by the answer of that day.
 
 `difference` is collected less paid, and null when one of the two is. Below 0: more was paid than collected.

@@ -26,3 +26,13 @@ export function feeCost(fee: number, rule: FeeVatRule, getsVatBack: boolean | nu
   if (getsVatBack === null) return fee;
   return getsVatBack ? (parts.net ?? fee) : parts.paid;
 }
+
+/** The VAT of a bill: 114 at 14% has 14 inside, 100 at 14% has 14 on top. */
+export const vatOfBill = (amount: number, percent: number, onTop: boolean, unit: number) => Math.round(((amount * percent) / (onTop ? 100 : 100 + percent)) * unit) / unit;
+
+/**
+ * The part of an expense that is a cost of the business: VAT it gets back is not. Only what the merchant said comes off: without a rate,
+ * or without "we get VAT back", the amount counts as it was entered. VAT on top of the amount is not in it to begin with.
+ */
+export const expenseCost = (amount: number, bill: { vatPercent?: number | null; vatOnTop?: boolean }, getsVatBack: boolean, unit: number) =>
+  getsVatBack && bill.vatPercent && !bill.vatOnTop ? Math.round((amount - vatOfBill(amount, bill.vatPercent, false, unit)) * unit) / unit : amount;

@@ -1,5 +1,5 @@
 import { Prisma } from '../../generated/prisma/client.js';
-import type { Bill } from '../costs/index.js';
+import { vatOfBill, type Bill } from '../costs/index.js';
 import { lineSales, shippingWithoutTax, type LineSalesRow } from '../shopify/index.js';
 
 /** VAT collected from customers, VAT paid on purchases, and the difference (AHM-330, docs/VAT.md). Pure, no database. */
@@ -230,9 +230,6 @@ export interface VatInvoiceRow {
   vat: number | null;
   covers: FeeCompany | null;
 }
-
-/** The VAT of a bill: 114 at 14% has 14 inside, 100 at 14% has 14 on top. */
-export const vatOfBill = (amount: number, percent: number, onTop: boolean, unit: number) => Math.round(((amount * percent) / (onTop ? 100 : 100 + percent)) * unit) / unit;
 
 export function vatPaidItems(input: { bills: readonly Bill[]; purchases: readonly VatPurchase[]; invoices: readonly VatInvoiceRow[]; fees?: readonly VatFees[] }, unit: number): VatPaidItem[] {
   const byBill = new Map<string, VatPaidItem>();

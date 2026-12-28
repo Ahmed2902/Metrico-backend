@@ -73,6 +73,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       inventoryIntelligenceMode: 'TRUSTED',
       inventoryReviewedAt: now,
       shopifyCreatedAt: start,
+      // With a courier the merchant has said the business gets its VAT back. Without one the question is still open.
+      getsVatBack: scenario === 'courier' ? true : null,
     },
   });
   const shop = await client.shopifyConnection.create({

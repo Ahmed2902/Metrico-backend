@@ -3,6 +3,7 @@
  * The two are separate on purpose: profit takes a payment spread over the days it covers (`profitCharge`), cash takes it whole
  * on one day (`cashPlace`). No read uses both for one figure.
  */
+import { expenseCost } from './fee-vat.js';
 import { dailyShares, type ExpensePlan, type PaymentStatus, type PlannedPayment } from './expense-schedule.js';
 import type { Charge } from './operating-costs.js';
 
@@ -16,6 +17,9 @@ export interface ExpenseRecord extends ExpensePlan {
   id: string;
   name: string;
   kind: ExpenseKind;
+  /** The VAT on the bill, as the merchant said it (docs/VAT.md). */
+  vatPercent?: number | null;
+  vatOnTop?: boolean;
 }
 
 /** One amount as entered, and in the store currency or null with the reason. */
@@ -64,11 +68,12 @@ export function answerPayment(p: ValuedPayment) {
 }
 export type PaymentAnswer = ReturnType<typeof answerPayment>;
 
-/** A payment as a cost of the days it covers. Null for what is no cost: money that is cash only, and a skipped payment. */
-export function profitCharge(p: ValuedPayment, unit: number, names: { group: NamedGroup | null; department: { id: string; name: string } | null }): Charge | null {
+/** A payment as a cost of the days it covers, without VAT the business gets back. Null for what is no cost: money that is cash only, and a skipped payment. */
+export function profitCharge(p: ValuedPayment, { unit, getsVatBack }: { unit: number; getsVatBack: boolean }, names: { group: NamedGroup | null; department: { id: string; name: string } | null }): Charge | null {
   const { expense, payment } = p;
   if (expense.kind === 'CASH_ONLY' || p.status === 'SKIPPED') return null;
-  const { storeAmount, reason } = effective(p);
+  const { storeAmount: entered, reason } = effective(p);
+  const storeAmount = entered === null ? null : expenseCost(entered, expense, getsVatBack, unit);
   return {
     kind: expense.repeat === 'ONCE' ? 'ONE_OFF' : 'FIXED',
     id: expense.id,

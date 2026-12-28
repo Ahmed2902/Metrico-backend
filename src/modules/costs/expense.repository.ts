@@ -111,7 +111,7 @@ const active = (today: string): Prisma.ExpenseWhereInput => ({ voidedAt: null, O
 
 export class ExpenseRepository {
   storeInfo(storeId: string) {
-    return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true } });
+    return prisma.store.findUnique({ where: { id: storeId }, select: { currencyCode: true, ianaTimezone: true, getsVatBack: true } });
   }
 
   // --- reads --------------------------------------------------------------------------------------------------------
