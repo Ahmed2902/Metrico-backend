@@ -140,7 +140,9 @@ type Status = 'LATE'|'DUE_SOON'|'UPCOMING'|'PAID'|'SKIPPED';
 type Money = { amount: number; currency: string; storeAmount: number|null; reason: string|null };
 type Payment = { expenseId: string; name: string; kind: 'EXPENSE'|'CASH_ONLY'; periodStart: string;  // key of the payment
   date: string; covers: {from:string;to:string}|null;                        // null for CASH_ONLY
-  planned: Money; paid: (Money & {date:string})|null; paidAssumed: boolean; changed: boolean; status: Status };
+  planned: Money; paid: (Money & {date:string})|null;                         // as typed, without VAT on top
+  toPay: Money;                                                              // what leaves the bank: with VAT on top. Every sum uses it
+  paidAssumed: boolean; changed: boolean; status: Status };
 type ExpenseInput = { name: string; kind: 'EXPENSE'|'CASH_ONLY'; amount: number; currencyCode?: string;
   groupId: string|null; departmentId: string|null; paidTo: string|null; notes: string|null;
   repeat: 'ONCE'|'WEEKLY'|'BIWEEKLY'|'MONTHLY'|'QUARTERLY'|'YEARLY';

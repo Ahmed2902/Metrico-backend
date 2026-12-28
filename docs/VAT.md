@@ -54,8 +54,9 @@ back the VAT it pays? VAT it gets back is not a cost, VAT it does not get back i
 | null | as entered | as entered | as the company reported it |
 
 (Expenses: decided by Ahmed on 28 December 2026.) An expense whose VAT is not said counts as entered, whatever the answer. The answer holds for
-earlier months too; a closed month keeps its figures and says that they changed. Only profit follows it: payments, the cash forecast and what is
-still to pay show the amount as entered, so VAT on top is not in them. Product costs, stock purchases and the costs from before expenses
+earlier months too; a closed month keeps its figures and says that they changed. Only profit follows it. Payments are what leaves the bank, so
+VAT on top is in them whatever the answer (`toPay` of a payment: 100 at 14% on top is 114): the sums paid and still to pay, late bills, Who owes
+what and the cash forecast. `planned` and `paid` stay the amounts as typed, without VAT on top, and so is `amount` when a payment is marked paid. Product costs, stock purchases and the costs from before expenses
 count as they were entered.
 
 What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is

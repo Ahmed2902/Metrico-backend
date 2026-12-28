@@ -80,7 +80,7 @@ describe('creating and previewing', () => {
     expect(answer).toEqual({
       id: expect.any(String), name: 'Team X', kind: 'EXPENSE', amount: 5000, currencyCode: 'EGP', groupId: SALARIES, departmentId: 'd-x', paidTo: 'Sara', notes: 'n', vatPercent: null, vatOnTop: false, repeat: 'MONTHLY', payDay: 28, coversMonth: 'SAME', startDate: '2026-01-01', endDate: null, trackPayments: false,
       category: 'OPERATIONS', groupName: 'Salaries', departmentName: 'X', state: 'ACTIVE', nextChange: null, canRemove: true, lastPayment: null, hints: [],
-      nextPayment: { expenseId: answer.id, name: 'Team X', kind: 'EXPENSE', periodStart: '2026-03-01', date: '2026-03-28', covers: { from: '2026-03-01', to: '2026-03-31' }, planned: { amount: 5000, currency: 'EGP', storeAmount: 5000, reason: null }, paid: null, paidAssumed: false, changed: false, status: 'UPCOMING' },
+      nextPayment: { expenseId: answer.id, name: 'Team X', kind: 'EXPENSE', periodStart: '2026-03-01', date: '2026-03-28', covers: { from: '2026-03-01', to: '2026-03-31' }, planned: { amount: 5000, currency: 'EGP', storeAmount: 5000, reason: null }, paid: null, toPay: { amount: 5000, currency: 'EGP', storeAmount: 5000, reason: null }, paidAssumed: false, changed: false, status: 'UPCOMING' },
     });
     expect(t.state.groups.map((g) => g.starterKey)).toEqual(['SALARIES']);
   });
@@ -109,6 +109,24 @@ describe('creating and previewing', () => {
     // Removing it says what really leaves the profit of the months before.
     const { id } = await t.add({ amount: 1140, ...inside, trackPayments: true });
     expect(await t.service.removal(STORE, id)).toMatchObject({ pastMonths: [{ month: '2026-01', amount: 1000 }, { month: '2026-02', amount: 1000 }] });
+  });
+
+  it('payments are what leaves the bank: VAT on top is in them, whatever the store gets back', async () => {
+    for (const answer of [null, true, false]) {
+      const t = setup();
+      t.state.getsVatBack = answer;
+      const { id } = await t.add({ amount: 1000, repeat: 'ONCE', payDay: null, startDate: '2026-01-20', trackPayments: true, vatPercent: 14, vatOnTop: true });
+      const january = async () => (await t.payments({ from: '2026-01-01', to: '2026-01-31' })).items[0]!;
+      expect(await january()).toMatchObject({ planned: { amount: 1000 }, toPay: { amount: 1140, storeAmount: 1140 }, status: 'LATE' });
+      expect((await t.service.month(STORE, '2026-01')).expenses).toMatchObject({ total: 1140, stillToPay: 1140, paid: 0 });
+      // The paid amount is typed as the expense is: without the VAT on top.
+      await t.service.markPaid(STORE, 'u', id, (await january()).periodStart, { paidDate: '2026-02-01', amount: 900 });
+      expect(await january()).toMatchObject({ planned: { amount: 1000 }, paid: { amount: 900 }, toPay: { amount: 1026 } });
+      expect((await t.service.month(STORE, '2026-01')).expenses).toMatchObject({ total: 1026, stillToPay: 0, paid: 1026 });
+    }
+    const t = setup();
+    await t.add({ amount: 1140, vatPercent: 14 });
+    expect((await t.payments({ from: '2026-01-01', to: '2026-01-31' })).items[0]).toMatchObject({ planned: { amount: 1140 }, toPay: { amount: 1140 } });
   });
 
   it('a repeated request gives the first expense', async () => {

@@ -3,6 +3,7 @@ import { AppError } from '../../errors/app-error.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { convertCostsBetween, inStoreCurrency, type CostConverter } from './cost-currency.js';
 import { paymentStatus, paymentsUntil, type ExpensePlan, type PlannedPayment } from './expense-schedule.js';
+import { billTotal } from './fee-vat.js';
 import { cashView, profitCharge, rateDay, type CashExpenses, type ExpenseRecord, type Money, type NamedGroup, type ValuedPayment } from './expense-views.js';
 import { ExpenseRepository, type DepartmentRow, type GroupRow } from './expense.repository.js';
 import { minorDigits, type Charge } from './operating-costs.js';
@@ -81,7 +82,9 @@ export class ExpenseReadService {
       const { stored } = payment;
       const paid = stored?.paidDate && stored.paidAmount !== null ? { ...(await money(stored.paidAmount, currencyCode, day)), date: stored.paidDate } : null;
       const fx = (paid ?? planned).fx;
-      out.push({ expense, payment, ...paymentStatus(expense, payment, context.today), planned: planned.money, paid: paid && { ...paid.money, date: paid.date }, ...(fx ? { fx } : {}) });
+      const counts = (paid ?? planned).money;
+      const toPay: Money = { ...counts, amount: billTotal(counts.amount, expense, 10 ** minorDigits(currencyCode)), storeAmount: counts.storeAmount === null ? null : billTotal(counts.storeAmount, expense, context.unit) };
+      out.push({ expense, payment, ...paymentStatus(expense, payment, context.today), planned: planned.money, paid: paid && { ...paid.money, date: paid.date }, toPay, ...(fx ? { fx } : {}) });
     }
     return out;
   }
@@ -143,7 +146,7 @@ export class ExpenseReadService {
     for (const paid of await this.value(payments, context)) {
       const on = paid.paid?.date ?? paid.payment.date;
       if (paid.status !== 'PAID' || on < range.from || on > range.to) continue;
-      const amount = (paid.paid ?? paid.planned).storeAmount;
+      const amount = paid.toPay.storeAmount;
       if (amount === null) unknown = true;
       else minor += Math.round(amount * context.unit);
     }
@@ -173,7 +176,7 @@ export class ExpenseReadService {
     const store = await this.context(storeId);
     const context = { ...store, today: storeDate(now, store.timeZone) };
     const found = (await this.repository.tracked(storeId)).flatMap((expense) => paymentsUntil(expense, context.today, expense.trackPaymentsFrom ?? '').filter((payment) => paymentStatus(expense, payment, context.today).status === 'LATE').map((payment) => ({ expense, payment })));
-    return { currency: context.currency, today: context.today, payments: (await this.value(found, context)).map((p) => ({ date: p.payment.date, amount: p.planned.storeAmount })) };
+    return { currency: context.currency, today: context.today, payments: (await this.value(found, context)).map((p) => ({ date: p.payment.date, amount: p.toPay.storeAmount })) };
   }
 
   async isMoved(storeId: string, costKey: string): Promise<boolean> {

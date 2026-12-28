@@ -104,7 +104,7 @@ export class WhoOwesWhatService {
     }
     const suppliers = supplierDebts(bills, unit);
     const late = expensesOn ? await this.expenses.payments(storeId, { status: 'LATE', page: 1, limit: EXPENSE_LIMIT }) : null;
-    const lateBills = (late?.items ?? []).map((p) => ({ expenseId: p.expenseId, periodStart: p.periodStart, name: p.name, date: p.date, amount: p.planned.storeAmount }));
+    const lateBills = (late?.items ?? []).map((p) => ({ expenseId: p.expenseId, periodStart: p.periodStart, name: p.name, date: p.date, amount: p.toPay.storeAmount }));
     const lateSum = sumOf(lateBills, unit);
     const all = late !== null && late.pagination.total > lateBills.length;
     return {
