@@ -46,5 +46,7 @@ if (
     'deploy',
   ]))
 ) {
-  await run('Start API and workers', ['dist/server.js']);
+  // The container has 1 GB, and the demo data (docs/DEMO_DATA_MODE.md) needs about 400 MB of it outside this heap. Without a limit Node
+  // lets garbage pile up until the container is stopped for using too much memory, and the whole app is down until it is back.
+  await run('Start API and workers', ['--max-old-space-size=400', 'dist/server.js']);
 }
