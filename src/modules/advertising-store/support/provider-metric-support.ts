@@ -27,7 +27,7 @@ export const PROVIDER_METRIC_SUPPORT: Record<AdvertisingPlatform, Record<PaidMed
     frequency: AVAILABLE,
     reach: {
       supported: false,
-      reason: 'Daily reach cannot be safely summed or deduplicated across a period.',
+      reason: 'The number of different people reached is known per day only. Adding the days up would count the same person more than once.',
     },
     videoRetention: AVAILABLE,
     conversionValue: AVAILABLE,
@@ -38,17 +38,17 @@ export const PROVIDER_METRIC_SUPPORT: Record<AdvertisingPlatform, Record<PaidMed
     frequency: AVAILABLE,
     reach: {
       supported: false,
-      reason: 'Daily reach cannot be safely summed or deduplicated across a period.',
+      reason: 'The number of different people reached is known per day only. Adding the days up would count the same person more than once.',
     },
     videoRetention: {
       supported: false,
       reason:
-        'Creative video-retention analysis is built for Meta only; TikTok video counts are stored but not analysed.',
+        'The chart of where viewers stop watching is for Meta videos. For TikTok, see the 2-second and 6-second views of each ad.',
     },
     conversionValue: {
       supported: false,
       reason:
-        'TikTok reports a payment rate and ROAS but no monetary conversion value; a rate is never converted to money.',
+        'TikTok sends its return on ad spend but not the sales value in money, so that value is Unknown.',
     },
     conversionActionBreakdown: AVAILABLE,
     assetLevelDelivery: AVAILABLE,
@@ -56,27 +56,27 @@ export const PROVIDER_METRIC_SUPPORT: Record<AdvertisingPlatform, Record<PaidMed
   GOOGLE_ADS: {
     frequency: {
       supported: false,
-      reason: 'Metrico does not request a frequency metric from Google Ads.',
-      consequence: 'Creative fatigue (frequency plus CTR) is not evaluated for Google Ads.',
+      reason: 'How often the same person saw an ad is not read from Google Ads.',
+      consequence: 'So Metrico cannot say when a Google ad is worn out.',
     },
     reach: {
       supported: false,
-      reason: 'Period reach is unavailable because daily reach is non-additive.',
+      reason: 'The number of different people reached is known per day only. Adding the days up would count the same person more than once.',
     },
     videoRetention: {
       supported: false,
       reason:
-        'Google Ads reports video views and watch quartiles per impression, not per play, and has no 3-second hook or hold rate. They are shown for ad-level video, not as Meta-style retention.',
+        'Google Ads does not send how many people watch the first 3 seconds of a video. Its own video views are shown for each ad.',
     },
     conversionValue: AVAILABLE,
     conversionActionBreakdown: {
       supported: false,
       reason:
-        'Conversions are not segmented by conversion action; that would multiply rows and provider read budget.',
+        'Google conversions are read as one total, not split by kind.',
     },
     assetLevelDelivery: {
       supported: false,
-      reason: 'Google assets are exposed as creative entities; asset-level delivery metrics are not claimed.',
+      reason: 'Google does not send separate results for each picture or text of an ad.',
     },
   },
 };

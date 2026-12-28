@@ -7,7 +7,7 @@ import type { AdFactRow } from '../../../src/modules/ads/ads.repository.js';
 import { funnelOf } from '../../../src/modules/advertising/index.js';
 
 const none = { orders: 0, units: 0, subtotal: 0, discounts: 0 };
-const period = (over: Partial<BoardPeriod> = {}): BoardPeriod => ({ days: [], partial: false, landingPageViews: null, addToCart: null, frequency: null, credited: none, ...over });
+const period = (over: Partial<BoardPeriod> = {}): BoardPeriod => ({ days: [], partial: false, landingPageViews: null, addToCart: null, frequency: null, aims: [], credited: none, ...over });
 const oneDay = (date: string, spend: number, purchases: number | null, purchaseValue: number | null, over = {}) => ({ date, spend, impressions: 10_000, clicks: 200, purchases, purchaseValue, ...over });
 const meta: BoardPlatformInput = {
   provider: 'META',
@@ -50,6 +50,19 @@ describe('Ads board (AHM-319)', () => {
     expect(all.tiles.costPerSale.value).toBe(42.8571);
     expect(all.drill.steps[2]!.value.value).toBeNull();
     expect(all.platforms.map((p) => p.channel)).toEqual(['meta', 'tiktok']);
+  });
+
+  it('says what the money went to, in plain words and together where platforms name the same aim, with what 1,000 views cost', () => {
+    const aims = (rows: Array<[string | null, number, number]>) => rows.map(([aim, spend, impressions]) => ({ aim, spend, impressions }));
+    const withAims: BoardPlatformInput = { ...meta, current: { ...meta.current, aims: aims([['OUTCOME_SALES', 120, 10_000], ['OUTCOME_TRAFFIC', 80, 10_000], [null, 0, 5]]) }, previous: { ...meta.previous, aims: aims([['CONVERSIONS', 100, 10_000]]) } };
+    const google: BoardPlatformInput = { provider: 'GOOGLE_ADS', current: period({ days: [oneDay('2026-03-03', 30, 1, 50)], aims: aims([['SHOPPING', 30, 0], ['OUTCOME_SALES', 5, 500], ['NEW_KIND', 1, 100]]) }), previous: period(), fatiguedAds: null };
+    const { views } = buildAdsBoard({ ...window, platforms: [withAims, google] });
+    expect(views.all!.drill.objectives.map((o) => [o.label, o.spend.value, o.spend.previous, o.cpm.value])).toEqual([['Sales', 125, 100, 11.9048], ['Visits to the store', 80, null, 8], ['Google Shopping', 30, null, null], ['New kind', 1, null, 10]]);
+    expect(views.meta!.drill.objectives.map((o) => o.label)).toEqual(['Sales', 'Visits to the store']);
+    // Days in another currency were left out: the spend is at least this, and its price per view is not known.
+    const partly = buildAdsBoard({ ...window, platforms: [{ ...withAims, current: { ...withAims.current, partial: true } }] }).views.meta!;
+    expect(partly.drill.objectives[0]!.spend).toMatchObject({ value: null, knownValue: 120, previous: 100 });
+    expect(partly.drill.objectives[0]!.cpm.value).toBeNull();
   });
 
   it('a connected platform with no ads does not make the others Unknown, and its own view is Unknown', () => {
@@ -98,7 +111,7 @@ describe('AdsBoardService', () => {
   const repo = () => ({
     storeSettings: vi.fn().mockResolvedValue({ currencyCode: 'USD', ianaTimezone: 'America/New_York' }),
     dailyTrend: vi.fn().mockResolvedValue([]), adFacts: vi.fn().mockResolvedValue([]), creditedBaskets: vi.fn().mockResolvedValue([]),
-    firstPartyResults: vi.fn(), deliveredByProvider: vi.fn(), courierConnected: vi.fn().mockResolvedValue(false),
+    firstPartyResults: vi.fn(), deliveredByProvider: vi.fn(), campaignAims: vi.fn().mockResolvedValue([]), courierConnected: vi.fn().mockResolvedValue(false),
   });
   const service = (repository: ReturnType<typeof repo>, resolve: unknown, on = false, read: { channels: unknown[]; disconnectedAccounts?: unknown[] } = { channels: [] }) => new AdsBoardService(repository as never, { resolve } as never, () => new Date('2026-03-20T10:00:00.000Z'), { adChannels: vi.fn().mockResolvedValue({ channels: read.channels, disconnectedAccounts: read.disconnectedAccounts ?? [], timeZone: 'UTC' }) } as never, { isEnabled: vi.fn().mockResolvedValue(on) });
   const range = { from: '2026-03-11', to: '2026-03-20', days: 30 };

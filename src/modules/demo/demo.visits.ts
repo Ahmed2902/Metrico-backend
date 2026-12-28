@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
+import { DEMO_PAID_VISIT, type DemoAdProvider } from './demo.ads.js';
 
 /** Ordinary visits a day around the ones `demo.sessions.ts` writes: about one visit in thirty buys, as in a healthy store. */
 const VISITS_PER_DAY = 270;
@@ -21,19 +22,22 @@ export async function seedDemoVisits(client: PrismaClient, input: {
   /** Each day of the demo with the moment it starts in the store's timezone. `recent` days lose more people at checkout. */
   days: Array<{ date: string; startsAt: Date; recent: boolean }>;
   /** Campaigns that bring ordinary visits, with the tag their links carry. */
-  campaigns: Array<{ externalId: string; utm: string; brings: boolean }>;
+  campaigns: Array<{ provider: DemoAdProvider; externalId: string; utm: string; brings: boolean }>;
   products: Array<{ productId: string; variantId: string; shopifyProductId: string; shopifyVariantId: string }>;
 }) {
   const { storeId, origin, now } = input;
   const days = Prisma.join(input.days.map((d, n) => Prisma.sql`(${n}::int, ${d.date}::date, ${d.startsAt}::timestamp, ${d.recent}::boolean)`));
-  const campaigns = Prisma.join(input.campaigns.map((c) => Prisma.sql`(${c.externalId}::text, ${c.utm}::text)`));
+  const campaigns = Prisma.join(input.campaigns.map((c) => {
+    const visit = DEMO_PAID_VISIT[c.provider];
+    return Prisma.sql`(${c.externalId}::text, ${c.utm}::text, ${visit.source}::text, ${visit.utmSource}::text, ${visit.utmMedium}::text, ${visit.channel}::text)`;
+  }));
   const bringing = input.campaigns.filter((c) => c.brings);
   const products = Prisma.join(input.products.map((p, n) => Prisma.sql`(${n}::int, ${p.productId}::uuid, ${p.variantId}::uuid, ${p.shopifyProductId}::text, ${p.shopifyVariantId}::text)`));
 
   await client.$executeRaw(Prisma.sql`
     CREATE TEMP TABLE demo_visit AS
     WITH days(n, day, starts_at, recent) AS (VALUES ${days}),
-    campaigns(external_id, utm) AS (VALUES ${campaigns}),
+    campaigns(external_id, utm, source, utm_source, utm_medium, channel) AS (VALUES ${campaigns}),
     products(n, product_id, variant_id, external_product, external_variant) AS (VALUES ${products}),
     browse AS (
       SELECT day::text || ':' || g AS key, day, recent, starts_at FROM days, generate_series(1, ${VISITS_PER_DAY}::int + (days.n * 37) % 40) g
@@ -44,7 +48,7 @@ export async function seedDemoVisits(client: PrismaClient, input: {
       FROM browse
     ), bought AS (
       SELECT DISTINCT ON (o."id") o."id"::text AS key, d.day, o."processedAt" AS ended_at, o."id" AS order_id, o."shopifyOrderId" AS external_order,
-        CASE WHEN a."provider"::text = 'TIKTOK' THEN 'TIKTOK' WHEN a."channel" = 'ORGANIC_SEARCH' THEN 'GOOGLE' ELSE 'DIRECT' END AS source,
+        CASE WHEN a."channel" = 'ORGANIC_SEARCH' THEN 'GOOGLE' ELSE 'DIRECT' END AS came_from,
         a."touches"->0->>'campaignExternalId' AS campaign, l."productId" AS product_id, l."variantId" AS variant_id, l."shopifyProductId" AS external_product, l."shopifyVariantId" AS external_variant
       FROM "Order" o
       JOIN "OrderAttributionEvidence" a ON a."orderId" = o."id"
@@ -54,16 +58,17 @@ export async function seedDemoVisits(client: PrismaClient, input: {
       ORDER BY o."id", a."version" DESC, l."id"
     ), visits AS (
       SELECT key, day, started_at, started_at + (20 + 400 * ${unit('long')}) * interval '1 second' AS ended_at,
-        CASE WHEN came < 0.45 THEN 'TIKTOK' WHEN came < 0.70 THEN 'GOOGLE' WHEN came < 0.88 THEN 'DIRECT' WHEN came < 0.95 THEN 'REFERRER' ELSE 'EMAIL' END AS source,
+        CASE WHEN came < 0.70 THEN 'GOOGLE' WHEN came < 0.88 THEN 'DIRECT' WHEN came < 0.95 THEN 'REFERRER' ELSE 'EMAIL' END AS came_from,
         CASE WHEN came < 0.45 THEN campaign END AS campaign,
         far < 0.78 AS viewed, far < 0.1 AS carted, far < 0.075 AS saw_cart, far < (CASE WHEN recent THEN 0.04 ELSE 0.02 END) AS checkout,
         NULL::uuid AS order_id, NULL::text AS external_order, p.product_id, p.variant_id, p.external_product, p.external_variant
       FROM looked JOIN products p ON p.n = looked.product_n
       UNION ALL
-      SELECT key, day, GREATEST(ended_at - (180 + 500 * ${unit('long')}) * interval '1 second', day_start), ended_at, source, campaign, TRUE, TRUE, TRUE, TRUE, order_id, external_order, product_id, variant_id, external_product, external_variant
+      SELECT key, day, GREATEST(ended_at - (180 + 500 * ${unit('long')}) * interval '1 second', day_start), ended_at, came_from, campaign, TRUE, TRUE, TRUE, TRUE, order_id, external_order, product_id, variant_id, external_product, external_variant
       FROM (SELECT bought.*, days.starts_at AS day_start FROM bought JOIN days USING (day)) b
     )
-    SELECT v.*, ${uuid(Prisma.sql`'demo-visit:' || ${storeId}::text || key`)} AS id, c.utm,
+    SELECT v.*, ${uuid(Prisma.sql`'demo-visit:' || ${storeId}::text || key`)} AS id, c.external_id IS NOT NULL AS paid, c.channel AS paid_channel, COALESCE(c.source, v.came_from) AS source,
+      COALESCE(c.utm_source, CASE v.came_from WHEN 'EMAIL' THEN 'newsletter' END) AS utm_source, COALESCE(c.utm_medium, CASE v.came_from WHEN 'EMAIL' THEN 'email' END) AS utm_medium, COALESCE(c.utm, CASE v.came_from WHEN 'EMAIL' THEN 'weekly-news' END) AS utm,
       'demo-visitor-' || floor(${unit('who')} * 9000)::int AS visitor,
       CASE WHEN ${unit('device')} < 0.78 THEN 'MOBILE' WHEN ${unit('device')} < 0.96 THEN 'DESKTOP' ELSE 'TABLET' END AS device
     FROM visits v LEFT JOIN campaigns c ON c.external_id = v.campaign
@@ -80,12 +85,12 @@ export async function seedDemoVisits(client: PrismaClient, input: {
       ${new Date(now.getTime() + 90 * 86_400_000)}::timestamp, ${now}::timestamp, ${now}::timestamp, ${now}::timestamp, started_at, ${now}::timestamp, started_at, ${now}::timestamp
     FROM demo_visit`);
   await client.$executeRaw(Prisma.sql`
-    INSERT INTO "StorefrontSessionTouch" ("id", "sessionId", "ordinal", "eventAt", "source", "landingPageUrl", "referrerUrl", "utmSource", "utmMedium", "utmCampaign", "tiktokCampaignExternalId", "acquisitionChannel", "acquisitionProvider", "acquisitionBasis", "acquisitionPaid", "acquisitionVersion")
+    INSERT INTO "StorefrontSessionTouch" ("id", "sessionId", "ordinal", "eventAt", "source", "landingPageUrl", "referrerUrl", "utmSource", "utmMedium", "utmCampaign", "metaCampaignExternalId", "tiktokCampaignExternalId", "acquisitionChannel", "acquisitionProvider", "acquisitionBasis", "acquisitionPaid", "acquisitionVersion")
     SELECT ${uuid(Prisma.sql`'touch:' || id`)}, id, 0, started_at, (CASE source WHEN 'EMAIL' THEN 'UTM' ELSE source END)::"StorefrontJourneySource", ${origin}::text || '/',
       CASE source WHEN 'GOOGLE' THEN 'https://www.google.com/' WHEN 'REFERRER' THEN 'https://example.com/demo-guide' END,
-      CASE source WHEN 'TIKTOK' THEN 'tiktok' WHEN 'EMAIL' THEN 'newsletter' END, CASE source WHEN 'TIKTOK' THEN 'paid_social' WHEN 'EMAIL' THEN 'email' END, CASE source WHEN 'TIKTOK' THEN utm WHEN 'EMAIL' THEN 'weekly-news' END, campaign,
-      CASE source WHEN 'TIKTOK' THEN 'PAID_SOCIAL' WHEN 'GOOGLE' THEN 'ORGANIC_SEARCH' WHEN 'DIRECT' THEN 'DIRECT' WHEN 'REFERRER' THEN 'REFERRAL' ELSE 'EMAIL' END, CASE WHEN source IN ('TIKTOK', 'GOOGLE') THEN source END,
-      CASE source WHEN 'DIRECT' THEN 'NO_EXTERNAL_EVIDENCE' WHEN 'TIKTOK' THEN 'UTM' WHEN 'EMAIL' THEN 'UTM' ELSE 'REFERRER' END, CASE source WHEN 'DIRECT' THEN NULL ELSE source = 'TIKTOK' END, 1
+      utm_source, utm_medium, utm, CASE WHEN source = 'META' THEN campaign END, CASE WHEN source = 'TIKTOK' THEN campaign END,
+      CASE WHEN paid THEN paid_channel ELSE CASE source WHEN 'GOOGLE' THEN 'ORGANIC_SEARCH' WHEN 'DIRECT' THEN 'DIRECT' WHEN 'REFERRER' THEN 'REFERRAL' ELSE 'EMAIL' END END, CASE WHEN paid OR source = 'GOOGLE' THEN source END,
+      CASE WHEN paid OR source = 'EMAIL' THEN 'UTM' WHEN source = 'DIRECT' THEN 'NO_EXTERNAL_EVIDENCE' ELSE 'REFERRER' END, CASE WHEN source <> 'DIRECT' THEN paid END, 1
     FROM demo_visit`);
   await client.$executeRaw(Prisma.sql`
     INSERT INTO "StorefrontSessionProduct" ("id", "sessionId", "identityKey", "shopifyProductExternalId", "shopifyVariantExternalId", "productId", "variantId", "resolutionStatus", "viewCount", "addToCartCount", "firstSeenAt", "lastSeenAt")
@@ -94,7 +99,7 @@ export async function seedDemoVisits(client: PrismaClient, input: {
     INSERT INTO "StorefrontEvent" ("id", "storeId", "eventId", "sessionId", "anonymousVisitorId", "eventName", "eventAt", "receivedAt", "consentState", "adSharingAllowed", "pageUrl", "landingPageUrl", "utmSource", "utmMedium", "utmCampaign", "deviceClass",
       "productExternalId", "variantExternalId", "quantity", "shopifyOrderExternalId", "retentionExpiresAt")
     SELECT ${uuid(Prisma.sql`'event:' || v.id || e.name || e.at`)}, ${storeId}::uuid, 'demo-' || md5('event:' || v.id || e.name || e.at), 'demo-' || v.id, v.visitor, e.name::"StorefrontEventName", v.started_at + (v.ended_at - v.started_at) * e.at, v.ended_at, 'GRANTED', FALSE,
-      ${origin}::text || '/', ${origin}::text || '/', CASE WHEN v.source = 'TIKTOK' THEN 'tiktok' WHEN v.source = 'EMAIL' THEN 'newsletter' END, CASE WHEN v.source = 'TIKTOK' THEN 'paid_social' WHEN v.source = 'EMAIL' THEN 'email' END, CASE WHEN v.source = 'EMAIL' THEN 'weekly-news' ELSE v.utm END, v.device,
+      ${origin}::text || '/', ${origin}::text || '/', v.utm_source, v.utm_medium, v.utm, v.device,
       CASE WHEN e.name IN ('PRODUCT_VIEW', 'ADD_TO_CART') THEN v.external_product END, CASE WHEN e.name IN ('PRODUCT_VIEW', 'ADD_TO_CART') THEN v.external_variant END, CASE WHEN e.name = 'ADD_TO_CART' THEN 1 END,
       CASE WHEN e.name = 'CHECKOUT_COMPLETED' THEN v.external_order END, ${new Date(now.getTime() + 90 * 86_400_000)}::timestamp
     FROM demo_visit v

@@ -131,7 +131,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
             shippingCharged: add(sales, (o) => o.shipping - (courier ? o.shippingVat : 0)),
             productCosts: add(sales, (o) => o.cogs), fees: add(costs, (o) => o.fees),
             adSpend: add(hand.ads.filter((m) => m.date.toISOString().slice(0, 10) >= from && m.date.toISOString().slice(0, 10) <= to), (m) => n(m.spend)),
-            // TikTok's bill has 14% VAT on top: a cost only where the business does not get it back.
+            // The bill of each ad platform has 14% VAT on top: a cost only where the business does not get it back.
             adVat: courier ? 0 : 0.14 * add(hand.ads.filter((m) => m.date.toISOString().slice(0, 10) >= from && m.date.toISOString().slice(0, 10) <= to), (m) => n(m.spend)),
             returnLoss: add(hand.returnLosses.filter((c) => day(c.confirmedAt!) >= from && day(c.confirmedAt!) <= to), (c) => n(c.amount)),
             ...(courier ? { shippingCost: add(costs, (o) => o.shippingCost) } : {}),

@@ -108,6 +108,8 @@ describe('resolveDecisionPrecedence', () => {
   it('breaks a tie on the larger conservative amount, then on arrival order', () => {
     const byMoney = resolveDecisionPrecedence([finding('small', decision('CUT', 10)), finding('big', decision('CUT', 90))]);
     expect(byMoney.find((f) => f.decision)?.ruleId).toBe('big');
+    const known = resolveDecisionPrecedence([finding('unknown', decision('CUT', null)), finding('known', decision('CUT', 10))]);
+    expect(known.find((f) => f.decision)?.ruleId).toBe('known');
     const byOrder = resolveDecisionPrecedence([finding('first', decision('CUT', null)), finding('second', decision('CUT', null))]);
     expect(byOrder.find((f) => f.decision)?.ruleId).toBe('first');
   });

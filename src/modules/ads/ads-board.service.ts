@@ -3,7 +3,7 @@ import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { adSpendChannels, funnelOf, hasUnreadDays, unifiedAdvertisingScopeService, unifiedAdvertisingService, type UnifiedAdvertisingScopeService, type UnifiedAdvertisingService } from '../advertising/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { creativeFatigueSignals } from '../intelligence/index.js';
-import { buildAdsBoard, type BoardCredited, type BoardPeriod, type BoardPlatformInput } from './ads-board.js';
+import { buildAdsBoard, type BoardAim, type BoardCredited, type BoardPeriod, type BoardPlatformInput } from './ads-board.js';
 import { ADS_PROVIDERS, adChannelOfAcquisition, type AdsProvider } from './ads-labels.js';
 import { AdsRepository, type AdFactRow, type CreditedBasketRow, type TrendRow } from './ads.repository.js';
 import { ADS_CONTRACT_VERSION, adsRangeSchema, type AdsRange } from './ads.service.js';
@@ -53,7 +53,7 @@ export function countFatiguedAds(current: AdFactRow[], previous: AdFactRow[]): n
 
 export class AdsBoardService {
   constructor(
-    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'dailyTrend' | 'adFacts' | 'creditedBaskets' | 'firstPartyResults' | 'deliveredByProvider' | 'courierConnected'> = new AdsRepository(),
+    private readonly repository: Pick<AdsRepository, 'storeSettings' | 'dailyTrend' | 'adFacts' | 'campaignAims' | 'creditedBaskets' | 'firstPartyResults' | 'deliveredByProvider' | 'courierConnected'> = new AdsRepository(),
     private readonly scope: Pick<UnifiedAdvertisingScopeService, 'resolve'> = unifiedAdvertisingScopeService,
     private readonly now: () => Date = () => new Date(),
     private readonly advertising: Pick<UnifiedAdvertisingService, 'adChannels'> = unifiedAdvertisingService,
@@ -98,9 +98,11 @@ export class AdsBoardService {
     for (const provider of ADS_PROVIDERS) {
       const ids = counted.filter((a) => a.provider === provider).map((a) => a.id);
       if (ids.length === 0) continue;
-      const [trend, facts] = await Promise.all([
+      const [trend, facts, aims, previousAims] = await Promise.all([
         this.repository.dailyTrend(ids, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', day(previousFrom), day(to)),
         this.repository.adFacts(ids, day(previousFrom), day(to)),
+        this.repository.campaignAims(ids, provider, day(from), day(to), currency),
+        this.repository.campaignAims(ids, provider, day(previousFrom), day(previousTo), currency),
       ]);
       const connected = accounts.some((a) => a.provider === provider);
       if (!connected && trend.length === 0) continue;
@@ -110,8 +112,8 @@ export class AdsBoardService {
       const inPrevious = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date < from);
       platforms.push({
         provider,
-        current: period(inCurrent(trend), inCurrent(own), baskets.current, provider, currency, hasUnreadDays(channel, from, to, today)),
-        previous: period(inPrevious(trend), inPrevious(own), baskets.previous, provider, currency, hasUnreadDays(channel, previousFrom, previousTo, today)),
+        current: period(inCurrent(trend), inCurrent(own), aims, baskets.current, provider, currency, hasUnreadDays(channel, from, to, today)),
+        previous: period(inPrevious(trend), inPrevious(own), previousAims, baskets.previous, provider, currency, hasUnreadDays(channel, previousFrom, previousTo, today)),
         // Nothing can be done about the ads of a channel that is gone.
         fatiguedAds: !connected ? null : countFatiguedAds(inCurrent(own), inPrevious(own)),
       });
@@ -130,7 +132,7 @@ export class AdsBoardService {
   }
 }
 
-function period(trend: TrendRow[], facts: AdFactRow[], baskets: CreditedBasketRow[], provider: AdsProvider, currency: string, unread: boolean): BoardPeriod {
+function period(trend: TrendRow[], facts: AdFactRow[], aims: BoardAim[], baskets: CreditedBasketRow[], provider: AdsProvider, currency: string, unread: boolean): BoardPeriod {
   const funnels = facts.map((f) => funnelOf(f.providerMetrics));
   const withFrequency = facts.filter((f) => f.frequency !== null && f.impressions > 0);
   const credited = baskets.filter((b) => adChannelOfAcquisition(b.provider) === provider);
@@ -141,6 +143,7 @@ function period(trend: TrendRow[], facts: AdFactRow[], baskets: CreditedBasketRo
     landingPageViews: funnels.reduce<number | null>((t, f) => add(t, f?.landingPageViews ?? null), null),
     addToCart: funnels.reduce<number | null>((t, f) => add(t, f?.addToCart ?? null), null),
     frequency: withFrequency.length ? { weighted: withFrequency.reduce((t, f) => t + f.frequency! * f.impressions, 0), impressions: withFrequency.reduce((t, f) => t + f.impressions, 0) } : null,
+    aims,
     credited: { orders: credited.reduce((t, b) => t + b.orders, 0), units: all((b) => b.units), subtotal: all((b) => b.subtotal), discounts: all((b) => b.discounts) } satisfies BoardCredited,
   };
 }

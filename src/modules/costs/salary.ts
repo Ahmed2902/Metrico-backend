@@ -26,6 +26,8 @@ const fields = z
     currencyCode: currency.optional(),
     departmentId: z.uuid().nullable(),
     paidTo: z.string().trim().max(120).nullable().transform((v) => v || null),
+    /** Anything to remember about it. Kept on the pay, where `PATCH /costs/expenses/:id` changes it. */
+    notes: z.string().trim().max(500).nullable().transform((v) => v || null).default(null),
     /** The first and the last month that is worked. */
     fromMonth: month,
     lastMonth: month.nullable(),

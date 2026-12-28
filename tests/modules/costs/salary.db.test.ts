@@ -61,9 +61,13 @@ describeDatabase('salaries with a real database', () => {
   it('gives a raise to every part from one month, adds a part that is new and ends one that falls away', async () => {
     const storeId = await createStore();
     const { salary } = await service.create(storeId, 'u', input({ incomeTax: null }));
-    expect(salary).toMatchObject({ incomeTax: null, none: [], gross: 10_000, pay: { amount: 8900 } });
+    expect(salary).toMatchObject({ incomeTax: null, none: [], gross: 10_000, pay: { amount: 8900 }, notes: null });
+    // What there is to say about a salary is on its pay alone, and stays through a raise.
+    await expenses.patch(storeId, 'u', salary.pay.expenseId, { notes: 'Two days a week from home' });
     await expect(service.change(storeId, 'u', salary.id, { fromMonth: '2026-02', gross: 1, incomeTax: 0, employeeInsurance: 0, companyInsurance: 0 })).rejects.toMatchObject({ code: 'EXPENSE_CHANGE_IN_PAST' });
     await service.change(storeId, 'u', salary.id, { fromMonth: '2026-04', gross: 12_000, incomeTax: 600, employeeInsurance: 1320, companyInsurance: null });
+    expect((await service.read(storeId, salary.id)).notes).toBe('Two days a week from home');
+    expect((await expenses.list(storeId, { page: 1, limit: 50 })).items.filter((e) => e.notes !== null)).toHaveLength(1);
     expect([await costOf(storeId, '2026-03', 31), await costOf(storeId, '2026-04', 30), await costOf(storeId, '2026-05', 31)]).toEqual([11_875, 12_000, 12_000]);
     expect(await dates(storeId, '2026-04-01', '2026-05-20')).toEqual([
       ['2026-04-15', 'Mona, insurance (company)', 1875, '2026-03-01'], ['2026-04-15', 'Mona, insurance (employee)', 1100, '2026-03-01'],

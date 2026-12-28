@@ -79,9 +79,14 @@ const decisionFor = (findings: Stored[], ruleId: string, targetName: string) =>
 describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario) => {
   it('warns that the ad account is about to run out of balance (AHM-298)', async () => {
     const funds = await inDemo(scenario, () => adFundsService.read(storeId, now));
-    expect(funds.accounts).toEqual([expect.objectContaining({ provider: 'TIKTOK', status: 'LOW', limitedBy: 'BALANCE' })]);
-    expect(funds.accounts[0]!.daysLeft).toBeGreaterThan(1);
-    expect(funds.accounts[0]!.daysLeft).toBeLessThan(2);
+    const account = (provider: string) => funds.accounts.find((a) => a.provider === provider)!;
+    expect(funds.accounts).toHaveLength(3);
+    expect(account('TIKTOK')).toMatchObject({ status: 'LOW', limitedBy: 'BALANCE' });
+    expect(account('TIKTOK').daysLeft).toBeGreaterThan(1);
+    expect(account('TIKTOK').daysLeft).toBeLessThan(2);
+    expect(account('META')).toMatchObject({ status: 'OK', limitedBy: 'SPEND_CAP' });
+    // Google does not say what is left, so it stays Unknown with the reason.
+    expect(account('GOOGLE_ADS')).toMatchObject({ status: 'UNKNOWN', remaining: null, reason: expect.stringContaining('not read yet') });
     expect((await active(scenario)).find((f) => f.ruleId === 'ads_account_funds_low')).toBeDefined();
   });
 
@@ -166,7 +171,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     const found = await active(scenario);
     const words = found.flatMap((f) => [f.title, f.why, f.suggestion ?? '', f.decision?.moneyAtStake.basis ?? '', ...(f.decision?.because ?? []).map((b) => b.summary)]);
     expect(words.filter((text) => /(?<![\d,.])\d{4,}(\.\d+)? [A-Z]{3}\b/.test(text))).toEqual([]);
-    if (scenario === 'courier') expect(found.find((f) => f.ruleId === 'money_cost_per_order_above_target')!.suggestion).toMatch(/Start with ".+" \(TikTok reports no sales from [\d,]+ USD\) and ".+" \(TikTok reports 0\.85 back for each 1 spent/);
+    if (scenario === 'courier') expect(found.find((f) => f.ruleId === 'money_cost_per_order_above_target')!.suggestion).toMatch(/Start with ".+" \(Meta reports no sales from [\d,]+ USD\) and ".+" \(Meta reports 0\.8\d back for each 1 spent/);
   });
 
   it('says which product loses money, which is refunded most, which stopped selling and which two sell together', async () => {
@@ -249,28 +254,28 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
 
   it('cuts the campaign that is below break-even, and only that way', async () => {
     const findings = await active(scenario);
-    const cut = decisionFor(findings, 'ads_below_break_even', 'Demo · Retargeting · Creative fatigue');
+    const cut = decisionFor(findings, 'ads_below_break_even', 'Retargeting, past visitors');
     expect(cut?.decision?.action).toBe('CUT');
     expect(cut?.decision?.moneyAtStake?.state).not.toBe('UNKNOWN');
   });
 
   it('holds the campaign with headroom until its thin stock is reordered, instead of scaling it into an empty shelf (AHM-258)', async () => {
     const findings = await active(scenario);
-    const hold = decisionFor(findings, 'stock_ads_scale_blocked', 'Demo · Prospecting · Best sellers');
+    const hold = decisionFor(findings, 'stock_ads_scale_blocked', 'Prospecting, best sellers');
     expect(hold?.decision?.action).toBe('HOLD');
     expect(hold?.decision?.change?.metric).toBe('Units to order');
     expect(hold?.decision?.because.map((b) => b.domain)).toEqual(expect.arrayContaining(['STOCK', 'ADS']));
     expect(hold?.decision?.moneyAtStake?.state).toBe('PARTIAL');
     // The raise is still on record as a finding, but it carries no decision: the campaign has one decision, and it is not SCALE.
     expect(hold?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('ads_headroom_above_break_even');
-    const campaign = findings.filter((f) => f.decision?.target?.name === 'Demo · Prospecting · Best sellers' && f.decision.target.type === 'CAMPAIGN');
+    const campaign = findings.filter((f) => f.decision?.target?.name === 'Prospecting, best sellers' && f.decision.target.type === 'CAMPAIGN');
     expect(campaign.map((f) => f.decision?.action)).toEqual(['HOLD']);
     // The product behind it is reordered on its own card.
     expect(findings.find((f) => f.decision?.action === 'RESTOCK' && f.decision.target.name === 'Product 2')).toBeDefined();
   });
 
   it('cuts the campaign that spends on a product about to run out, with the spend that would land on an empty shelf (AHM-258)', async () => {
-    const cut = decisionFor(await active(scenario), 'stock_ads_run_out_before_restock', 'Demo · Catalog · Low stock');
+    const cut = decisionFor(await active(scenario), 'stock_ads_run_out_before_restock', 'Catalog sales');
     expect(cut?.decision?.action).toBe('CUT');
     expect(cut?.decision?.moneyAtStake?.state).toBe('KNOWN');
     expect(cut?.decision?.moneyAtStake?.expected).toBeGreaterThan(0);
@@ -308,43 +313,45 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
   });
 
   it('asks for costs on the campaign whose product has none, instead of guessing', async () => {
-    const fill = decisionFor(await active(scenario), 'ads_fill_costs_to_unlock', 'Demo · Catalog · Costs missing');
+    const fill = decisionFor(await active(scenario), 'ads_fill_costs_to_unlock', 'Shopping, gift box');
     expect(fill?.decision?.action).toBe('FILL_COSTS');
     expect(fill?.decision?.moneyAtStake?.state).toBe('UNKNOWN');
   });
 
   it('fixes the landing page of the campaign that buys nothing instead of cutting an ad that is fine (AHM-260)', async () => {
     const findings = await active(scenario);
-    const fix = decisionFor(findings, 'funnel_first_broken_stage', 'Demo · Prospecting · No purchases');
+    const fix = decisionFor(findings, 'funnel_first_broken_stage', 'Prospecting, new customers');
     expect(fix?.decision?.action).toBe('FIX_LANDING');
     expect(fix?.decision?.target?.type).toBe('CAMPAIGN');
     expect(fix?.decision?.because.map((b) => b.domain)).toEqual(['FUNNEL', 'ADS']);
     expect(fix?.why).toContain('Cutting the budget would not fix it.');
     // The cut stays on record as considered, but the campaign has one decision and it is not the cut. It is also not called below break-even.
     expect(fix?.decision?.alsoConsidered.map((a) => a.ruleId)).toContain('ads_spend_without_purchases');
-    const spend = findings.find((f) => f.ruleId === 'ads_spend_without_purchases' && f.subject.name === 'Demo · Prospecting · No purchases');
+    const spend = findings.find((f) => f.ruleId === 'ads_spend_without_purchases' && f.subject.name === 'Prospecting, new customers');
     expect(spend?.decision ?? null).toBeNull();
-    expect(findings.filter((f) => f.ruleId === 'ads_below_break_even' && f.decision?.target?.name === 'Demo · Prospecting · No purchases')).toEqual([]);
+    expect(findings.filter((f) => f.ruleId === 'ads_below_break_even' && f.decision?.target?.name === 'Prospecting, new customers')).toEqual([]);
   });
 
   it('judges no other demo campaign broken, because their funnels look alike (AHM-260)', async () => {
     const funnel = (await active(scenario)).filter((f) => f.ruleId.startsWith('funnel_'));
-    expect(funnel.map((f) => f.subject.name)).toEqual(['Demo · Prospecting · No purchases']);
+    expect(funnel.map((f) => f.subject.name)).toEqual(['Prospecting, new customers']);
   });
 
   it('reads the chain from ad to purchase for every campaign with enough visits, naming the landing page as the first break (AHM-260)', async () => {
     const read = await inDemo(scenario, () => storefrontService.campaignChains(storeId));
     expect(read.state).toBe('READY');
-    expect(read.linkedShare).toBeGreaterThan(0.9);
-    const none = read.chains.find((c) => c.name === 'Demo · Prospecting · No purchases')!;
+    // Visits from Google ads carry no campaign id, so they are paid visits no campaign is known for.
+    expect(read.linkedShare).toBeGreaterThan(0.7);
+    expect(read.linkedShare).toBeLessThan(0.9);
+    const none = read.chains.find((c) => c.name === 'Prospecting, new customers')!;
     expect(none.firstBroken).toBe('LANDING');
     expect(none.adHealthy).toBe(true);
     expect(none.steps.map((s) => s.stage)).toEqual(['AD', 'LANDING', 'CART', 'CHECKOUT', 'PURCHASE']);
-    expect(read.chains.filter((c) => c.firstBroken === 'LANDING' || c.firstBroken === 'CART' || c.firstBroken === 'CHECKOUT' || c.firstBroken === 'PURCHASE').map((c) => c.name)).toEqual(['Demo · Prospecting · No purchases']);
+    expect(read.chains.filter((c) => c.firstBroken === 'LANDING' || c.firstBroken === 'CART' || c.firstBroken === 'CHECKOUT' || c.firstBroken === 'PURCHASE').map((c) => c.name)).toEqual(['Prospecting, new customers']);
   });
 
   it('does not scale or cut the campaign that sits between break-even and headroom', async () => {
-    const lowStock = (await active(scenario)).filter((f) => f.ruleId.startsWith('ads_') && f.decision?.target?.name === 'Demo · Catalog · Low stock');
+    const lowStock = (await active(scenario)).filter((f) => f.ruleId.startsWith('ads_') && f.decision?.target?.name === 'Catalog sales');
     expect(lowStock).toEqual([]);
   });
 

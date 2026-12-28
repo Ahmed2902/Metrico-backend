@@ -3,6 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { addDateDays, startOfStoreDate, storeDate } from '../../lib/store-dates.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
+import { addDemoAdDay, addDemoAdTotal, DEMO_AD_PROVIDERS, DEMO_PAID_VISIT, demoDayFactor, seedDemoAd, seedDemoAdAccounts, seedDemoAdFunds, seedDemoCampaign, type DemoAdProvider, type DemoAdRows, type DemoAdTotal } from './demo.ads.js';
 import { seedDemoCash } from './demo.cash.js';
 import { seedDemoCourier, type DemoCourierOrder, type DemoScenario } from './demo.courier.js';
 import { seedDemoExpenses } from './demo.expenses.js';
@@ -91,16 +92,6 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       installedAt: start,
     },
   });
-  const tt = await client.adConnection.create({
-    data: {
-      id: id('tiktok'),
-      storeId: s.id,
-      provider: 'TIKTOK',
-      accessTokenCiphertext: 'DEMO_NO_CREDENTIALS',
-      apiVersion: 'demo',
-      lastSyncedAt: now,
-    },
-  });
   await client.syncRun.createMany({
     data: [
       {
@@ -114,45 +105,9 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         recordsRead: 30,
         recordsWritten: 30,
       },
-      {
-        provider: 'TIKTOK',
-        adConnectionId: tt.id,
-        resourceType: 'AdInsightsDaily',
-        mode: 'HISTORICAL',
-        apiVersion: 'demo',
-        status: 'SUCCEEDED',
-        finishedAt: now,
-      },
     ],
   });
-  const accountId = id('account');
-  await client.advertisingAccount.create({
-    data: {
-      id: accountId,
-      storeId: s.id,
-      provider: 'TIKTOK',
-      providerEntityId: 'demo-tiktok-advertiser',
-      name: 'Demo · TikTok Growth',
-      status: 'ACTIVE',
-      currency: s.currencyCode,
-      timezone: s.ianaTimezone,
-      lastSyncedAt: now,
-    },
-  });
-  await client.tikTokAdvertiser.create({
-    data: {
-      id: accountId,
-      storeId: s.id,
-      adConnectionId: tt.id,
-      advertiserId: 'demo-tiktok-advertiser',
-      selected: true,
-      name: 'Demo · TikTok Growth',
-      status: 'ACTIVE',
-      currency: s.currencyCode,
-      timezone: s.ianaTimezone,
-      lastSyncedAt: now,
-    },
-  });
+  const adAccounts = await seedDemoAdAccounts(client, s, now, id);
   const location = await client.location.create({
     data: {
       id: id('location'),
@@ -267,9 +222,6 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       });
     }
   }
-  const dailyBudget = round(
-    (variants.reduce((sum, item) => sum + item.price, 0) / variants.length) * 0.5,
-  );
   const averagePrice = variants.reduce((sum, item) => sum + item.price, 0) / variants.length;
   // What a merchant would have set up: a flat shipping cost per order and one card fee rule. Without them every campaign would
   // say its break-even is unknown, so the demo seeds them and the decisions can be judged.
@@ -345,9 +297,11 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   if (scenario === 'courier') for (const key of ['order-discount-net', 'sales-without-tax']) await client.storeFeatureFlag.create({ data: { storeId: s.id, key, enabled: true } });
   // Its cost was never filled in, on purpose: the campaign that advertises it shows the "fill in your costs" card (AHM-256).
   const giftBox = await seedDemoProductWithoutCost(client, { storeId: s.id, currencyCode: s.currencyCode, timeZone: s.ianaTimezone, today, now, start, id, averagePrice, locationId: location.id, collectionId: collection.id, gateway: card });
-  // One campaign per story. `ordersPerDay` is per ad; spend follows from it and the ROAS the story needs (0 ROAS means it sells nothing).
+  // One campaign per story, on the platform that can show it: the funnel rules need a campaign id in the link, which Google does not send. `ordersPerDay` is per ad; spend follows from it and the ROAS the story needs (0 ROAS means it sells nothing).
   const scenarios: Array<{
     name: string;
+    provider: DemoAdProvider;
+    audience: string;
     /** What its buyers buy, and what its ads show unless `advertises` says otherwise. */
     products: number[];
     advertises?: typeof giftBox.linked;
@@ -356,14 +310,14 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     fatigue?: boolean;
   }> = [
     // With a courier the refused parcels are a cost, so a campaign needs more before it has room to grow.
-    { name: 'Prospecting · Best sellers', products: [0, 1], ordersPerDay: 1, roas: () => (scenario === 'courier' ? 5 : 4.2) },
-    { name: 'Retargeting · Creative fatigue', products: [1, 0], ordersPerDay: 0.7, roas: (recent) => (recent ? 0.85 : 3.4), fatigue: true },
-    { name: 'Catalog · Low stock', products: [2], ordersPerDay: 0.5, roas: () => 2 },
-    { name: 'Catalog · Costs missing', products: [catalog.products.length > 3 ? 3 : 0], advertises: giftBox.linked, ordersPerDay: 0.5, roas: () => 3 },
-    { name: 'Prospecting · No purchases', products: [0, 1], ordersPerDay: 0.6, roas: () => 0 },
+    { name: 'Prospecting, best sellers', provider: 'TIKTOK', audience: 'Broad audience', products: [0, 1], ordersPerDay: 1, roas: () => (scenario === 'courier' ? 5 : 4.2) },
+    { name: 'Retargeting, past visitors', provider: 'META', audience: 'Visited in the last 30 days', products: [1, 0], ordersPerDay: 0.7, roas: (recent) => (recent ? 0.85 : 3.4), fatigue: true },
+    { name: 'Catalog sales', provider: 'META', audience: 'Broad audience', products: [2], ordersPerDay: 0.5, roas: () => 2 },
+    { name: 'Shopping, gift box', provider: 'GOOGLE_ADS', audience: 'All products', products: [catalog.products.length > 3 ? 3 : 0], advertises: giftBox.linked, ordersPerDay: 0.5, roas: () => 3 },
+    { name: 'Prospecting, new customers', provider: 'META', audience: 'Similar to past buyers', products: [0, 1], ordersPerDay: 0.6, roas: () => 0 },
   ];
   /**
-   * How each ad's video performs, so the creative rules have something real to read (AHM-263). Every creative is a 21-second
+   * How each ad's video performs, so the creative rules have something real to read (AHM-263). Every creative on TikTok and Meta is a 21-second
    * video with a steady hook around 32% and a 42% hold, with a small deterministic spread so no two ads are identical. Three stories
    * are told on purpose, each as "before this week" and "this week" because the demo has fewer than three comparable creatives per
    * product, so a creative is judged against its own earlier weeks: a re-cut whose hook collapsed, a creative that wears out
@@ -381,160 +335,35 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     id: string;
     campaignId: string;
     groupId: string;
+    creativeId: string;
     scenario: number;
     adIndex: number;
     product: (typeof variants)[number];
   }> = [];
-  for (let c = 0; c < scenarios.length; c++) {
+  for (const [c, story] of scenarios.entries()) {
+    const { provider } = story;
+    const accountId = adAccounts[provider];
     const campaignId = id(`campaign:${c}`);
-    const name = `Demo · ${scenarios[c]!.name}`;
-    await client.advertisingCampaign.create({
-      data: {
-        id: campaignId,
-        accountId,
-        providerEntityId: `demo-campaign-${c}`,
-        name,
-        status: 'ENABLE',
-        effectiveStatus: 'ACTIVE',
-        objective: 'WEB_CONVERSIONS',
-        budgetMode: 'DAILY',
-        budgetAmount: dailyBudget,
-        providerCreatedAt: start,
-      },
-    });
-    await client.tikTokCampaign.create({
-      data: {
-        id: campaignId,
-        advertiserDbId: accountId,
-        tiktokCampaignId: `demo-campaign-${c}`,
-        name,
-        objectiveType: 'WEB_CONVERSIONS',
-        operationStatus: 'ENABLE',
-        secondaryStatus: 'CAMPAIGN_STATUS_ENABLE',
-      },
-    });
-    for (let g = 0; g < 1; g++) {
-      const groupId = id(`group:${c}:${g}`);
-      const groupName = `Demo · ${g === 0 ? 'Broad audience' : 'Interest audience'} · ${c + 1}`;
-      await client.advertisingGroup.create({
-        data: {
-          id: groupId,
-          accountId,
-          campaignId,
-          providerEntityId: `demo-group-${c}-${g}`,
-          name: groupName,
-          kind: 'AD_GROUP',
-          status: 'ENABLE',
-          effectiveStatus: 'ACTIVE',
-          optimizationGoal: 'CONVERT',
-          budgetAmount: dailyBudget,
-          budgetMode: 'DAILY',
-        },
+    const groupId = id(`group:${c}:0`);
+    const candidates = variantsOf(...story.products);
+    const spendPerDay = (2 * story.ordersPerDay * averagePrice) / (story.roas(true) || 2);
+    await seedDemoCampaign(client, { provider, accountId, campaignId, groupId, externalId: `demo-campaign-${c}`, groupExternalId: `demo-group-${c}-0`, name: story.name, groupName: story.audience, dailyBudget: Math.ceil(spendPerDay * 1.25), start });
+    for (let a = 0; a < 2; a++) {
+      const sold = candidates[a % candidates.length]!;
+      const product = story.advertises ?? sold;
+      const adId = id(`ad:${c}:0:${a}`);
+      const creativeId = id(`creative:${c}:0:${a}`);
+      const shown = catalog.products.find((p) => p.id === product.productId);
+      await seedDemoAd(client, {
+        provider, accountId, campaignId, groupId, adId, creativeId, externalId: `demo-ad-${c}-0-${a}`, creativeExternalId: `demo-creative-${c}-0-${a}`, videoId: `demo-video-${c}-0-${a}`,
+        name: `${product.title} · ${a === 0 ? 'Product story' : 'Customer review'}`,
+        landingPageUrl: `https://${s.myshopifyDomain}/products/${'handle' in product ? product.handle : (shown?.handle ?? '')}?variant=${product.shopifyVariantId.split('/').at(-1)}`,
+        imageUrl: shown?.imageUrl ?? null, start, product,
       });
-      await client.tikTokAdGroup.create({
-        data: {
-          id: groupId,
-          advertiserDbId: accountId,
-          campaignId,
-          tiktokAdGroupId: `demo-group-${c}-${g}`,
-          name: groupName,
-          operationStatus: 'ENABLE',
-          optimizationGoal: 'CONVERT',
-        },
-      });
-      for (let a = 0; a < 2; a++) {
-        const candidates = variantsOf(...scenarios[c]!.products);
-        const sold = candidates[a % candidates.length]!;
-        const product = scenarios[c]!.advertises ?? sold;
-        const adId = id(`ad:${c}:${g}:${a}`);
-        const adName = `Demo · ${product.title} · ${a === 0 ? 'Product story' : 'Customer review'}`;
-        const landingPageUrl = `https://${s.myshopifyDomain}/products/${'handle' in product ? product.handle : (catalog.products.find((p) => p.id === product.productId)?.handle ?? '')}?variant=${product.shopifyVariantId.split('/').at(-1)}`;
-        const evidence = {
-          demo: true,
-          shopifyProductId: product.shopifyProductId,
-          shopifyVariantId: product.shopifyVariantId,
-        };
-        const creativeId = id(`creative:${c}:${g}:${a}`);
-        await client.advertisingCreative.create({
-          data: {
-            id: creativeId,
-            accountId,
-            providerEntityId: `demo-creative-${c}-${g}-${a}`,
-            name: `${product.title} · ${a === 0 ? 'Product story' : 'Customer review'}`,
-            title: product.title,
-            callToActionType: 'SHOP_NOW',
-            videoId: `demo-video-${c}-${g}-${a}`,
-            providerData: { demo: true, videoLengthSeconds: 21 },
-            providerCreatedAt: start,
-          },
-        });
-        await client.advertisingAd.create({
-          data: {
-            id: adId,
-            accountId,
-            campaignId,
-            groupId,
-            creativeId,
-            providerEntityId: `demo-ad-${c}-${g}-${a}`,
-            name: adName,
-            status: 'ENABLE',
-            effectiveStatus: 'ACTIVE',
-            format: 'SINGLE_VIDEO',
-            landingPageUrl,
-            targetScope: 'VARIANT',
-            targetScopeConfidence: 1,
-            targetScopeEvidence: evidence,
-          },
-        });
-        await client.tikTokAd.create({
-          data: {
-            id: adId,
-            advertiserDbId: accountId,
-            campaignId,
-            adGroupId: groupId,
-            tiktokAdId: `demo-ad-${c}-${g}-${a}`,
-            name: adName,
-            operationStatus: 'ENABLE',
-            adFormat: 'SINGLE_VIDEO',
-            landingPageUrl,
-            targetScope: 'VARIANT',
-            targetScopeConfidence: 1,
-            targetScopeEvidence: evidence,
-          },
-        });
-        await client.advertisingProductMapping.create({
-          data: {
-            adId,
-            productId: product.productId,
-            variantId: product.variantId,
-            granularity: 'VARIANT',
-            source: 'MANUAL',
-            confidence: 1,
-            isMerchantConfirmed: true,
-            validFrom: start,
-            providerProductId: product.shopifyVariantId,
-            evidenceJson: evidence,
-          },
-        });
-        await client.tikTokAdProductMapping.create({
-          data: {
-            tiktokAdId: adId,
-            productId: product.productId,
-            variantId: product.variantId,
-            granularity: 'VARIANT',
-            source: 'MANUAL',
-            confidence: 1,
-            isMerchantConfirmed: true,
-            validFrom: start,
-            evidenceJson: evidence,
-          },
-        });
-        adRows.push({ id: adId, campaignId, groupId, scenario: c, adIndex: a, product: sold });
-      }
+      adRows.push({ id: adId, campaignId, groupId, creativeId, scenario: c, adIndex: a, product: sold });
     }
   }
-  const metrics: Prisma.AdvertisingDailyMetricCreateManyInput[] = [];
-  const native: Prisma.TikTokInsightDailyCreateManyInput[] = [];
+  const adDays: DemoAdRows = { metrics: [], tiktok: [], meta: [] };
   const orders: Prisma.OrderCreateManyInput[] = [];
   const lines: Prisma.OrderLineItemCreateManyInput[] = [];
   const behavior: Prisma.StorefrontBehaviorDailyCreateManyInput[] = [];
@@ -544,8 +373,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   // "No purchases" campaign loses most visitors before they reach a product, so its landing page, not its ad, is what to fix.
   const campaignTraffic: DemoCampaignTraffic[] = scenarios.map((story, c) =>
     c === scenarios.length - 1
-      ? { campaignExternalId: `demo-campaign-${c}`, utmCampaign: demoUtm(story.name), perDay: 15, productViews: 3, addToCarts: 1, checkoutStarts: 0, checkoutCompletes: 0 }
-      : { campaignExternalId: `demo-campaign-${c}`, utmCampaign: demoUtm(story.name), perDay: 15, productViews: 14, addToCarts: 3, checkoutStarts: 2, checkoutCompletes: 1 },
+      ? { provider: story.provider, campaignExternalId: `demo-campaign-${c}`, utmCampaign: demoUtm(story.name), perDay: 15, productViews: 3, addToCarts: 1, checkoutStarts: 0, checkoutCompletes: 0 }
+      : { provider: story.provider, campaignExternalId: `demo-campaign-${c}`, utmCampaign: demoUtm(story.name), perDay: 15, productViews: 14, addToCarts: 3, checkoutStarts: 2, checkoutCompletes: 1 },
   );
   const trafficDates: string[] = [];
   const gateways: Prisma.OrderPaymentGatewayCreateManyInput[] = [];
@@ -567,25 +396,15 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     const dateText = addDateDays(today, -day);
     const date = new Date(`${dateText}T00:00:00Z`);
     let purchaseCount = 0;
-    const aggregate = new Map<
-      string,
-      {
-        level: 'ACCOUNT' | 'CAMPAIGN' | 'GROUP';
-        campaignId?: string;
-        groupId?: string;
-        spend: number;
-        impressions: bigint;
-        clicks: bigint;
-        conversions: number;
-        conversionValue: number;
-      }
-    >();
+    const purchasesFrom = new Map<DemoAdProvider, number>();
+    const aggregate = new Map<string, DemoAdTotal>();
     const productPurchases = new Map<string, number>();
     for (const [i, ad] of adRows.entries()) {
       const recent = day < 30;
       const story = scenarios[ad.scenario]!;
       const price = priceOn(ad.product, day);
       const roas = story.roas(recent);
+      const accountId = adAccounts[story.provider];
       const wave = 1 + Math.sin((oldestDay - day) * 0.71 + i) * 0.12;
       // Orders arrive at a steady rate per ad (the remainder carries to the next day), and spend is what that rate costs at the story's ROAS.
       const cstory = creativeStory(ad.scenario, ad.adIndex);
@@ -594,81 +413,27 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       const conversions = roas > 0 ? Math.floor(owed) : 0;
       carry.set(ad.id, owed - Math.floor(owed));
       const conversionValue = round(price * conversions);
-      const spend = round((ordersPerDay * price) / (roas > 0 ? roas : 2));
+      const dayFactor = demoDayFactor(day, ad.scenario);
+      const spend = round(((ordersPerDay * price) / (roas > 0 ? roas : 2)) * dayFactor);
       const fatigued = story.fatigue === true && recent;
       // A worn-out creative does not fall off a cliff: over its last 30 days its frequency climbs and its click rate sinks a little each day.
       const wear = fatigued && ad.adIndex === 0 ? Math.min(1, (30 - day) / 30) : 0;
-      const impressions = BigInt(Math.round(800 * wave * (fatigued ? 1.35 : 1)));
+      const impressions = Math.round(800 * wave * dayFactor * (fatigued ? 1.35 : 1));
       const thisWeek = day <= 7;
       const pick = (pair: Pair | undefined, fallback: number) => (pair ? (thisWeek ? pair[1] : pair[0]) : fallback);
       const clickRate = pick(cstory?.ctr, 0.018) * (fatigued ? 1 - 0.67 * (ad.adIndex === 0 ? wear : 1) : 1);
-      const clicks = BigInt(Math.round(Number(impressions) * clickRate));
+      const clicks = Math.round(impressions * clickRate);
       const frequency = fatigued ? (ad.adIndex === 0 ? round(1.6 + 3.2 * wear) : 4.8) : 1.6;
-      // Video checkpoints as TikTok reports them: 2-second views (the hook), 6-second views (the hold) and the quartiles of plays.
       const spread = ((i * 7) % 5) / 100 - 0.02;
       const hookRate = pick(cstory?.hook, 0.32 + spread);
       const holdRate = pick(cstory?.hold, 0.42 + spread);
-      const imp = Number(impressions);
-      const plays = Math.round(imp * 0.62);
-      const hookViews = Math.round(imp * hookRate);
-      const video = {
-        videoPlayActions: plays,
-        videoWatched2s: hookViews,
-        videoWatched6s: Math.round(hookViews * holdRate),
-        videoViewsP25: Math.round(hookViews * 0.8),
-        videoViewsP50: Math.round(hookViews * 0.55),
-        videoViewsP75: Math.round(hookViews * 0.38),
-        videoViewsP100: Math.round(hookViews * 0.22),
-      };
-      const row = {
-        accountId,
-        campaignId: ad.campaignId,
-        groupId: ad.groupId,
-        adId: ad.id,
-        date,
-        currency: s.currencyCode,
-        spend,
-        impressions,
-        clicks,
-        conversions,
-        conversionValue,
-        frequency,
-        syncedAt: now,
-      };
-      metrics.push({ ...row, providerMetrics: video, metricKey: `demo:${ad.id}:${dateText}`, level: 'AD' });
-      native.push({
-        advertiserDbId: accountId,
-        campaignId: ad.campaignId,
-        adGroupId: ad.groupId,
-        adId: ad.id,
-        date,
-        accountCurrency: s.currencyCode,
-        spend,
-        impressions,
-        clicks,
-        conversions,
-        conversionValue,
-        frequency: row.frequency,
-        ...video,
-        insightKey: `demo:${ad.id}:${dateText}`,
-        level: 'AD',
-        syncedAt: now,
-      });
+      addDemoAdDay(adDays, story.provider, { accountId, campaignId: ad.campaignId, groupId: ad.groupId, adId: ad.id, creativeId: ad.creativeId, date, dateText, currency: s.currencyCode, spend, impressions, clicks, frequency, conversions, conversionValue, hookRate, holdRate, syncedAt: now });
       for (const [key, level, campaignId, groupId] of [
         [accountId, 'ACCOUNT', undefined, undefined],
         [ad.campaignId, 'CAMPAIGN', ad.campaignId, undefined],
         [ad.groupId, 'GROUP', ad.campaignId, ad.groupId],
       ] as const) {
-        const total = aggregate.get(key) ?? {
-          level,
-          campaignId,
-          groupId,
-          spend: 0,
-          impressions: 0n,
-          clicks: 0n,
-          conversions: 0,
-          conversionValue: 0,
-        };
+        const total = aggregate.get(key) ?? { level, provider: story.provider, accountId, campaignId, groupId, spend: 0, impressions: 0, clicks: 0, conversions: 0, conversionValue: 0 };
         total.spend += spend;
         total.impressions += impressions;
         total.clicks += clicks;
@@ -744,16 +509,16 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
           orderPlacedAt: processedAt,
           computedAt: processedAt,
           state: 'ATTRIBUTED',
-          channel: 'PAID_SOCIAL',
-          provider: 'TIKTOK',
+          channel: DEMO_PAID_VISIT[story.provider].channel,
+          provider: DEMO_PAID_VISIT[story.provider].source,
           paid: true,
           basis: 'LAST_PAID_TOUCH',
           touchCount: 1,
           winningIndex: 0,
           touches: [
             {
-              provider: 'TIKTOK',
-              channel: 'PAID_SOCIAL',
+              provider: DEMO_PAID_VISIT[story.provider].source,
+              channel: DEMO_PAID_VISIT[story.provider].channel,
               campaignExternalId: `demo-campaign-${ad.scenario}`,
               adGroupExternalId: `demo-group-${ad.scenario}-0`,
               adExternalId: `demo-ad-${ad.scenario}-0-${adRows.filter((row) => row.scenario === ad.scenario).indexOf(ad)}`,
@@ -786,6 +551,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             orderId,
             shopifyOrderId: `demo-order-${dateText}-${i}-${n}`,
             processedAt,
+            provider: story.provider,
             campaignExternalId: `demo-campaign-${ad.scenario}`,
             utmCampaign: demoUtm(scenarios[ad.scenario]!.name),
             product: {
@@ -794,6 +560,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             },
           });
           purchaseCount += 1;
+          purchasesFrom.set(story.provider, (purchasesFrom.get(story.provider) ?? 0) + 1);
           productPurchases.set(
             ad.product.productId,
             (productPurchases.get(ad.product.productId) ?? 0) + 1,
@@ -867,38 +634,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         discountAllocations: [],
       });
     }
-    for (const [key, total] of aggregate) {
-      metrics.push({
-        ...total,
-        accountId,
-        metricKey: `demo:${key}:${dateText}`,
-        date,
-        currency: s.currencyCode,
-        spend: round(total.spend),
-        conversionValue: round(total.conversionValue),
-        syncedAt: now,
-      });
-      native.push({
-        advertiserDbId: accountId,
-        campaignId: total.campaignId,
-        adGroupId: total.groupId,
-        level:
-          total.level === 'ACCOUNT'
-            ? 'ADVERTISER'
-            : total.level === 'GROUP'
-              ? 'ADGROUP'
-              : 'CAMPAIGN',
-        insightKey: `demo:${key}:${dateText}`,
-        date,
-        accountCurrency: s.currencyCode,
-        spend: round(total.spend),
-        impressions: total.impressions,
-        clicks: total.clicks,
-        conversions: total.conversions,
-        conversionValue: round(total.conversionValue),
-        syncedAt: now,
-      });
-    }
+    for (const [key, total] of aggregate) addDemoAdTotal(adDays, key, total, { date, dateText, currency: s.currencyCode, syncedAt: now });
     const funnel = (purchases: number) => ({
       sessionCount: purchases * 35,
       pageViewCount: purchases * 55,
@@ -943,7 +679,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       collectionExternalId: collection.shopifyCollectionId,
       ...funnel(purchaseCount),
     });
-    for (const p of catalog.products)
+    for (const [index, p] of catalog.products.entries())
       behavior.push({
         storeId: s.id,
         bucketDate: date,
@@ -952,19 +688,25 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
         productId: p.id,
         productExternalId: p.shopifyProductId,
         ...funnel(productPurchases.get(p.id) ?? 1),
+        // The fifth product is looked at and no longer bought.
+        ...(index === 4 ? { cartViewPurchaseSessionCount: 0, checkoutCompletedSessionCount: 0, linkedPurchaseSessionCount: 0 } : {}),
       });
-    attribution.push({
-      storeId: s.id,
-      bucketDate: date,
-      dimension: 'SOURCE',
-      dimensionKey: 'TIKTOK',
-      source: 'TIKTOK',
-      touchedSessionCount: purchaseCount * 25,
-      linkedPurchaseSessionCount: purchaseCount,
-      firstTouchPurchaseSessionCount: purchaseCount,
-      lastTouchPurchaseSessionCount: purchaseCount,
-      singleTouchPurchaseSessionCount: purchaseCount,
-    });
+    for (const provider of DEMO_AD_PROVIDERS) {
+      const purchases = purchasesFrom.get(provider) ?? 0;
+      const { source } = DEMO_PAID_VISIT[provider];
+      attribution.push({
+        storeId: s.id,
+        bucketDate: date,
+        dimension: 'SOURCE',
+        dimensionKey: source,
+        source,
+        touchedSessionCount: purchases * 25,
+        linkedPurchaseSessionCount: purchases,
+        firstTouchPurchaseSessionCount: purchases,
+        lastTouchPurchaseSessionCount: purchases,
+        singleTouchPurchaseSessionCount: purchases,
+      });
+    }
   }
   async function batches<T>(data: T[], create: (batch: T[]) => Promise<unknown>) {
     for (let i = 0; i < data.length; i += 1000) {
@@ -972,14 +714,10 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
       await setImmediate();
     }
   }
-  await batches(metrics, (data) => client.advertisingDailyMetric.createMany({ data }));
-  await batches(native, (data) => client.tikTokInsightDaily.createMany({ data }));
-  // The balance covers about a day and a half at last week's pace, so the "days of spend left" warning has something to show (AHM-298).
-  const weekAgo = new Date(now.getTime() - 8 * 86_400_000);
-  const weekSpend = metrics.reduce((sum, m) => (m.level === 'ACCOUNT' && (m.date as Date) > weekAgo ? sum + Number(m.spend) : sum), 0);
-  const balance = round((weekSpend / 7) * 1.5);
-  await client.advertisingAccount.update({ where: { id: accountId }, data: { providerData: { balance } } });
-  await client.tikTokAdvertiser.update({ where: { id: accountId }, data: { balance } });
+  await batches(adDays.metrics, (data) => client.advertisingDailyMetric.createMany({ data }));
+  await batches(adDays.tiktok, (data) => client.tikTokInsightDaily.createMany({ data }));
+  await batches(adDays.meta, (data) => client.metaInsightDaily.createMany({ data }));
+  await seedDemoAdFunds(client, adAccounts, adDays.metrics, now);
   addDemoShippingAndDiscounts({ orders, lines, gateways, courierOrders, shippingCharge: Math.max(1, Math.round(flatShipping * 1.2)) });
   addDemoVat(orders, lines, { scenario, productIndexOf, now });
   await batches(orders, (data) => client.order.createMany({ data }));
@@ -1014,7 +752,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     now,
     days: Array.from({ length: oldestDay + 1 }, (_, day) => ({ date: addDateDays(today, -day), startsAt: startOfStoreDate(addDateDays(today, -day), s.ianaTimezone), recent: day < 30 })),
     // The campaign without purchases loses its visitors on its landing page: its few visits are written above.
-    campaigns: scenarios.map((story, c) => ({ externalId: `demo-campaign-${c}`, utm: demoUtm(story.name), brings: c < scenarios.length - 1 })),
+    campaigns: scenarios.map((story, c) => ({ provider: story.provider, externalId: `demo-campaign-${c}`, utm: demoUtm(story.name), brings: c < scenarios.length - 1 })),
     products: catalog.products.map((_product, index) => variantsOf(index)[0]!),
   });
   await client.pixelInstallation.create({
