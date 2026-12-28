@@ -71,6 +71,13 @@ line used.
 
 - Per-unit custom cost items use the net current quantity, while unit COGS reverses only for confirmed restocks.
 - Shipping refunds are not netted from `shippingCharged`.
+- `VAT_IN_SALES` (warning, with `count`): the prices of these orders have VAT in them and Metrico does not take it out for this store yet
+  (docs/SALES_WITHOUT_TAX.md), so sales and profit still hold it. The message says how much. The profit statement has the same as a note on
+  gross sales and net profit, with `amount`.
+- `COMPARISON_PARTLY_COVERED` (with `date`): the first known order is more than two days after the start of the period this one is compared
+  with, so a rise can look bigger than it is.
+- The month projection (`/month-pace`) is what happened so far, plus the average of the completed days for the days still to come and for the
+  part of today that is left.
 - A statement reads at most 20,000 orders; beyond that `dataQuality` has `ORDERS_TRUNCATED`.
 - Exchanges have no database source yet (see `docs/RETURNS_AND_NET_REVENUE.md`).
 

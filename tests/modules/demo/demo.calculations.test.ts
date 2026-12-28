@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import '../../../src/demo-dataset-steps.js';
 import { demoContext } from '../../../src/lib/data-mode.js';
 import { prisma } from '../../../src/lib/prisma.js';
+import { addDateDays } from '../../../src/lib/store-dates.js';
 import { adsService } from '../../../src/modules/ads/index.js';
 import { STRIDE_PLAN_CATALOG } from '../../../src/modules/billing/billing.catalog.js';
 import { billingService } from '../../../src/modules/billing/billing.service.js';
@@ -30,6 +31,8 @@ const catalog = {
 const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 const day = (at: Date) => localDay.format(at);
 const n = (value: unknown) => (value === null || value === undefined ? 0 : Number(String(value)));
+/** The last whole month: the running one has too few orders in its first days. */
+const lastMonth = () => addDateDays(`${day(new Date()).slice(0, 7)}-01`, -1).slice(0, 7);
 const add = <T>(rows: readonly T[], pick: (row: T) => number) => rows.reduce((sum, row) => sum + pick(row), 0);
 
 /** Every order with its own money and the day it counts, from the rows alone. */
@@ -141,11 +144,11 @@ for (const scenario of ['no-courier', 'courier'] as const) {
 
     it('VAT: collected on the sales of the month; where it is still inside sales, Money and the statement say how much', async () =>
       demo(async () => {
-        const statement = await profitAndLossService.read(storeId, { figures: 'saved' } as never);
+        const statement = await profitAndLossService.read(storeId, { month: lastMonth(), figures: 'now' } as never);
         const { sales } = counted(statement.range.from, statement.range.to);
         const inside = add(sales, (o) => o.vatNow);
-        const vat = await vatService.read(storeId, {} as never);
-        expect(vat.collected.amount).toBeCloseTo(inside, 1);
+        const vat = await vatService.read(storeId, { month: lastMonth() } as never);
+        expect(vat.collected.knownAmount).toBeCloseTo(inside, 1);
         const note = statement.lines.find((l) => l.key === 'netProfit')!.notes.find((item) => item.code === 'VAT_IN_SALES');
         if (courier) expect(note).toBeUndefined();
         else {
@@ -156,7 +159,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
 
     it('the profit on the page of one order is the one the profit statement counts', async () =>
       demo(async () => {
-        const list = await profitAndLossService.orders(storeId, { page: 1, limit: 1000, show: 'all', sort: 'date', direction: 'desc' } as never);
+        const list = await profitAndLossService.orders(storeId, { month: lastMonth(), page: 1, limit: 1000, show: 'all', sort: 'date', direction: 'desc' } as never);
         // Every 12th, and one of each kind that is counted in another way.
         const picked = list.orders.filter((o, i) => i % 12 === 0 || o === list.orders.find((x) => x.delivery === o.delivery) || o === list.orders.find((x) => x.amounts.refunds !== 0));
         expect(picked.length).toBeGreaterThan(10);

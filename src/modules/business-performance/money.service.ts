@@ -55,11 +55,13 @@ export interface VatInSales {
   orders: number;
   /** Shopify's own tax of those orders as it is now, shipping included. */
   amount: number;
+  /** Orders whose tax is not read yet, so the amount is at least this. */
+  unread: number;
 }
 export const vatInSalesNote = (vat: VatInSales, currency: string): DataQualityItem => ({
   code: 'VAT_IN_SALES',
   severity: 'WARNING',
-  message: `Your prices include VAT, so sales and profit here still have ${vat.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency} of it. That is not your money. Metrico takes it out by itself once it has checked the tax of your past orders.`,
+  message: `Your prices include VAT, so sales and profit here still have ${vat.unread > 0 ? 'at least ' : ''}${vat.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency} of it. That is not your money. Metrico takes it out by itself once it has checked the tax of your past orders.`,
   count: vat.orders,
 });
 

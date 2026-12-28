@@ -88,7 +88,7 @@ export interface PnlInput {
   /** Returned orders that count as back in stock only because of the store's setting (AHM-328). */
   returnsBySetting?: number;
   /** VAT inside prices that sales and profit still hold (`VAT_IN_SALES`). Null: none, or it is taken out. */
-  vatInSales?: { orders: number; amount: number } | null;
+  vatInSales?: { orders: number; amount: number; unread?: number } | null;
 }
 
 const CATEGORY_LABEL: Record<string, string> = {

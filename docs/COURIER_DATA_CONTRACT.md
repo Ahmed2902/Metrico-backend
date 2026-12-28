@@ -223,8 +223,14 @@ With `courierMode = bosta`, `GET /v1/stores/:storeId/delivery/overview` fills th
 - `averageDeliveryDays`: Shopify order date to the courier's delivery date, delivered orders with both dates;
   `sample` and `withoutDates` say how many were used and how many were skipped.
 - `byRegion` / `byProduct`: top 25 groups, `lowSample` when fewer than 5 final orders. Unknown region is its own group.
+- Orders cancelled in Shopify are left out, except when their parcel came back: a refused order is often cancelled afterwards, and without
+  it the refusal rate would be too low. Money counts the same orders (REV-16).
 - `cashAtRisk`: cash on delivery on live, undelivered outbound shipments per currency, with counts of shipments
-  that had no amount or no currency (they are not added in as 0).
+  that had no amount or no currency (they are not added in as 0). A refused parcel on its way back brings no cash and is not in it, also
+  when the way back is a parcel of its own (`comingBack`).
+- The cash of a parcel (`parcelCash`, one rule for every screen) is the amount the courier gave. Without one it is a known 0 when the order
+  is paid by bank transfer, or Shopify says it is paid and no payment method is cash on delivery; a return the customer asked for is 0 too.
+  Anything else is Unknown, never 0.
 - `unmatchedShipments`: live shipments in the range with no linked order.
 
 Money, Customers and Ads regions pick up the courier lines through the same outcome functions (Money already does);

@@ -41,19 +41,22 @@ export class BusinessPerformanceRepository {
     return out;
   }
 
-  /** The orders of a list with VAT inside their prices, and Shopify's own tax of them as it is now (shipping included). */
-  async vatInPrices(storeId: string, orderIds: string[]): Promise<{ orders: number; amount: number }> {
+  /** The orders of a list with VAT inside their prices, and Shopify's own tax of them as it is now (shipping included). `unread`: orders Shopify said nothing of. */
+  async vatInPrices(storeId: string, orderIds: string[]): Promise<{ orders: number; amount: number; unread: number }> {
     let orders = 0;
+    let unread = 0;
     let amount = 0;
     for (let i = 0; i < orderIds.length; i += ORDER_PAGE) {
-      const { _count, _sum } = await prisma.order.aggregate({
-        where: { storeId, id: { in: orderIds.slice(i, i + ORDER_PAGE) }, taxesIncluded: true, currentTotalTaxAmount: { gt: 0 } },
-        _count: { _all: true }, _sum: { currentTotalTaxAmount: true },
-      });
+      const page = { storeId, id: { in: orderIds.slice(i, i + ORDER_PAGE) } };
+      const [{ _count, _sum }, notSaid] = await Promise.all([
+        prisma.order.aggregate({ where: { ...page, taxesIncluded: true, currentTotalTaxAmount: { gt: 0 } }, _count: { _all: true }, _sum: { currentTotalTaxAmount: true } }),
+        prisma.order.count({ where: { ...page, OR: [{ taxesIncluded: null }, { taxesIncluded: true, currentTotalTaxAmount: null }] } }),
+      ]);
       orders += _count._all;
+      unread += notSaid;
       amount += Number(_sum.currentTotalTaxAmount ?? 0);
     }
-    return { orders, amount: Math.round(amount * 100) / 100 };
+    return { orders, amount: Math.round(amount * 100) / 100, unread };
   }
 
   /** Orders placed in a range, before an instant: not tests, not cancelled. */

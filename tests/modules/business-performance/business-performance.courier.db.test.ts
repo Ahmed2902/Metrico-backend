@@ -77,8 +77,8 @@ describeDatabase('cash of refused parcels', () => {
     });
     const ids = (await Promise.all([mk(true, 140), mk(true, 14.35), mk(true, 0), mk(false, 99), mk(null, 77)])).map((o) => o.id);
     const repository = new BusinessPerformanceRepository();
-    expect(await repository.vatInPrices(s.storeId, ids)).toEqual({ orders: 2, amount: 154.35 });
-    expect(await repository.vatInPrices(randomUUID(), ids)).toEqual({ orders: 0, amount: 0 });
+    expect(await repository.vatInPrices(s.storeId, ids)).toEqual({ orders: 2, amount: 154.35, unread: 1 });
+    expect(await repository.vatInPrices(randomUUID(), ids)).toEqual({ orders: 0, amount: 0, unread: 0 });
   });
 });
 
