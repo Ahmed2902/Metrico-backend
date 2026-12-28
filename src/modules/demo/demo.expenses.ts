@@ -43,6 +43,8 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
     { name: 'Accounting software', repeat: 'YEARLY' as const, payDay: 10, share: 1.2, group: 'SOFTWARE', department: null, vatPercent: 14, vatOnTop: true },
     { name: 'Van loan', repeat: 'MONTHLY' as const, payDay: 15, share: 0.5, group: null, department: null },
     { name: 'Electricity', repeat: 'MONTHLY' as const, payDay: Number(late.slice(8)), share: 0.3, group: 'UTILITIES', department: null, startDate: firstOfMonth(late), tracked: true, vatPercent: scenario === 'courier' ? 14 : null },
+    // Late, with VAT on top: what is still to pay is above the amount as entered.
+    { name: 'Store app plan', repeat: 'MONTHLY' as const, payDay: Number(late.slice(8)), share: 0.2, group: 'SOFTWARE', department: null, startDate: firstOfMonth(late), tracked: true, vatPercent: 14, vatOnTop: true },
   ];
   for (const e of expenses) {
     const startDate = e.startDate ?? twoMonthsAgo;

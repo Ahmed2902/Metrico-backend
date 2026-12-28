@@ -38,10 +38,12 @@ export interface ValuedPayment {
   planned: Money;
   /** Set only when it was marked paid by hand. */
   paid: (Money & { date: string }) | null;
+  /** What leaves the bank: what counts for this payment, with VAT that comes on top of it. */
+  toPay: Money;
   /** The rate used, when the amount was converted. */
   fx?: { from: string; rate: string; rateDate: string; quality: string };
 }
-/** What counts for a payment: what was really paid, otherwise what is planned. */
+/** What counts for a payment as it was entered: what was really paid, otherwise what is planned. Profit starts from it, cash from `toPay`. */
 export const effective = (p: ValuedPayment): Money => p.paid ?? p.planned;
 
 /** The day whose exchange rate a payment uses: the day it was paid, otherwise its own day. There are no rates for days ahead. */
@@ -61,6 +63,7 @@ export function answerPayment(p: ValuedPayment) {
     covers: expense.kind === 'CASH_ONLY' ? null : payment.covers,
     planned: p.planned,
     paid: p.paid,
+    toPay: p.toPay,
     paidAssumed: p.paidAssumed,
     changed: payment.stored?.plannedAmount != null,
     status: p.status,
@@ -116,7 +119,7 @@ export function cashView(payments: readonly ValuedPayment[], input: { balanceDat
   let paidOnBalanceDay = 0;
   let takenAsPaid = false;
   for (const p of payments) {
-    const { amount, id, name, kind, repeat } = { ...p.expense, amount: effective(p).storeAmount };
+    const { amount, id, name, kind, repeat } = { ...p.expense, amount: p.toPay.storeAmount };
     const place = cashPlace(p, input.balanceDate);
     if (place === 'WEEKS' && p.payment.date <= input.end) {
       due.push({ expenseId: id, name, kind, once: repeat === 'ONCE', dueDate: p.payment.date, amount, status: p.status });
@@ -143,13 +146,13 @@ export interface Part {
   stillToPay: number | null;
   notConverted: number;
 }
-/** Payments added up: all, paid (or taken as paid), and still to pay. A skipped one is not a payment. */
+/** Payments added up as they leave the bank: all, paid (or taken as paid), and still to pay. A skipped one is not a payment. */
 export function partOf(payments: readonly ValuedPayment[], unit: number): Part {
   const sums = { paid: { minor: 0, unknown: 0 }, open: { minor: 0, unknown: 0 } };
   for (const p of payments) {
     if (p.status === 'SKIPPED') continue;
     const sum = p.status === 'PAID' ? sums.paid : sums.open;
-    const { storeAmount } = effective(p);
+    const { storeAmount } = p.toPay;
     if (storeAmount === null) sum.unknown += 1;
     else sum.minor += Math.round(storeAmount * unit);
   }

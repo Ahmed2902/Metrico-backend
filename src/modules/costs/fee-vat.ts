@@ -30,6 +30,10 @@ export function feeCost(fee: number, rule: FeeVatRule, getsVatBack: boolean | nu
 /** The VAT of a bill: 114 at 14% has 14 inside, 100 at 14% has 14 on top. */
 export const vatOfBill = (amount: number, percent: number, onTop: boolean, unit: number) => Math.round(((amount * percent) / (onTop ? 100 : 100 + percent)) * unit) / unit;
 
+/** What leaves the bank for a bill: the amount as entered, plus VAT that comes on top of it. Whoever gets that VAT back has paid it first. */
+export const billTotal = (amount: number, bill: { vatPercent?: number | null; vatOnTop?: boolean }, unit: number): number =>
+  bill.vatPercent && bill.vatOnTop ? Math.round((amount + vatOfBill(amount, bill.vatPercent, true, unit)) * unit) / unit : amount;
+
 /**
  * What an expense costs the business. VAT it gets back is no cost, so VAT inside the amount comes off. VAT it does not get back is one, so
  * VAT on top of the amount is added. Without a rate, or while the merchant has not answered, the amount counts as it was entered.

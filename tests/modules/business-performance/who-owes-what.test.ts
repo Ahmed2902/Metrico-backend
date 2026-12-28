@@ -146,7 +146,7 @@ describe('the answer', () => {
       { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), courierConnection: async () => ({ createdAt: at('2026-01-01') }) } as never,
       { settings: async () => ({ codPayoutDelayDays: 7, cardPayoutDelayDays: 3, lowCashLevel: null }) }, { rangeRows } as never,
       { outstanding: async () => over.purchases ?? [purchase()] } as never,
-      { enabled: async () => over.expensesOn ?? true, payments: async () => ({ items: over.late === undefined ? [] : [{ expenseId: 'e', periodStart: '2026-03-01', name: 'Rent', date: '2026-03-01', planned: { storeAmount: over.late } }], pagination: { total: over.late === undefined ? 0 : 1 } }) } as never,
+      { enabled: async () => over.expensesOn ?? true, payments: async () => ({ items: over.late === undefined ? [] : [{ expenseId: 'e', periodStart: '2026-03-01', name: 'Rent', date: '2026-03-01', toPay: { storeAmount: over.late } }], pagination: { total: over.late === undefined ? 0 : 1 } }) } as never,
       { isEnabledOrThrow: async () => over.on ?? true }, async (amount, from) => (from === 'USD' ? amount * 50 : null), () => at(TODAY),
     );
     return { service, save, rangeRows };

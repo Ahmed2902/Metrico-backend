@@ -158,11 +158,12 @@ for (const scenario of ['no-courier', 'courier'] as const) {
       demo(async () => {
         await expenseService.requireEnabled(storeId);
         const list = await expenseService.list(storeId, { page: 1, limit: 50 });
-        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Extra packing help', 'Packing team', ...(scenario === 'courier' ? ['Packing team, income tax'] : []), 'Packing team, insurance (company)', 'Packing team, insurance (employee)', 'Season helper', 'Van loan', 'Warehouse rent', 'Water bill']);
+        expect(list.items.map((e) => e.name).sort()).toEqual(['Accounting software', 'Customer care team', 'Electricity', 'Extra packing help', 'Packing team', ...(scenario === 'courier' ? ['Packing team, income tax'] : []), 'Packing team, insurance (company)', 'Packing team, insurance (employee)', 'Season helper', 'Store app plan', 'Van loan', 'Warehouse rent', 'Water bill']);
         expect(list.items.find((e) => e.name === 'Packing team')).toMatchObject({ groupName: 'Salaries', departmentName: 'Packing', category: 'OPERATIONS', state: 'ACTIVE' });
         expect(list.withoutPaymentDay).toEqual([]);
         const late = await expenseService.payments(storeId, { status: 'LATE', page: 1, limit: 50 });
-        expect(late.items.map((p) => p.name)).toEqual(['Electricity']);
+        expect(late.items.map((p) => p.name).sort()).toEqual(['Electricity', 'Store app plan']);
+        for (const p of late.items) expect(p.toPay.storeAmount! / p.planned.storeAmount!).toBeCloseTo(p.name === 'Store app plan' ? 1.14 : 1, 2);
         const money = await moneyService.read(storeId, { days: 30, groupBy: 'day', compare: false });
         expect(money.total.fixedCosts.amount).toBeGreaterThan(0);
         expect(money.total.expenses!.byGroup.map((g) => g.name)).toContain('Salaries');
@@ -210,7 +211,7 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(answer.owedToYou.unclearOrders).toBe(scenario === 'courier' ? 0 : 1);
         expect(answer.totals.owedToYou.amount === null).toBe(scenario !== 'courier');
         expect(answer.youOwe.suppliers.map((s) => [s.name, (s.lateAmount ?? 0) > 0]).sort()).toEqual([['Delta Packaging', true], ['Nile Textiles', false]]);
-        expect(answer.youOwe.expenses.items.map((e) => e.name)).toEqual(['Electricity']);
+        expect(answer.youOwe.expenses.items.map((e) => [e.name, e.amount]).sort()).toEqual((await expenseService.payments(storeId, { status: 'LATE', page: 1, limit: 50 })).items.map((p) => [p.name, p.toPay.storeAmount]).sort());
         expect(answer.youOwe.plannedPurchases).toBe(1);
         expect(answer.totals.youOwe.amount).toBeGreaterThan(0);
       }), 60_000);
