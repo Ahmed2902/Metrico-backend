@@ -2,7 +2,9 @@ import { buildMetric, type Metric, type MetricSeries } from '../../analytics-cor
 
 interface CommercePeriod {
   orders: number;
-  netOrderValue: number;
+  /** Net sales of the orders placed, without VAT and shipping. Null when one order cannot be read. */
+  netSales: number | null;
+  knownNetSales: number;
   aov: number | null;
   units: number;
   refunds: number;
@@ -45,13 +47,14 @@ export function buildOverviewMetrics(input: OverviewMetricsInput): Record<string
   const prevAds = (value: number | null) => (comparison.ads.evidenceAvailable ? value : null);
 
   const mer = (c: CommercePeriod, a: AdEvidence) =>
-    a.evidenceAvailable && a.spend > 0 ? c.netOrderValue / a.spend : null;
+    a.evidenceAvailable && a.spend > 0 && c.netSales !== null ? c.netSales / a.spend : null;
 
   return {
     revenue: buildMetric({
       series: series('revenue'),
-      value: current.commerce.netOrderValue,
-      previous: prev(comparison.commerce.netOrderValue),
+      value: current.commerce.netSales,
+      knownValue: current.commerce.netSales === null ? current.commerce.knownNetSales : null,
+      previous: prev(comparison.commerce.netSales),
       goodWhen: 'up',
       sources: ['SHOPIFY'],
     }),

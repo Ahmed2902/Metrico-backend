@@ -54,6 +54,7 @@ function buildRepository(overrides: Partial<AnalyticsRepository> = {}) {
     getLatestSuccessfulOrderHistorySync: vi.fn().mockResolvedValue(null),
     getLatestMetaInsightSyncedAt: vi.fn().mockResolvedValue({ syncedAt: now }),
     getOrders: vi.fn().mockResolvedValue([]),
+    getOrderSales: vi.fn().mockResolvedValue([]),
     getCommerceRows: vi.fn().mockResolvedValue([]),
     getVariantCosts: vi.fn().mockResolvedValue([]),
     getProductsPage: vi.fn().mockResolvedValue({ total: 0, items: [] }),
@@ -144,6 +145,10 @@ describe('AnalyticsWorkspace', () => {
     });
     const repository = buildRepository({
       getOrders: vi.fn().mockResolvedValue([order('a', '2026-09-01T10:00:00.000Z', 120), order('b', '2026-08-25T10:00:00.000Z', 80)]),
+      getOrderSales: vi.fn().mockResolvedValue([
+        { period: 'CURRENT', segment: 'NEW', day: '2026-09-01', orders: 1, sales: 100, unreadSales: 0, net: 100, unreadNet: 0 },
+        { period: 'COMPARISON', segment: 'NEW', day: '2026-08-25', orders: 1, sales: 60, unreadSales: 0, net: 60, unreadNet: 0 },
+      ]),
     });
     const spend = (unavailable: number, blocked: string | null = null) => vi.fn().mockResolvedValue({
       connectedProviders: ['TIKTOK', 'GOOGLE_ADS'], blocked,
@@ -158,7 +163,8 @@ describe('AnalyticsWorkspace', () => {
 
     const whole = (await read(spend(0))).metrics;
     expect(whole.adSpend).toMatchObject({ value: 40, previous: 20, state: 'MEASURED', sources: ['TIKTOK', 'GOOGLE_ADS'] });
-    expect(whole.blendedRoas).toMatchObject({ value: 3, previous: 4 });
+    expect(whole.blendedRoas).toMatchObject({ value: 2.5, previous: 3 });
+    expect(whole.revenue).toMatchObject({ value: 100, previous: 60 });
     expect(whole.adSpend!.series!.current.find((p) => p.date === '2026-09-01')!.value).toBe(40);
     expect(whole.adSpend!.series!.current.find((p) => p.date === '2026-09-02')?.value ?? null).toBeNull();
 

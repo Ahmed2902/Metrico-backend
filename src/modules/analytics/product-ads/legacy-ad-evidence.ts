@@ -44,11 +44,11 @@ export function resolveLegacyAdvertisingEvidence(
 }
 
 export function legacyMer(
-  netOrderValue: number,
+  netSales: number | null,
   period: LegacyAdvertisingPeriodEvidence,
 ): number | null {
-  if (!period.evidenceAvailable || period.spend <= 0) return null;
-  return netOrderValue / period.spend;
+  if (!period.evidenceAvailable || period.spend <= 0 || netSales === null) return null;
+  return netSales / period.spend;
 }
 
 export function legacyContributionAfterAds(

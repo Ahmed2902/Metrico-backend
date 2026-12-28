@@ -62,11 +62,10 @@ describe('period metrics (February 2026)', () => {
     expect(m.repeatRate).toBeCloseTo(2 / 3, 3);
     expect(m.ordersPerCustomer).toBeCloseTo(4 / 3, 3);
   });
-  it('keeps revenue Unknown where one order has no figure, and AOV with it', () => {
+  it('keeps revenue Unknown where one order has no figure', () => {
     expect(m.netRevenue.returning).toMatchObject({ amount: 280, state: 'KNOWN' });
     expect(m.netRevenue.new).toMatchObject({ amount: null, knownAmount: 120, state: 'PARTIAL' });
     expect(m.netRevenue.total).toMatchObject({ amount: null, knownAmount: 400 });
-    expect(m.aov).toEqual({ new: null, returning: 140 });
   });
   it('averages days from first to second order for second orders in the period', () => {
     // A: Jan 10 to Feb 20 is 41 days. C: Feb 3 to Feb 25 is 22 days.

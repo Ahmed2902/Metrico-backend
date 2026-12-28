@@ -3,7 +3,10 @@ import { buildOverviewMetrics } from '../../../../src/modules/analytics/core/ove
 
 const commerce = (orders: number, net: number) => ({
   orders,
-  netOrderValue: net,
+  // What was paid is more than what was sold: VAT and shipping. No figure here may use it.
+  netOrderValue: net * 1.3,
+  netSales: net as number | null,
+  knownNetSales: net,
   aov: orders > 0 ? net / orders : null,
   units: orders * 2,
   refunds: 10,
@@ -24,6 +27,15 @@ describe('buildOverviewMetrics', () => {
     expect(m.revenue!.change).toEqual({ absolute: 200, percent: 25 });
     expect(m.refunds!.goodWhen).toBe('down');
     expect(m.blendedRoas!.value).toBe(5);
+  });
+
+  it('says at least, not a total, when one order cannot be read, and gives no return on ad spend', () => {
+    const m = buildOverviewMetrics({
+      current: { commerce: { ...commerce(10, 1000), netSales: null, knownNetSales: 900 }, profit: profit(300, 200), ads: { evidenceAvailable: true, spend: 200 } },
+      comparison: { commerce: commerce(8, 800), profit: profit(200, 200), ads: { evidenceAvailable: true, spend: 200 } },
+    });
+    expect(m.revenue).toMatchObject({ value: null, knownValue: 900, state: 'UNKNOWN' });
+    expect(m.blendedRoas!.value).toBeNull();
   });
 
   it('keeps a previous period with no orders as null, never 0', () => {

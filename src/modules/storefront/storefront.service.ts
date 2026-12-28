@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { adsService, type AdsService } from '../ads/index.js';
-import { moneyService } from '../business-performance/index.js';
+import { orderValueOf, readOrderSalesOfDays } from '../analytics-core/index.js';
 import { billingService } from '../billing/index.js';
 import {
   SESSION_PAGE_MAX,
@@ -67,15 +67,10 @@ async function planAllowsPaths(storeId: string): Promise<boolean> {
   }
 }
 
-/** Average order value for the dates from the Money statement (the same figure Home shows). Unknown (null) when it cannot be read. */
-async function moneyAov(storeId: string, from: string, to: string): Promise<number | null> {
-  try {
-    const statement = await moneyService.read(storeId, { from, to, days: 30, groupBy: 'month', compare: false });
-    const revenue = statement.total.revenue.netRevenue.amount;
-    return revenue !== null && statement.total.orders > 0 ? Math.round((revenue / statement.total.orders) * 100) / 100 : null;
-  } catch {
-    return null;
-  }
+/** The average order value Home shows for the same dates. Null when it cannot be read. */
+async function placedAov(storeId: string, store: { currencyCode: string; ianaTimezone: string }, from: string, to: string): Promise<number | null> {
+  const value = orderValueOf(await readOrderSalesOfDays(storeId, store, { from, to }), 'CURRENT');
+  return value === null ? null : Math.round(value * 100) / 100;
 }
 
 export class StorefrontService {
@@ -84,7 +79,7 @@ export class StorefrontService {
     private readonly ads: Pick<AdsService, 'overview'> = adsService,
     private readonly now: () => Date = () => new Date(),
     private readonly canSeePaths: (storeId: string) => Promise<boolean> = planAllowsPaths,
-    private readonly averageOrderValue: (storeId: string, from: string, to: string) => Promise<number | null> = moneyAov,
+    private readonly averageOrderValue: typeof placedAov = placedAov,
   ) {}
 
   private async window(storeId: string, query: { from?: string; to?: string; days: number; excludeToday?: boolean }) {
@@ -156,7 +151,7 @@ export class StorefrontService {
     const [rows, previousRows, aov] = await Promise.all([
       this.repository.funnelRows(storeId, window.instantFrom, window.instantTo, store.ianaTimezone),
       this.repository.funnelRows(storeId, prevWindow.instantFrom, prevWindow.instantTo, store.ianaTimezone),
-      this.averageOrderValue(storeId, from, to),
+      this.averageOrderValue(storeId, store, from, to),
     ]);
     const leaks = funnelLeaks(rows, previousRows, days, prevDays);
     return {

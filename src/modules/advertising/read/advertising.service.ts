@@ -449,12 +449,12 @@ export class UnifiedAdvertisingService {
       return {
         compatiblePaidSpend: spend,
         mer:
-          spendEvidence.evidenceAvailable && spend !== null && spend > 0
-            ? commerceValue.netOrderValue / spend
+          spendEvidence.evidenceAvailable && spend !== null && spend > 0 && commerceValue.netSales !== null
+            ? commerceValue.netSales / spend
             : null,
         adSpendRatio:
-          spendEvidence.evidenceAvailable && spend !== null && commerceValue.netOrderValue > 0
-            ? spend / commerceValue.netOrderValue
+          spendEvidence.evidenceAvailable && spend !== null && commerceValue.netSales !== null && commerceValue.netSales > 0
+            ? spend / commerceValue.netSales
             : null,
         contributionBeforeAdvertising: profitability.contributionBeforeAds,
         contributionAfterAdvertising:

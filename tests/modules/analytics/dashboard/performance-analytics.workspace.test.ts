@@ -44,6 +44,11 @@ function repositoryMock() {
       order('order-1', '2026-09-02T01:00:00.000Z', 120),
       order('order-2', '2026-09-03T16:00:00.000Z', 90),
     ]),
+    // Without the VAT and shipping in the order totals above.
+    getOrderSales: vi.fn().mockResolvedValue([
+      { period: 'CURRENT', segment: 'NEW', day: '2026-09-01', orders: 1, sales: 100, unreadSales: 0, net: 100, unreadNet: 0 },
+      { period: 'CURRENT', segment: 'NEW', day: '2026-09-03', orders: 1, sales: 75, unreadSales: 0, net: 60, unreadNet: 0 },
+    ]),
     getMetaRows: vi.fn().mockResolvedValue([
       meta('2026-09-02', 30),
       meta('2026-09-03', 30),
@@ -87,15 +92,15 @@ describe('PerformanceAnalyticsWorkspace', () => {
       blended: { mer: 0 },
     });
     expect(result.points[2]).toMatchObject({
-      commerce: { orders: 1, netOrderValue: 90 },
+      commerce: { orders: 1, netOrderValue: 90, sales: 75, netSales: 60 },
       advertising: { spend: 30, impressions: 1_000 },
-      blended: { mer: 3 },
+      blended: { mer: 2 },
     });
 
     expect(result.summary).toMatchObject({
-      commerce: { orders: 2, netOrderValue: 210 },
+      commerce: { orders: 2, netOrderValue: 210, netSales: 160, aov: 87.5 },
       advertising: { spend: 60, impressions: 2_000 },
-      blended: { mer: 3.5 },
+      blended: { mer: 160 / 60 },
     });
 
     expect(repository.getMetaRows).toHaveBeenCalledWith(
