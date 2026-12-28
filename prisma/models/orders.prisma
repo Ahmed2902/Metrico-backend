@@ -143,6 +143,9 @@ model Refund {
   processedAt      DateTime?
   shopifyUpdatedAt DateTime?
   totalRefunded    Decimal?  @db.Decimal(20, 6)
+  /// The shipping in this refund. Null: not read. `shippingTax` is on top of it when the order's prices have no tax in them.
+  shippingSubtotal Decimal?  @db.Decimal(20, 6)
+  shippingTax      Decimal?  @db.Decimal(20, 6)
   currencyCode     String?
   rawJson          Json?
   createdAt        DateTime  @default(now())

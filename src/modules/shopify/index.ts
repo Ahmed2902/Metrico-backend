@@ -1,4 +1,5 @@
 export { lineAdjustment } from './order/order-adjustments.js';
+export { orderRefund, orderRefundSql } from './order/order-refund.js';
 export { lineNetTotal, lineRefund, lineSales, lineTaxSelect, lineWorth, orderTaxSelect, shippingWithoutTax, REFUND_ROUNDING_PER_ROW, type LineUnknown, type LineWorth, type OrderTaxInput, type TaxedLineInput } from './order/line-value.js';
 export type { LineRefundInput, LineSalesRow, LineValueInput } from './order/line-value.js';
 export { refundTaxCheck } from './order/refund-tax-check.repository.js';

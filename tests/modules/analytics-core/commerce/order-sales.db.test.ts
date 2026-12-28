@@ -68,6 +68,15 @@ describeDatabase('what the placed orders sold, from the database', () => {
     expect(await read(id)).toEqual({ sales: 200, netSales: 100, knownNetSales: 100, aov: 200 });
   });
 
+  it('money given back without an item lowers net sales, and one whose shipping was not read leaves them Unknown', async () => {
+    const id = await store();
+    const sold = await order(id, '2026-03-05T12:00:00Z');
+    const back = await prisma.refund.create({ data: { orderId: sold.id, shopifyRefundId: randomUUID(), totalRefunded: 30, shippingSubtotal: 0, shippingTax: 0, currencyCode: 'EGP' } });
+    expect(await read(id)).toEqual({ sales: 200, netSales: 170, knownNetSales: 170, aov: 200 });
+    await prisma.refund.update({ where: { id: back.id }, data: { shippingSubtotal: null } });
+    expect(await read(id)).toEqual({ sales: 200, netSales: null, knownNetSales: 0, aov: 200 });
+  });
+
   it('a line whose VAT was not read makes the total Unknown, and says how many orders', async () => {
     const id = await store();
     await order(id, '2026-03-05T12:00:00Z');

@@ -89,6 +89,7 @@ const withExpenses = (total: Statement, expenses: ExpenseGroups | undefined): St
 export interface OrderGaps {
   unitsWithoutCost: number;
   unreadableLines: number;
+  /** Refunds without a product whose amount cannot be counted: how much of it was shipping is not read. */
   refundsWithoutProduct: number;
 }
 
@@ -144,7 +145,7 @@ export class MoneyService {
         money: orderMoney({
           date: row.orderDate,
           lines: row.view.economics.lines,
-          unallocatedRefunds: row.view.economics.unallocatedRefunds.length,
+          refundedOnOrder: row.view.economics.refundedOnOrder,
           ...(orders.withoutTax ? { taxCollected: row.taxCollected ?? null } : {}),
           costs: row.resolvedCosts,
           shipping: shippingByOrder.get(row.view.orderId) ?? null,
@@ -158,7 +159,7 @@ export class MoneyService {
         gaps: {
           unitsWithoutCost: row.view.economics.lines.reduce((sum, line) => sum + (line.cogs.status === 'KNOWN' ? 0 : line.units.sold), 0),
           unreadableLines: row.view.economics.lines.filter((line) => line.revenue.status !== 'KNOWN' && line.revenue.reason !== 'TAX_NOT_READ').length,
-          refundsWithoutProduct: row.view.economics.unallocatedRefunds.length,
+          refundsWithoutProduct: row.view.economics.refundedOnOrder === null ? row.view.economics.unallocatedRefunds.length : 0,
         },
         returnLossUnknown: Boolean(loss && row.view.returnedUnits > 0 && (loss.returnLoss.status === 'UNKNOWN' || loss.returnLoss.status === 'INCOMPLETE')),
       });

@@ -2,14 +2,15 @@ import { Prisma } from '../../../../src/generated/prisma/client.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => {
-  const written = { order: [] as Array<Record<string, unknown>>, line: [] as Array<Record<string, unknown>>, shippingTax: [] as unknown[] };
+  const written = { order: [] as Array<Record<string, unknown>>, line: [] as Array<Record<string, unknown>>, shippingTax: [] as unknown[], refundShipping: [] as unknown[] };
   const tx = {
     shopifyOrderRedaction: { findUnique: async () => null },
     order: { upsert: async (q: { update: Record<string, unknown> }) => { written.order.push(q.update); return { id: 'order-1' }; }, updateMany: async () => ({ count: 0 }) },
     product: { findMany: async () => [] }, productVariant: { findMany: async () => [] },
     orderLineItem: { findMany: async () => [], createMany: async (q: { data: Array<Record<string, unknown>> }) => { written.line.push(...q.data); } },
   };
-  return { written, prisma: { $executeRaw: async () => 0, $transaction: (run: (client: typeof tx) => unknown) => run(tx), order: { updateMany: async (q: unknown) => { written.shippingTax.push(q); return { count: 1 }; } } } };
+  return { written, prisma: { $executeRaw: async () => 0, $transaction: (run: (client: typeof tx) => unknown) => run(tx), order: { updateMany: async (q: unknown) => { written.shippingTax.push(q); return { count: 1 }; } },
+    refund: { updateMany: async (q: { data: unknown }) => { written.refundShipping.push(q.data); return { count: 1 }; }, findMany: async () => [{ shopifyRefundId: 'gid://shopify/Refund/1' }] } } };
 });
 vi.mock('../../../../src/lib/prisma.js', () => ({ prisma: db.prisma }));
 
@@ -60,7 +61,7 @@ const refund = (refundShippingLines?: object) => ({ refund: { ...refundHeader, r
 const transactions = { refund: { id: refundHeader.id, transactions: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } };
 const query = (request: ReturnType<typeof vi.fn>, call: number) => (request.mock.calls[call]![0] as { query: string }).query;
 
-beforeEach(() => { db.written.order = []; db.written.line = []; db.written.shippingTax = []; });
+beforeEach(() => { db.written.order = []; db.written.line = []; db.written.shippingTax = []; db.written.refundShipping = []; });
 
 describe('the tax of the shipping still charged', () => {
   const shipping = (over: Partial<Parameters<typeof currentShippingTax>[0]> = {}) =>
@@ -202,13 +203,25 @@ describe('importing one order', () => {
     const order = header({ taxesIncluded: true, refunds: [refundHeader], currentShippingPriceSet: bag('0.00') });
     const { service, saveRefund } = build([
       page(order, [line()], connection(shippingLine())),
-      refund(connection({ shippingLine: { id: 'gid://shopify/ShippingLine/1' }, taxAmountSet: bag('7.00') })), transactions,
+      refund(connection({ shippingLine: { id: 'gid://shopify/ShippingLine/1' }, subtotalAmountSet: bag('57.00'), taxAmountSet: bag('7.00') })), transactions,
     ]);
     await service.reconcileOrder(context, 'gid://shopify/Order/1');
+    expect(db.written.refundShipping).toEqual([{ shippingSubtotal: '57', shippingTax: '7' }]);
     expect(db.written.order[0]).toMatchObject({ currentShippingTaxAmount: null });
     expect(db.written.shippingTax).toEqual([{ where: { id: 'order-1', storeId: 'store-1' }, data: { currentShippingTaxAmount: '0' } }]);
     // A new key would rewrite every stored refund on the next import.
     expect(saveRefund.mock.calls[0]![2]).not.toHaveProperty('refundShippingLines');
+  });
+
+  it('the daily pass reads the shipping of a refund stored before Metrico asked for it', async () => {
+    const { service, request } = build([
+      { orders: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+      refund(connection({ shippingLine: { id: 'gid://shopify/ShippingLine/1' }, subtotalAmountSet: bag('20.00'), taxAmountSet: bag('0.00') })), transactions,
+    ]);
+    vi.spyOn(ShopifyOrderRepository.prototype, 'findPendingJourneyOrders').mockResolvedValue([]);
+    await service.reconcileUpdatedOrders(context, new Date('2026-12-01T00:00:00Z'));
+    expect(query(request, 1)).toContain('subtotalAmountSet');
+    expect(db.written.refundShipping).toEqual([{ shippingSubtotal: '20', shippingTax: '0' }]);
   });
 
   it('leaves the shipping tax unknown when the refund says nothing about shipping', async () => {

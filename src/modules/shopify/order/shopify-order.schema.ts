@@ -130,6 +130,7 @@ export const shopifyRefundSchema = shopifyRefundHeaderSchema.extend({
       nodes: z.array(
         z.object({
           shippingLine: z.object({ id: z.string().min(1).nullable().optional() }).nullable().optional(),
+          subtotalAmountSet: shopifyMoneyBagSchema.nullable().optional(),
           taxAmountSet: shopifyMoneyBagSchema.nullable().optional(),
         }),
       ),

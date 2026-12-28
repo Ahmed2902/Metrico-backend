@@ -72,6 +72,18 @@ export function currentShippingTax(input: {
   return input.taxesIncluded !== false && total.gt(shipping) ? null : total.toString();
 }
 
+/** The shipping one refund gave back. Null, never 0, when Shopify did not send it or a part cannot be read. */
+export function refundedShippingOf(refunded: RefundedShipping, currencyCode: string): { subtotal: string; tax: string } | null {
+  if (!refunded || refunded.pageInfo.hasNextPage) return null;
+  let [subtotal, tax] = [new Prisma.Decimal(0), new Prisma.Decimal(0)];
+  for (const line of refunded.nodes) {
+    const amounts = [readAmount(line.subtotalAmountSet?.shopMoney, currencyCode), readAmount(line.taxAmountSet?.shopMoney, currencyCode)] as const;
+    if (amounts[0] === null || amounts[1] === null) return null;
+    [subtotal, tax] = [subtotal.plus(amounts[0]), tax.plus(amounts[1])];
+  }
+  return { subtotal: subtotal.toString(), tax: tax.toString() };
+}
+
 function sumTaxLines(taxLines: ShopifyShippingLine['taxLines'], currencyCode: string): Prisma.Decimal | null {
   if (!taxLines) return null;
   let sum = new Prisma.Decimal(0);

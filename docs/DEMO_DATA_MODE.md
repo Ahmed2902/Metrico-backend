@@ -66,7 +66,7 @@ Demo reads of `/findings` (feed, `top`, one finding) and `/ads` are allowed with
 
 Two prices changed 31 days ago in both scenarios. Product 1 went up (from 85% of today's price) and leaves more profit a day since; Product 2 was cut (from 120%) and leaves less, which raises `price_change_worse`. Orders, payments, parcels and ad results before that day use the old price; the number of orders does not depend on it.
 
-Returned orders (`src/modules/demo/demo.returns.ts`): without a courier two orders wait for an answer in "Returns to check"; with a courier the setting "back in stock unless lost" is on and three orders count by it. They are extra orders from three months ago, before the 60 days of the other pages and the 90 days ad advice reads costs over, so profit, margins and ad advice stay as they are; the month they are in has its returns Unknown without a courier.
+Returned orders (`src/modules/demo/demo.returns.ts`): without a courier two orders wait for an answer in "Returns to check"; with a courier the setting "back in stock unless lost" is on and three orders count by it. They are extra orders from three months ago, before the 60 days of the other pages and the 90 days ad advice reads costs over, so profit, margins and ad advice stay as they are; the month they are in has its returns Unknown without a courier. Money given back without an item: a desk lamp order got a tenth of its price back 15 days ago, which lowers refunds and net sales and no product. A gift box order has such a refund whose shipping part was never read, so that day's sales are Unknown (docs/CALCULATION_RULES.md).
 
 ## Boundaries
 

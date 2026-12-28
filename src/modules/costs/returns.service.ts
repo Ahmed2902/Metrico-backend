@@ -6,6 +6,7 @@ import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import type { ResolvedOrderCosts } from './cost-resolver.js';
 import { costService, type CostService } from './cost.service.js';
 import { resolveLineEconomics, type LineInput } from './line-economics.js';
+import { orderRefund } from '../shopify/index.js';
 import { resolveReturnLoss, type ReturnCondition } from './return-loss.js';
 import { ReturnsRepository, type ReturnsOrderRow } from './returns.repository.js';
 import type { CourierReturnChargeInput, InspectionInput, OpenReturnsQuery, ReturnCostInput } from './returns.schema.js';
@@ -148,7 +149,8 @@ export class ReturnsService {
       discountNet: order.discountNet,
       withoutTax: order.withoutTax,
       lines,
-      refundsWithoutLines: order.refunds.filter((r) => r._count.lineItems === 0).map((r) => ({ refundId: r.id, amount: toNum(r.totalRefunded) })),
+      refundsWithoutLines: order.refunds.filter((r) => r.lineItems.length === 0).map((r) => ({ refundId: r.id, amount: toNum(r.totalRefunded) })),
+      refundedOnOrder: orderRefund(order),
     });
 
     // Return loss: only for orders that had a return, an inspection or a recorded cost.

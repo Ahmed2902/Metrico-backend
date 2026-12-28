@@ -107,7 +107,7 @@ describe('costChange', () => {
 });
 
 describe('courier COD fee in the Money inputs (regression)', () => {
-  const base = { date: '2026-03-01', lines: [], unallocatedRefunds: 0, costs: { currency: 'EGP', lines: [], orderItems: [], totals: {} } as never, shipping: null };
+  const base = { date: '2026-03-01', lines: [], refundedOnOrder: 0, costs: { currency: 'EGP', lines: [], orderItems: [], totals: {} } as never, shipping: null };
   const fee = (gatewayKey: string, source: 'COURIER' | 'GATEWAY' | 'ESTIMATED' | 'UNKNOWN', amount: number | null) => ({ gatewayKey, gatewayName: gatewayKey, source, amount, currencyCode: 'EGP', reason: null, basis: {}, fallbackFromActual: false });
 
   it('counts a fee the courier reported as an actual fee, not Unknown', () => {

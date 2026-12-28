@@ -1,6 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client.js';
 import { prisma } from '../../../lib/prisma.js';
-import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
+import { lineRefundSql, lineValueSql, orderRefundSql, refundReadabilitySql } from '../../shopify/index.js';
 import { dateWindow } from '../../../lib/store-dates.js';
 import type { OrderSalesRow } from '../metrics/order-sales.js';
 
@@ -18,8 +18,8 @@ const inside = (from: Date, to: Date) => Prisma.sql`(o."processedAt" BETWEEN ${f
 
 /**
  * What the placed orders sold, per store day and kind of customer, by the same line rule as Money (`line-value.sql.ts`): after
- * discounts, without the VAT and the shipping. An order whose lines cannot be read is counted, never added as 0. So is an order
- * with money given back that sits on no line, because its net is not known.
+ * discounts, without the VAT and the shipping. An order whose lines cannot be read is counted, never added as 0. Money
+ * given back without naming a product comes off the net too (`orderRefund`).
  */
 export async function readOrderSales(input: OrderSalesInput): Promise<OrderSalesRow[]> {
   const rows = await prisma.$queryRaw<Array<{ period: OrderSalesRow['period']; segment: OrderSalesRow['segment']; day: string; orders: bigint; sales: Prisma.Decimal; unread_sales: bigint; net: Prisma.Decimal; unread_net: bigint }>>(Prisma.sql`
@@ -56,16 +56,12 @@ export async function readOrderSales(input: OrderSalesInput): Promise<OrderSales
       SELECT "orderId", CASE WHEN COUNT(*) = COUNT(value) THEN SUM(value) END AS sales, CASE WHEN COUNT(*) = COUNT(value - back) THEN SUM(value - back) END AS net
       FROM worth GROUP BY "orderId"
     ),
-    unplaced AS (
-      SELECT DISTINCT r."orderId" FROM "Refund" r INNER JOIN placed ON placed."id" = r."orderId"
-      WHERE r."totalRefunded" IS DISTINCT FROM 0 AND NOT EXISTS (SELECT 1 FROM "RefundLineItem" part WHERE part."refundId" = r."id")
-    ),
     sold AS (
       -- An order without any line sold nothing, as in Money.
       SELECT placed.period, placed.segment, placed.day,
         CASE WHEN per_order."orderId" IS NULL THEN 0 ELSE per_order.sales END AS sales,
-        CASE WHEN unplaced."orderId" IS NOT NULL THEN NULL WHEN per_order."orderId" IS NULL THEN 0 ELSE per_order.net END AS net
-      FROM placed LEFT JOIN per_order ON per_order."orderId" = placed."id" LEFT JOIN unplaced ON unplaced."orderId" = placed."id"
+        CASE WHEN per_order."orderId" IS NULL THEN 0 ELSE per_order.net END - ${orderRefundSql(Prisma.sql`o`)} AS net
+      FROM placed LEFT JOIN per_order ON per_order."orderId" = placed."id" INNER JOIN "Order" o ON o."id" = placed."id"
     )
     SELECT period, segment, day, COUNT(*) AS orders, COALESCE(SUM(sales), 0) AS sales, COUNT(*) - COUNT(sales) AS unread_sales, COALESCE(SUM(net), 0) AS net, COUNT(*) - COUNT(net) AS unread_net
     FROM sold GROUP BY period, segment, day

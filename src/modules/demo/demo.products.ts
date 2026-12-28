@@ -6,6 +6,8 @@ const round = (value: number) => Math.round(value * 100) / 100;
 
 /** First sequence of these orders, apart from the ad-sold and organic ones, so adding them changes nothing about any of those. */
 const SEQUENCE = 2_000_000;
+/** The lamp order, a lamp alone 16 days ago, that got a tenth of its price back. */
+const GOODWILL_ORDER = 13;
 
 /**
  * Products the demo adds to the catalogue, so the product advice has something to say (docs/DEMO_DATA_MODE.md): one is sold
@@ -21,6 +23,8 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
   const lines: Prisma.OrderLineItemCreateManyInput[] = [];
   const gateways: Prisma.OrderPaymentGatewayCreateManyInput[] = [];
   const courierOrders: DemoCourierOrder[] = [];
+  /** Money given back to a happy-to-keep-it buyer, no item sent back: it lowers the store's sales and no product's. */
+  const goodwill: Array<{ orderId: string; at: Date; amount: number }> = [];
   const refunds: Array<{ key: string; orderId: string; lineId: string; at: Date; price: number }> = [];
   const stories = [
     // Discounted so far that what is left is under its cost.
@@ -49,10 +53,12 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
       const refunded = n >= story.units - story.refunded;
       const partner = 'partner' in story && n < story.partner!.orders ? stories.find((s) => s.key === story.partner!.key)! : null;
       const total = round(story.price + (partner?.price ?? 0));
-      const left = refunded ? 0 : total;
+      const kept = story.key === 'lamp' && n === GOODWILL_ORDER ? round(story.price * 0.1) : 0;
+      if (kept > 0) goodwill.push({ orderId, at: new Date(at.getTime() + 2 * 86_400_000), amount: kept });
+      const left = refunded ? 0 : round(total - kept);
       orders.push({
         id: orderId, storeId, shopifyOrderId: `demo-order-${story.key}-${n}`, name, shopifyCreatedAt: at, processedAt: at, currencyCode, taxesIncluded: true, currentTotalAmount: left, currentSubtotalAmount: left, currentTotalDiscountsAmount: 0,
-        currentShippingAmount: 0, currentTotalTaxAmount: 0, currentShippingTaxAmount: 0, currentSubtotalLineItemsQuantity: refunded ? 0 : partner ? 2 : 1, displayFinancialStatus: refunded ? 'REFUNDED' : 'PAID', displayFulfillmentStatus: 'FULFILLED', customerOrderIndex: 1, sourceName: 'web', rawJson: { demo: true },
+        currentShippingAmount: 0, currentTotalTaxAmount: 0, currentShippingTaxAmount: 0, currentSubtotalLineItemsQuantity: refunded ? 0 : partner ? 2 : 1, displayFinancialStatus: refunded ? 'REFUNDED' : kept > 0 ? 'PARTIALLY_REFUNDED' : 'PAID', displayFulfillmentStatus: 'FULFILLED', customerOrderIndex: 1, sourceName: 'web', rawJson: { demo: true },
       });
       lines.push({
         id: lineId, orderId, productId, variantId, shopifyProductId, shopifyVariantId, title: story.title, shopifyLineItemId: `demo-line-${story.key}-${n}`, quantity: 1, currentQuantity: refunded ? 0 : 1,
@@ -77,6 +83,8 @@ export async function seedDemoProductStories(client: PrismaClient, input: {
       id: id(`refund:${r.key}`), orderId: r.orderId, shopifyRefundId: `demo-refund-${r.key}`, shopifyCreatedAt: r.at, processedAt: r.at, totalRefunded: r.price, currencyCode,
       lineItems: { create: { id: id(`refund-line:${r.key}`), orderLineItemId: r.lineId, quantity: 1, restocked: true, restockType: 'RETURN', price: r.price, subtotal: r.price, tax: 0 } },
     } });
+  for (const back of goodwill)
+    await client.refund.create({ data: { id: id('refund:goodwill'), orderId: back.orderId, shopifyRefundId: 'demo-refund-goodwill', shopifyCreatedAt: back.at, processedAt: back.at, totalRefunded: back.amount, shippingSubtotal: 0, shippingTax: 0, currencyCode } });
   const checked = refunds.map((r) => ({ id: id(`return-check:${r.key}`), storeId, orderId: r.orderId, condition: 'RECOVERABLE' as const }));
   return { courierOrders, checked };
 }
@@ -117,5 +125,8 @@ export async function seedDemoProductWithoutCost(client: PrismaClient, input: {
     await client.orderPaymentGateway.create({ data: { storeId, orderId, gatewayKey: input.gateway.key, gatewayName: input.gateway.name, amount: price } });
     courierOrders.push({ orderId, name: `Demo #giftbox-${n}`, processedAt: at, price, productIndex: 0, cod: false, sequence: 2 * SEQUENCE + n });
   }
+  // Money given back on the first of them, read before Metrico asked Shopify how much of it was shipping: sales of that day are Unknown.
+  const first = new Date(startOfStoreDate(addDateDays(input.today, 1 - GIFT_BOX_SALE_DAYS[0]!), input.timeZone).getTime() + 13 * 3_600_000);
+  await client.refund.create({ data: { id: id('refund:unread'), orderId: id('order:giftbox:0'), shopifyRefundId: 'demo-refund-unread', shopifyCreatedAt: first, processedAt: first, totalRefunded: round(price * 0.1), currencyCode } });
   return { linked: { ...product, handle: 'demo-giftbox', price }, courierOrders };
 }
