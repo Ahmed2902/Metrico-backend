@@ -9,7 +9,7 @@
  *  - Rates are percentages (0 to 100).
  */
 import { alignSeries, buildMetric, dayKeys, type Metric, type MetricGoodWhen, type MetricSeries } from '../analytics-core/index.js';
-import { ADS_PROVIDERS, type AdsProvider } from './ads-labels.js';
+import { ADS_PROVIDERS, campaignAimLabel, type AdsProvider } from './ads-labels.js';
 
 export interface BoardTotals {
   spend: number;
@@ -29,8 +29,11 @@ export interface BoardPeriod {
   addToCart: number | null;
   /** Impression-weighted mean of the daily frequency; null when the platform reports none. */
   frequency: { weighted: number; impressions: number } | null;
+  /** Spend and views by what the campaigns are for, as the platform names it. */
+  aims: BoardAim[];
   credited: BoardCredited;
 }
+export interface BoardAim { aim: string | null; spend: number; impressions: number }
 export interface BoardPlatformInput {
   provider: AdsProvider;
   current: BoardPeriod;
@@ -137,6 +140,31 @@ function viewOf(input: BoardInput, platforms: BoardPlatformInput[], all: boolean
   const cp = credited('previous');
   const shopify = (pick: (c: BoardCredited) => number | null, goodWhen: MetricGoodWhen) => buildMetric({ value: cc && pick(cc), previous: cp && pick(cp), goodWhen, sources: ['SHOPIFY'] });
 
+  /** What the money went to, largest first. A view costs more or less depending on what a campaign is for, so this explains the CPM. */
+  const objectives = () => {
+    const byLabel = new Map<string, Record<Side, { spend: number; impressions: number } | null>>();
+    for (const side of ['current', 'previous'] as const)
+      for (const p of ran(side))
+        for (const row of p[side].aims) {
+          const label = campaignAimLabel(row.aim);
+          const sides = byLabel.get(label) ?? { current: null, previous: null };
+          sides[side] = { spend: (sides[side]?.spend ?? 0) + row.spend, impressions: (sides[side]?.impressions ?? 0) + row.impressions };
+          byLabel.set(label, sides);
+        }
+    const figure = (sides: Record<Side, { spend: number; impressions: number } | null>, pick: (t: { spend: number; impressions: number }) => number | null, goodWhen: MetricGoodWhen, atLeast = false) =>
+      buildMetric({
+        value: partial.current || !sides.current ? null : pick(sides.current),
+        knownValue: atLeast && partial.current && sides.current ? pick(sides.current) : null,
+        previous: partial.previous || !sides.previous ? null : pick(sides.previous),
+        goodWhen,
+        sources: platforms.map((p) => p.provider),
+      });
+    return [...byLabel]
+      .filter(([, sides]) => (sides.current?.spend ?? 0) > 0)
+      .sort(([a, x], [b, y]) => y.current!.spend - x.current!.spend || a.localeCompare(b))
+      .map(([label, sides]) => ({ label, spend: figure(sides, (t) => round(t.spend, 2), 'up', true), cpm: figure(sides, (t) => ratio(t.spend, t.impressions, 1000), 'down') }));
+  };
+
   // Frequency and fatigue exist only where the platform reports frequency, so "All" speaks for those platforms and names them.
   const frequencyOf = (side: Side) => {
     const parts = platforms.flatMap((p) => p[side].frequency ?? []);
@@ -163,6 +191,7 @@ function viewOf(input: BoardInput, platforms: BoardPlatformInput[], all: boolean
       orderValue: metric(PICK.orderValue, 'up'),
     },
     drill: {
+      objectives: objectives(),
       frequency: buildMetric({ value: frequencyOf('current'), previous: frequencyOf('previous'), goodWhen: 'down', sources: platforms.filter((p) => p.current.frequency).map((p) => p.provider) }),
       fatiguedAds: buildMetric({ value: judged.length ? judged.reduce((t, p) => t + p.fatiguedAds!, 0) : null, goodWhen: 'down', sources: judged.map((p) => p.provider) }),
       steps: [

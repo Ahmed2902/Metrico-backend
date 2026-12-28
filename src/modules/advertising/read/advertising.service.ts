@@ -598,7 +598,7 @@ export class UnifiedAdvertisingService {
             surface: 'PAID_MEDIA',
             provider: account.provider,
             accountId: account.id,
-            message: `${period.toLowerCase()}-period advertising evidence is unavailable for the selected account; missing is not treated as zero.`,
+            message: `The ad platform sent no numbers for ${period === 'CURRENT' ? 'these days' : 'the days before'}, so they are Unknown, not zero.`,
           });
         }
       }
@@ -609,7 +609,7 @@ export class UnifiedAdvertisingService {
           surface: 'BLENDED_ECONOMICS',
           provider: account.provider,
           accountId: account.id,
-          message: 'Account currency is missing, so its spend cannot enter blended economics.',
+          message: 'The currency of this ad account is not known, so its spend is left out of the store’s totals.',
         });
       }
     }
@@ -623,7 +623,7 @@ export class UnifiedAdvertisingService {
           status: 'WARNING',
           surface: 'PAID_MEDIA',
           provider,
-          message: `${gap.metric} is not available from ${provider}: ${gap.reason}${gap.consequence ? ` ${gap.consequence}` : ''}`,
+          message: `${gap.reason}${gap.consequence ? ` ${gap.consequence}` : ''}`,
           metrics: { metric: gap.metric },
         });
       }
@@ -633,7 +633,7 @@ export class UnifiedAdvertisingService {
       status: 'WARNING',
       surface: 'PAID_MEDIA',
       message:
-        'Period reach is unavailable because daily reach cannot be safely summed or deduplicated.',
+        'The number of different people reached is known per day only. Adding the days up would count the same person more than once.',
     });
     return items;
   }

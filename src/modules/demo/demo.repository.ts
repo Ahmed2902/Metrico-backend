@@ -61,7 +61,7 @@ export const demoCatalogRepository = new DemoCatalogRepository();
 /** What the earlier advice of the demo is about: a campaign that got more budget four weeks ago and the two products that sell every day. Reads the demo store. */
 export async function demoAdviceSubjects(storeId: string) {
   const [campaign, stock] = await Promise.all([
-    prisma.advertisingCampaign.findFirst({ where: { account: { storeId }, name: { contains: 'Creative fatigue' } }, select: { id: true, name: true } }),
+    prisma.advertisingCampaign.findFirst({ where: { account: { storeId }, providerEntityId: 'demo-campaign-1' }, select: { id: true, name: true } }),
     prisma.inventoryForecastSnapshot.findMany({ where: { storeId }, distinct: ['variantId'], orderBy: { variantId: 'asc' }, select: { variant: { select: { id: true, product: { select: { title: true } } } } } }),
   ]);
   const products = stock.map(({ variant }) => ({ id: variant.id, name: variant.product.title }));

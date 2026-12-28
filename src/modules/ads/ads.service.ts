@@ -235,7 +235,7 @@ export class AdsService {
             note: 'Spend in another currency is not converted and is left out of spend, never summed at a guessed rate.',
           },
           items: [
-            ...(evidence?.dataQuality.items ?? []).filter((i) => i.provider === provider),
+            ...(evidence?.dataQuality.items ?? []).filter((i) => i.provider === provider && i.code !== 'METRIC_UNAVAILABLE'), // `capabilityGaps` says these
             ...freshness.filter((n) => n.provider === provider).map((n) => ({ code: n.code, status: n.severity === 'WARNING' ? ('WARNING' as const) : ('HEALTHY' as const), surface: 'PAID_MEDIA', message: n.message, provider })),
           ],
         },

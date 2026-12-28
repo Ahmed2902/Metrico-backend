@@ -172,6 +172,10 @@ describe('Net profit breakdown lines (AHM-316)', () => {
     expect(m.cogsPerOrder!.value).toBe(m.cogs!.value! / 2);
     expect(m.shippingPerOrder!.value).toBe(m.shippingCost!.value! / 2);
     expect(m.costPerOrder!.previous).toBeCloseTo((m.totalCosts!.previous ?? 0) / 1, 6);
+    // Every part is there, so what an order costs can be read as a list that adds up.
+    const perOrder = ['cogs', 'adSpend', 'shipping', 'paymentFees', 'otherCosts', 'fixedCosts', 'oneOffExpenses'].map((k) => m[`${k}PerOrder`]!.value ?? 0);
+    expect(perOrder.reduce((a, b) => a + b, 0)).toBeCloseTo(m.costPerOrder!.value!, 6);
+    expect(m).not.toHaveProperty('adVatPerOrder');
   });
 
   it('is Unknown, not a smaller total, when one cost part is Unknown, and has no per-order figure with no orders', () => {

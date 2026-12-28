@@ -97,7 +97,7 @@ const lowMoney = (decision: FindingDecision) => (decision.moneyAtStake.state ===
 /**
  * One decision per entity. When two findings carry a decision for the same target, the one with the higher precedence keeps
  * its decision, and the other finding stays as a plain finding (its decision removed, so nothing about the finding key or
- * history changes) with a note on the winner. Equal precedence: the larger conservative amount wins, then arrival order.
+ * history changes) with a note on the winner. Equal precedence: the larger conservative amount wins (a known one before an unknown one), then arrival order.
  */
 export function resolveDecisionPrecedence<T extends HasDecision>(findings: readonly T[]): T[] {
   const groups = new Map<string, T[]>();
@@ -118,7 +118,8 @@ export function resolveDecisionPrecedence<T extends HasDecision>(findings: reado
         const byAction = decisionPrecedence(a.finding.decision!.action) - decisionPrecedence(b.finding.decision!.action);
         if (byAction !== 0) return byAction;
         const byMoney = lowMoney(b.finding.decision!) - lowMoney(a.finding.decision!);
-        if (byMoney !== 0 && Number.isFinite(byMoney)) return byMoney;
+        // Two unknown amounts give NaN; a known amount always comes before an unknown one.
+        if (byMoney !== 0 && !Number.isNaN(byMoney)) return byMoney;
         return a.index - b.index;
       })
       .map((entry) => entry.finding);

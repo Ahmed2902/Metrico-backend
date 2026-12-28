@@ -312,12 +312,12 @@ describe('isolated demo through production repositories and rules', () => {
         },
         now,
       );
-      expect(campaigns.items).toHaveLength(5);
+      expect(campaigns.items).toHaveLength(1);
       const spend = campaigns.items.reduce((sum, item) => sum + (item.current.spend ?? 0), 0);
       expect(spend).toBeGreaterThan(0);
       expect(spend).toBeCloseTo(overview.providerEvidence[0]!.current.spend!, 2);
       expect(spend).toBeCloseTo(monitor.summary.currencies[0]!.spend, 2);
-      expect(monitor.counts).toEqual({ campaigns: 5, groups: 5, ads: 10 });
+      expect(monitor.counts).toEqual({ campaigns: 1, groups: 1, ads: 2 });
       expect(overview.providerEvidence[0]!.current.providerRoas).toBeGreaterThan(0);
     }));
   it('keeps simultaneous live and demo query contexts separate', async () => {
@@ -342,7 +342,7 @@ describe('isolated demo through production repositories and rules', () => {
         now,
       );
       expect(products.items.length).toBeGreaterThan(0);
-      const decisions = await unifiedDecisionService.read(storeId, range, now);
+      const decisions = await unifiedDecisionService.read(storeId, { ...range, provider: 'ALL' }, now);
       expect(decisions.recommendations.length).toBeGreaterThan(0);
       const stockRisk = decisions.recommendations.find(
         (item) => item.ruleId === 'unified_inventory_paid_spend_conflict',
@@ -350,7 +350,7 @@ describe('isolated demo through production repositories and rules', () => {
       expect(stockRisk?.entityName).toMatch(/^Product /);
       expect(stockRisk?.evidence.currency).toBe('USD');
       expect(stockRisk?.evidence.campaignNames).toEqual(
-        expect.arrayContaining([expect.stringContaining('Demo')]),
+        expect.arrayContaining(['Catalog sales']),
       );
       const campaignFinding = decisions.recommendations.find(
         (item) => item.entityType === 'CAMPAIGN',
@@ -378,6 +378,10 @@ describe('demo Ads board (AHM-319)', () => {
       expect(all.roas.series!.current).toHaveLength(30);
       expect(all.drill.frequency.value).toBeGreaterThan(1);
       expect(all.drill.unitsPerOrder.value).toBeGreaterThan(0);
+      expect(all.drill.objectives.map((o) => o.label)).toEqual(['Sales', 'Google Shopping']);
+      expect(all.drill.objectives.reduce((sum, o) => sum + o.spend.value!, 0)).toBeCloseTo(all.spend.value!, 1);
+      // The money differs from day to day, as it does on a real account.
+      expect(new Set(all.spend.series!.current.map((d) => d.value)).size).toBeGreaterThan(20);
     });
   });
 });
@@ -535,7 +539,7 @@ describe('demo HTTP boundary across analytics pages', () => {
   });
   it('filters campaign groups and ad pages on the server and includes safe media/product links', async () => {
     const { app, token } = await appFixture();
-    const campaign = await dataset.client.advertisingCampaign.findFirstOrThrow();
+    const campaign = await dataset.client.advertisingCampaign.findFirstOrThrow({ where: { account: { provider: 'TIKTOK' } } });
     const group = await dataset.client.advertisingGroup.findFirstOrThrow({
       where: { campaignId: campaign.id },
     });
@@ -550,6 +554,8 @@ describe('demo HTTP boundary across analytics pages', () => {
     expect(groups.status).toBe(200);
     expect(groups.body.pagination.total).toBe(1);
     expect(groups.body.items[0].entity.campaign.id).toBe(campaign.id);
+    // Without a picture on the creative, the one TikTok sent with the ad is shown.
+    await dataset.client.advertisingCreative.updateMany({ where: { ads: { some: { groupId: group.id } } }, data: { imageUrl: null, thumbnailUrl: null } });
     await dataset.client.advertisingAd.updateMany({
       where: { groupId: group.id },
       data: {

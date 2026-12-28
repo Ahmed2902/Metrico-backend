@@ -83,6 +83,7 @@ one payment can be changed or skipped as usual. They go in the group Salaries an
   so each part costs the month that was worked, and the last tax and insurance come after the last pay. The salary is `ENDED` when nothing more is to be paid.
 - A change gives all amounts anew from a month on, not before the current one. A part that is new gets its expense; one that falls away ends with the month before.
 - All parts are written in one transaction, or none.
+- `notes` (up to 500 characters) is kept on the pay. `PATCH /expenses/:id` with `pay.expenseId` changes it.
 - `GET /salaries/insurance?wage=` suggests both shares. Metrico has the rates of Egypt for 2026 (11% and 18.75% of a wage from EGP 2,700 to 16,700),
   used for a wage in EGP. `rates.outOfDate` is true in any other year. Other percents can be given; without rates and percents `available` is false.
   Income tax is not suggested: the merchant or the accountant types it.
@@ -92,7 +93,7 @@ one payment can be changed or skipped as usual. They go in the group Salaries an
 | `GET /salaries` | `state=ACTIVE\|ENDED` | `{ currency, today, items: Salary[] }` |
 | `GET /salaries/insurance` | `wage, currencyCode?, employeePercent?, companyPercent?` | `{ available, insuredWage, employeePercent, companyPercent, employeeInsurance, companyInsurance, rates }` |
 | `POST /salaries/preview` (saves nothing) | as below | `{ currency, gross, pay, total, notEntered, parts: Array<{ part, amount } & the preview of its expense> }` |
-| `POST /salaries` | `{ name, gross, incomeTax, employeeInsurance, companyInsurance, currencyCode?, departmentId, paidTo, fromMonth, lastMonth, pay: { payDay, coversMonth }, tax?, insurance?, trackPayments, clientRequestId? }` | 201 `Salary`; repeat 200. 400 `SALARY_NOTHING_LEFT` |
+| `POST /salaries` | `{ name, gross, incomeTax, employeeInsurance, companyInsurance, currencyCode?, departmentId, paidTo, notes?, fromMonth, lastMonth, pay: { payDay, coversMonth }, tax?, insurance?, trackPayments, clientRequestId? }` | 201 `Salary`; repeat 200. 400 `SALARY_NOTHING_LEFT` |
 | `GET /salaries/:id` | | `Salary` |
 | `POST /salaries/:id/changes` | `{ fromMonth, gross, incomeTax, employeeInsurance, companyInsurance, tax?, insurance? }` | `Salary`, or 409 `SALARY_ENDED`, `EXPENSE_PAYMENT_PAID` |
 | `POST /salaries/:id/end` | `{ lastMonth }` | `Salary`, or 400 `EXPENSE_END_TOO_EARLY` |

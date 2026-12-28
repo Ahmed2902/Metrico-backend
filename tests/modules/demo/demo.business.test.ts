@@ -267,9 +267,9 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(answers.some((a) => a.collected.amount === null)).toBe(scenario !== 'courier');
         const now = answers.find((a) => a.month === currentMonth)!;
         expect(now.paid.invoices.items.map((i) => i.name)).toContain('Shop software invoice');
-        expect(now.adBills).toEqual([{ provider: 'TIKTOK', name: 'TikTok ads', vatPercent: 14 }]);
-        const [bill] = now.paid.ads.items;
-        expect(bill!.vat! / bill!.amount!).toBeCloseTo(0.14, 3);
+        expect(now.adBills.map((b) => [b.provider, b.vatPercent]).sort()).toEqual([['GOOGLE_ADS', 14], ['META', 14], ['TIKTOK', 14]]);
+        expect(now.paid.ads.items).toHaveLength(3);
+        for (const bill of now.paid.ads.items) expect(bill.vat! / bill.amount!).toBeCloseTo(0.14, 2);
         // The courier and the payment company take their fee themselves.
         const fees = answers.flatMap((a) => a.paid.fees.items);
         expect(new Set(fees.map((f) => f.name))).toEqual(new Set(scenario === 'courier' ? ['Bosta', 'Paymob'] : ['Kashier']));
@@ -438,7 +438,8 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         const spend = () => new UnifiedProductAdsRepository().exactDailySpend({ storeId, productIds: [productId], from: new Date(Date.now() - 40 * 86_400_000), to: new Date() });
         const before = await spend();
         expect(before.rows.length).toBeGreaterThan(0);
-        expect(before.accounts).toEqual([expect.objectContaining({ productId, firstDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), lastSyncedAt: expect.any(Date) })]);
+        // Advertised on TikTok and on Meta.
+        expect(before.accounts).toEqual(Array(2).fill(expect.objectContaining({ productId, firstDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), lastSyncedAt: expect.any(Date) })));
         const where = { productMappings: { some: { productId } } };
         await dataset.client.advertisingAd.updateMany({ where, data: { deletedAt: new Date() } });
         try {

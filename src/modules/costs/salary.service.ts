@@ -79,7 +79,7 @@ export class SalaryService {
     const version = first.versions.at(-1)!;
     const { parts, none } = this.amounts(input, version.currencyCode);
     const base: SalaryInput = {
-      ...input, name: first.name, currencyCode: version.currencyCode, departmentId: null, paidTo: first.paidTo, lastMonth: null, trackPayments: first.trackPaymentsFrom !== null,
+      ...input, name: first.name, currencyCode: version.currencyCode, departmentId: null, paidTo: first.paidTo, notes: first.notes, lastMonth: null, trackPayments: first.trackPaymentsFrom !== null,
       pay: { payDay: version.payDay ?? 28, coversMonth: first.coversMonth }, tax: input.tax ?? { payDay: 15, coversMonth: 'BEFORE' }, insurance: input.insurance ?? { payDay: 15, coversMonth: 'BEFORE' },
     };
     const fresh = await Promise.all(SALARY_PARTS.filter((part) => part !== 'PAY' && parts[part] > 0).map(async (part) => ({ part, ...(await this.expenses.draft(storeId, this.expenseOf(base, part, parts[part], version.groupId!), context, { archivedLabels: true })) })));
@@ -150,7 +150,7 @@ export class SalaryService {
   private expenseOf(input: SalaryInput, part: SalaryPart, amount: number, groupId: string): ExpenseInput {
     const { payDay, coversMonth }: Schedule = part === 'PAY' ? input.pay : part === 'INCOME_TAX' ? input.tax : input.insurance;
     return {
-      name: partName(input.name, part), kind: 'EXPENSE', amount, currencyCode: input.currencyCode, groupId, departmentId: input.departmentId, paidTo: part === 'PAY' ? input.paidTo : PAID_TO[part], notes: null,
+      name: partName(input.name, part), kind: 'EXPENSE', amount, currencyCode: input.currencyCode, groupId, departmentId: input.departmentId, paidTo: part === 'PAY' ? input.paidTo : PAID_TO[part], notes: part === 'PAY' ? input.notes : null,
       repeat: 'MONTHLY', payDay, coversMonth, startDate: startOfPart(input.fromMonth, coversMonth), endDate: input.lastMonth === null ? null : endOfPart(input.lastMonth, coversMonth), trackPayments: input.trackPayments, vatPercent: 0, vatOnTop: false,
     };
   }
@@ -176,9 +176,9 @@ export class SalaryService {
       const all = { pay: part('PAY')!, incomeTax: part('INCOME_TAX'), employeeInsurance: part('EMPLOYEE_INSURANCE'), companyInsurance: part('COMPANY_INSURANCE') };
       const unit = unitOf(pay.answer.currencyCode);
       const sum = (...list: Array<{ amount: number } | null>) => Math.round(list.reduce((s, p) => s + (p?.amount ?? 0), 0) * unit) / unit;
-      const { name, departmentId, departmentName, paidTo, currencyCode, trackPayments } = pay.answer;
+      const { name, departmentId, departmentName, paidTo, notes, currencyCode, trackPayments } = pay.answer;
       return [{
-        id, name, departmentId, departmentName, paidTo, currencyCode, trackPayments, state: ended ? ('ENDED' as const) : ('ACTIVE' as const),
+        id, name, departmentId, departmentName, paidTo, notes, currencyCode, trackPayments, state: ended ? ('ENDED' as const) : ('ACTIVE' as const),
         fromMonth: all.pay.fromMonth, lastMonth,
         ...all,
         /** The parts that are null because the merchant said there are none. Any other null is not entered. */

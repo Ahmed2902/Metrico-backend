@@ -1,4 +1,5 @@
 import { setImmediate } from "node:timers/promises";
+import { DEMO_PAID_VISIT, demoPaidTouch, type DemoAdProvider } from './demo.ads.js';
 import type {
   Prisma,
   PrismaClient,
@@ -8,18 +9,16 @@ import type {
 /** The campaign tag a link carries, made from the campaign's name. */
 export const demoUtm = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-/** Where a visit came from, as the live pixel would have read it from the link. */
-const PAID_TIKTOK = { acquisitionChannel: "PAID_SOCIAL", acquisitionProvider: "TIKTOK", acquisitionBasis: "UTM", acquisitionPaid: true, acquisitionVersion: 1 };
-
 export type DemoSessionPurchase = {
   key: string;
   recent: boolean;
   orderId: string;
   shopifyOrderId: string;
   processedAt: Date;
-  /** The ad campaign this order's paid visits came from (provider id), so its sessions carry the campaign. */
-  campaignExternalId?: string;
-  utmCampaign?: string;
+  /** The ad campaign this order's paid visits came from (platform and its id), so its sessions carry the campaign. */
+  provider: DemoAdProvider;
+  campaignExternalId: string;
+  utmCampaign: string;
   product: {
     productId: string;
     variantId: string;
@@ -58,11 +57,12 @@ export async function seedDemoSessions(
       const pageUrl = purchase.product.handle
         ? `${origin}/products/${encodeURIComponent(purchase.product.handle)}`
         : origin;
-      const source = index < 25 ? "TIKTOK" : index < 30 ? "DIRECT" : "REFERRER";
+      const paid = index < 25;
+      const source = paid ? DEMO_PAID_VISIT[purchase.provider].source : index < 30 ? "DIRECT" : "REFERRER";
       const referrerUrl =
         source === "REFERRER" ? "https://example.com/demo-guide" : null;
-      const utmSource = source === "TIKTOK" ? "tiktok" : null;
-      const utmMedium = source === "TIKTOK" ? "paid_social" : null;
+      const utmSource = paid ? DEMO_PAID_VISIT[purchase.provider].utmSource : null;
+      const utmMedium = paid ? DEMO_PAID_VISIT[purchase.provider].utmMedium : null;
       const pageViewCount = index < 20 ? 2 : 1;
       const productViewCount = index < 13 ? 2 : index < 27 ? 1 : 0;
       const addToCartCount = index === 0 ? 2 : index < 5 ? 1 : 0;
@@ -123,12 +123,8 @@ export async function seedDemoSessions(
         source,
         landingPageUrl: pageUrl,
         referrerUrl,
-        utmSource,
-        utmMedium,
-        utmCampaign: source === "TIKTOK" ? (purchase.utmCampaign ?? null) : null,
-        tiktokCampaignExternalId: source === "TIKTOK" ? (purchase.campaignExternalId ?? null) : null,
-        ...(source === "TIKTOK"
-          ? PAID_TIKTOK
+        ...(paid
+          ? { ...demoPaidTouch(purchase.provider, purchase.campaignExternalId), utmCampaign: purchase.utmCampaign }
           : { acquisitionChannel: source === "DIRECT" ? "DIRECT" : "REFERRAL", acquisitionBasis: source === "DIRECT" ? "NO_EXTERNAL_EVIDENCE" : "REFERRER", acquisitionPaid: source === "DIRECT" ? null : false, acquisitionVersion: 1 }),
       });
       if (productViewCount)
@@ -201,7 +197,7 @@ export async function seedDemoSessions(
  * rollup (see `campaignTrafficTotals`) so the session list and the rollup agree.
  */
 export const CAMPAIGN_TRAFFIC_DAYS = 14;
-export type DemoCampaignTraffic = { campaignExternalId: string; utmCampaign: string; perDay: number; productViews: number; addToCarts: number; checkoutStarts: number; checkoutCompletes: number };
+export type DemoCampaignTraffic = { provider: DemoAdProvider; campaignExternalId: string; utmCampaign: string; perDay: number; productViews: number; addToCarts: number; checkoutStarts: number; checkoutCompletes: number };
 
 export function campaignTrafficTotals(plan: DemoCampaignTraffic[]) {
   return plan.reduce(
@@ -265,11 +261,8 @@ export async function seedDemoCampaignTraffic(
           eventAt: startedAt,
           source: "UTM",
           landingPageUrl,
-          utmSource: "tiktok",
-          utmMedium: "paid_social",
+          ...demoPaidTouch(campaign.provider, campaign.campaignExternalId),
           utmCampaign: campaign.utmCampaign,
-          tiktokCampaignExternalId: campaign.campaignExternalId,
-          ...PAID_TIKTOK,
         });
       }
     }

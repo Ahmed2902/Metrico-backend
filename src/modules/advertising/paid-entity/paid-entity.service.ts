@@ -129,7 +129,7 @@ export function unifiedPaidEntitySignals(
     values.push({
       code: 'INSUFFICIENT_CURRENT_EVIDENCE',
       severity: 'WARNING',
-      conclusion: 'Current-period provider evidence is unavailable.',
+      conclusion: 'The platform sent no numbers for these days.',
       evidence: { sourceRows: current.sourceRows },
     });
     return values;
@@ -141,7 +141,7 @@ export function unifiedPaidEntitySignals(
     values.push({
       code: 'LOW_DELIVERY_INSUFFICIENT_EVIDENCE',
       severity: 'INFO',
-      conclusion: 'Delivery is too low for a strong efficiency conclusion.',
+      conclusion: 'Too few people saw it to judge it yet.',
       evidence: { impressions: current.impressions, clicks: current.clicks },
     });
     return values;
@@ -152,7 +152,7 @@ export function unifiedPaidEntitySignals(
       code: 'NO_CONVERSION_SPEND',
       severity: 'WARNING',
       conclusion:
-        'Provider-reported spend is present with zero reported conversions in the current period.',
+        'It spent money and the platform reports no sale.',
       evidence: { spend: current.spend, providerConversions: current.providerConversions },
     });
   }
@@ -175,7 +175,7 @@ export function unifiedPaidEntitySignals(
     values.push({
       code: 'SPEND_UP_EFFICIENCY_DOWN',
       severity: roasDelta <= -0.3 ? 'HIGH' : 'WARNING',
-      conclusion: 'Provider spend increased while provider-reported ROAS deteriorated.',
+      conclusion: 'Spend went up and each unit of it brought back less.',
       evidence: { spendChange: spendDelta, providerRoasChange: roasDelta },
     });
   }
@@ -184,7 +184,7 @@ export function unifiedPaidEntitySignals(
     values.push({
       code: 'CPC_DETERIORATION',
       severity: cpcDelta >= 0.4 ? 'HIGH' : 'WARNING',
-      conclusion: 'Cost per click deteriorated versus the comparison period.',
+      conclusion: 'Clicks cost more than in the period before.',
       evidence: { cpcChange: cpcDelta, currentCpc: current.cpc, comparisonCpc: comparison.cpc },
     });
   }
@@ -193,7 +193,7 @@ export function unifiedPaidEntitySignals(
     values.push({
       code: 'CTR_DETERIORATION',
       severity: ctrDelta <= -0.4 ? 'HIGH' : 'WARNING',
-      conclusion: 'Click-through rate deteriorated versus the comparison period.',
+      conclusion: 'Fewer of the people who saw it clicked than in the period before.',
       evidence: { ctrChange: ctrDelta, currentCtr: current.ctr, comparisonCtr: comparison.ctr },
     });
   }
@@ -207,7 +207,7 @@ export function unifiedPaidEntitySignals(
     values.push({
       code: 'CONVERSIONS_DOWN_SPEND_UP',
       severity: 'HIGH',
-      conclusion: 'Provider-reported conversions fell while spend increased.',
+      conclusion: 'Spend went up and the platform reports fewer sales.',
       evidence: { spendChange: spendDelta, providerConversionsChange: conversionsDelta },
     });
   }
@@ -224,7 +224,7 @@ export function unifiedPaidEntitySignals(
       code: 'STRONG_PROVIDER_EFFICIENCY',
       severity: 'INFO',
       conclusion:
-        'Provider-reported efficiency improved with a non-trivial conversion and delivery sample.',
+        'It brings back more for each unit spent than in the period before, on enough sales to trust it.',
       evidence: {
         providerRoas: current.providerRoas,
         comparisonProviderRoas: comparison.providerRoas,
@@ -236,7 +236,7 @@ export function unifiedPaidEntitySignals(
     values.push({
       code: 'SUDDEN_DELIVERY_CHANGE',
       severity: 'WARNING',
-      conclusion: 'Spend changed by at least 50% versus the comparison period.',
+      conclusion: 'Spend changed by half or more against the period before.',
       evidence: { spendChange: spendDelta },
     });
   }

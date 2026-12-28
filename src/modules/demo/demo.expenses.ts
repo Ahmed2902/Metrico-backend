@@ -36,7 +36,7 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
   const photosOn = [addDateDays(today, -6), firstOfMonth(today)].sort().at(-1)!;
   const expenses = [
     // One salary with its tax and insurance, paid in the month after (docs/EXPENSES.md). Without a courier its tax is not entered.
-    { name: 'Packing team', repeat: 'MONTHLY' as const, payDay: 28, share: scenario === 'courier' ? 1.63 : 1.78, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'PAY' as const },
+    { name: 'Packing team', notes: 'Two people, six days a week.', repeat: 'MONTHLY' as const, payDay: 28, share: scenario === 'courier' ? 1.63 : 1.78, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'PAY' as const },
     ...(scenario === 'courier' ? [{ name: 'Packing team, income tax', repeat: 'MONTHLY' as const, payDay: 15, share: 0.15, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'INCOME_TAX' as const, startDate: monthAfter }] : []),
     { name: 'Packing team, insurance (employee)', repeat: 'MONTHLY' as const, payDay: 15, share: 0.22, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'EMPLOYEE_INSURANCE' as const, startDate: monthAfter },
     { name: 'Packing team, insurance (company)', repeat: 'MONTHLY' as const, payDay: 15, share: 0.375, group: 'SALARIES', department: 'Packing', vatPercent: 0, part: 'COMPANY_INSURANCE' as const, startDate: monthAfter },

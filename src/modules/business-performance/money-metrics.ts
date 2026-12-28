@@ -144,8 +144,12 @@ function derivedMetrics(
     build('costPerOrder', perOrder(totalCostsOf), 'down', null, ['SHOPIFY']),
     build('cogsPerOrder', perOrder((s) => s.costs.cogs.amount), 'down', null, ['SHOPIFY']),
     build('adSpendPerOrder', perOrder((s) => s.adSpend.amount), 'down', null, ['SHOPIFY']),
+    ...(current.total.adVat ? [build('adVatPerOrder', perOrder((s) => s.adVat?.amount ?? null), 'down', null, ['SHOPIFY'])] : []),
     build('shippingPerOrder', perOrder((s) => s.costs.shippingCost.amount), 'down', null, ['SHOPIFY']),
     build('otherCostsPerOrder', perOrder((s) => s.costs.otherCosts.amount), 'down', null, ['SHOPIFY']),
+    build('paymentFeesPerOrder', perOrder((s) => s.costs.paymentFees.amount), 'down', null, ['SHOPIFY']),
+    build('fixedCostsPerOrder', perOrder((s) => s.fixedCosts.amount), 'down', null, ['SHOPIFY']),
+    build('oneOffExpensesPerOrder', perOrder((s) => s.oneOffExpenses.amount), 'down', null, ['SHOPIFY']),
     build('profitPerOrder', profitPerOrder, 'up', null, ['SHOPIFY']),
     build('roasOnDelivered', roasOnDelivered, 'up', input.revenueState ?? null, ['SHOPIFY']),
   ]);

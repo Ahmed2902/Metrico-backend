@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { currentLineRuleSql, orderDiscountNetSql } from '../feature-flags/index.js';
+import type { AdsProvider } from './ads-labels.js';
 import { MIN_MAPPING_CONFIDENCE } from './break-even.repository.js';
 
 const num = (v: Prisma.Decimal | string | number | bigint | null) => (v === null ? 0 : Number(v));
@@ -293,6 +294,19 @@ export class AdsRepository {
       conversions: r._sum.conversions === null ? null : num(r._sum.conversions),
       conversionValue: r._sum.conversionValue === null ? null : num(r._sum.conversionValue),
     }));
+  }
+
+  /** Spend and views in the store currency by what each campaign is for: its objective on Meta and TikTok, its type on Google. From the same rows as `dailyTrend`; Google keeps campaign rows for every kind of campaign. */
+  async campaignAims(accountIds: string[], provider: AdsProvider, from: Date, to: Date, currency: string): Promise<Array<{ aim: string | null; spend: number; impressions: number }>> {
+    if (accountIds.length === 0) return [];
+    const google = provider === 'GOOGLE_ADS';
+    const rows = await prisma.$queryRaw<Array<{ aim: string | null; spend: Prisma.Decimal | null; impressions: bigint | null }>>(Prisma.sql`
+      SELECT ${google ? Prisma.sql`c."campaignType"` : Prisma.sql`c."objective"`} AS aim, SUM(m."spend") AS spend, SUM(m."impressions") AS impressions
+      FROM "AdvertisingDailyMetric" m
+      LEFT JOIN "AdvertisingCampaign" c ON c."id" = m."campaignId"
+      WHERE m."accountId" = ANY(${accountIds}::uuid[]) AND m."level" = ${google ? 'CAMPAIGN' : 'AD'}::"AdvertisingMetricLevel" AND m."date" BETWEEN ${from} AND ${to} AND m."currency" = ${currency}
+      GROUP BY 1`);
+    return rows.map((r) => ({ aim: r.aim, spend: num(r.spend), impressions: num(r.impressions) }));
   }
 
   /** Campaign-level totals grouped by the platform's campaign type (Google: Search, Shopping, Performance Max, Video...). */
