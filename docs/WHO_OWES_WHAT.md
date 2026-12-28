@@ -22,7 +22,7 @@ what is still owed on one of two bases, and names the basis.
 - How an order was paid and what it brings in follow the cash forecast (docs/CASH_FORECAST.md): from the order's gateways, a parcel with
   cash on delivery or a matched gateway payment, never from Shopify's payment status. A refund is taken off a card payout.
 - With a courier only delivered parcels are owed. `notCollectedYet` is cash on parcels still on the way and on orders of the last 60 days
-  without a parcel; it is in no total. A parcel that came back undelivered owes nothing.
+  without a parcel; it is in no total. A parcel that came back undelivered, or is on its way back, owes nothing.
 - Without a courier, cash orders are assumed delivered on their own day (`assumed: true`).
 - `fees` is what the courier (delivery and collection fee) or the company takes for these orders, VAT included, `amountAfterFees` what should arrive.
   Null when one fee is not known. The fee for returned parcels is not in it.

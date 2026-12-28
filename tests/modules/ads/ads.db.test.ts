@@ -155,10 +155,14 @@ describeDatabase('Ads reads with a real database (AHM-194)', () => {
     const replaced = await ship('EG-ALX', 'DELIVERED');
     const successor = await ship('EG-ALX', 'DELIVERED');
     await prisma.courierShipment.update({ where: { id: replaced.id }, data: { successorShipmentId: successor.id } });
+    // Refused, and on its way back as a parcel of its own: it came back, it is not only a failed try.
+    const refused = await ship('EG-GZ', 'DELIVERY_FAILED');
+    await prisma.courierShipment.create({ data: { storeId: s.storeId, courierConnectionId: connection.id, provider: 'BOSTA', providerShipmentId: randomUUID(), kind: 'RETURN_TO_SENDER', status: 'RETURN_IN_PROGRESS', linkedOrderId: refused.linkedOrderId } });
     const rows = await repository.courierOutcomesByRegion(s.storeId, window.from, window.to);
     const byKey = Object.fromEntries(rows.map((r) => [String(r.regionKey), r]));
     expect(byKey['EG-C']).toMatchObject({ shipments: 5, delivered: 2, returned: 1, failed: 1 });
     expect(byKey['EG-ALX']).toMatchObject({ shipments: 1, delivered: 1 });
+    expect(byKey['EG-GZ']).toMatchObject({ shipments: 1, delivered: 0, returned: 1, failed: 0 });
   });
 
   it('runs the whole regions read through the service in both courier modes', async () => {

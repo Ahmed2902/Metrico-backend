@@ -289,6 +289,7 @@ export class ProfitAndLossService {
       adChannels: period.adChannels,
       pendingReturnLoss: period.pendingReturnLoss,
       returnsBySetting: period.returnsBySetting,
+      vatInSales: period.vatInSales,
     });
     return { lines, counts: period.counts, quality: period.quality, revenue: revenueOf(period.basis, period.delivered, period.shipping.courierConnected) };
   }

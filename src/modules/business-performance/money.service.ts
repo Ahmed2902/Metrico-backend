@@ -14,6 +14,7 @@ import { adSpendDays } from './ad-spend-days.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { orderCashCosts, orderMoney, recordedReturnShipping, unknownCashCosts } from './money-inputs.js';
 import { buildMoneyFlow, courierCash } from './money-flow.js';
+import { profitAndLossOrder } from './profit-and-loss-pages.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type OrderDelivery, type RevenueBasis } from './revenue-basis.js';
 import { buildCourierMetrics, buildMoneyMetrics, totalCostsOf } from './money-metrics.js';
 import { buildMoneyStatement, lineChange, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
@@ -40,6 +41,29 @@ export const COMPARISON_NOT_COVERED = {
   severity: 'INFO' as const,
   message: 'Metrico does not have all the orders of the same dates last year, so there is nothing to compare with. It is not shown as a rise from zero.',
 };
+
+/** The period before starts earlier than the first order Metrico knows: a new shop, or a history that was not read further back. */
+const comparisonPartlyCovered = (firstDay: string): DataQualityItem => ({
+  code: 'COMPARISON_PARTLY_COVERED',
+  severity: 'INFO',
+  message: `The first order Metrico knows is of ${firstDay}, inside the period this one is compared with. That period is not complete, so a rise can look bigger than it is.`,
+  date: firstDay,
+});
+
+/** VAT that is still inside the sales, shipping and profit of a period, for a store Metrico does not count without VAT yet. Null when there is none. */
+export interface VatInSales {
+  orders: number;
+  /** Shopify's own tax of those orders as it is now, shipping included. */
+  amount: number;
+  /** Orders whose tax is not read yet, so the amount is at least this. */
+  unread: number;
+}
+export const vatInSalesNote = (vat: VatInSales, currency: string): DataQualityItem => ({
+  code: 'VAT_IN_SALES',
+  severity: 'WARNING',
+  message: `Your prices include VAT, so sales and profit here still have ${vat.unread > 0 ? 'at least ' : ''}${vat.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency} of it. That is not your money. Metrico takes it out by itself once it has checked the tax of your past orders.`,
+  count: vat.orders,
+});
 
 type DataQualityItem = { code: string; severity: 'INFO' | 'WARNING'; message: string; count?: number; /** The ad channel and the last day its spend is known for. */ provider?: string; date?: string | null };
 
@@ -181,10 +205,30 @@ export class MoneyService {
     const [placed, earlier] = await Promise.all([read(from, to, {}), read(addDateDays(from, -DELIVERED_LOOKBACK_DAYS), addDateDays(from, -1), earlierTrips)]);
     const { connectedSince } = placed.outcomes;
     const rows = [...placed.level.rows, ...earlier.level.rows];
+    const { result, counted } = await this.onDelivery(storeId, store, rows, { byOrder: new Map([...earlier.outcomes.byOrder, ...placed.outcomes.byOrder]), connectedSince }, { from, to });
+    const cancelledTrips = new Set(counted.filter((r) => r.cancelled).map((r) => r.orderId));
+    const { counts, shipping } = placed.level;
+    return {
+      level: {
+        ...placed.level,
+        rows: counted,
+        shipping: { ...shipping, rows: [...shipping.rows, ...earlier.level.shipping.rows].filter((r) => !result.pendingIds.has(r.orderId)) },
+        counts: { ...counts, cancelled: counts.cancelled + placed.level.rows.filter((r) => r.cancelled && !cancelledTrips.has(r.orderId)).length, counted: counted.filter((r) => r.delivery !== 'NOT_DELIVERED').length },
+        truncated: placed.level.truncated || earlier.level.truncated || placed.outcomes.truncated || earlier.outcomes.truncated,
+      },
+      delivered: { ...result, courierConnected: connectedSince !== null },
+    };
+  }
+
+  /** Orders with money, as the courier's word on each one counts them, each dated in `range`. */
+  private async onDelivery(
+    storeId: string, store: { ianaTimezone: string }, rows: Awaited<ReturnType<MoneyService['orderLevel']>>['rows'],
+    { byOrder, connectedSince }: Pick<Awaited<ReturnType<CourierOutcomesService['orderOutcomes']>>, 'byOrder' | 'connectedSince'>, { from, to }: { from: string; to: string },
+  ) {
     const dims = await this.repository.orderDimensions(storeId, rows.map((r) => r.orderId));
     const basisOrders: BasisOrder[] = rows.map((r) => {
       const dim = dims.get(r.orderId);
-      const found = placed.outcomes.byOrder.get(r.orderId) ?? earlier.outcomes.byOrder.get(r.orderId);
+      const found = byOrder.get(r.orderId);
       const beforeCourier = connectedSince !== null && dim !== undefined && dim.createdAt < connectedSince;
       return {
         orderId: r.orderId,
@@ -207,18 +251,33 @@ export class MoneyService {
         const sale = delivery !== 'NOT_DELIVERED';
         return { ...row, date: money.date, money, delivery, gaps: sale ? gaps : { unitsWithoutCost: 0, unreadableLines: 0, refundsWithoutProduct: 0 }, ...(sale && taxNotRead ? { taxNotRead } : {}) };
       });
-    const cancelledTrips = new Set(counted.filter((r) => r.cancelled).map((r) => r.orderId));
-    const { counts, shipping } = placed.level;
-    return {
-      level: {
-        ...placed.level,
-        rows: counted,
-        shipping: { ...shipping, rows: [...shipping.rows, ...earlier.level.shipping.rows].filter((r) => !result.pendingIds.has(r.orderId)) },
-        counts: { ...counts, cancelled: counts.cancelled + placed.level.rows.filter((r) => r.cancelled && !cancelledTrips.has(r.orderId)).length, counted: counted.filter((r) => r.delivery !== 'NOT_DELIVERED').length },
-        truncated: placed.level.truncated || earlier.level.truncated || placed.outcomes.truncated || earlier.outcomes.truncated,
-      },
-      delivered: { ...result, courierConnected: connectedSince !== null },
-    };
+    return { result, counted };
+  }
+
+  /**
+   * One order as the profit statement counts it, for the order's own page: the same row, so the two always agree. PENDING: with the courier,
+   * so it counts nowhere yet and the money is what it brings if it arrives. Null: it never counts (cancelled, a test or in another currency).
+   */
+  async order(storeId: string, orderId: string, placedAt: Date): Promise<{ currency: string; row: Omit<ReturnType<typeof profitAndLossOrder>, 'delivery'> & { delivery: OrderDelivery | 'PENDING' }; returnLoss: number | null } | null> {
+    const store = await this.repository.storeSettings(storeId);
+    if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
+    const day = storeDate(placedAt, store.ianaTimezone);
+    const basis = await this.defaultBasis(storeId);
+    const [level, outcomes] = await Promise.all([
+      this.orderLevel(storeId, day, day, store.currencyCode, { orderId }),
+      basis === 'DELIVERED' ? this.outcomes.orderOutcomes(storeId, { from: day, to: day, days: 1 }, { orderId }) : null,
+    ]);
+    const placed = level.rows[0];
+    if (!placed) return null;
+    const answer = (row: Omit<typeof placed, 'cancelled'>, delivery: OrderDelivery | 'PENDING') => ({
+      currency: store.currencyCode,
+      row: { ...profitAndLossOrder({ ...row, delivery: delivery === 'PENDING' ? 'ASSUMED' : delivery }), delivery },
+      returnLoss: row.returnLossUnknown ? null : row.returnLossRecognised,
+    });
+    if (!outcomes) return placed.cancelled ? null : answer(placed, 'ASSUMED');
+    const { result, counted } = await this.onDelivery(storeId, store, [placed], outcomes, { from: '0001-01-01', to: '9999-12-31' });
+    if (counted[0]) return answer(counted[0], counted[0].delivery);
+    return result.pendingIds.has(orderId) ? answer(placed, 'PENDING') : null;
   }
 
   /** The orders whose sale counts in a range, for a read that needs no costs. The same orders as `basisLevel`. Null: every order placed in the range. */
@@ -344,6 +403,13 @@ export class MoneyService {
     return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, shipping, quality, counts, returnsBySetting, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses, rows: level.rows, truncated: level.truncated, taxNotRead, basis };
   }
 
+  /** `VatInSales` of a period's sales. A parcel that came back is no sale. */
+  private async vatInSales(storeId: string, current: { withoutTax: boolean; rows: Array<{ orderId: string; delivery: OrderDelivery }> }): Promise<VatInSales | null> {
+    if (current.withoutTax) return null;
+    const vat = await this.repository.vatInPrices(storeId, current.rows.filter((row) => row.delivery !== 'NOT_DELIVERED').map((row) => row.orderId));
+    return vat.amount > 0 ? vat : null;
+  }
+
   /**
    * One store-local period as the statement counts it, with what a screen needs to say what is missing (AHM-325). The profit and
    * loss page is this answer in another order: there is no second calculation.
@@ -351,7 +417,9 @@ export class MoneyService {
   async period(storeId: string, from: string, to: string, store: { currencyCode: string; ianaTimezone: string }) {
     const current = await this.gather(storeId, from, to, store, await this.defaultBasis(storeId));
     const { total } = buildMoneyStatement({ from, to, groupBy: 'month', orders: current.moneyOrders, days: current.days, noAdChannels: current.noAdChannels, connectedChannels: current.connectedChannels, withoutTax: current.withoutTax });
-    return { ...current, total: withExpenses(total, current.expenses) };
+    const vatInSales = await this.vatInSales(storeId, current);
+    if (vatInSales) current.quality.push(vatInSalesNote(vatInSales, store.currencyCode));
+    return { ...current, vatInSales, total: withExpenses(total, current.expenses) };
   }
 
   /** The store-local date range of a query, and the store's currency and timezone. */
@@ -404,8 +472,13 @@ export class MoneyService {
     let comparison: { range: { from: string; to: string }; total: StatementWithExpenses; changes: Record<string, { absolute: number; percent: number | null } | null>; why: string[] } | null = null;
     const compared = query.compare ? await this.comparisonPeriod(storeId, from, to, store.ianaTimezone, query.compareWith) : null;
     if (query.compare && !compared) current.quality.push(COMPARISON_NOT_COVERED);
+    const vatInSales = await this.vatInSales(storeId, current);
+    if (vatInSales) current.quality.unshift(vatInSalesNote(vatInSales, store.currencyCode));
     if (compared) {
       const { from: prevFrom, to: prevTo } = compared;
+      const firstDay = await this.firstOrderDay(storeId);
+      // A quiet first day or two is normal in a small shop.
+      if (firstDay !== null && firstDay > addDateDays(prevFrom, 2) && firstDay <= prevTo) current.quality.push(comparisonPartlyCovered(firstDay));
       const previous = await this.gather(storeId, prevFrom, prevTo, store, basis);
       const prevBuilt = buildMoneyStatement({ from: prevFrom, to: prevTo, groupBy: 'day', orders: previous.moneyOrders, days: previous.days, noAdChannels: previous.noAdChannels, withoutTax: previous.withoutTax });
       const prevTotal = prevBuilt.total;

@@ -1,5 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
-import { addDateDays, storeDate } from '../../lib/store-dates.js';
+import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { brainService, type BrainService } from '../business-knowledge/index.js';
 import { operatingCostService, type OperatingCostService } from '../costs/index.js';
 import { monthPace, PACE_CONFIG, type PaceDay } from './month-pace.js';
@@ -17,7 +17,10 @@ export class MonthPaceService {
   async read(storeId: string, timeZone?: string) {
     const { store } = await this.money.resolveRange(storeId, { days: 1 });
     const tz = timeZone ?? store.ianaTimezone;
-    const today = storeDate(this.now(), tz);
+    const now = this.now();
+    const today = storeDate(now, tz);
+    const { instantFrom, instantTo } = dateWindow(today, today, tz);
+    const todayLeft = (instantTo.getTime() - now.getTime()) / (instantTo.getTime() - instantFrom.getTime());
     const from = [`${today.slice(0, 7)}-01`, addDateDays(today, -PACE_CONFIG.weekdayHistoryDays)].sort()[0]!;
     const [statement, brainRead] = await Promise.all([this.money.read(storeId, { from, to: today, days: 30, groupBy: 'day', compare: false }), this.brain.read(storeId)]);
     if ((statement.dataQuality ?? []).some((q) => q.code === 'ORDERS_TRUNCATED')) throw new AppError('Too many orders to project the month in one read', 409, 'MONTH_PACE_TRUNCATED');
@@ -41,7 +44,7 @@ export class MonthPaceService {
       /** Set when ad spend of a full day of this month is not read yet. */
       adSpendKnownThrough: adsKnownThrough !== null && adsKnownThrough < addDateDays(today, -1) ? adsKnownThrough : null,
       courier: { connected: statement.courier.mode !== 'NO_COURIER', note: statement.courier.mode === 'NO_COURIER' ? 'Sales are assumed at order creation.' : undefined },
-      ...monthPace({ today, days, unreadAds, expenses, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
+      ...monthPace({ today, todayLeft, days, unreadAds, expenses, goals: { monthlyRevenueTarget: goals?.monthlyRevenueTarget ?? null, targetMarginPercent: goals?.targetMarginPercent ?? null } }),
     };
   }
 }

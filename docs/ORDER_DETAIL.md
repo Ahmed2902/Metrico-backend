@@ -11,6 +11,7 @@ missing number is never shown as 0.
 | `costs` | `GET /costs/orders/:id` | COGS per line, coverage, Unknown reasons |
 | `shipping` | `GET /costs/shipping/orders/:id` | Shipping cost with its source (courier fee, setting, Unknown) |
 | `paymentFees` | `GET /costs/payment-fees/orders/:id` | Actual vs estimated fees |
+| `profit` | Money | What the profit statement counts for this order: `{ currency, row, returnLoss }`. `row` is the order's row of [`/profit-and-loss/orders`](PROFIT_AND_LOSS.md) (`amounts`, `missing`, `delivery`), with VAT out where Money takes it out and only the costs of a refused order. `row.delivery` `PENDING`: with the courier, so it counts nowhere yet and `amounts` is what it brings if it arrives. `UNAVAILABLE / NOT_COUNTED`: cancelled, a test order or in another currency. A page shows this and adds up nothing itself |
 | `courier` | `GET /shipments/orders/:id` | Outcome, customer return, shipments. `UNAVAILABLE / NEEDS_COURIER` without a courier |
 | `customer` | order | `kind` NEW / RETURNING / UNKNOWN (never guessed), `orderNumber`, `daysToConversion` |
 | `region` | order region | `UNAVAILABLE / REGION_NOT_CAPTURED` until region capture has run |

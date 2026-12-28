@@ -63,7 +63,7 @@ export class ReturnsRepository {
     return (await readWithNetTotals(storeId, (rule) => prisma.order.findMany({ where: { id: orderId, storeId }, select: orderSelect(rule), take: 1 })))[0] ?? null;
   }
 
-  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string, known?: LineRule, closed: ClosedParcelWhere = {}): Promise<ReturnsOrderRow[]> {
+  orders(storeId: string, from: Date, to: Date, take: number, afterId?: string, known?: LineRule, closed: ClosedParcelWhere & { id?: string } = {}): Promise<ReturnsOrderRow[]> {
     return readWithNetTotals(storeId, (rule) => prisma.order.findMany({
       where: { storeId, shopifyCreatedAt: { gte: from, lte: to }, isTest: { not: true }, ...closed },
       orderBy: { id: 'asc' },

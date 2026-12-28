@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
 import { COURIER_HEALTH_THRESHOLDS } from './courier-health.js';
+import { parcelPayment, parcelCash, parcelOrderSelect } from './parcel-cash.js';
 import type { LostStuckShipment } from './lost-stuck.js';
 import { HEALTH_ROW_LIMIT } from './courier-health.repository.js';
 
@@ -39,9 +40,9 @@ export class LostStuckRepository {
       orderBy: [{ statusOccurredAt: 'asc' }, { id: 'asc' }],
       take: HEALTH_ROW_LIMIT,
       select: {
-        id: true, trackingNumber: true, status: true, rawStatusLabel: true, rawState: true, statusOccurredAt: true, lastSeenAt: true,
+        id: true, trackingNumber: true, kind: true, status: true, rawStatusLabel: true, rawState: true, statusOccurredAt: true, lastSeenAt: true,
         codAmount: true, currencyCode: true, linkedOrderId: true,
-        linkedOrder: { select: { name: true } },
+        linkedOrder: { select: { name: true, ...parcelOrderSelect } },
         events: { orderBy: { occurredAt: 'desc' }, take: 1, select: { occurredAt: true, rawState: true, rawType: true, status: true } },
       },
     });
@@ -52,7 +53,7 @@ export class LostStuckRepository {
       rawStatusLabel: r.rawStatusLabel,
       rawState: r.rawState,
       statusSince: r.statusOccurredAt ?? r.lastSeenAt,
-      codAmount: num(r.codAmount),
+      codAmount: parcelCash({ kind: r.kind, codAmount: num(r.codAmount), payment: parcelPayment(r.linkedOrder) }),
       currencyCode: r.currencyCode,
       orderId: r.linkedOrderId,
       orderName: r.linkedOrder?.name ?? null,

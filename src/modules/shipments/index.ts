@@ -9,7 +9,7 @@ export { courierHealthItems, COURIER_HEALTH_THRESHOLDS } from './courier-health.
 export type { CourierHealthItem, CourierHealthCode, HealthLink } from './courier-health.js';
 export { shipmentDetailService, ShipmentDetailService } from './shipment-detail.service.js';
 export { courierOutcomesService, CourierOutcomesService } from './courier-outcomes.service.js';
-export { summariseCourierOutcomes, COURIER_OUTCOME_MIN_GROUP } from './courier-outcomes.js';
+export { comingBack, summariseCourierOutcomes, COURIER_OUTCOME_MIN_GROUP } from './courier-outcomes.js';
 export type { CourierOutcomeSummary, GroupOutcome, OutcomeOrder, OutcomeShipment, RateValue } from './courier-outcomes.js';
 export { courierProductFindingSource, createCourierProductFindingSource, COURIER_PRODUCT_FINDINGS_DAYS } from './courier-product-findings.source.js';
 export { returnFindingSource, createReturnFindingSource } from './return-findings.source.js';
@@ -19,6 +19,7 @@ export { lostAndStuck, lostStuckKind } from './lost-stuck.js';
 export type { LostStuckRow, LostStuckTotals, LostStuckKind } from './lost-stuck.js';
 export { rightNowService, RightNowService } from './right-now.service.js';
 export { rightNowBoard, RIGHT_NOW_GROUPS } from './right-now.js';
+export { parcelPayment, parcelCash, parcelOrderSelect } from './parcel-cash.js';
 export { returnsService, ReturnsService } from './returns.service.js';
 export { returnsBreakdown, normaliseReturnReason, returnReasonSide } from './return-reasons.js';
 export { readRefusalsToday, summariseRefusals } from './refusals-today.js';

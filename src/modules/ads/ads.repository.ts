@@ -257,9 +257,12 @@ export class AdsRepository {
       SELECT r."regionKey" AS region_key,
              COUNT(*) AS shipments,
              COUNT(*) FILTER (WHERE s."status" = 'DELIVERED') AS delivered,
-             COUNT(*) FILTER (WHERE s."status" IN ('RETURN_IN_PROGRESS', 'RETURNED')) AS returned,
-             COUNT(*) FILTER (WHERE s."status" = 'DELIVERY_FAILED') AS failed
+             COUNT(*) FILTER (WHERE s."status" IN ('RETURN_IN_PROGRESS', 'RETURNED') OR (s."status" = 'DELIVERY_FAILED' AND back.found)) AS returned,
+             COUNT(*) FILTER (WHERE s."status" = 'DELIVERY_FAILED' AND NOT back.found) AS failed
       FROM "CourierShipment" s
+      -- The way back can be a parcel of its own. The first one then stays "failed", and the order did come back.
+      CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM "CourierShipment" b WHERE b."storeId" = s."storeId" AND b."linkedOrderId" = s."linkedOrderId"
+        AND b."kind" = 'RETURN_TO_SENDER' AND b."status" <> 'CANCELLED' AND b."successorShipmentId" IS NULL) AS found) back
       JOIN "Order" o ON o."id" = s."linkedOrderId" AND o."storeId" = s."storeId"
       LEFT JOIN "OrderRegion" r ON r."orderId" = o."id"
       WHERE s."storeId" = ${storeId}::uuid AND s."kind" = 'FORWARD' AND s."status" <> 'CANCELLED' AND s."successorShipmentId" IS NULL

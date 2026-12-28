@@ -262,7 +262,8 @@ export function summariseCoverage(orders: ResolvedOrderCosts[]) {
   for (const order of orders) {
     knownUnits += order.totals.cogsKnownUnits;
     unknownUnits += order.totals.cogsUnknownUnits;
-    if (order.totals.cogsUnknownUnits === 0 && order.totals.cogsKnownUnits > 0) ordersFullyKnown += 1;
+    // An order that was refunded whole has no unit left, so none without a cost.
+    if (order.totals.cogsUnknownUnits === 0) ordersFullyKnown += 1;
   }
   const units = knownUnits + unknownUnits;
   return {

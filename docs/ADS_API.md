@@ -53,7 +53,7 @@ Every item of the campaign, ad group and ad lists carries `breakEven` (or `null`
 - Spend by region is **Unknown** (`spend.state: UNKNOWN`). No connected ad platform gives Metrico a region breakdown yet, and spend is never spread across regions by a guess.
 - `courier.mode`:
   - `NO_COURIER`: each region's `delivery` is `{ state: "NEEDS_COURIER", message: "Connect a courier to see this." }` and revenue is `ASSUMED_AT_ORDER_CREATION`.
-  - `COURIER_CONNECTED`: `delivery` has shipments, delivered, returned and failed counts from forward shipments (cancelled and replaced shipments excluded). Rates (`deliveryRate`, `returnRate`, `failedRate`) are shown only with at least 10 finished shipments in the region; below that they are `null` and `lowSample` is `true`, with the counts still shown.
+  - `COURIER_CONNECTED`: `delivery` has shipments, delivered, returned and failed counts from forward shipments (cancelled and replaced shipments excluded). An order that is on its way back as a parcel of its own counts as returned, not as failed. Rates (`deliveryRate`, `returnRate`, `failedRate`) are shown only with at least 10 finished shipments in the region; below that they are `null` and `lowSample` is `true`, with the counts still shown.
 - Order counts and values are the same in both modes.
 - No address, name, phone or email is read or returned. Only region names.
 

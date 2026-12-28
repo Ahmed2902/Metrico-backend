@@ -67,7 +67,7 @@ export function costReaders(operating: OperatingCostService) {
     return days;
   };
   const money = new MoneyService(
-    { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), courierCash: async () => [], gatewayCash: async () => ({ connected: false, rows: [] }) } as never,
+    { storeSettings: async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' }), courierCash: async () => [], vatInPrices: async () => ({ orders: 0, amount: 0 }), firstOrderAt: async () => null, gatewayCash: async () => ({ connected: false, rows: [] }) } as never,
     { returnLossByDay: async () => ({ days: new Map(), pending: 0 }) } as never,
     undefined,
     undefined,
@@ -105,7 +105,8 @@ export function costReaders(operating: OperatingCostService) {
   return {
     operating,
     money: (query: object) => money.read(STORE, moneyQuerySchema.parse({ days: '30', ...query })),
-    monthPace: () => new MonthPaceService(money, brain, NOW, operating).read(STORE),
+    // At the end of the store's day (Cairo, UTC+2), so no part of today is projected: that is not about costs.
+    monthPace: () => new MonthPaceService(money, brain, () => new Date(`${TODAY}T21:59:59.999Z`), operating).read(STORE),
     whatIf: () => new WhatIfService(money, undefined as never).read(STORE, whatIfQuerySchema.parse({ from: '2026-02-01', to: '2026-03-20', price: '900' })),
     scenarios: () => new WhatIfService(money, undefined as never).readScenarios(STORE, { from: '2026-03-01', to: TODAY, days: 20 }, [{ label: 'a', overrides: {}, adTarget: { kind: 'netProfit', value: 5000 } }]),
     guardrails: () => new GuardrailsService(money, brain, undefined as never, NOW, undefined as never).read(STORE, { from: '2026-03-01', to: TODAY, days: 20 }),

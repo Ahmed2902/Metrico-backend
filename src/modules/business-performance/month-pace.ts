@@ -4,8 +4,8 @@ import { addDateDays } from '../../lib/store-dates.js';
  * Month-to-date pace (AHM-295). Pure. For the current month in the store time zone: what happened so far and where the month
  * is heading for sales, ad spend, contribution after ads and net profit.
  *
- * Projection: the average of the completed days so far times the days still to come (today counts as it stands and is not
- * projected), shaped by a weekday factor when there are at least four weeks of history. Fixed monthly costs are counted for
+ * Projection: what happened so far, plus the average of the completed days for the days still to come and for the part of today that is
+ * left (at noon half a day: without it a store exactly on its target reads as behind every morning), shaped by a weekday factor when there are at least four weeks of history. Fixed monthly costs are counted for
  * the whole month; one-off expenses only as booked. A missing day makes the line Unknown (null), never 0.
  */
 export const PACE_CONFIG = { minDays: 3, weekdayHistoryDays: 28, onPaceTolerance: 0.03 } as const;
@@ -59,7 +59,7 @@ export function dailyPace<T extends { date: string }>(completed: readonly T[], h
   return (date) => average * factors[weekday(date)]!;
 }
 
-function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: string[], channels: readonly UnreadAds[]) {
+function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], history: PaceDay[], remaining: ReadonlyArray<{ date: string; share: number }>, channels: readonly UnreadAds[]) {
   const actual = sum(monthDays.map((d) => d[key]));
   // Ad spend of a full day that was not read yet: the day is left out of the pace, and what the unread channel still misses of its own pace is expected, never 0.
   const adsKnownThrough = channels.map((c) => c.knownThrough).sort()[0] ?? null;
@@ -79,7 +79,7 @@ function project(key: DayKey, monthDays: PaceDay[], completed: PaceDay[], histor
     }
   }
   if (actual === null || pace === null || missingAds === null) return { actual, projected: null };
-  const rest = remaining.reduce((s, date) => s + pace(date), 0);
+  const rest = remaining.reduce((s, { date, share }) => s + pace(date) * share, 0);
   return { actual, projected: round(actual + rest + (key === 'adSpend' ? missingAds : -missingAds)) };
 }
 
@@ -95,8 +95,11 @@ const status = (projected: number, target: number): { status: PaceStatus; gap: n
   return { status: Math.abs(gap) <= target * PACE_CONFIG.onPaceTolerance ? 'ON_PACE' : gap > 0 ? 'AHEAD' : 'BEHIND', gap };
 };
 
-/** `unreadAds`: the ad channels still being read and how far. Left out: every full day is known. */
-export function monthPace(input: { today: string; days: PaceDay[]; unreadAds?: readonly UnreadAds[]; expenses?: PaceExpenses | null; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
+/**
+ * `unreadAds`: the ad channels still being read and how far. Left out: every full day is known.
+ * `todayLeft`: the share of today that is still to come, 0 to 1. Left out: today is taken as over.
+ */
+export function monthPace(input: { today: string; todayLeft?: number; days: PaceDay[]; unreadAds?: readonly UnreadAds[]; expenses?: PaceExpenses | null; goals: { monthlyRevenueTarget: number | null; targetMarginPercent: number | null } }) {
   const month = input.today.slice(0, 7);
   const first = `${month}-01`;
   const total = daysInMonth(month);
@@ -105,8 +108,8 @@ export function monthPace(input: { today: string; days: PaceDay[]; unreadAds?: r
   const history = input.days.filter((d) => d.date < input.today && d.date >= addDateDays(input.today, -PACE_CONFIG.weekdayHistoryDays));
   const elapsed = Number(input.today.slice(8, 10));
   const daysLeft = total - elapsed;
-  const remaining: string[] = [];
-  for (let i = 1; i <= daysLeft; i++) remaining.push(addDateDays(input.today, i));
+  const remaining = [{ date: input.today, share: Math.min(1, Math.max(0, input.todayLeft ?? 0)) }];
+  for (let i = 1; i <= daysLeft; i++) remaining.push({ date: addDateDays(input.today, i), share: 1 });
 
   const base = { month, today: input.today, daysInMonth: total, daysElapsed: elapsed, daysLeft };
   if (completed.length < PACE_CONFIG.minDays) return { ...base, state: 'TOO_EARLY' as const, reason: `Too early to project: ${PACE_CONFIG.minDays} full days of the month are needed.` };
@@ -143,6 +146,6 @@ export function monthPace(input: { today: string; days: PaceDay[]; unreadAds?: r
     netProfit: { actual: profitSoFar, projected: profitProjected },
     target: target === null || sales.projected === null ? null : { ...status(sales.projected, target), target },
     margin: { projected: margin, target: marginTarget, gapPoints: margin !== null && marginTarget !== null ? round(margin - marginTarget, 1) : null },
-    basis: 'Projection = the average of the completed days so far times the days still to come' + (weekdayShaped ? ', shaped by how each weekday usually sells' : '') + '. Fixed monthly costs are counted for the whole month.' + (expenses ? ' Expenses are counted with what they cost in the whole month.' : '') + ' It is a projection, not a result.',
+    basis: 'Projection = what happened so far, plus the average of the completed days for the days still to come and the rest of today' + (weekdayShaped ? ', shaped by how each weekday usually sells' : '') + '. Fixed monthly costs are counted for the whole month.' + (expenses ? ' Expenses are counted with what they cost in the whole month.' : '') + ' It is a projection, not a result.',
   };
 }
