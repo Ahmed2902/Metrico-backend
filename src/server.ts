@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
 import { flushMonitoring, reportWorkerHeartbeat } from './lib/monitoring.js';
+import { startDemoWarmup } from './modules/demo/index.js';
 import { startWorkers, stopWorkers, workerHealth } from './workers.js';
 
 const runningOnVercel = process.env.VERCEL === '1';
@@ -22,6 +23,7 @@ if (runningOnVercel) {
     logger.info({ port: env.PORT, environment: env.NODE_ENV, workersEnabled }, 'API listening');
   });
   startWorkers();
+  startDemoWarmup();
   monitoringTimer = setInterval(() => reportWorkerHeartbeat(workerHealth().healthy), 300_000);
   monitoringTimer.unref();
 }

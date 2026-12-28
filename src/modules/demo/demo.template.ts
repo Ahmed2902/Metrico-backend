@@ -25,7 +25,8 @@ export async function writeDemoTemplate(directory: string): Promise<void> {
   const db = openDemoDatabase(directory);
   try {
     // Prisma prefixes each complete DDL block with a Create/Add comment. Yield between blocks so this cannot starve health probes.
-    for (const statement of demoSchema.split(/(?=^-- (?:Create|Add))/m)) {
+    // Tables without a crash log: a demo that did not close well is thrown away, and filling them takes a third less time.
+    for (const statement of demoSchema.replace(/^CREATE TABLE /gm, 'CREATE UNLOGGED TABLE ').split(/(?=^-- (?:Create|Add))/m)) {
       if (statement.trim()) await db.exec(statement);
       await setImmediate();
     }
@@ -37,7 +38,7 @@ export async function writeDemoTemplate(directory: string): Promise<void> {
 let ready: Promise<string> | undefined;
 async function template(): Promise<string> {
   if (existsSync(BUILT)) return BUILT;
-  const shared = join(tmpdir(), `metrico-demo-template-${createHash('sha256').update(demoSchema).digest('hex').slice(0, 16)}`);
+  const shared = join(tmpdir(), `metrico-demo-template-${createHash('sha256').update(`unlogged\n${demoSchema}`).digest('hex').slice(0, 16)}`);
   if (existsSync(shared)) return shared;
   const own = await mkdtemp(join(tmpdir(), 'metrico-demo-template-new-'));
   await writeDemoTemplate(own);
