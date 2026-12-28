@@ -43,6 +43,8 @@ describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
     expect(lines.get('grossSales')!.notes).toEqual([note]);
     expect(lines.get('netProfit')!.notes[0]).toEqual(note);
     expect(lines.get('netProfit')!.amount).toBe(12_000);
+    // An order whose VAT is not read yet: the amount is only the known part.
+    expect(byKey(input({ vatInSales: { orders: 7, amount: 1148.17, unread: 1 } })).get('grossSales')!.notes).toEqual([{ ...note, atLeast: true }]);
   });
 
   it('a product without a cost: every profit below it is Unknown and says what is missing; sales stay', () => {
