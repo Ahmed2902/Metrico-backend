@@ -37,7 +37,10 @@ const add = <T>(rows: readonly T[], pick: (row: T) => number) => rows.reduce((su
 
 /** Every order with its own money and the day it counts, from the rows alone. */
 async function byHand() {
-  const { getsVatBack } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+  const { getsVatBack, unitCostVatPercent, unitCostVatOnTop } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+  // The courier store typed costs with their VAT inside and gets it back; the other typed them before VAT and does not.
+  const costRate = 1 + n(unitCostVatPercent) / 100;
+  const inProfit = (typed: number) => (getsVatBack && !unitCostVatOnTop ? typed / costRate : !getsVatBack && unitCostVatOnTop ? typed * costRate : typed);
   const [orders, costs, rules, payments, returnLosses, ads] = await Promise.all([
     prisma.order.findMany({ where: { storeId, isTest: false }, include: { lineItems: true, refunds: { include: { lineItems: true } }, paymentGateways: true, courierShipments: true } }),
     prisma.variantCost.findMany({ where: { variant: { product: { storeId } } } }),
@@ -79,7 +82,7 @@ async function byHand() {
         cogs: add(o.lineItems, (l) => {
           const cost = costs.find((c) => c.variantId === l.variantId && c.effectiveFrom <= o.shopifyCreatedAt && (c.effectiveUntil === null || o.shopifyCreatedAt < c.effectiveUntil));
           const restocked = add(refunded.filter((r) => r.orderLineItemId === l.id && r.restocked), (r) => r.quantity);
-          return n(cost?.amount) * (l.quantity - restocked);
+          return inProfit(n(cost?.amount)) * (l.quantity - restocked);
         }),
         fees,
         shippingCost: add(out, (s) => n(s.shippingFeeAmount)),
