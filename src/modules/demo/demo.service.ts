@@ -1,15 +1,13 @@
-import { PGlite } from '@electric-sql/pglite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setImmediate } from 'node:timers/promises';
 import { AppError } from '../../errors/app-error.js';
-import { demoSchema } from '../../generated/demo-schema.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { productImageUrl } from '../../lib/product-image.js';
 import { demoContext } from '../../lib/data-mode.js';
 import type { DemoScenario } from './demo.courier.js';
 import { seedDemo, type DemoCatalog } from './demo.fixture.js';
+import { copyDemoTemplate, openDemoDatabase } from './demo.template.js';
 import { demoAdapter } from './pglite-adapter.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
 import { demoCatalogRepository, type DemoCatalogRepository } from './demo.repository.js';
@@ -38,22 +36,13 @@ export function registerDemoDatasetStep(step: DemoDatasetStep): void {
   demoDatasetSteps.push(step);
 }
 
-export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), scenario: DemoScenario = 'no-courier') {
-  const directory = await mkdtemp(join(tmpdir(), 'metrico-demo-'));
-  const db = new PGlite(directory, {
-    startParams: [
-      ...PGlite.defaultStartParams,
-      '-c',
-      'shared_buffers=16MB',
-      '-c',
-      'work_mem=2MB',
-      '-c',
-      'maintenance_work_mem=16MB',
-    ],
-  });
+/** The dataset in a directory: a copy of the empty one, or one that was filled earlier. */
+function openDataset(directory: string) {
+  const db = openDemoDatabase(directory);
   const client = new PrismaClient({ adapter: demoAdapter(db) });
   let closing: Promise<void> | undefined;
-  const close = () =>
+  /** `keep` leaves the files, to open them again. */
+  const close = ({ keep = false } = {}) =>
     (closing ??= (async () => {
       try {
         await client.$disconnect();
@@ -61,17 +50,18 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), 
         try {
           await db.close();
         } finally {
-          await rm(directory, { recursive: true, force: true });
+          if (!keep) await rm(directory, { recursive: true, force: true });
         }
       }
     })());
+  return { db, client, close, directory };
+}
+
+export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), scenario: DemoScenario = 'no-courier') {
+  const directory = await mkdtemp(join(tmpdir(), 'metrico-demo-'));
+  await copyDemoTemplate(directory);
+  const { db, client, close } = openDataset(directory);
   try {
-    // Prisma prefixes each complete DDL block with a Create/Add comment. Yield
-    // between blocks so cold schema setup cannot starve API health probes.
-    for (const statement of demoSchema.split(/(?=^-- (?:Create|Add))/m)) {
-      if (statement.trim()) await db.exec(statement);
-      await setImmediate();
-    }
     await seedDemo(
       client,
       {
@@ -93,19 +83,68 @@ export async function createDemoDataset(catalog: DemoCatalog, now = new Date(), 
     });
     // Again, for the rows the steps wrote.
     if (demoDatasetSteps.length > 0) await db.exec('ANALYZE');
-    return { client, close };
+    return { client, close, directory };
   } catch (error) {
     await close().catch(() => undefined);
     throw error;
   }
 }
 
-type Dataset = Awaited<ReturnType<typeof createDemoDataset>>;
-type Entry = { dataset: Promise<Dataset>; users: number; usedAt: number; fingerprint: string };
+type Dataset = Pick<ReturnType<typeof openDataset>, 'client' | 'close' | 'directory'>;
+type Entry = { dataset: Promise<Dataset>; users: number; usedAt: number; builtAt: number; fingerprint: string };
 const entries = new Map<string, Entry>();
-/** One per store and scenario, so a store open on both scenarios (or two tabs) is not refused. Idle ones are evicted first. */
-const MAX_DATASETS = 3;
+/** One per store and scenario, so a store open on both scenarios is not refused. Idle ones are evicted first. The live server has 1 GB for everything: three do not fit. */
+const MAX_DATASETS = 2;
 const TTL_MS = 15 * 60_000;
+
+/** Datasets nobody has open now, closed but still on disk: opening one again takes a second, filling one up to a minute. */
+const kept = new Map<string, { directory: string; fingerprint: string; builtAt: number }>();
+const MAX_KEPT = 4;
+/** After this the demo's "today" is too long ago. */
+const KEEP_MS = 2 * 60 * 60_000;
+
+async function forget(key: string) {
+  const old = kept.get(key);
+  kept.delete(key);
+  if (old) await rm(old.directory, { recursive: true, force: true });
+}
+
+/** Closes a dataset that is no longer open to anyone, and keeps its files while they are of use. */
+async function putAway(key: string, entry: Entry) {
+  const dataset = await entry.dataset;
+  const keep = Date.now() - entry.builtAt < KEEP_MS;
+  await dataset.close({ keep });
+  if (!keep) return;
+  await forget(key);
+  kept.set(key, { directory: dataset.directory, fingerprint: entry.fingerprint, builtAt: entry.builtAt });
+  for (const oldest of [...kept.keys()].slice(0, Math.max(0, kept.size - MAX_KEPT))) await forget(oldest);
+}
+
+/** The dataset of this store and scenario: the one on disk when it is still right, or a new one. */
+async function takeOrCreate(key: string, entry: Pick<Entry, 'fingerprint' | 'builtAt'>, create: () => Promise<Dataset>): Promise<Dataset> {
+  const old = kept.get(key);
+  if (old && old.fingerprint === entry.fingerprint && Date.now() - old.builtAt < KEEP_MS) {
+    kept.delete(key);
+    entry.builtAt = old.builtAt;
+    const dataset = openDataset(old.directory);
+    try {
+      await dataset.db.waitReady;
+      return dataset;
+    } catch {
+      await dataset.close().catch(() => undefined);
+    }
+  }
+  await forget(key);
+  return create();
+}
+
+/** Datasets are built one after the other: two at once would need the memory of both builds together, and slow down every page. */
+let building: Promise<unknown> = Promise.resolve();
+function buildInTurn(build: () => Promise<Dataset>): Promise<Dataset> {
+  const next = building.then(build);
+  building = next.catch(() => undefined);
+  return next;
+}
 
 /** Short-lived isolated temporary storage. Never seeds merchant PostgreSQL or Redis. */
 export async function acquireDemoDataset(storeId: string, scenario: DemoScenario = 'no-courier') {
@@ -127,21 +166,22 @@ export async function acquireDemoDataset(storeId: string, scenario: DemoScenario
     entry.users === 0
   ) {
     entries.delete(key);
-    await (await entry.dataset).close();
+    await putAway(key, entry);
     entry = undefined;
   }
   if (!entry) {
     for (const [otherKey, item] of entries) {
       if (item.users === 0 && (entries.size >= MAX_DATASETS || Date.now() - item.usedAt > TTL_MS)) {
         entries.delete(otherKey);
-        await (await item.dataset).close();
+        await putAway(otherKey, item);
       }
     }
     if (entries.size >= MAX_DATASETS)
       throw new AppError('Demo data is busy. Please retry in a moment.', 503, 'DEMO_BUSY');
-    entry = { dataset: createDemoDataset(catalog, new Date(), scenario), users: 0, usedAt: Date.now(), fingerprint };
+    const pending: Entry = { dataset: undefined!, users: 0, usedAt: Date.now(), builtAt: Date.now(), fingerprint };
+    pending.dataset = buildInTurn(() => takeOrCreate(key, pending, () => createDemoDataset(catalog, new Date(), scenario)));
+    entry = pending;
     entries.set(key, entry);
-    const pending = entry;
     void entry.dataset.catch(() => {
       if (entries.get(key) === pending) entries.delete(key);
     });
@@ -163,7 +203,7 @@ export async function acquireDemoDataset(storeId: string, scenario: DemoScenario
             acquired.usedAt === releasedAt
           ) {
             entries.delete(key);
-            void acquired.dataset.then((item) => item.close()).catch(() => undefined);
+            void putAway(key, acquired).catch(() => undefined);
           }
         }, TTL_MS);
         timer.unref();

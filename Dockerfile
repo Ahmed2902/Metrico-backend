@@ -18,6 +18,7 @@ COPY tsconfig.json ./
 COPY src ./src
 COPY scripts/check-production-env.mjs ./scripts/check-production-env.mjs
 COPY scripts/generate-demo-schema.mjs ./scripts/generate-demo-schema.mjs
+COPY scripts/build-demo-template.mjs ./scripts/build-demo-template.mjs
 
 RUN npm run build
 
@@ -58,6 +59,8 @@ CMD ["node", "dist/api.js"]
 # image. Keep the runtime target above for deployments with separate workers.
 FROM runtime AS azure
 ENV SENTRY_SERVICE=combined
+# Fewer separate memory pools for the C library: freed memory goes back instead of staying with the process.
+ENV MALLOC_ARENA_MAX=2
 # Production npm ci skips install scripts; include the migration engine fetched
 # during the build so the non-root container never needs to download it.
 COPY --from=build /app/node_modules/@prisma/engines ./node_modules/@prisma/engines

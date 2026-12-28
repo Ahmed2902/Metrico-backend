@@ -13,7 +13,7 @@
     "dev:api": "tsx watch src/api.ts",
     "predev:worker": "npm run prisma:generate",
     "dev:worker": "tsx watch src/worker.ts",
-    "build": "npm run prisma:generate && tsc -p tsconfig.json",
+    "build": "npm run prisma:generate && tsc -p tsconfig.json && node scripts/build-demo-template.mjs",
     "postinstall": "prisma generate",
     "start": "node dist/api.js",
     "start:api": "node dist/api.js",
