@@ -4,6 +4,7 @@ import { app } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
+import { startDemoWarmup } from './modules/demo/index.js';
 
 let server: Server | null = null;
 let shuttingDown = false;
@@ -14,6 +15,7 @@ server = app.listen(env.PORT, () => {
     'Metrico API listening',
   );
 });
+startDemoWarmup();
 
 async function finishShutdown() {
   await prisma.$disconnect();

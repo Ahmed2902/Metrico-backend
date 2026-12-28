@@ -202,8 +202,8 @@ export async function seedDemoCourier(
   }
 
   async function batches<T>(rows: T[], write: (data: T[]) => Promise<unknown>) {
-    for (let i = 0; i < rows.length; i += 50) {
-      await write(rows.slice(i, i + 50));
+    for (let i = 0; i < rows.length; i += 1000) {
+      await write(rows.slice(i, i + 1000));
       await setImmediate();
     }
   }

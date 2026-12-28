@@ -965,8 +965,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     });
   }
   async function batches<T>(data: T[], create: (batch: T[]) => Promise<unknown>) {
-    for (let i = 0; i < data.length; i += 25) {
-      await create(data.slice(i, i + 25));
+    for (let i = 0; i < data.length; i += 1000) {
+      await create(data.slice(i, i + 1000));
       await setImmediate();
     }
   }

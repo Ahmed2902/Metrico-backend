@@ -65,6 +65,25 @@ for (const scenario of ['no-courier', 'courier'] as const) {
     });
     const demo = <T>(work: () => T) => demoContext.run({ client: dataset.client }, work);
 
+    it('leaves no row that points to a row that is not there', async () => {
+      // Filling the demo does not look links up one by one (demo.service.ts), so every link of the schema is checked here.
+      const { client } = dataset;
+      const links = await client.$queryRaw<{ name: string; child: string; parent: string; columns: string[]; targets: string[] }[]>`
+        SELECT c.conname::text AS name, child.relname::text AS child, parent.relname::text AS parent,
+          ARRAY(SELECT a.attname::text FROM unnest(c.conkey) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.n ORDER BY k.i) AS columns,
+          ARRAY(SELECT a.attname::text FROM unnest(c.confkey) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.n ORDER BY k.i) AS targets
+        FROM pg_constraint c JOIN pg_class child ON child.oid = c.conrelid JOIN pg_class parent ON parent.oid = c.confrelid WHERE c.contype = 'f'`;
+      expect(links.length).toBeGreaterThan(100);
+      const broken: string[] = [];
+      for (const link of links) {
+        const [row] = await client.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "${link.child}" c
+          WHERE ${link.columns.map((column) => `c."${column}" IS NOT NULL`).join(' AND ')}
+            AND NOT EXISTS (SELECT 1 FROM "${link.parent}" p WHERE ${link.columns.map((column, i) => `p."${link.targets[i]}" = c."${column}"`).join(' AND ')})`);
+        if (row!.n > 0) broken.push(`${link.name}: ${row!.n}`);
+      }
+      expect(broken).toEqual([]);
+    }, 60_000);
+
     it('money, health, overview, what-if, guardrails, pace and cost per order all read the demo data', async () =>
       demo(async () => {
         const money = await moneyService.read(storeId, { days: 30, groupBy: 'day', compare: true });

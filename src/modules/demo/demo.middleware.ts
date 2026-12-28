@@ -4,6 +4,7 @@ import { demoContext } from '../../lib/data-mode.js';
 import { DEMO_SCENARIOS, type DemoScenario } from './demo.courier.js';
 import { acquireDemoDataset } from './demo.service.js';
 import { DEMO_HISTORY_DAYS } from './demo.config.js';
+import { demoWasOpened } from './demo.warmup.js';
 
 export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   const mode = req.header('x-metrico-data-mode');
@@ -33,6 +34,15 @@ export const rejectDemoMutations: RequestHandler = (req, _res, next) => {
   next();
 };
 
+const noticed = new Map<string, number>();
+function firstOfTheHour(key: string): boolean {
+  const now = Date.now();
+  if (now - (noticed.get(key) ?? 0) < 3_600_000) return false;
+  noticed.set(key, now);
+  for (const [old, at] of noticed) if (now - at >= 3_600_000) noticed.delete(old);
+  return true;
+}
+
 /** Mount AFTER real authentication, store membership and subscription checks. */
 export const demoDataMiddleware: RequestHandler = async (req, res, next) => {
   res.vary('X-Metrico-Data-Mode');
@@ -44,7 +54,9 @@ export const demoDataMiddleware: RequestHandler = async (req, res, next) => {
   const requested = req.header('x-metrico-demo-scenario') ?? 'no-courier';
   if (!DEMO_SCENARIOS.includes(requested as DemoScenario)) throw new AppError('Invalid demo scenario.', 400, 'INVALID_DEMO_SCENARIO');
   const scenario = requested as DemoScenario;
-  const dataset = await acquireDemoDataset(req.context.storeId!, scenario);
+  const storeId = req.context.storeId!;
+  const dataset = await acquireDemoDataset(storeId, scenario);
+  if (firstOfTheHour(`${storeId}:${scenario}`)) demoWasOpened(storeId, scenario);
   // A query may still be running when the client closes. Release after the response finishes;
   // on a disconnected request allow the normal handler/error middleware to finish before eviction.
   let released = false;

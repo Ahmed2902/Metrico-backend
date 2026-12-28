@@ -245,6 +245,8 @@ model Store {
   /// VAT in the unit costs of products: inside them, or on top of them. Null: the merchant has not said. 0: none.
   unitCostVatPercent           Decimal?                     @db.Decimal(5, 2)
   unitCostVatOnTop             Boolean                      @default(false)
+  /// When someone last opened the demo data (docs/DEMO_DATA_MODE.md). The demo of such a store is filled before it is asked for.
+  demoOpenedAt DateTime?
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
 

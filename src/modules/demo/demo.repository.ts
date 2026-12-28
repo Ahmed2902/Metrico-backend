@@ -36,6 +36,24 @@ export class DemoCatalogRepository {
       take: DEMO_PRODUCT_LIMIT,
     });
   }
+
+  /** Remembered at most once an hour, so a page with twenty reads writes nothing twenty times. */
+  async opened(storeId: string, at: Date) {
+    await livePrisma.store.updateMany({
+      where: { id: storeId, OR: [{ demoOpenedAt: null }, { demoOpenedAt: { lt: new Date(at.getTime() - 3_600_000) } }] },
+      data: { demoOpenedAt: at },
+    });
+  }
+
+  /** The stores whose demo is likely to be opened: last opened first, then the newest stores, who have nothing of their own to look at yet. */
+  likelyToOpen(take: number) {
+    return livePrisma.store.findMany({
+      where: { products: { some: { deletedAt: null, variants: { some: { deletedAt: null } } } } },
+      select: { id: true },
+      orderBy: [{ demoOpenedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+      take,
+    });
+  }
 }
 
 export const demoCatalogRepository = new DemoCatalogRepository();

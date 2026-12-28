@@ -119,5 +119,5 @@ export async function seedDemoEventDelivery(client: PrismaClient, input: { store
         const eventAt = new Date(now.getTime() - day * 86_400_000 + (e * 10 + n) * 60_000);
         rows.push({ ...base(`${eventName}:${day}:${n}`, eventName, eventAt), ...arrived(day * 100 + e * 10 + n, eventAt) });
       }
-  for (let i = 0; i < rows.length; i += 100) await client.conversionDelivery.createMany({ data: rows.slice(i, i + 100) });
+  for (let i = 0; i < rows.length; i += 1000) await client.conversionDelivery.createMany({ data: rows.slice(i, i + 1000) });
 }

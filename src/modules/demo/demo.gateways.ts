@@ -34,5 +34,5 @@ export async function seedDemoGateways(client: PrismaClient, input: { storeId: s
       settledAt: known && settledAt <= now ? settledAt : null, feeCheckedAt: provider === 'PAYMOB' ? now : null,
     };
   });
-  for (let i = 0; i < rows.length; i += 500) await client.paymentGatewayTransaction.createMany({ data: rows.slice(i, i + 500) });
+  for (let i = 0; i < rows.length; i += 1000) await client.paymentGatewayTransaction.createMany({ data: rows.slice(i, i + 1000) });
 }
