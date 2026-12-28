@@ -180,7 +180,7 @@ export const balanceRuleOf = (terms: Omit<SupplierTermsValue, 'supplierName'>): 
   terms.depositPercent >= 100 ? { dueRule: 'ON_ORDER', dueOffsetDays: null } : { dueRule: terms.balanceDue, dueOffsetDays: terms.balanceDue === 'DAYS_AFTER_ARRIVAL' ? (terms.balanceDays ?? 0) : null };
 
 /** A payment the merchant typed. */
-export const typedPayment = (input: Omit<PaymentInput, 'id'>): PaymentValue => ({ label: input.label, dueDate: input.dueDate, amount: input.amount, paidDate: null, fromTerms: false, dueRule: null, dueOffsetDays: null, depositPercent: null });
+export const typedPayment = (input: Omit<PaymentInput, 'id'> & { paidDate?: string | null | undefined }): PaymentValue => ({ label: input.label, dueDate: input.dueDate, amount: input.amount, paidDate: input.paidDate ?? null, fromTerms: false, dueRule: null, dueOffsetDays: null, depositPercent: null });
 
 export type MergeProblem = 'UNKNOWN_PAYMENT' | 'PAID_PAYMENT';
 

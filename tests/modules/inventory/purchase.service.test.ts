@@ -198,7 +198,7 @@ describe('status and payments', () => {
 describe('request bodies', () => {
   it('reject unknown fields, wrong dates, no lines and an arrival before the order', () => {
     const base = { ...body, status: 'ORDERED' };
-    for (const bad of [{ ...base, storeId: STORE }, { ...base, orderDate: '2026-02-30' }, { ...base, lines: [] }, { ...base, expectedArrivalDate: '2026-03-01' }, { ...base, status: 'RECEIVED' }, { ...base, lines: [{ ...line, units: 0 }] }, { ...base, clientRequestId: 'x' }])
+    for (const bad of [{ ...base, storeId: STORE }, { ...base, orderDate: '2026-02-30' }, { ...base, lines: [] }, { ...base, expectedArrivalDate: '2026-03-01' }, { ...base, status: 'CANCELLED' }, { ...base, lines: [{ ...line, units: 0 }] }, { ...base, clientRequestId: 'x' }])
       expect(purchaseCreateSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     expect(purchaseUpdateSchema.safeParse(base).success).toBe(false); // the status has its own route
   });

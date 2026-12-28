@@ -26,6 +26,7 @@ import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
 import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
 import { adFundsService, adsService, breakEvenService } from '../../../src/modules/ads/index.js';
+import { costsAndExpensesQuerySchema, costsAndExpensesService } from '../../../src/modules/business-performance/costs-and-expenses.service.js';
 import { moneyQuerySchema, moneyService, monthPaceService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
 import { storefrontService } from '../../../src/modules/storefront/index.js';
@@ -89,6 +90,35 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     const money = await inDemo(scenario, () => moneyService.read(storeId, { ...brief.headline.data.period, days: 7, groupBy: 'month', compare: false }));
     expect(money.total.netProfit.state).toBe('KNOWN');
     expect(brief.headline).toMatchObject({ available: true, data: { salesCountedOn: scenario === 'courier' ? 'DELIVERY' : 'ORDER', contributionAfterAds: { value: expect.closeTo(money.total.contributionAfterAds.amount!, 2) }, netProfit: { value: expect.closeTo(money.total.netProfit.amount!, 2) } } });
+  });
+
+  it('lists everything the store pays for, and it adds up to the costs in the profit of the month', async () => {
+    const thisMonth = storeDate(now, 'Africa/Cairo').slice(0, 7);
+    const lastMonth = addDateDays(`${thisMonth}-01`, -1).slice(0, 7);
+    const read = (query: object) => inDemo(scenario, () => costsAndExpensesService.read(storeId, costsAndExpensesQuerySchema.parse({ limit: 100, ...query })));
+    const seen: Awaited<ReturnType<typeof read>>['items'] = [];
+    for (const month of [lastMonth, thisMonth]) {
+      const costs = await read({ month });
+      const { total } = await inDemo(scenario, () => moneyService.read(storeId, moneyQuerySchema.parse({ from: costs.range!.from, to: costs.range!.to, groupBy: 'month', compare: 'false' })));
+      const lines = [total.costs.cogs, total.costs.shippingCost, total.costs.paymentFees, total.costs.returnLoss, total.costs.otherCosts, total.adSpend, ...(total.adVat ? [total.adVat] : []), total.fixedCosts, total.oneOffExpenses];
+      expect(costs.totals.inProfit.knownAmount).toBeCloseTo(lines.reduce((sum, line) => sum + line.knownAmount, 0), 2);
+      expect(costs.totals.byKind.reduce((sum, k) => sum + k.inProfit.knownAmount, 0)).toBeCloseTo(costs.totals.inProfit.knownAmount, 2);
+      expect(costs.totals.bills.paid + costs.totals.bills.stillToPay).toBeCloseTo(costs.totals.bills.total!, 2);
+      seen.push(...costs.items);
+    }
+    const next = await read({ month: addDateDays(`${thisMonth}-01`, 32).slice(0, 7) });
+    expect(next).toMatchObject({ range: null, totals: { inProfit: { amount: 0 } } });
+    seen.push(...next.items);
+    // Every kind of thing a merchant pays for is there to look at.
+    expect(new Set(seen.map((r) => r.kind))).toEqual(new Set(['STOCK', 'SALARY', 'RENT', 'UTILITIES', 'SOFTWARE', 'MARKETING', 'NOT_A_COST', 'PRODUCT_COST', 'ADS', 'SHIPPING', 'PAYMENT_FEES', ...(scenario === 'courier' ? ['RETURNS'] : [])]));
+    expect(seen.find((r) => r.name === '60 × Striped jeans')).toMatchObject({ kind: 'STOCK', repeat: 'ONCE', details: expect.stringContaining('20 of each size'), paidTo: 'Cairo Denim', inProfit: { amount: 0 }, month: { stillToPay: 0 }, stock: { units: 60, status: 'RECEIVED' } });
+    const statuses = new Set(seen.flatMap((r) => r.payments.map((p) => p.status)));
+    for (const status of ['PAID', 'LATE', 'PLANNED'] as const) expect(statuses).toContain(status);
+    expect(seen.some((r) => r.vat !== null && r.vat.amount !== null)).toBe(true);
+    const repeating = await read({ repeats: 'repeating', kind: 'SALARY,RENT' });
+    expect(repeating.items.every((r) => ['SALARY', 'RENT'].includes(r.kind) && r.repeat !== 'ONCE')).toBe(true);
+    // The totals are of the whole month, whatever is filtered.
+    expect(repeating.totals.rows).toBeGreaterThan(repeating.pagination.total);
   });
 
   it('says what the open advice is worth over thirty days, once each, and how earlier advice turned out', async () => {
@@ -622,7 +652,7 @@ describe('the demo store serves the inventory forecast over HTTP, which the stoc
     expect(plan.suppliers.some((s: { supplierName: string | null; terms: unknown }) => s.supplierName === 'Nile Textiles' && s.terms !== null)).toBe(true);
     expect((await read('suppliers')).suppliers).toEqual([expect.objectContaining({ supplierName: 'Delta Packaging', variants: 0 }), expect.objectContaining({ supplierName: 'Nile Textiles', variants: 2 })]);
     const purchases = await read('purchases');
-    expect(purchases.items.map((p: { status: string }) => p.status).sort()).toEqual(['ORDERED', 'PLANNED', 'RECEIVED']);
+    expect(purchases.items.map((p: { status: string }) => p.status).sort()).toEqual(['ORDERED', 'PLANNED', 'RECEIVED', 'RECEIVED']);
     for (const p of purchases.items) expect(p.payments.reduce((sum: number, x: { amount: number }) => sum + x.amount, 0)).toBeCloseTo(p.total, 2);
     expect((await read(`purchases/${purchases.items[0].id}`)).id).toBe(purchases.items[0].id);
     const due = (await active(scenario)).filter((f) => f.ruleId === 'purchase_payment_due').map((f) => f.decision?.target);

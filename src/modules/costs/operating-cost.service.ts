@@ -152,12 +152,12 @@ export class OperatingCostService {
     for (const row of fixed) {
       for (const month of months) {
         if (!fixedActiveInMonth(row, month) || !stillCounts(moved, row.costKey, month)) continue;
-        charges.push({ kind: 'FIXED', id: row.costKey, name: row.name, category: row.category, when: month, ...(await this.fixedInMonth(row, month, currency, today)) });
+        charges.push({ kind: 'FIXED', id: row.costKey, name: row.name, category: row.category, when: month, notes: row.notes, ...(await this.fixedInMonth(row, month, currency, today)) });
       }
     }
     for (const row of oneOffs as OneOffRow[]) {
       const converted = await inStoreCurrency(this.convert, row.amount, row.currencyCode, currency, row.expenseDate, today);
-      charges.push({ kind: 'ONE_OFF', id: row.id, name: row.name, category: row.category, when: row.expenseDate, ...converted });
+      charges.push({ kind: 'ONE_OFF', id: row.id, name: row.name, category: row.category, when: row.expenseDate, notes: row.notes, ...converted });
     }
     return charges;
   }
@@ -215,25 +215,30 @@ export class OperatingCostService {
 
   /** The costs of one group of `groups` in a period, one row per cost, with the days of the period it covers (AHM-325). */
   async groupItems(storeId: string, range: { from: string; to: string }, groupKey: string) {
+    return (await this.items(storeId, range, groupKey)).map(({ id, name, amount, knownAmount, days }) => ({ id, name, amount, knownAmount, days }));
+  }
+
+  /** Every cost of a period, one row per cost: what each puts into its profit. They add up to `operating` (docs/COSTS_AND_EXPENSES.md). */
+  async items(storeId: string, range: { from: string; to: string }, groupKey?: string) {
     const { store, today, from, to } = await this.window(storeId, { from: range.from, to: range.to, days: 1 });
     const currency = store.currencyCode;
     const added = await this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) });
     const charges = [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? [])].filter(
-      (charge) => (charge.group?.id ?? `OLDER:${charge.category}`) === groupKey,
+      (charge) => groupKey === undefined || (charge.group?.id ?? `OLDER:${charge.category}`) === groupKey,
     );
-    const rows = new Map<string, { id: string; name: string; amount: number; notConverted: number; days: Set<string> }>();
+    const rows = new Map<string, { id: string; name: string; amount: number; notConverted: number; days: Set<string>; charge: Charge }>();
     for (const charge of charges) {
       const spread = spreadCharges([charge], from, to, currency);
       // A charge that could not be converted still covers its days.
       const covered = spread.complete ? spread.days.filter((day) => day.total !== 0).map((day) => day.date) : coveredDays(charge, from, to);
       if (spread.complete && covered.length === 0) continue;
-      const row = rows.get(charge.id) ?? { id: charge.id, name: charge.name, amount: 0, notConverted: 0, days: new Set<string>() };
+      const row = rows.get(charge.id) ?? { id: charge.id, name: charge.name, amount: 0, notConverted: 0, days: new Set<string>(), charge };
       row.amount = Math.round((row.amount + spread.totals.total) * 1_000_000) / 1_000_000;
       if (!spread.complete) row.notConverted += 1;
       for (const day of covered) row.days.add(day);
       rows.set(charge.id, row);
     }
-    return [...rows.values()].map((row) => ({ id: row.id, name: row.name, amount: row.notConverted > 0 ? null : row.amount, knownAmount: row.amount, days: row.days.size }));
+    return [...rows.values()].map((row) => ({ id: row.id, name: row.name, amount: row.notConverted > 0 ? null : row.amount, knownAmount: row.amount, days: row.days.size, kind: row.charge.kind, category: row.charge.category, when: row.charge.when, notes: row.charge.notes ?? null, old: row.charge.covers === undefined }));
   }
 
   /**

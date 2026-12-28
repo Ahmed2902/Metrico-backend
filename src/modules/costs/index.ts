@@ -40,5 +40,7 @@ export { expenseListQuerySchema } from './expense.schema.js';
 export type { ExpenseListQuery } from './expense.schema.js';
 export { createExpenseFindingSource, expenseFindingSource } from './expense-findings.source.js';
 export { EXPENSES_FLAG, expenseReadService } from './expense-read.service.js';
-export type { Bill } from './expense-read.service.js';
+export type { Bill, DueExpense } from './expense-read.service.js';
+export { effective } from './expense-views.js';
+export type { ValuedPayment } from './expense-views.js';
 export type { ExpenseReadService } from './expense-read.service.js';

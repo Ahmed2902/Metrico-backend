@@ -48,6 +48,7 @@ export interface PurchaseHeader {
 export interface NewPurchase extends PurchaseHeader {
   clientRequestId: string | null;
   status: PurchaseStatus;
+  receivedDate: string | null;
   currencyCode: string;
   createdByUserId: string | null;
   paymentsDeclined: boolean;
@@ -248,6 +249,24 @@ export class StockPurchaseRepository {
   }
 
   /** Purchases received in a range of days, for the VAT on their invoices. */
+  async touching(storeId: string, from: string, to: string, late: boolean): Promise<PurchaseRow[]> {
+    const within = { gte: from, lte: to };
+    const rows = await prisma.stockPurchase.findMany({
+      where: {
+        storeId,
+        OR: [
+          { status: { not: 'CANCELLED' }, OR: [{ orderDate: within }, { payments: { some: { paidDate: null, dueDate: within } } }] },
+          // The deposit on an order that was cancelled later was paid too.
+          { payments: { some: { paidDate: within } } },
+          ...(late ? [{ status: { in: ['ORDERED' as const, 'RECEIVED' as const] }, payments: { some: { paidDate: null, dueDate: { lt: from }, amount: { gt: 0 } } } }] : []),
+        ],
+      },
+      include: INCLUDE,
+      orderBy: [{ orderDate: 'desc' }, { id: 'asc' }],
+    });
+    return rows.map(toPurchase);
+  }
+
   async received(storeId: string, from: string, to: string): Promise<PurchaseRow[]> {
     const rows = await prisma.stockPurchase.findMany({ where: { storeId, status: 'RECEIVED', receivedDate: { gte: from, lte: to } }, include: INCLUDE, orderBy: [{ receivedDate: 'asc' }, { id: 'asc' }] });
     return rows.map(toPurchase);

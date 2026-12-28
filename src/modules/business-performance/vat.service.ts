@@ -117,7 +117,7 @@ export class VatService {
   }
 
   /** What the courier and the payment companies took themselves. One row per company. */
-  private async fees(storeId: string, scope: Scope, range: { from: string; to: string }, toStore: (amount: number, currency: string, date: string) => Promise<number | null>): Promise<VatFees[]> {
+  private async fees(storeId: string, scope: Omit<Scope, 'firstMonth' | 'currentMonth'>, range: { from: string; to: string }, toStore: (amount: number, currency: string, date: string) => Promise<number | null>): Promise<VatFees[]> {
     const window = dateWindow(range.from, range.to, scope.timeZone);
     const [{ courier }, stored] = await Promise.all([this.repository.feeCompanies(storeId), this.repository.fees(storeId, window.instantFrom, window.instantTo)]);
     const date = range.to > scope.today ? scope.today : range.to;
@@ -142,6 +142,16 @@ export class VatService {
       });
     }
     return [...byCompany.values()];
+  }
+
+  /** The VAT in what the courier and the payment companies took in a period, for the costs page. It does not need the VAT page. */
+  async feeVat(storeId: string, range: { from: string; to: string }, store: { currencyCode: string; ianaTimezone: string }, today: string): Promise<VatFees[]> {
+    const digits = minorDigits(store.currencyCode);
+    const scope = { currency: store.currencyCode, timeZone: store.ianaTimezone, today, digits, unit: 10 ** digits };
+    return this.fees(storeId, scope, range, async (amount, currency, date) => {
+      const converted = await this.convert(amount, currency, scope.currency, date);
+      return converted === null ? null : Math.round(converted * scope.unit) / scope.unit;
+    });
   }
 
   /** One month: VAT collected and per rate, VAT paid with everything behind it, and the difference. */

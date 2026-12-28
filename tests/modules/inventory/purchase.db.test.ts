@@ -48,6 +48,38 @@ describeDatabase('Stock purchases with a real database', () => {
     expect((await service.list(s.storeId, { page: 1, limit: 10, status: 'PLANNED' })).pagination.total).toBe(0);
   });
 
+  it('takes stock that is bought, here and paid in one step, and its details can change afterwards', async () => {
+    const s = await setup();
+    const input = creation(s.small.id, { status: 'RECEIVED', supplierName: 'Cairo Denim', expectedArrivalDate: null, notes: 'Light blue', lines: [{ variantId: null, title: 'Striped jeans', units: 60, unitCost: 10 }], payments: [{ label: 'OTHER', dueDate: '2026-03-08', amount: 600, paidDate: '2026-03-08' }] });
+    const { purchase } = await service.create(s.storeId, null, input);
+    expect(purchase).toMatchObject({ status: 'RECEIVED', receivedDate: '2026-03-08', notes: 'Light blue', total: 600, payments: [{ amount: 600, paidDate: '2026-03-08' }] });
+    expect(await service.setNotes(s.storeId, purchase.id, 'Light blue with white stripes')).toMatchObject({ notes: 'Light blue with white stripes', status: 'RECEIVED' });
+    expect((await service.setNotes(s.storeId, purchase.id, '')).notes).toBeNull();
+    const other = await setup();
+    await expect(service.setNotes(other.storeId, purchase.id, 'x')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service.create(s.storeId, null, { ...input, receivedDate: '2026-03-11' })).rejects.toMatchObject({ code: 'PURCHASE_DATE_IN_FUTURE' });
+    await expect(service.create(s.storeId, null, { ...input, receivedDate: '2026-03-07' })).rejects.toMatchObject({ code: 'PURCHASE_RECEIVED_BEFORE_ORDER' });
+    expect(purchaseCreateSchema.safeParse({ ...body(s.small.id), status: 'ORDERED', receivedDate: '2026-03-08' }).success).toBe(false);
+  });
+
+  it('finds the purchases of a month: ordered in it, paid or due in it, and with a late payment', async () => {
+    const [s, other] = [await setup(), await setup()];
+    const make = async (orderDate: string, payments: object[], status = 'ORDERED') => (await service.create(s.storeId, null, creation(s.small.id, { status, orderDate, expectedArrivalDate: null, payments }))).purchase.id;
+    const pay = (dueDate: string, paidDate: string | null = null) => ({ label: 'OTHER', dueDate, amount: 5, paidDate });
+    const ordered = await make('2026-03-02', []);
+    const due = await make('2026-01-05', [pay('2026-03-20')]);
+    const late = await make('2026-01-06', [pay('2026-02-01')]);
+    const planned = await make('2026-01-07', [pay('2026-02-01')], 'PLANNED');
+    const paidBefore = await make('2026-01-08', [pay('2026-02-01', '2026-02-01')]);
+    await service.create(other.storeId, null, creation(other.small.id));
+    const ids = async (alsoLate: boolean) => (await service.touching(s.storeId, '2026-03-01', '2026-03-31', alsoLate)).map((p) => p.id).sort();
+    expect(await ids(false)).toEqual([ordered, due].sort());
+    expect(await ids(true)).toEqual([ordered, due, late].sort());
+    expect((await service.touching(s.storeId, '2026-02-01', '2026-02-28', false)).map((p) => p.id).sort()).toEqual([late, planned, paidBefore].sort());
+    await service.setStatus(s.storeId, ordered, { status: 'CANCELLED' });
+    expect(await ids(false)).toEqual([due]);
+  });
+
   it('keeps every read and write inside the store', async () => {
     const [mine, theirs] = [await setup(), await setup()];
     const { purchase } = await service.create(mine.storeId, null, creation(mine.small.id));
