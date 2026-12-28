@@ -68,8 +68,8 @@ export function answerPayment(p: ValuedPayment) {
 }
 export type PaymentAnswer = ReturnType<typeof answerPayment>;
 
-/** A payment as a cost of the days it covers, without VAT the business gets back. Null for what is no cost: money that is cash only, and a skipped payment. */
-export function profitCharge(p: ValuedPayment, { unit, getsVatBack }: { unit: number; getsVatBack: boolean }, names: { group: NamedGroup | null; department: { id: string; name: string } | null }): Charge | null {
+/** A payment as a cost of the days it covers, with only the VAT the business does not get back. Null for what is no cost: money that is cash only, and a skipped payment. */
+export function profitCharge(p: ValuedPayment, { unit, getsVatBack }: { unit: number; getsVatBack: boolean | null }, names: { group: NamedGroup | null; department: { id: string; name: string } | null }): Charge | null {
   const { expense, payment } = p;
   if (expense.kind === 'CASH_ONLY' || p.status === 'SKIPPED') return null;
   const { storeAmount: entered, reason } = effective(p);

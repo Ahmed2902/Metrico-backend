@@ -45,17 +45,17 @@ have the same sales in both rows, and a refund comes off both in proportion. `by
 - An expense's `vatPercent` and `vatOnTop` hold for all its payments, earlier ones too.
 
 **What counts in profit.** `getsVatBack` (`PUT /business-performance/vat/gets-vat-back`, `{ getsVatBack }`) is said once: does the business get
-back the VAT it pays? VAT it gets back is not a cost.
+back the VAT it pays? VAT it gets back is not a cost, VAT it does not get back is one.
 
 | `getsVatBack` | Expense with VAT inside | Expense with VAT on top | Fee of the courier or a payment company |
 | --- | --- | --- | --- |
 | yes | without its VAT | as entered, it has none in it | without its VAT |
-| no | as entered | as entered | with its VAT |
+| no | as entered, its VAT is in it | with its VAT added | with its VAT |
 | null | as entered | as entered | as the company reported it |
 
 (Expenses: decided by Ahmed on 28 December 2026.) An expense whose VAT is not said counts as entered, whatever the answer. The answer holds for
 earlier months too; a closed month keeps its figures and says that they changed. Only profit follows it: payments, the cash forecast and what is
-still to pay keep the whole amount, because that is what leaves the bank. Product costs, stock purchases and the costs from before expenses
+still to pay show the amount as entered, so VAT on top is not in them. Product costs, stock purchases and the costs from before expenses
 count as they were entered.
 
 What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
