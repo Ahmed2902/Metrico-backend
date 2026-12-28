@@ -282,6 +282,20 @@ describeDatabase('product profit while parcels are on their way', () => {
   });
 });
 
+describeDatabase('a period before that is only partly known', () => {
+  it('is compared, with a note from which day the orders are known; two quiet first days are no reason for one', async () => {
+    const s = await shop(null);
+    await s.order('#now', '2026-03-25', 2, 250, 0);
+    await s.order('#first', '2026-03-14', 1, 250, 0);
+    const read = () => services().money.read(s.storeId, { from: '2026-03-21', to: '2026-03-30', days: 10, compare: true, groupBy: 'month' as const });
+    const partly = await read();
+    expect(partly.comparison).toMatchObject({ range: { from: '2026-03-11', to: '2026-03-20' } });
+    expect(partly.dataQuality).toContainEqual(expect.objectContaining({ code: 'COMPARISON_PARTLY_COVERED', date: '2026-03-14' }));
+    await s.order('#earlier', '2026-03-13', 1, 250, 0);
+    expect((await read()).dataQuality.map((q) => q.code)).not.toContain('COMPARISON_PARTLY_COVERED');
+  });
+});
+
 describeDatabase('the same dates last year', () => {
   it('compares Money and customers with them, and never with a year Metrico has no orders of', async () => {
     const s = await shop(null);
