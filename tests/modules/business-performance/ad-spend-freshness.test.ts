@@ -184,6 +184,8 @@ describe('the profit statement and the month pace', () => {
       // Read last for 14 March: 80 is known, the whole is not.
       [true, [channel('META', readOn('2026-03-15'))], meta, { amount: null, known: 80 }],
       [true, [channel('TIKTOK', readOn('2026-03-14'), false)], tiktok, { amount: 15, known: 15 }],
+      // Read every day and no ad ran: 0 is known, on both.
+      [true, [channel('META', readOn(TODAY))], [], { amount: 0, known: 0 }],
       [true, [channel('META', null)], [], { amount: null, known: 0 }],
       [false, [channel('META', readOn('2026-03-15'))], meta, { amount: 80, known: 80 }],
     ];
@@ -196,6 +198,17 @@ describe('the profit statement and the month pace', () => {
       expect([overview.current.evidenceAvailable ? overview.current.spend : null, overview.current.evidenceAvailable ? overview.current.spend : (overview.current.knownSpend ?? 0)]).toEqual([wanted.amount, wanted.known]);
       expect(overview.sources).toEqual(channels.map((c) => c.provider));
     }
+  });
+
+  it('the overview by day: 0 on a day without ads, no value on a day not read yet or not read any more', async () => {
+    const byDay = async (channels: Array<ReturnType<typeof channel>>) => {
+      const read = await readAdSpend({ advertising: { dailySpend: setup(true, channels, spent('META', '2026-03-11', '2026-03-12')).dailySpend } as never, flags: { isEnabled: async () => true } }, 's1', { from: '2026-03-11', to: TODAY, today: TODAY, timeZone: CAIRO });
+      const days = overviewAdSpend(read, { current: { fromDate: '2026-03-16', toDate: TODAY }, comparison: { fromDate: '2026-03-11', toDate: '2026-03-15' } } as never).byDay;
+      return ['2026-03-12', '2026-03-13', '2026-03-19', TODAY].map((date) => days.get(date) ?? null);
+    };
+    expect(await byDay([channel('META', readOn(TODAY))])).toEqual([20, 0, 0, null]);
+    // TikTok has never been read, so nothing can be said about any day.
+    expect(await byDay([channel('META', readOn(TODAY)), channel('TIKTOK', null)])).toEqual([null, null, null, null]);
   });
 
   it('a stored answer gets a new key when a channel stops, and none while the flag is off', async () => {

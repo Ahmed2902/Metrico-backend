@@ -64,7 +64,7 @@ export async function readOverviewSeries(
           date,
           {
             commerce: aggregateOrders(ordersByDay.get(date) ?? [], store.currencyCode),
-            // A day with no ad rows has no known spend: a null point, not 0.
+            // A day without a value has no known spend: a null point, not 0.
             spend: spendByDay ? (spendByDay.get(date) ?? null) : meta.sourceRows > 0 ? meta.spend : null,
           },
         ];
