@@ -84,6 +84,7 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
     doc.text(title, { size: 12, bold: true, gapAfter: 3 });
   };
   const unavailable = (v: unknown) => (isRecord(v) && 'unavailable' in v ? String(v.unavailable ?? 'Could not be read') : null);
+  const tag = (changePct: unknown) => (isRecord(review.comparison) && review.comparison.complete === false ? '' : `  (${change(changePct)})`);
   if ('actions' in review) {
     heading('What to do next');
     const actions = Array.isArray(review.actions) ? review.actions.filter(isRecord) : [];
@@ -97,7 +98,7 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
     heading('What you kept');
     const lines = Array.isArray(review.profit.lines) ? [...review.profit.lines, review.profit.netProfit].filter(isRecord) : [];
     if (lines.length === 0) doc.text(unavailable(review.profit) ?? 'Not available', { size: 9.5, color: MUTED });
-    for (const l of lines) doc.field(String(l.label ?? ''), `${money(l.value, currency)}  (${change(l.changePct)})`);
+    for (const l of lines) doc.field(String(l.label ?? ''), `${money(l.value, currency)}${tag(l.changePct)}`);
     for (const line of Array.isArray(review.profit.notes) ? review.profit.notes : []) doc.text(String(line), { size: 9, color: MUTED, indent: 4 });
   }
   heading('How the period went');
@@ -105,7 +106,7 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
   if (headline.length === 0) doc.text(unavailable(review.headline) ?? 'Not available', { size: 9.5, color: MUTED });
   for (const m of headline) {
     const value = m.value === null || m.value === undefined ? 'Unknown' : m.unit === 'MONEY' ? money(m.value, currency) : m.unit === 'RATIO' ? `${scalar(m.value)}x` : scalar(m.value);
-    doc.field(String(m.label ?? ''), `${value}  (${change(m.changePct)})`);
+    doc.field(String(m.label ?? ''), `${value}${tag(m.changePct)}`);
   }
   for (const line of Array.isArray(review.why) ? review.why : []) doc.text(String(line), { size: 9, color: MUTED, indent: 4 });
   heading('Best sellers');
@@ -133,7 +134,7 @@ function writeReview(doc: PdfDocument, review: Record<string, unknown>) {
   }
   if (isRecord(review.delivery)) {
     heading('Delivery');
-    doc.text(review.delivery.state === 'AVAILABLE' ? 'Courier outcomes are in the courier section of the full report.' : String(review.delivery.reason ?? 'Delivery figures are not available.'), { size: 9.5, color: MUTED });
+    doc.text(review.delivery.state === 'AVAILABLE' ? String(review.delivery.summary ?? 'Courier outcomes are in the courier section of the full report.') : String(review.delivery.reason ?? 'Delivery figures are not available.'), { size: 9.5, color: MUTED });
   }
 }
 

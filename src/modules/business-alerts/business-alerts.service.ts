@@ -74,19 +74,18 @@ export class BusinessAlertsService {
   }
 }
 
-async function readInput(storeId: string): Promise<BusinessAlertInput> {
+export async function readInput(storeId: string): Promise<BusinessAlertInput> {
   const query = { days: 7 } as never;
   const [overview, products, brain] = await Promise.all([
-    analyticsWorkspace.overview(storeId, query) as unknown as Promise<Raw>,
+    analyticsWorkspace.overview(storeId, query),
     productLeaderboardService.read(storeId, { ...(query as object), limit: 100 } as never) as unknown as Promise<Raw>,
     brainService.read(storeId).catch(() => null),
   ]);
-  const metric = (key: string): Raw => (overview.metrics?.[key] ?? {}) as Raw;
-  const known = (key: string) => (metric(key).state === 'UNKNOWN' ? null : num(metric(key).value));
+  const known = (key: string) => (overview.metrics[key]?.state === 'UNKNOWN' ? null : (overview.metrics[key]?.value ?? null));
   const goals = ((brain?.sections as unknown as Raw)?.GOALS?.value ?? {}) as Raw;
   return {
-    currency: typeof overview.currency === 'string' ? overview.currency : null,
-    orders: { value: known('orders'), previous: num(metric('orders').previous), changePct: num(metric('orders').change) },
+    currency: overview.currency,
+    orders: { value: known('orders'), previous: overview.metrics.orders?.previous ?? null, changePct: overview.metrics.orders?.change?.percent ?? null },
     adSpend: { value: known('adSpend') },
     blendedRoas: { value: known('blendedRoas') },
     targetRoas: num(goals.targetRoas),

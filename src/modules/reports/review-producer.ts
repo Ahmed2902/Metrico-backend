@@ -4,7 +4,7 @@ import { advisorFeedService, brainService } from '../business-knowledge/index.js
 import { memoryService } from '../memory/index.js';
 import { courierModeService, deliveryService } from '../delivery/index.js';
 import { addDateDays } from '../../lib/store-dates.js';
-import { reviewActions, reviewDecisions, reviewDrivers, reviewGoals, reviewMetrics, reviewProducts, reviewProfit, type ReviewPart } from './review-section.js';
+import { reviewActions, reviewComparison, reviewDecisions, reviewDelivery, reviewDrivers, reviewGoals, reviewMetrics, reviewProducts, reviewProfit, type ReviewPart } from './review-section.js';
 
 const ACTIONS_SHOWN = 3;
 type Range = { from: string; to: string; days: number };
@@ -33,10 +33,12 @@ async function profit(storeId: string, range: Range) {
 
 /** The review section: reads only, over the report's own period, with the period before it as the comparison. */
 export async function produceReview(storeId: string, range: Range) {
-  const query = { days: range.days, from: range.from, to: range.to } as never;
+  const before = periodBefore(range);
+  // The same period before for every part: a month is compared with the whole month before it, not with the 30 days before.
+  const query = { days: range.days, from: range.from, to: range.to, compareTo: before } as never;
   const frequency = range.days >= 28 ? 'MONTHLY' : range.days === 1 ? 'DAILY' : 'WEEKLY';
-  const [overview, products, brain, delivery, memory, money, actions] = await Promise.all([
-    part(() => analyticsWorkspace.overview(storeId, query) as unknown as Promise<Raw>),
+  const [overview, products, brain, delivery, memory, money, actions, firstOrderDay] = await Promise.all([
+    part(() => analyticsWorkspace.overview(storeId, query)),
     part(() => productLeaderboardService.read(storeId, { ...(query as object), limit: 100 } as never) as unknown as Promise<Raw>),
     part(async () => {
       const goals = ((await brainService.read(storeId)).sections as unknown as Raw).GOALS?.value ?? {};
@@ -44,14 +46,18 @@ export async function produceReview(storeId: string, range: Range) {
     }),
     part(async () => {
       if ((await courierModeService.get(storeId)) !== 'bosta') return { state: 'NEEDS_COURIER', reason: 'Connect a courier to see delivered orders, refusals and courier costs.' };
-      return { state: 'AVAILABLE', ...((await deliveryService.overview(storeId, range)).courier as Raw) };
+      const { courier } = await deliveryService.overview(storeId, range);
+      return { state: 'AVAILABLE', summary: courier.outcomes ? reviewDelivery(courier.outcomes) : null, ...courier };
     }),
     part(async () => reviewDecisions((await memoryService.list(storeId, { includeArchived: false, limit: 100, offset: 0 })).items as Raw[], range)),
     part(() => profit(storeId, range)),
     part(async () => reviewActions((await advisorFeedService.top(storeId, { limit: ACTIONS_SHOWN })).items as Raw[])),
+    moneyService.firstOrderDay(storeId).catch(() => null),
   ]);
 
-  const headline = overview.available ? reviewMetrics(overview.data.metrics) : null;
+  const comparison = reviewComparison(before, firstOrderDay, frequency);
+  const compared = <T extends { previous: number | null; changePct: number | null }>(line: T): T => (comparison.complete ? line : { ...line, previous: null, changePct: null });
+  const headline = overview.available ? reviewMetrics(overview.data.metrics).map(compared) : null;
   // With sales counted on delivery, the period's orders are the ones placed: a different figure, so it has a different name.
   if (money.available && money.data.notes.length > 0) headline?.filter((m) => m.key === 'revenue').forEach((m) => (m.label = 'Sales placed'));
   const roas = headline?.find((m) => m.key === 'blendedRoas')?.value ?? null;
@@ -59,14 +65,15 @@ export async function produceReview(storeId: string, range: Range) {
   const productView = products.available ? reviewProducts((products.data.items ?? []) as Raw[]) : null;
   return {
     period: { from: range.from, to: range.to, days: range.days, frequency },
-    currency: overview.available ? (overview.data.currency as string) : null,
+    comparison,
+    currency: overview.available ? overview.data.currency : null,
     // The profit section answers this one in full, on the same basis as Money. Two profit figures in one email would contradict each other.
     headline: (money.available ? headline?.filter((m) => m.key !== 'contributionAfterAds') : headline) ?? { unavailable: overview.available ? null : overview.reason },
-    profit: money.available ? money.data : { unavailable: money.reason },
+    profit: money.available ? { ...money.data, lines: money.data.lines.map(compared), netProfit: compared(money.data.netProfit) } : { unavailable: money.reason },
     /** What to do next. The Advisor's list when the report is made, not of the period. */
     actions: actions.available ? actions.data : { unavailable: actions.reason },
-    why: headline ? reviewDrivers(headline) : [],
-    topProducts: productView ? productView.top : { unavailable: products.available ? null : products.reason },
+    why: [...(comparison.note ? [comparison.note] : []), ...(headline ? reviewDrivers(headline) : [])],
+    topProducts: productView ? productView.top.map((p) => (comparison.complete ? p : { ...p, changePct: null })) : { unavailable: products.available ? null : products.reason },
     watchlist: productView ? productView.watch : { unavailable: products.available ? null : products.reason },
     goals: brain.available ? reviewGoals({ ...brain.data, roas, revenue, days: range.days, frequency }) : { unavailable: brain.reason },
     decisions: memory.available ? memory.data : { unavailable: memory.reason },

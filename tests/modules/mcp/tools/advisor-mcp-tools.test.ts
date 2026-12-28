@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../../src/modules/memory/memory.service.js', () => ({ memoryService: { list: vi.fn() }, MemoryService: class {} }));
 
-import { ADVISOR_MCP_TOOLS, campaignVerdict, productVerdict } from '../../../../src/modules/mcp/tools/advisor-mcp-tools.js';
+import { buildMetric } from '../../../../src/modules/analytics-core/index.js';
+import { ADVISOR_MCP_TOOLS, brief, campaignVerdict, productVerdict } from '../../../../src/modules/mcp/tools/advisor-mcp-tools.js';
 import { slimSnapshot } from '../../../../src/modules/mcp/tools/mcp-tools.js';
 
 describe('advisor tools', () => {
@@ -54,5 +55,12 @@ describe('the brief snapshot', () => {
     expect(slim.overview.metrics.revenue).toEqual({ value: 5 });
     expect(slim.detail).toBe('brief');
     expect(slim.left_out).toMatch(/detail=full/);
+  });
+});
+
+describe('a metric of the brief', () => {
+  it('gives the change as a percent number, and nothing without a comparison', () => {
+    expect(brief(buildMetric({ value: 150, previous: 120, goodWhen: 'up' }))).toEqual({ value: 150, previous: 120, changePct: 25, state: 'MEASURED', goodWhen: 'up' });
+    expect(brief(buildMetric({ value: null, previous: 120, goodWhen: 'up' }))).toMatchObject({ value: null, changePct: null, state: 'UNKNOWN' });
   });
 });

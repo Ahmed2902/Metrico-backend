@@ -1,24 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildMetric } from '../../../src/modules/analytics-core/index.js';
 import { periodBefore } from '../../../src/modules/reports/review-producer.js';
-import { reviewActions, reviewGoals, reviewMetrics, reviewProducts, reviewProfit } from '../../../src/modules/reports/review-section.js';
+import { reviewActions, reviewComparison, reviewDelivery, reviewGoals, reviewMetrics, reviewProducts, reviewProfit } from '../../../src/modules/reports/review-section.js';
 
 describe('review section', () => {
   it('keeps an unknown figure null, never 0, and keeps the comparison', () => {
     const rows = reviewMetrics({
-      revenue: { value: 1200.456, previous: 1000, change: 20.04, state: 'KNOWN', goodWhen: 'UP' },
-      adSpend: { value: 0, previous: null, change: null, state: 'UNKNOWN', goodWhen: 'DOWN' },
+      revenue: buildMetric({ value: 1200.456, previous: 1000, goodWhen: 'up' }),
+      refunds: buildMetric({ value: 30, previous: 40, goodWhen: 'down' }),
+      adSpend: buildMetric({ value: null, goodWhen: 'down' }),
     });
     const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
     expect(byKey.revenue).toMatchObject({ value: 1200.46, previous: 1000, changePct: 20, goodWhen: 'UP' });
+    expect(byKey.refunds).toMatchObject({ value: 30, changePct: -25, goodWhen: 'DOWN' });
     expect(byKey.adSpend).toMatchObject({ value: null, changePct: null });
     expect(byKey.orders).toMatchObject({ value: null, state: 'UNKNOWN' });
   });
 
   it('lists the best five and the products that need a decision, most serious first by list order', () => {
-    const item = (title: string, advice: string | null, contribution = 10) => ({ product: { title }, advice, current: { soldUnits: 3, netProductRevenue: 90, marginPct: 30, contributionBeforeAds: contribution }, stock: { daysOfCover: 4.4 }, change: { netProductRevenue: 5 } });
+    const item = (title: string, advice: string | null, contribution = 10) => ({ product: { title }, advice, current: { soldUnits: 3, netProductRevenue: 90, marginPct: 30, contributionBeforeAds: contribution }, stock: { daysOfCover: 4.4 }, change: { netProductRevenue: 0.205 } });
     const view = reviewProducts([item('A', null), item('B', 'RESTOCK'), item('C', 'RESTOCK_SOON'), item('D', null, -5), item('E', 'CHECK_RETURNS'), item('F', 'REVIEW_STALLED')]);
     expect(view.top.map((p) => p.title)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    // The product list says 0.205 for a rise of 20.5%.
+    expect(view.top[0]!.changePct).toBe(20.5);
     expect(view.watch.map((w) => w.issue)).toEqual(['OUT_OF_STOCK', 'LOW_STOCK', 'LOSING_MONEY', 'HIGH_RETURNS', 'STALLED']);
     expect(view.watch[1]!.detail).toContain('4 days');
   });
@@ -102,5 +107,27 @@ describe('what you kept and what to do next', () => {
     const finding = (state: string, expected: number | null) => ({ finding: { id: 'fnd_1', title: 'Order today', subject: { name: 'Cap' }, suggestion: 'Order 40 units of Cap today.', nextCheck: 'x', why: 'It runs out first.', decision: { moneyAtStake: { state, expected, currency: 'USD', horizonDays: 14 } } } });
     expect(reviewActions([finding('KNOWN', 300), finding('PARTIAL', 300), finding('UNKNOWN', null)]).map((a) => a.atStake)).toEqual([{ amount: 300, currency: 'USD', days: 14 }, null, null]);
     expect(reviewActions([finding('KNOWN', 300)])[0]).toMatchObject({ title: 'Order today', subject: 'Cap', action: 'Order 40 units of Cap today.' });
+  });
+});
+
+describe('what a review compares with', () => {
+  it('compares only with a period the orders cover in full, and says why not otherwise', () => {
+    const month = { from: '2026-10-01', to: '2026-10-31' };
+    expect(reviewComparison(month, '2026-10-01', 'MONTHLY')).toEqual({ ...month, complete: true, note: null });
+    expect(reviewComparison(month, '2026-10-29', 'MONTHLY').note).toBe('Nothing is compared with the month before. The first order Metrico has is from 2026-10-29, so that month is not whole.');
+    expect(reviewComparison(month, '2026-11-02', 'MONTHLY').note).toBe('Nothing is compared with the month before. Metrico has no orders from it.');
+    expect(reviewComparison(month, null, 'WEEKLY').complete).toBe(false);
+  });
+  it('0 before and 0 now is no change; 0 before and something now has no percent', () => {
+    const [refunds] = reviewMetrics({ refunds: buildMetric({ value: 0, previous: 0, goodWhen: 'down' }) }).filter((m) => m.key === 'refunds');
+    expect(refunds!.changePct).toBe(0);
+    const [risen] = reviewMetrics({ refunds: buildMetric({ value: 5, previous: 0, goodWhen: 'down' }) }).filter((m) => m.key === 'refunds');
+    expect(risen!.changePct).toBeNull();
+  });
+  it('says what became of the orders, and never counts one still on its way', () => {
+    const base = { orders: 331, final: 331, delivered: 276, returnedToOrigin: 46, returnedAfterDelivery: 9, averageDeliveryDays: { state: 'AVAILABLE', value: 3.2 } };
+    expect(reviewDelivery(base)).toBe('Of 331 orders with a final result, 276 (83%) were delivered and kept, 46 (14%) came back undelivered and 9 (3%) came back after delivery. A delivery took 3.2 days on average.');
+    expect(reviewDelivery({ ...base, orders: 12, final: 10, delivered: 9, returnedToOrigin: 1, returnedAfterDelivery: 0, averageDeliveryDays: { state: 'DATA_NOT_SYNCED' } })).toBe('Of 10 orders with a final result, 9 (90%) were delivered and kept, 1 (10%) came back undelivered. 2 more have no final result yet.');
+    expect(reviewDelivery({ ...base, orders: 4, final: 0, delivered: 0, returnedToOrigin: 0, returnedAfterDelivery: 0, averageDeliveryDays: { state: 'DATA_NOT_SYNCED' } })).toBe('None of the 4 orders placed has a final result yet.');
   });
 });

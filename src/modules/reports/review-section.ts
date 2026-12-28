@@ -1,3 +1,5 @@
+import type { Metric } from '../analytics-core/index.js';
+
 /**
  * The "review" section of the weekly and monthly business review (the stored snapshot the review email and PDF are made from).
  * It only composes reads that already exist (the overview with its own comparison period, the product list with its advice,
@@ -31,6 +33,7 @@ export type ReviewPart<T> = { available: true; data: T } | { available: false; r
 
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const round = (value: number | null, digits = 2) => (value === null ? null : Math.round(value * 10 ** digits) / 10 ** digits);
+const times100 = (value: number | null) => (value === null ? null : value * 100);
 type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const METRICS: Array<{ key: string; label: string; unit: ReviewMetric['unit'] }> = [
@@ -44,17 +47,17 @@ const METRICS: Array<{ key: string; label: string; unit: ReviewMetric['unit'] }>
 ];
 
 /** Pure: the overview's metric map into the rows of the review. */
-export function reviewMetrics(metrics: Raw): ReviewMetric[] {
+export function reviewMetrics(metrics: Partial<Record<string, Pick<Metric, 'value' | 'state' | 'previous' | 'change' | 'goodWhen'>>>): ReviewMetric[] {
   return METRICS.map(({ key, label, unit }) => {
-    const metric = (metrics?.[key] ?? {}) as Raw;
-    const unknown = metric.state === 'UNKNOWN' || metric.value === undefined;
-    const goodWhen = metric.goodWhen === 'UP' || metric.goodWhen === 'DOWN' ? metric.goodWhen : 'NONE';
+    const metric = metrics[key];
     return {
-      key, label, unit, goodWhen,
-      value: unknown ? null : round(num(metric.value)),
-      previous: round(num(metric.previous)),
-      changePct: round(num(metric.change), 1),
-      state: typeof metric.state === 'string' ? metric.state : 'UNKNOWN',
+      key, label, unit,
+      goodWhen: metric?.goodWhen === 'up' ? 'UP' : metric?.goodWhen === 'down' ? 'DOWN' : 'NONE',
+      value: metric && metric.state !== 'UNKNOWN' ? round(metric.value) : null,
+      previous: round(metric?.previous ?? null),
+      // From 0 to 0 is no change; from 0 to something has no percent.
+      changePct: metric?.value === 0 && metric.previous === 0 ? 0 : round(metric?.change?.percent ?? null, 1),
+      state: metric?.state ?? 'UNKNOWN',
     };
   });
 }
@@ -66,7 +69,8 @@ export function reviewProducts(items: Raw[]): { top: ReviewProduct[]; watch: Rev
     unitsSold: num(row.current?.soldUnits),
     netRevenue: round(num(row.current?.netProductRevenue)),
     marginPct: round(num(row.current?.marginPct), 1),
-    changePct: round(num(row.change?.netProductRevenue), 1),
+    // The product list gives its changes as a share of 1.
+    changePct: round(times100(num(row.change?.netProductRevenue)), 1),
   }));
   const watch: ReviewWatch[] = [];
   for (const row of items) {
@@ -75,7 +79,7 @@ export function reviewProducts(items: Raw[]): { top: ReviewProduct[]; watch: Rev
     if (row.advice === 'RESTOCK') watch.push({ title, issue: 'OUT_OF_STOCK', detail: 'Out of stock while it was selling.' });
     else if (row.advice === 'RESTOCK_SOON') {
       const cover = num(row.stock?.daysOfCover);
-      watch.push({ title, issue: 'LOW_STOCK', detail: cover === null ? 'Stock is low at the current pace.' : `About ${Math.round(cover)} days of stock left at the current pace.` });
+      watch.push({ title, issue: 'LOW_STOCK', detail: cover === null ? 'Stock is low at the current pace.' : cover < 1 ? 'Less than a day of stock left at the current pace.' : `About ${Math.round(cover)} ${Math.round(cover) === 1 ? 'day' : 'days'} of stock left at the current pace.` });
     } else if (contribution !== null && contribution < 0) watch.push({ title, issue: 'LOSING_MONEY', detail: 'Contribution before ads is negative.' });
     else if (row.advice === 'CHECK_RETURNS') watch.push({ title, issue: 'HIGH_RETURNS', detail: 'Return rate is well above the store’s own.' });
     else if (row.advice === 'REVIEW_STALLED') watch.push({ title, issue: 'STALLED', detail: 'Sold in the period before, nothing in this one.' });
@@ -96,6 +100,31 @@ export function reviewGoals(input: { targetRoas: number | null; monthlyRevenueTa
     revenueShareOfMonthlyTargetPct: input.frequency === 'MONTHLY' ? revenueShare : null,
     revenueTargetNote: input.frequency === 'MONTHLY' ? null : 'The revenue target is monthly; it is compared in the monthly review.',
   };
+}
+
+const PERIOD_NAME = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month' } as const;
+/** Pure: the period before, and whether the store's orders cover all of it. A period with only its last days on record is no fair comparison: every number would seem to have jumped. */
+export function reviewComparison(before: { from: string; to: string }, firstOrderDay: string | null, frequency: keyof typeof PERIOD_NAME) {
+  const complete = firstOrderDay !== null && firstOrderDay <= before.from;
+  const name = PERIOD_NAME[frequency];
+  const note = complete ? null : `Nothing is compared with the ${name} before. ${firstOrderDay === null || firstOrderDay > before.to ? `Metrico has no orders from it.` : `The first order Metrico has is from ${firstOrderDay}, so that ${name} is not whole.`}`;
+  return { ...before, complete, note };
+}
+
+/** Pure: what became of the orders placed in the period, in one line. Orders still on their way are said, never counted as delivered or returned. */
+export function reviewDelivery(outcomes: { orders: number; final: number; delivered: number; returnedToOrigin: number; returnedAfterDelivery: number; averageDeliveryDays: { state: string; value?: number | null } }): string | null {
+  const { orders, final, delivered, returnedToOrigin, returnedAfterDelivery } = outcomes;
+  if (orders === 0) return 'No orders were placed in this period.';
+  const waiting = orders - final;
+  const share = (count: number) => (final === 0 ? '' : ` (${Math.round((count / final) * 100)}%)`);
+  const days = outcomes.averageDeliveryDays.state === 'AVAILABLE' ? outcomes.averageDeliveryDays.value : null;
+  return [
+    final === 0
+      ? `None of the ${orders} orders placed has a final result yet.`
+      : `Of ${final} ${final === 1 ? 'order' : 'orders'} with a final result, ${delivered}${share(delivered)} ${delivered === 1 ? 'was' : 'were'} delivered and kept, ${returnedToOrigin}${share(returnedToOrigin)} came back undelivered${returnedAfterDelivery > 0 ? ` and ${returnedAfterDelivery}${share(returnedAfterDelivery)} came back after delivery` : ''}.`,
+    final > 0 && waiting > 0 ? `${waiting} more ${waiting === 1 ? 'has' : 'have'} no final result yet.` : null,
+    typeof days === 'number' ? `A delivery took ${Math.round(days * 10) / 10} days on average.` : null,
+  ].filter(Boolean).join(' ');
 }
 
 export interface ReviewMemoryItem {
@@ -175,7 +204,7 @@ const PROFIT_LINES: Array<{ key: string; label: string; goodWhen: 'UP' | 'DOWN';
   { key: 'fixedCosts', label: 'Less salaries, rent and other fixed costs', goodWhen: 'DOWN', pick: (t) => t.fixedCosts },
   { key: 'oneOffExpenses', label: 'Less one-off expenses', goodWhen: 'DOWN', pick: (t) => t.oneOffExpenses },
 ];
-const changePctOf = (value: number | null, previous: number | null) => (value === null || previous === null || previous === 0 ? null : round(((value - previous) / Math.abs(previous)) * 100, 1));
+const changePctOf = (value: number | null, previous: number | null) => (value === null || previous === null ? null : previous === 0 ? (value === 0 ? 0 : null) : round(((value - previous) / Math.abs(previous)) * 100, 1));
 
 /** Pure: the money statement of the period (the Money page's own answer) as the lines of the review. A cost that is 0 in both periods is left out; an unknown one stays. */
 export function reviewProfit(current: Raw, previous: Raw): ReviewProfit {

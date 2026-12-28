@@ -240,6 +240,8 @@ export interface AnalyticsRangeInput {
   days: number;
   from?: string | undefined;
   to?: string | undefined;
+  /** Server side only, with `from` and `to`: the period to compare with, when it is not the same number of days just before (a calendar month). */
+  compareTo?: { from: string; to: string } | undefined;
 }
 
 export interface AnalyticsWindows {
@@ -274,8 +276,8 @@ export function resolveAnalyticsWindows(
   }
 
   const current = dateWindow(query.from, query.to, timeZone);
-  const comparisonTo = addDateDays(query.from, -1);
-  const comparisonFrom = addDateDays(comparisonTo, -(days - 1));
+  const comparisonTo = query.compareTo?.to ?? addDateDays(query.from, -1);
+  const comparisonFrom = query.compareTo?.from ?? addDateDays(comparisonTo, -(days - 1));
   return {
     current,
     comparison: dateWindow(comparisonFrom, comparisonTo, timeZone),

@@ -41,3 +41,11 @@ describe('comparisonRange', () => {
     expect(comparisonRange('2028-02-01', '2028-02-29', 'year')).toEqual({ from: '2027-02-01', to: '2027-02-28' });
   });
 });
+
+describe('a period with its own comparison', () => {
+  it('compares a month with the whole month before when told to, and with the same number of days otherwise', () => {
+    const december = { days: 31, from: '2026-12-01', to: '2026-12-31' };
+    expect(resolveAnalyticsWindows(december, 'Africa/Cairo').comparison).toMatchObject({ fromDate: '2026-10-31', toDate: '2026-11-30' });
+    expect(resolveAnalyticsWindows({ ...december, compareTo: { from: '2026-11-01', to: '2026-11-30' } }, 'Africa/Cairo').comparison).toMatchObject({ fromDate: '2026-11-01', toDate: '2026-11-30' });
+  });
+});
