@@ -14,7 +14,7 @@ It builds on the line value after all discounts (docs/ORDER_DISCOUNTS.md) and li
 - **Refunds**: the refund line's `subtotal` minus its `tax`. A fully refunded line is exactly 0. Units removed without a refund take their share of the value without tax, as today.
 - Never a rate, and never the order's tax spread over its lines.
 
-- **Money given back that belongs to no line** (an order adjustment, a refund of shipping only) is already Unknown in product sales, because it cannot be placed on a product. That stays, whether prices include tax or not. A refund of shipping lowers the shipping charged, less its own tax.
+- **Money given back that belongs to no line** (an order adjustment) stays Unknown in the sales of a product, because it cannot be placed on one. It lowers the store's net sales by its whole amount, as in Shopify, whether prices include tax or not (docs/CALCULATION_RULES.md). A refund of shipping lowers the shipping charged, not the sales.
 - **An exchange paid with a separate transaction** has one amount and no tax lines. When the order's prices include tax its sales are Unknown.
 
 ### Unknown, never 0 and never the price with tax

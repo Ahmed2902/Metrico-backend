@@ -591,7 +591,9 @@ export class CommerceAnalyticsService {
         const committed = item.currentLevels.reduce((sum, level) => sum + level.committed, 0);
         const onHand = item.currentLevels.reduce((sum, level) => sum + level.onHand, 0);
         const unitsSold = units.get(item.variant.id) ?? 0;
-        const unitsPerDay = unitsSold / windows.days;
+        // The stock forecast's pace leaves out the days without stock. A plain average only where there is no recent forecast.
+        const forecast = item.variant.forecastSnapshots?.[0]?.unitsPerDay ?? null;
+        const unitsPerDay = forecast === null ? unitsSold / windows.days : Number(forecast);
 
         return {
           inventoryItemId: item.id,

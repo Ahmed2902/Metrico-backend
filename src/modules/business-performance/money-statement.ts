@@ -12,7 +12,7 @@
  * Orders are dated by their creation day in the store timezone (cohort basis): a refund reduces the day the order was
  * placed, so a past day's figures can fall when a refund arrives. Return loss is dated by the day it was confirmed.
  */
-import { addDateDays } from '../../lib/store-dates.js';
+import { addDateDays, startOfReportingWeek } from '../../lib/store-dates.js';
 
 export type ValueState = 'KNOWN' | 'PARTIAL' | 'UNKNOWN';
 export type GroupBy = 'day' | 'week' | 'month';
@@ -378,16 +378,10 @@ function statementOf(acc: Accumulator, noAdChannels: boolean, connected?: readon
 
 // --- grouping -----------------------------------------------------------------------------------------------------
 
-/** Monday of the week containing a `YYYY-MM-DD` date. */
-export function weekStart(date: string): string {
-  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay(); // 0 = Sunday
-  return addDateDays(date, -((weekday + 6) % 7));
-}
-
 export function bucketKey(date: string, groupBy: GroupBy): string {
   if (groupBy === 'day') return date;
   if (groupBy === 'month') return `${date.slice(0, 7)}-01`;
-  return weekStart(date);
+  return startOfReportingWeek(date);
 }
 
 export interface BuildInput {

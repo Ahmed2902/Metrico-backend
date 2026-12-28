@@ -88,6 +88,8 @@ function finishSharedExposureEvidence(
   },
   stock: Map<string, number>,
   depletion: Map<string, number>,
+  /** The stock forecast's pace, where there is a recent one. */
+  pace: ReadonlyMap<string, number | null> = new Map(),
 ): SharedExposureEvidence[] {
   const meta = metaByAd(input.metaRows);
 
@@ -127,7 +129,7 @@ function finishSharedExposureEvidence(
       const stockAvailable = stock.get(product.id) ?? null;
       const depletedUnits = depletion.get(product.id) ?? 0;
       const recentUnitsPerDay =
-        depletedUnits > 0 ? depletedUnits / Math.max(1, input.windowDays) : null;
+        pace.get(product.id) ?? (depletedUnits > 0 ? depletedUnits / Math.max(1, input.windowDays) : null);
       const daysCover =
         input.inventoryTrusted &&
         stockAvailable !== null &&
@@ -215,5 +217,6 @@ export function buildSharedExposureEvidenceFromAggregates(input: {
     input,
     inventoryByProductFromAggregates(input.inventoryRows),
     depletionByProductFromAggregates(input.commerceRows),
+    new Map(input.inventoryRows.map((row) => [row.productId, row.forecastUnitsPerDay ?? null])),
   );
 }

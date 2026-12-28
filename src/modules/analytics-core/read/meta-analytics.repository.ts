@@ -345,6 +345,8 @@ export class AnalyticsRepository {
               displayName: true,
               productId: true,
               product: { select: { id: true, shopifyProductId: true, title: true, status: true } },
+              // The newest stored stock forecast, while it is recent.
+              forecastSnapshots: { where: { storeId, capturedAt: { gt: new Date(Date.now() - 3 * 86_400_000) } }, orderBy: { date: 'desc' }, take: 1, select: { unitsPerDay: true } },
             },
           },
           currentLevels: {

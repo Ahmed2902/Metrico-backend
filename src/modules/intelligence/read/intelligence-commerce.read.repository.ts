@@ -29,6 +29,8 @@ export interface IntelligenceInventoryEvidenceRow {
   productId: string;
   sourceInventoryLevelCount: number;
   available: number;
+  /** The pace of the stored stock forecast, days without stock left out. Null: no recent forecast for every variant it covers. */
+  forecastUnitsPerDay?: number | null;
 }
 
 type RawIntelligenceCommerceEvidenceRow = {
@@ -55,6 +57,7 @@ type RawIntelligenceInventoryEvidenceRow = {
   product_id: string;
   source_inventory_level_count: bigint;
   available: bigint | number | null;
+  forecast_units_per_day: Prisma.Decimal | number | null;
 };
 
 function numeric(value: Prisma.Decimal | string | number | bigint | null): number {
@@ -210,12 +213,20 @@ export class IntelligenceCommerceReadRepository {
       SELECT
         variant."productId" AS product_id,
         COUNT(*) AS source_inventory_level_count,
-        COALESCE(SUM(level."available"), 0) AS available
+        COALESCE(SUM(level."available"), 0) AS available,
+        MAX(pace.units_per_day) AS forecast_units_per_day
       FROM "InventoryLevelCurrent" level
       INNER JOIN "InventoryItem" item ON item."id" = level."inventoryItemId"
       INNER JOIN "ProductVariant" variant ON variant."id" = item."variantId"
       INNER JOIN "Product" product ON product."id" = variant."productId"
       INNER JOIN "Location" location ON location."id" = level."locationId"
+      LEFT JOIN (
+        SELECT sold."productId", CASE WHEN COUNT(*) = COUNT(forecast."unitsPerDay") THEN SUM(forecast."unitsPerDay") END AS units_per_day
+        FROM "InventoryForecastSnapshot" forecast INNER JOIN "ProductVariant" sold ON sold."id" = forecast."variantId"
+        WHERE forecast."storeId" = ${storeId}::uuid AND sold."deletedAt" IS NULL
+          AND forecast."date" = (SELECT MAX(latest."date") FROM "InventoryForecastSnapshot" latest WHERE latest."storeId" = ${storeId}::uuid AND latest."capturedAt" > NOW() - INTERVAL '3 days')
+        GROUP BY sold."productId"
+      ) pace ON pace."productId" = variant."productId"
       WHERE item."storeId" = ${storeId}::uuid
         AND item."deletedAt" IS NULL
         AND variant."deletedAt" IS NULL
@@ -231,6 +242,7 @@ export class IntelligenceCommerceReadRepository {
       productId: row.product_id,
       sourceInventoryLevelCount: numeric(row.source_inventory_level_count),
       available: numeric(row.available),
+      forecastUnitsPerDay: row.forecast_units_per_day == null ? null : numeric(row.forecast_units_per_day),
     }));
   }
 }
