@@ -7,7 +7,7 @@ import { featureFlagService } from '../feature-flags/index.js';
 import { syncHealthService } from '../sync-health/index.js';
 import { assessReadiness, REPORT_TYPES, type MissingItem, type ReportSource, type SourceReadiness, type SourceState } from './report-readiness.js';
 import { ReportRepository } from './report.repository.js';
-import { produceReview } from './review-producer.js';
+import { produceMoney, produceReview } from './review-producer.js';
 
 export const REPORT_CONTRACT_VERSION = 1;
 const MAX_PERIOD_DAYS = 366;
@@ -129,6 +129,7 @@ export class ReportService {
       versions: versions as never,
       contractVersion: REPORT_CONTRACT_VERSION,
       createdByUserId: userId,
+      createdAt: this.now(),
     });
     return this.shape(row);
   }
@@ -183,6 +184,7 @@ export class ReportService {
 function defaultProducers(): Record<string, Producer> {
   return {
     review: produceReview,
+    money: produceMoney,
     profitAndLoss: (storeId, range) => profitAndLossService.read(storeId, { month: range.from.slice(0, 7) }),
     commerce: (storeId, range) => businessPerformanceService.read(storeId, range),
     fulfilment: async (storeId, range) => (await deliveryService.overview(storeId, range)).shopify,

@@ -62,11 +62,11 @@ export function reviewMetrics(metrics: Partial<Record<string, Pick<Metric, 'valu
   });
 }
 
-/** Pure: best sellers and the products that need a decision, from the product list. */
-export function reviewProducts(items: Raw[]): { top: ReviewProduct[]; watch: ReviewWatch[] } {
+/** Pure: best sellers and the products that need a decision, from the product list. With sales counted on delivery the money is that of delivered orders, so the units are too. */
+export function reviewProducts(items: Raw[], delivered = false): { top: ReviewProduct[]; watch: ReviewWatch[] } {
   const top = items.slice(0, 5).map((row) => ({
     title: row.product?.title ?? null,
-    unitsSold: num(row.current?.soldUnits),
+    unitsSold: num(delivered ? row.current?.netUnits : row.current?.soldUnits),
     netRevenue: round(num(row.current?.netProductRevenue)),
     marginPct: round(num(row.current?.marginPct), 1),
     // The product list gives its changes as a share of 1.
@@ -104,12 +104,19 @@ export function reviewGoals(input: { targetRoas: number | null; monthlyRevenueTa
 
 const PERIOD_NAME = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month' } as const;
 /** Pure: the period before, and whether the store's orders cover all of it. A period with only its last days on record is no fair comparison: every number would seem to have jumped. */
-export function reviewComparison(before: { from: string; to: string }, firstOrderDay: string | null, frequency: keyof typeof PERIOD_NAME) {
-  const complete = firstOrderDay !== null && firstOrderDay <= before.from;
+export function reviewComparison(before: { from: string; to: string }, firstOrderDay: string | null, frequency: keyof typeof PERIOD_NAME, orders: { current: number; previous: number } | null = null) {
+  const whole = firstOrderDay !== null && firstOrderDay <= before.from;
   const name = PERIOD_NAME[frequency];
+  // Against a handful of orders everything is up by thousands of percent, which tells nothing.
+  if (whole && orders && orders.previous * 10 < orders.current)
+    return { ...before, complete: false, note: `Nothing is compared with the ${name} before. It had ${orders.previous === 0 ? 'no orders' : orders.previous === 1 ? 'only 1 order' : `only ${orders.previous} orders`}.` };
+  const complete = whole;
   const note = complete ? null : `Nothing is compared with the ${name} before. ${firstOrderDay === null || firstOrderDay > before.to ? `Metrico has no orders from it.` : `The first order Metrico has is from ${firstOrderDay}, so that ${name} is not whole.`}`;
   return { ...before, complete, note };
 }
+
+/** A line without its comparison when the period before is not whole. */
+export const reviewCompared = (comparison: { complete: boolean }) => <T extends { previous: number | null; changePct: number | null }>(line: T): T => (comparison.complete ? line : { ...line, previous: null, changePct: null });
 
 /** Pure: what became of the orders placed in the period, in one line. Orders still on their way are said, never counted as delivered or returned. */
 export function reviewDelivery(outcomes: { orders: number; final: number; delivered: number; returnedToOrigin: number; returnedAfterDelivery: number; averageDeliveryDays: { state: string; value?: number | null } }): string | null {

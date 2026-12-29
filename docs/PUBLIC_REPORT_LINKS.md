@@ -26,6 +26,8 @@ Public, no sign-in: `GET /v1/public/reports/:token`. The share page is `${FRONTE
   tracking number, customer, contact detail, address, user or internal path, and removes breakdown rows built from only a few orders (`lowSample`),
   saying how many were left out (`<name>SuppressedRows`). Snapshots are aggregate by construction; this is the second lock. A test puts order ids and a
   customer email into a snapshot and checks they never come out.
+- **Not the store's own notes.** A review's `actions` (what to do next) and `decisions` are left out (`INTERNAL_PARTS` in `reports/section-view.ts`). The view
+  is cut when it is read, so links made before this rule follow it too. Emails and PDFs to outside addresses follow the same rule.
 - **Access log.** Only `{ time, VIEWED | EXPIRED | REVOKED, country }`. The country is the two-letter code the CDN reports (`cf-ipcountry` or
   `x-vercel-ip-country`); the IP address and user agent are never read or stored. Rows older than 90 days are deleted whenever a new row is written for that link.
   Creating and revoking are recorded on the link itself (who and when).

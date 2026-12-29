@@ -30,6 +30,8 @@ export interface OrderExportRow {
   refundedAmount: string | null;
 }
 
+/** Money to the cent. A cost shared between units has more decimals than anyone pays. */
+const cents = (amount: number | null | undefined) => (amount === null || amount === undefined ? null : Math.round((amount + Number.EPSILON) * 100) / 100);
 const money = (header: string, key: keyof OrderExportRow): Column<OrderExportRow> => ({ header, kind: 'number', value: (r) => r[key] as string | null });
 
 export const ORDER_COLUMNS: ReadonlyArray<Column<OrderExportRow>> = [
@@ -118,8 +120,8 @@ export const LOST_STUCK_COLUMNS: ReadonlyArray<Column<LostStuckExportRow>> = [
   { header: 'Days in this status', kind: 'number', value: (r) => r.daysStuck },
   { header: 'Currency', value: (r) => r.currency },
   { header: 'Cash on delivery', kind: 'number', value: (r) => r.codAmount },
-  { header: 'Product cost', kind: 'number', value: (r) => r.productCost },
-  { header: 'Amount at stake', kind: 'number', value: (r) => r.amountAtStake },
+  { header: 'Product cost', kind: 'number', value: (r) => cents(r.productCost) },
+  { header: 'Amount at stake', kind: 'number', value: (r) => cents(r.amountAtStake) },
   { header: 'Last courier event', value: (r) => (r.lastEvent ? `${r.lastEvent.occurredAt.slice(0, 16).replace('T', ' ')} UTC ${r.lastEvent.label}` : null), width: 34 },
 ];
 
@@ -158,16 +160,16 @@ export interface ProfitAndLossExportRow {
 export const PROFIT_AND_LOSS_COLUMNS: ReadonlyArray<Column<ProfitAndLossExportRow>> = [
   { header: 'Key', value: (r) => r.key },
   { header: 'Line', value: (r) => r.label, width: 40 },
-  { header: 'Amount', value: (r) => r.amount, kind: 'number', blank: '' },
+  { header: 'Amount', value: (r) => cents(r.amount), kind: 'number', blank: '' },
   { header: 'State', value: (r) => r.state },
-  { header: 'Month before', value: (r) => r.previous, kind: 'number', blank: '' },
-  { header: 'Change', value: (r) => r.change, kind: 'number', blank: '' },
+  { header: 'Month before', value: (r) => cents(r.previous), kind: 'number', blank: '' },
+  { header: 'Change', value: (r) => cents(r.change), kind: 'number', blank: '' },
 ];
 
 /** Every order behind a month's profit and loss. An amount that is not known is an empty cell, and `Not known` says why. */
 export type ProfitAndLossOrderExportRow = PnlOrder & { name: string | null };
 type PnlOrderAmountKey = keyof PnlOrder['amounts'];
-const orderAmount = (key: PnlOrderAmountKey) => (r: ProfitAndLossOrderExportRow) => r.amounts[key] ?? null;
+const orderAmount = (key: PnlOrderAmountKey) => (r: ProfitAndLossOrderExportRow) => cents(r.amounts[key]);
 const ORDER_AMOUNTS: ReadonlyArray<[string, PnlOrderAmountKey]> = [
   ['Gross sales', 'grossSales'], ['Discounts', 'discounts'], ['Refunds', 'refunds'], ['VAT in prices', 'taxInPrices'], ['Net sales', 'netSales'], ['Product costs', 'productCosts'],
   ['Shipping charged', 'shippingCharged'], ['Shipping cost', 'shippingCost'], ['Payment fees', 'paymentFees'], ['Other order costs', 'otherOrderCosts'], ['Profit of the order', 'profit'],

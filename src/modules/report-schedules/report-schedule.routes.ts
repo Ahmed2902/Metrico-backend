@@ -30,7 +30,7 @@ const updateSchema = z.object({ ...base, enabled: z.boolean() }).partial().stric
 
 // Mounted under /v1/stores/:storeId/report-schedules. Members can see schedules; owners and admins change them.
 export const reportScheduleRouter = Router({ mergeParams: true });
-reportScheduleRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+reportScheduleRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 reportScheduleRouter.get('/', async (req, res) => {
   res.json(await reportScheduleService.list(req.context.storeId!));
 });
@@ -50,11 +50,11 @@ reportScheduleRouter.post('/templates/:templateKey/sample', runLimit, async (req
 });
 // The report email in Settings: one list of addresses, a weekly switch and a monthly switch.
 const emailsSchema = z.object({ emails: z.array(z.string().trim().email().max(254)).min(1, 'Add an email address').max(MAX_EXTERNAL_RECIPIENTS), weekly: z.boolean(), monthly: z.boolean() }).strict();
-reportScheduleRouter.get('/emails', demoDataMiddleware, async (req, res) => {
+reportScheduleRouter.get('/emails', async (req, res) => {
   res.json(await reportScheduleService.emails(req.context.storeId!));
 });
 const previewQuery = z.object({ report: z.enum(['weekly', 'monthly']) }).strict();
-reportScheduleRouter.get('/emails/preview', requireCapability('viewMoney'), demoDataMiddleware, async (req, res) => {
+reportScheduleRouter.get('/emails/preview', requireCapability('viewMoney'), async (req, res) => {
   res.json(await reportScheduleService.previewEmail(req.context.storeId!, previewQuery.parse(req.query).report));
 });
 reportScheduleRouter.put('/emails', allowed, writeLimit, async (req, res) => {

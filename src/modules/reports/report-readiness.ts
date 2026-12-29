@@ -55,7 +55,10 @@ export const REPORT_TYPES: Record<string, ReportTypeSpec> = {
   MONEY_SUMMARY: {
     type: 'MONEY_SUMMARY',
     title: 'Money summary',
-    sections: [{ section: 'commerce', required: ['SHOPIFY'], optional: [] }],
+    sections: [
+      { section: 'money', required: ['SHOPIFY'], optional: [] },
+      { section: 'commerce', required: ['SHOPIFY'], optional: [] },
+    ],
   },
   DELIVERY_SUMMARY: {
     type: 'DELIVERY_SUMMARY',
@@ -69,6 +72,7 @@ export const REPORT_TYPES: Record<string, ReportTypeSpec> = {
     type: 'WEEKLY_BUSINESS_REVIEW',
     title: 'Weekly business review',
     sections: [
+      { section: 'money', required: ['SHOPIFY'], optional: [] },
       { section: 'commerce', required: ['SHOPIFY'], optional: [] },
       { section: 'fulfilment', required: ['SHOPIFY'], optional: [] },
       { section: 'courierOutcomes', required: ['COURIER'], optional: [] },

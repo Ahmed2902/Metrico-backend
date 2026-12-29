@@ -70,6 +70,17 @@ describe('sending a scheduled report', () => {
     expect(external.html).toContain('Unsubscribe');
     expect(member.idempotencyKey).toBe('metrico-report/d1/r-member');
   });
+  it('leaves what the store keeps for itself out of the email and the PDF of an outside recipient', async () => {
+    const { service, sent, deps } = setup();
+    const review = { currency: 'USD', headline: [], why: [], topProducts: [], watchlist: [], actions: [{ title: 'Cut the budget of Catalog sales' }], decisions: [{ title: 'Raised the price' }] };
+    const report = await deps.reports.get('store', RID);
+    deps.reports.get.mockResolvedValue({ ...report, content: { review } } as never);
+    await service.processDue();
+    const [member, external] = ['owner@example.com', 'agency@example.com'].map((to) => sent.find((m) => m.to === to)!);
+    expect(member!.text).toContain('Cut the budget of Catalog sales');
+    for (const part of [external!.text, external!.html]) expect(part).not.toMatch(/Cut the budget|What to do next|Raised the price/);
+    expect(deps.pdf.mock.calls).toEqual([['store', RID, false], ['store', RID, true]]);
+  });
   it('the link format sends a public link instead of an attachment', async () => {
     const { service, sent, deps, repository } = setup({ format: 'EMAIL_LINK' });
     await service.processDue();

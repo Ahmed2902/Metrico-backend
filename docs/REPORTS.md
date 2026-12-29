@@ -13,7 +13,7 @@ new version that points at the one it replaces; both stay readable.
 | `GET /:id` | The snapshot with `content`, `missing`, `sources`, `versionsInForce`, `versions[]` (every version of this period) and `isLatest`. |
 | `POST /:id/corrections` `{ reason }` | A new version of the latest snapshot. 409 `REPORT_NOT_LATEST` (with `latestReportId`) for an old version. |
 
-Types: `MONEY_SUMMARY`, `PROFIT_AND_LOSS`, `DELIVERY_SUMMARY`, `WEEKLY_BUSINESS_REVIEW`. A type is a string, so a new one needs no migration.
+Types: `MONEY_SUMMARY`, `PROFIT_AND_LOSS`, `DELIVERY_SUMMARY`, `WEEKLY_BUSINESS_REVIEW`, `WEEKLY_REVIEW`, `MONTHLY_REVIEW`, `DAILY_BRIEF`. A type is a string, so a new one needs no migration.
 Periods are store-local calendar dates, completed days only, at most 366 days.
 
 ## Completeness (partial-report readiness, RPT-12)
@@ -31,13 +31,23 @@ Each section names the sources it needs. Rules, from the owner-approved matrix o
 
 | Type | Sections | Required sources |
 | --- | --- | --- |
-| `MONEY_SUMMARY` | `commerce` (Business Performance) | Shopify |
+| `MONEY_SUMMARY` | `money`, `commerce` | Shopify |
 | `PROFIT_AND_LOSS` | `profitAndLoss` (`docs/PROFIT_AND_LOSS.md`) | Shopify |
 | `DELIVERY_SUMMARY` | `fulfilment`, `courierOutcomes` | Shopify; Bosta for outcomes |
-| `WEEKLY_BUSINESS_REVIEW` | `commerce`, `fulfilment`, `courierOutcomes`, `dataQuality` | as above; data quality none |
+| `WEEKLY_BUSINESS_REVIEW` | `money`, `commerce`, `fulfilment`, `courierOutcomes`, `dataQuality` | as above; data quality none |
 
 Ad-provider sections (an Ads summary, which needs the relevant provider and FX only for cross-currency claims) are added
 when the advertising reporting endpoints are in the stack; the readiness rules already support them.
+
+## What the sections hold
+- `money`: the profit statement of the period (`{ currency, comparison, lines, netProfit, marginPct, notes }`), the same figures as the Money page and as
+  "What you kept" of a review. Reports saved before it was added do not have it.
+- `commerce`: the orders placed in the period and what customers pay for them, by where they stand. That is not net sales: shipping and tax are in it.
+- `comparison.complete` is false, with a `note`, when the period before is not whole or had fewer than a tenth of the orders of this one. Then nothing is compared.
+- Best sellers of a review: with sales counted on delivery, units and money are both of delivered orders.
+
+`tests/modules/demo/demo.calculations.test.ts` recounts every report and export from the stored rows, without the app's own calculations, for a store
+without a courier and one with it.
 
 ## Monthly profit and loss
 `PROFIT_AND_LOSS` covers one whole calendar month that is over, else 400 `REPORT_PERIOD_INVALID`. `content.profitAndLoss` is exactly the answer of

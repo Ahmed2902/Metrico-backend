@@ -9,13 +9,13 @@ describe('report readiness (RPT-12, AHM-215)', () => {
   it('everything ready is COMPLETE with nothing missing', () => {
     const r = assessReadiness(REPORT_TYPES.WEEKLY_BUSINESS_REVIEW!, src());
     expect(r).toMatchObject({ completeness: 'COMPLETE', missing: [], withheld: [] });
-    expect(r.produce).toEqual(['commerce', 'fulfilment', 'courierOutcomes', 'dataQuality']);
+    expect(r.produce).toEqual(['money', 'commerce', 'fulfilment', 'courierOutcomes', 'dataQuality']);
   });
 
   it('Shopify only: courier sections are withheld and listed, the rest is produced (PARTIAL)', () => {
     const r = assessReadiness(REPORT_TYPES.WEEKLY_BUSINESS_REVIEW!, src({ COURIER: 'NOT_CONNECTED' }));
     expect(r.completeness).toBe('PARTIAL');
-    expect(r.produce).toEqual(['commerce', 'fulfilment', 'dataQuality']);
+    expect(r.produce).toEqual(['money', 'commerce', 'fulfilment', 'dataQuality']);
     expect(r.withheld).toEqual(['courierOutcomes']);
     expect(r.missing).toEqual([{ section: 'courierOutcomes', source: 'COURIER', state: 'NOT_CONNECTED', severity: 'WITHHELD', reason: 'The courier (Bosta) is not connected' }]);
   });
@@ -32,13 +32,13 @@ describe('report readiness (RPT-12, AHM-215)', () => {
     const weekly = assessReadiness(REPORT_TYPES.WEEKLY_BUSINESS_REVIEW!, src({ SHOPIFY: 'NEVER_SYNCED' }));
     expect(weekly.completeness).toBe('PARTIAL');
     expect(weekly.produce).toEqual(['courierOutcomes', 'dataQuality']);
-    expect(weekly.withheld).toEqual(['commerce', 'fulfilment']);
+    expect(weekly.withheld).toEqual(['money', 'commerce', 'fulfilment']);
   });
 
   it('a stale required source is produced but disclosed, not withheld, and not mistaken for a missing one', () => {
     const r = assessReadiness(REPORT_TYPES.MONEY_SUMMARY!, src({ SHOPIFY: 'STALE' }));
     expect(r.completeness).toBe('PARTIAL');
-    expect(r.produce).toEqual(['commerce']);
+    expect(r.produce).toEqual(['money', 'commerce']);
     expect(r.missing[0]).toMatchObject({ state: 'STALE', severity: 'DISCLOSED' });
     expect(r.missing[0]!.reason).toMatch(/not synced recently/);
   });

@@ -1,3 +1,5 @@
+import { INTERNAL_PARTS } from '../reports/index.js';
+
 /**
  * What a public report link may show (AHM-218). Pure: a stored snapshot goes in, the aggregate-only view comes out.
  *
@@ -6,6 +8,7 @@
  *    user is removed wherever it appears, however deep.
  *  - Breakdown rows built from a handful of orders (`lowSample`) are removed and counted, because a row of two orders can
  *    identify a buyer even without a name.
+ *  - What the store keeps for itself (`INTERNAL_PARTS`: what to do next, what was decided) is not part of it.
  *  - Internal navigation paths (`fix.path`, `fixPath`) and the ids of people who made the report are not part of it.
  * Snapshots are aggregate by construction; this is the second lock, and a test fails if either one lets an order id through.
  */
@@ -13,7 +16,7 @@ const REMOVED_KEYS = new Set(
   [
     'links', 'link', 'orderid', 'orderids', 'ordername', 'ordernames', 'orderexternalid', 'shopifyorderid', 'customer', 'customerid', 'customername',
     'customeremail', 'customerphone', 'email', 'phone', 'address', 'shippingaddress', 'billingaddress', 'firstname', 'lastname', 'fullname',
-    'decisions', 'trackingnumber', 'trackingnumbers', 'shipmentid', 'shipmentids', 'ip', 'ipaddress', 'userid', 'createdbyuserid', 'fix', 'fixpath',
+    ...INTERNAL_PARTS, 'trackingnumber', 'trackingnumbers', 'shipmentid', 'shipmentids', 'ip', 'ipaddress', 'userid', 'createdbyuserid', 'fix', 'fixpath',
   ],
 );
 const MAX_DEPTH = 8;
