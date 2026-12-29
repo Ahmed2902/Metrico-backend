@@ -1,7 +1,9 @@
 import { AppError } from '../../errors/app-error.js';
-import { storeDate } from '../../lib/store-dates.js';
+import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
+import { landedUnitCosts } from '../costs/index.js';
 import {
   canChangeStatus,
+  extraCosts,
   balanceRuleOf,
   followPurchase,
   lastKnownTotal,
@@ -18,11 +20,16 @@ import {
   type PurchaseDates,
   type SupplierTermsValue,
 } from './purchase.model.js';
-import { StockPurchaseRepository, type PurchaseChange, type PurchaseLineRow, type PurchaseRow, type SupplierSources } from './purchase.repository.js';
-import type { PurchaseCreateInput, PurchaseListQuery, PurchasePaymentsInput, PurchaseStatusInput, PurchaseUpdateInput, SupplierTermsInput } from './purchase.schema.js';
+import { stockAtEndOf } from './stock-at-end.js';
+import { StockPurchaseRepository, type PurchaseArrival, type PurchaseChange, type PurchaseLineRow, type PurchaseRow, type SupplierSources } from './purchase.repository.js';
+import { MAX_PURCHASE_TOTAL, type PurchaseCostsInput, type PurchaseCreateInput, type PurchaseListQuery, type PurchasePaymentsInput, type PurchaseStatusInput, type PurchaseUpdateInput, type SupplierTermsInput } from './purchase.schema.js';
 
 /** A purchase as the API answers it. */
+/** True when it arrived and the cost of at least one product of the shop follows from it. */
+export const setsProductCost = (row: PurchaseRow): boolean => row.costsFrom !== null && landedUnitCosts(row).some((cost, i) => cost !== null && row.lines[i]!.variantId !== null);
+
 export function purchaseView(row: PurchaseRow) {
+  const landed = landedUnitCosts(row);
   return {
     id: row.id,
     supplierName: row.supplierName,
@@ -32,9 +39,15 @@ export function purchaseView(row: PurchaseRow) {
     receivedDate: row.receivedDate,
     notes: row.notes,
     vatAmount: row.vatAmount,
+    freightAmount: row.freightAmount,
+    customsAmount: row.customsAmount,
     currency: row.currencyCode,
-    lines: row.lines.map((l) => ({ ...l, lineCost: lineCost(l) })),
-    total: purchaseTotal(row.lines),
+    /** `landedUnitCost`: one unit with its share of the freight and customs. Null: not known. */
+    lines: row.lines.map((l, i) => ({ ...l, lineCost: lineCost(l), landedUnitCost: landed[i]! })),
+    goodsTotal: purchaseTotal(row.lines),
+    total: purchaseTotal(row.lines, row),
+    /** It arrived, and its prices are the product cost from its received date on. */
+    setsProductCost: setsProductCost(row),
     payments: row.payments.map((p) => ({ id: p.id, label: p.label, dueDate: p.dueDate, amount: p.amount, paidDate: p.paidDate, fromTerms: p.fromTerms })),
     paymentsDifference: paymentsDifference(row),
     createdAt: row.createdAt.toISOString(),
@@ -79,12 +92,20 @@ export class StockPurchaseService {
   constructor(
     private readonly repository: StockPurchaseRepository = new StockPurchaseRepository(),
     private readonly now: () => Date = () => new Date(),
+    private readonly stockAtEnd: typeof stockAtEndOf = stockAtEndOf,
   ) {}
 
   private async store(storeId: string) {
     const store = await this.repository.storeInfo(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
-    return { currency: store.currencyCode, today: storeDate(this.now(), store.ianaTimezone) };
+    return { currency: store.currencyCode, timeZone: store.ianaTimezone, today: storeDate(this.now(), store.ianaTimezone) };
+  }
+
+  /** Its prices become the product cost from the day it arrived, averaged with the stock of the evening before. */
+  private async arrival(storeId: string, timeZone: string, date: string, lines: ReadonlyArray<{ variantId: string | null }>): Promise<PurchaseArrival> {
+    const variantIds = [...new Set(lines.flatMap((l) => (l.variantId ? [l.variantId] : [])))];
+    const stockBefore = variantIds.length === 0 ? new Map<string, number>() : await this.stockAtEnd(storeId, timeZone, variantIds, addDateDays(date, -1));
+    return { costsFrom: dateWindow(date, date, timeZone).instantFrom, recordedAt: this.now(), stockBefore };
   }
 
   private notAfterToday(date: string, today: string, what: string) {
@@ -137,7 +158,7 @@ export class StockPurchaseService {
       const existing = await this.repository.findByRequest(storeId, input.clientRequestId);
       if (existing) return { purchase: purchaseView(existing), created: false };
     }
-    const { currency, today } = await this.store(storeId);
+    const { currency, today, timeZone } = await this.store(storeId);
     if (input.status !== 'PLANNED') this.notAfterToday(input.orderDate, today, 'order');
     const receivedDate = input.status === 'RECEIVED' ? (input.receivedDate ?? input.orderDate) : null;
     if (receivedDate !== null) {
@@ -145,12 +166,13 @@ export class StockPurchaseService {
       if (receivedDate < input.orderDate) throw new AppError('The received date must not be before the order date', 400, 'PURCHASE_RECEIVED_BEFORE_ORDER');
     }
     for (const payment of input.payments ?? []) if (payment.paidDate) this.notAfterToday(payment.paidDate, today, 'paid');
-    this.vatFits(input.vatAmount ?? null, purchaseTotal(input.lines));
+    const total = purchaseTotal(input.lines, input);
+    this.vatFits(input.vatAmount ?? null, total);
     await this.checkVariants(storeId, input.lines);
     const supplierKey = supplierKeyOf(input.supplierName);
     const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate };
     const terms = input.payments || supplierKey === null ? null : await this.repository.termsFor(storeId, supplierKey);
-    const payments = input.payments ? input.payments.map(typedPayment) : paymentsFromTerms(terms, purchaseTotal(input.lines), dates);
+    const payments = input.payments ? input.payments.map(typedPayment) : paymentsFromTerms(terms, total, dates, extraCosts(input));
     const result = await this.repository.create(storeId, {
       clientRequestId: input.clientRequestId ?? null,
       supplierKey,
@@ -161,6 +183,9 @@ export class StockPurchaseService {
       expectedArrivalDate: input.expectedArrivalDate,
       notes: input.notes || null,
       vatAmount: input.vatAmount ?? null,
+      freightAmount: input.freightAmount ?? null,
+      customsAmount: input.customsAmount ?? null,
+      arrival: receivedDate === null ? null : await this.arrival(storeId, timeZone, receivedDate, input.lines),
       currencyCode: currency,
       createdByUserId: userId,
       paymentsDeclined: input.payments?.length === 0,
@@ -186,7 +211,7 @@ export class StockPurchaseService {
         ? new AppError('A paid payment cannot be changed or removed. Mark it unpaid first', 409, 'PURCHASE_PAYMENT_PAID')
         : new AppError('A payment in the list is not on this purchase, or is there twice', 400, 'PURCHASE_PAYMENT_UNKNOWN');
     }
-    const leftOut = leftOutAfterEdit({ stored: current.payments, edited: merged.payments, plan: current.plan, totalBefore: purchaseTotal(current.lines), total, dates });
+    const leftOut = leftOutAfterEdit({ stored: current.payments, edited: merged.payments, plan: current.plan, totalBefore: purchaseTotal(current.lines, current), total, dates });
     // With the total unknown, the payments still add up to the last one that was known.
     const followed = total ?? (current.payments.length > 0 ? lastKnownTotal(current.payments, current.plan) : null);
     return { payments: followPurchase(merged.payments, followed, dates, { ...current.plan, leftOut }), header: { paymentsDeclined: sent.length === 0, paymentsLeftOut: leftOut } };
@@ -199,13 +224,15 @@ export class StockPurchaseService {
     return this.change(storeId, id, (current) => {
       if (!isOpen(current.status)) throw new AppError('A received or cancelled purchase can no longer be edited, only its payments', 409, 'PURCHASE_CLOSED');
       if (current.status === 'ORDERED') this.notAfterToday(input.orderDate, today, 'order');
-      const total = purchaseTotal(lines);
+      const extra = { freightAmount: input.freightAmount === undefined ? current.freightAmount : input.freightAmount, customsAmount: input.customsAmount === undefined ? current.customsAmount : input.customsAmount };
+      const total = purchaseTotal(lines, extra);
+      current = { ...current, plan: { ...current.plan, extra: extraCosts(extra) } };
       const vatAmount = input.vatAmount === undefined ? current.vatAmount : input.vatAmount;
       this.vatFits(vatAmount, total);
       const dates: PurchaseDates = { orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, receivedDate: current.receivedDate };
       const edited = input.payments ? this.editPayments(current, input.payments, total, dates) : { payments: followPurchase(current.payments, total, dates, current.plan), header: {} };
       return {
-        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null, vatAmount, ...edited.header },
+        header: { supplierKey: supplierKeyOf(input.supplierName), supplierName: input.supplierName, orderDate: input.orderDate, expectedArrivalDate: input.expectedArrivalDate, notes: input.notes || null, vatAmount, ...extra, ...edited.header },
         lines,
         payments: edited.payments,
       };
@@ -217,7 +244,7 @@ export class StockPurchaseService {
     await this.store(storeId);
     return this.change(storeId, id, (current) => {
       if (current.status === 'CANCELLED') throw new AppError('The payments of a cancelled purchase can no longer be edited', 409, 'PURCHASE_CLOSED');
-      return this.editPayments(current, input.payments, purchaseTotal(current.lines), datesOf(current));
+      return this.editPayments(current, input.payments, purchaseTotal(current.lines, current), datesOf(current));
     });
   }
 
@@ -230,8 +257,24 @@ export class StockPurchaseService {
   async setVat(storeId: string, id: string, vatAmount: number | null): Promise<PurchaseView> {
     return this.change(storeId, id, (current) => {
       if (current.status === 'CANCELLED') throw new AppError('A cancelled purchase has no VAT', 409, 'PURCHASE_CLOSED');
-      this.vatFits(vatAmount, purchaseTotal(current.lines));
+      this.vatFits(vatAmount, purchaseTotal(current.lines, current));
       return { header: { vatAmount } };
+    });
+  }
+
+  /** Freight, customs and prices, also once it has arrived: those bills often come after the goods. What the products cost follows. */
+  async setCosts(storeId: string, id: string, input: PurchaseCostsInput): Promise<PurchaseView> {
+    return this.change(storeId, id, (current) => {
+      if (current.status === 'CANCELLED') throw new AppError('The costs of a cancelled purchase can no longer be edited', 409, 'PURCHASE_CLOSED');
+      const prices = input.prices ?? [];
+      if (prices.some((p) => p.line >= current.lines.length)) throw new AppError('A price is for a line this purchase does not have', 400, 'PURCHASE_LINE_NOT_FOUND');
+      const price = new Map(prices.map((p) => [p.line, p.unitCost]));
+      const lines = current.lines.map((l, i) => (price.has(i) ? { ...l, unitCost: price.get(i)! } : l));
+      const extra = { freightAmount: input.freightAmount === undefined ? current.freightAmount : input.freightAmount, customsAmount: input.customsAmount === undefined ? current.customsAmount : input.customsAmount };
+      const total = purchaseTotal(lines, extra);
+      if (total !== null && total > MAX_PURCHASE_TOTAL) throw new AppError('The total of the purchase is too large', 400, 'VALIDATION_ERROR');
+      this.vatFits(current.vatAmount, total);
+      return { header: extra, ...(prices.length > 0 ? { prices } : {}), payments: followPurchase(current.payments, total, datesOf(current), { ...current.plan, extra: extraCosts(extra) }) };
     });
   }
 
@@ -250,10 +293,12 @@ export class StockPurchaseService {
   }
 
   async setStatus(storeId: string, id: string, input: PurchaseStatusInput): Promise<PurchaseView> {
-    const { today } = await this.store(storeId);
+    const { today, timeZone } = await this.store(storeId);
     const date = input.date ?? today;
     if (input.status === 'ORDERED') this.notAfterToday(date, today, 'order');
     if (input.status === 'RECEIVED') this.notAfterToday(date, today, 'received');
+    const lines = input.status === 'RECEIVED' ? (await this.repository.find(storeId, id))?.lines : undefined;
+    const arrival = lines ? await this.arrival(storeId, timeZone, date, lines) : undefined;
     return this.change(storeId, id, (current) => {
       if (!canChangeStatus(current.status, input.status)) throw new AppError(`A purchase that is ${current.status.toLowerCase()} cannot become ${input.status.toLowerCase()}`, 409, 'PURCHASE_STATUS_NOT_ALLOWED');
       if (input.status === 'CANCELLED') return { header: { status: 'CANCELLED' } };
@@ -267,7 +312,7 @@ export class StockPurchaseService {
         // A plan received without being marked ordered: its planned order date cannot be later than the day it arrived.
         if (dates.orderDate > date) dates.orderDate = date;
       }
-      return { header: { status: input.status, orderDate: dates.orderDate, receivedDate: dates.receivedDate }, payments: followPurchase(current.payments, purchaseTotal(current.lines), dates, current.plan) };
+      return { header: { status: input.status, orderDate: dates.orderDate, receivedDate: dates.receivedDate }, ...(arrival ? { arrival } : {}), payments: followPurchase(current.payments, purchaseTotal(current.lines, current), dates, current.plan) };
     });
   }
 
@@ -279,7 +324,7 @@ export class StockPurchaseService {
       if (!current.payments.some((p) => p.id === paymentId)) throw new AppError('Payment not found', 404, 'PURCHASE_PAYMENT_NOT_FOUND');
       const payments = current.payments.map((p) => (p.id === paymentId ? { ...p, paidDate } : p));
       // A payment that is unpaid again follows the purchase again, which may have changed since.
-      return { payments: followPurchase(payments, purchaseTotal(current.lines), datesOf(current), current.plan) };
+      return { payments: followPurchase(payments, purchaseTotal(current.lines, current), datesOf(current), current.plan) };
     });
   }
 

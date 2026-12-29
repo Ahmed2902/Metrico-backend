@@ -45,19 +45,21 @@ export class ReportRepository {
 
   /** Which cost and FX inputs were in force: counts and newest timestamps, so a later change can be seen. */
   async versionMarkers(storeId: string) {
-    const [cogs, items, shipping, fees, fx] = await Promise.all([
+    const [cogs, items, shipping, fees, fx, stock] = await Promise.all([
       prisma.cogsOverride.aggregate({ where: { storeId }, _count: { _all: true }, _max: { createdAt: true } }),
       prisma.costItem.aggregate({ where: { storeId }, _count: { _all: true }, _max: { createdAt: true } }),
       prisma.shippingCostSetting.aggregate({ where: { storeId }, _count: { _all: true }, _max: { createdAt: true } }),
       prisma.paymentFeeRule.aggregate({ where: { storeId }, _count: { _all: true }, _max: { createdAt: true } }),
       prisma.fxRate.aggregate({ _count: { _all: true }, _max: { fetchedAt: true } }),
+      // Stock orders that arrived set the unit cost, also after their prices were changed.
+      prisma.stockPurchase.aggregate({ where: { storeId, costsFrom: { not: null } }, _count: { _all: true }, _max: { updatedAt: true } }),
     ]);
     const marker = (a: { _count: { _all: number }; _max: { createdAt?: Date | null; fetchedAt?: Date | null } }) => ({
       rows: a._count._all,
       newestAt: (a._max.createdAt ?? a._max.fetchedAt ?? null)?.toISOString() ?? null,
     });
     return {
-      costs: { cogsOverrides: marker(cogs), customCostItems: marker(items), shippingSettings: marker(shipping), paymentFeeRules: marker(fees) },
+      costs: { cogsOverrides: marker(cogs), customCostItems: marker(items), shippingSettings: marker(shipping), paymentFeeRules: marker(fees), stockOrders: marker({ _count: stock._count, _max: { createdAt: stock._max.updatedAt } }) },
       fx: { rates: marker(fx) },
     };
   }

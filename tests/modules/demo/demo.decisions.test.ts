@@ -135,6 +135,11 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     // Every kind of thing a merchant pays for is there to look at.
     expect(new Set(seen.map((r) => r.kind))).toEqual(new Set(['STOCK', 'SALARY', 'RENT', 'UTILITIES', 'SOFTWARE', 'MARKETING', 'NOT_A_COST', 'PRODUCT_COST', 'ADS', 'SHIPPING', 'PAYMENT_FEES', ...(scenario === 'courier' ? ['RETURNS'] : [])]));
     expect(seen.find((r) => r.name === '60 × Striped jeans')).toMatchObject({ kind: 'STOCK', repeat: 'ONCE', details: expect.stringContaining('20 of each size'), paidTo: 'Cairo Denim', inProfit: { amount: 0 }, month: { stillToPay: 0 }, stock: { units: 60, status: 'RECEIVED' } });
+    // Stock of a product of the shop that arrived: one order sets what a unit costs, one still waits for its price (docs/COST_MODEL.md).
+    const fromGiza = seen.filter((r) => r.paidTo === 'Giza Trading').map((r) => r.stock!);
+    const priced = fromGiza.find((s) => s.setsProductCost)!;
+    expect(priced.lines[0]!.landedUnitCost).toBeCloseTo((priced.lines[0]!.lineCost! + priced.freightAmount! + priced.customsAmount!) / priced.units, 4);
+    expect(fromGiza.find((s) => !s.setsProductCost)).toMatchObject({ status: 'RECEIVED', customsAmount: null, lines: [{ unitCost: null, landedUnitCost: null }] });
     const statuses = new Set(seen.flatMap((r) => r.payments.map((p) => p.status)));
     for (const status of ['PAID', 'LATE', 'PLANNED'] as const) expect(statuses).toContain(status);
     expect(seen.some((r) => r.vat !== null && r.vat.amount !== null)).toBe(true);
@@ -585,12 +590,13 @@ describe.each(SCENARIOS)('the %s demo store has a spread of product margins (AHM
     Object.fromEntries(result.items.map((item) => [item.product.title, item.current.marginPct === null ? null : Math.round(item.current.marginPct * 10) / 10]));
 
   it('shows margins that differ, and Unknown for a product that did not sell', async () => {
-    // One order in six used a 10% code, so the catalog products earn a little under their full margin (65, 45, 65 and 65).
+    // One order in six used a 10% code, so the catalog products earn a little under their full margin (65, 45, 65 and 65). A dearer stock order
+    // of the third arrived twelve days ago, so it earns a little less again.
     const margins = marginsOf(await leaderboard(30, 'REVENUE'));
     const full: Record<string, number> = { 'Product 1': 65, 'Product 2': 45, 'Product 3': 65, 'Product 4': 65 };
     for (const [title, margin] of Object.entries(full)) {
       expect(margins[title], title).toBeLessThan(margin);
-      expect(margins[title], title).toBeGreaterThan(margin - 2);
+      expect(margins[title], title).toBeGreaterThan(margin - (title === 'Product 3' ? 5 : 2));
       delete margins[title];
     }
     expect(margins).toEqual({ 'Product 5': null, 'Demo · Clearance mug': -20, 'Demo · Slim-fit shirt': 60, 'Demo · Desk lamp': 55, 'Demo · Spare bulbs': 60, 'Demo · Travel bottle': 60 });
@@ -678,8 +684,10 @@ describe('the demo store serves the inventory forecast over HTTP, which the stoc
     expect(plan.suppliers.some((s: { supplierName: string | null; terms: unknown }) => s.supplierName === 'Nile Textiles' && s.terms !== null)).toBe(true);
     expect((await read('suppliers')).suppliers).toEqual([expect.objectContaining({ supplierName: 'Delta Packaging', variants: 0 }), expect.objectContaining({ supplierName: 'Nile Textiles', variants: 2 })]);
     const purchases = await read('purchases');
-    expect(purchases.items.map((p: { status: string }) => p.status).sort()).toEqual(['ORDERED', 'PLANNED', 'RECEIVED', 'RECEIVED']);
-    for (const p of purchases.items) expect(p.payments.reduce((sum: number, x: { amount: number }) => sum + x.amount, 0)).toBeCloseTo(p.total, 2);
+    expect(purchases.items.map((p: { status: string }) => p.status).sort()).toEqual(['ORDERED', 'PLANNED', 'RECEIVED', 'RECEIVED', 'RECEIVED', 'RECEIVED']);
+    // One arrived without its price: nobody knows its total.
+    expect(purchases.items.filter((p: { total: number | null }) => p.total === null)).toHaveLength(1);
+    for (const p of purchases.items.filter((p: { total: number | null }) => p.total !== null)) expect(p.payments.reduce((sum: number, x: { amount: number }) => sum + x.amount, 0)).toBeCloseTo(p.total, 2);
     expect((await read(`purchases/${purchases.items[0].id}`)).id).toBe(purchases.items[0].id);
     const due = (await active(scenario)).filter((f) => f.ruleId === 'purchase_payment_due').map((f) => f.decision?.target);
     expect(due.map((target) => [target?.type, target?.name]).sort()).toEqual([['PURCHASE', 'Delta Packaging'], ['PURCHASE', 'Nile Textiles']]);

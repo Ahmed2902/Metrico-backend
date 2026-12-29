@@ -9,6 +9,7 @@ One model for every cost, effective-dated, so a report for an earlier date never
   change is never an in-place overwrite. Its `effectiveFrom` is the time Metrico saw the change, not the time it was made
   in Shopify.
 - `CogsOverride`: a Metrico unit cost for one product or variant. Variant beats product; either beats Shopify.
+- `StockPurchase` (existing): an order from a supplier. Once it arrives it sets the unit cost of its products; see "Stock orders set the unit cost".
 - `CostItem`: a custom cost (a box, embroidery, a platform fee). `itemKey` is the item, `version` counts its changes.
 
 Row-level security is on for both new tables, like the courier tables. They are removed with the store by the Shopify
@@ -31,6 +32,23 @@ Row-level security is on for both new tables, like the courier tables. They are 
 - Per-order items apply once per order, and a scoped per-order item only when the order has a line in scope.
 - Percent-of-revenue uses the line revenue after discounts; without it the item is Unknown (`NO_REVENUE`). With the store's `order-discount-net` switch off, a line without a discounted total falls back to its full price; with it on it does not, and a line that cannot be read is Unknown ([ORDER_DISCOUNTS.md](ORDER_DISCOUNTS.md)).
 - Manual or imported rows in `VariantCost` are treated as variant overrides.
+
+## Stock orders set the unit cost
+
+Decided by Ahmed on 29 December 2026: stock orders give the real cost per unit, and the product cost is used only while a product has no stock order that arrived. Profit always counts units
+sold × cost per unit, never the whole order (IAS 2). Code: `purchase-cost.ts` (pure, worked out when read; nothing is stored per unit).
+
+- **One unit costs** its price on the order plus its share of the freight and customs, shared by the value of the lines: 10,000 of goods and 1,000 of freight for 100 units is 110. Free goods share it by the piece.
+- **Averaged with the stock that was left**: 50 units at 110 and 50 new ones at 130 is 120. The stock left is what could be sold at the end of the day before the order arrived (`stockBefore`, from
+  Shopify's counts, kept on the line). When it is not known, or its cost is not known, the price of the order counts alone.
+- **From the day it arrived** in the timezone of the store. Sales before that day keep their cost. An arrival entered late counts from the day it really arrived; a closed month keeps its figures.
+- **Orders received before 29 December 2026 set no cost** (`costsFrom` null), so no month that was there already moves.
+- **A correction** is a product or variant cost typed after the arrival was entered. It beats the order from its own start date, until the next order arrives, which is averaged from the corrected cost.
+- **Bills that come later**: freight, customs and prices can be entered after the goods arrived (`PUT /inventory/purchases/:id/costs`). The sales since the arrival are worked out again.
+- **A price that is missing**: with freight or customs nobody can say how to share them, so the order sets no cost until every price is there. Without them only that line sets none.
+- **VAT the business gets back** comes off: the VAT of the invoice by its share of the total, or without one the rate of the product costs, as VAT inside the price. In every other case what was paid counts.
+- An order in another currency than the store sets no cost. A line that is not a product of the shop (boxes) sets none either.
+- The cost of an order line says where it comes from: `source` is `STOCK_ORDER`, and `versionId` the line of the stock order.
 
 ## API (`/v1/stores/:storeId/costs`, members read, owners and admins write)
 

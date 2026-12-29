@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { DEFAULT_COVER_DAYS } from '../../lib/suggested-units.js';
-import { BALANCE_DUE, PAYMENT_LABELS, PURCHASE_STATUSES, purchaseTotal } from './purchase.model.js';
+import { type ExtraCosts, BALANCE_DUE, PAYMENT_LABELS, PURCHASE_STATUSES, purchaseTotal } from './purchase.model.js';
 
 const date = z
   .string()
@@ -36,13 +36,16 @@ const fields = {
   notes: z.string().trim().max(1000).nullable(),
   /** The VAT on the invoice (docs/VAT.md). Null: not said. Left out of an edit: unchanged. */
   vatAmount: money.nullable().optional(),
+  /** Freight and customs, on top of the goods. Null: not said. Left out of an edit: unchanged. */
+  freightAmount: money.nullable().optional(),
+  customsAmount: money.nullable().optional(),
   lines: z.array(line).min(1).max(200),
 };
 const arrivalAfterOrder = (v: { orderDate: string; expectedArrivalDate: string | null }) => v.expectedArrivalDate === null || v.expectedArrivalDate >= v.orderDate;
 /** Far above any real order, and far below where cents are lost. */
 export const MAX_PURCHASE_TOTAL = 1e12;
 // Lines without a cost are left out: the known part alone must fit.
-const totalWithinLimit = (v: { lines: Array<{ units: number; unitCost: number | null }> }) => purchaseTotal(v.lines.filter((l) => l.unitCost !== null))! <= MAX_PURCHASE_TOTAL;
+const totalWithinLimit = (v: { lines: Array<{ units: number; unitCost: number | null }> } & ExtraCosts) => purchaseTotal(v.lines.filter((l) => l.unitCost !== null), v)! <= MAX_PURCHASE_TOTAL;
 const totalMessage = { path: ['lines'], message: 'The total of the purchase is too large' };
 const arrivalMessage = { path: ['expectedArrivalDate'], message: 'The arrival date must not be before the order date' };
 
@@ -80,6 +83,13 @@ export type PurchaseStatusInput = z.infer<typeof purchaseStatusSchema>;
 export const paymentPaidSchema = z.object({ paidDate: date.nullable() }).strict();
 export const purchaseNotesSchema = z.object({ notes: fields.notes }).strict();
 export const purchaseVatSchema = z.object({ vatAmount: money.nullable() }).strict();
+/** What the order cost, also once it has arrived: freight bills often come later. A price is given by the place of its line, from 0. */
+export const purchaseCostsSchema = z
+  .object({ freightAmount: money.nullable().optional(), customsAmount: money.nullable().optional(), prices: z.array(z.object({ line: z.number().int().min(0).max(199), unitCost: money.nullable() }).strict()).max(200).optional() })
+  .strict()
+  .refine((v) => v.freightAmount !== undefined || v.customsAmount !== undefined || (v.prices?.length ?? 0) > 0, 'Say what changes')
+  .refine((v) => new Set(v.prices?.map((p) => p.line)).size === (v.prices?.length ?? 0), { path: ['prices'], message: 'A line is there twice' });
+export type PurchaseCostsInput = z.infer<typeof purchaseCostsSchema>;
 export const purchaseParamsSchema = z.object({ id: z.uuid() });
 export const purchasePaymentParamsSchema = z.object({ id: z.uuid(), paymentId: z.uuid() });
 export const purchaseListQuerySchema = z.object({ status: z.enum(PURCHASE_STATUSES).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(25) });

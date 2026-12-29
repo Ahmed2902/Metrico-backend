@@ -1,7 +1,8 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { productCostsChanged } from '../costs/index.js';
 import type { UnitsOnOrder } from './forecast.model.js';
-import { MAX_OPEN_PURCHASES, type PaymentPlan, type PaymentValue, type PurchaseStatus, type StoredPayment, type SupplierTermsValue } from './purchase.model.js';
+import { extraCosts, MAX_OPEN_PURCHASES, type PaymentPlan, type PaymentValue, type PurchaseStatus, type StoredPayment, type SupplierTermsValue } from './purchase.model.js';
 
 type Tx = Prisma.TransactionClient;
 const num = (value: { toString(): string }) => Number(value.toString());
@@ -23,10 +24,14 @@ const toPurchase = (row: PurchaseRecord) => ({
   receivedDate: row.receivedDate,
   notes: row.notes,
   vatAmount: numOrNull(row.vatAmount),
+  freightAmount: numOrNull(row.freightAmount),
+  customsAmount: numOrNull(row.customsAmount),
+  /** From when its prices are the product cost. Null: it sets none. */
+  costsFrom: row.costsFrom,
   currencyCode: row.currencyCode,
   /** The merchant said there is nothing to pay. False with no payments means what is owed is not known. */
   paymentsDeclined: row.paymentsDeclined,
-  plan: { leftOut: num(row.paymentsLeftOut), balanceRule: row.balanceDueRule === null ? null : { dueRule: row.balanceDueRule, dueOffsetDays: row.balanceDueDays } } as PaymentPlan,
+  plan: { leftOut: num(row.paymentsLeftOut), balanceRule: row.balanceDueRule === null ? null : { dueRule: row.balanceDueRule, dueOffsetDays: row.balanceDueDays }, extra: extraCosts({ freightAmount: numOrNull(row.freightAmount), customsAmount: numOrNull(row.customsAmount) }) } as PaymentPlan,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   lines: row.lines.map((l) => ({ variantId: l.variantId, title: l.title, units: l.units, unitCost: numOrNull(l.unitCost) })),
@@ -44,6 +49,14 @@ export interface PurchaseHeader {
   expectedArrivalDate: string | null;
   notes: string | null;
   vatAmount: number | null;
+  freightAmount: number | null;
+  customsAmount: number | null;
+}
+/** Set when an order arrives: from when its prices are the product cost, and the stock there was the evening before. */
+export interface PurchaseArrival {
+  costsFrom: Date;
+  recordedAt: Date;
+  stockBefore: ReadonlyMap<string, number>;
 }
 export interface NewPurchase extends PurchaseHeader {
   clientRequestId: string | null;
@@ -55,11 +68,15 @@ export interface NewPurchase extends PurchaseHeader {
   balanceRule: PaymentPlan['balanceRule'];
   lines: PurchaseLineRow[];
   payments: PaymentValue[];
+  arrival: PurchaseArrival | null;
 }
 /** What an edit, a status change or a payment change writes. Lines and payments left out stay as they are. */
 export interface PurchaseChange {
   header?: Partial<PurchaseHeader> & { status?: PurchaseStatus; receivedDate?: string | null; paymentsDeclined?: boolean; paymentsLeftOut?: number };
   lines?: PurchaseLineRow[];
+  /** New prices by the place of the line. The lines themselves stay. */
+  prices?: ReadonlyArray<{ line: number; unitCost: number | null }>;
+  arrival?: PurchaseArrival;
   payments?: Array<PaymentValue & { id?: string }>;
 }
 
@@ -155,7 +172,7 @@ export class StockPurchaseRepository {
    * transaction has failed and ended.
    */
   async create(storeId: string, input: NewPurchase): Promise<{ row: PurchaseRow; created: boolean } | null> {
-    const { lines, payments, balanceRule, ...rest } = input;
+    const { lines, payments, balanceRule, arrival, ...rest } = input;
     const header = { ...rest, balanceDueRule: balanceRule?.dueRule ?? null, balanceDueDays: balanceRule?.dueOffsetDays ?? null };
     try {
       const result = await prisma.$transaction(async (tx) => {
@@ -169,6 +186,7 @@ export class StockPurchaseRepository {
         const purchase = await tx.stockPurchase.create({ data: { storeId, ...header }, select: { id: true } });
         await this.writeLines(tx, storeId, purchase.id, lines);
         if (payments.length > 0) await tx.stockPurchasePayment.createMany({ data: payments.map((p, i) => ({ storeId, purchaseId: purchase.id, ...paymentData(p, i) })) });
+        if (arrival) await this.arrive(tx, storeId, purchase.id, arrival);
         return { id: purchase.id, created: true };
       });
       return result ? { row: (await this.find(storeId, result.id))!, created: result.created } : null;
@@ -196,10 +214,20 @@ export class StockPurchaseRepository {
         await this.writeLines(tx, storeId, id, next.lines);
       }
       if (next.payments) await this.writePayments(tx, storeId, id, next.payments);
+      for (const { line, unitCost } of next.prices ?? []) await tx.stockPurchaseLine.updateMany({ where: { storeId, purchaseId: id, position: line }, data: { unitCost } });
       await tx.stockPurchase.updateMany({ where: { id, storeId }, data: { ...next.header, updatedAt: new Date() } });
+      if (next.arrival) await this.arrive(tx, storeId, id, next.arrival);
+      // Freight, customs, a price or the VAT on the invoice changed after it arrived: so did what its products cost.
+      else if (current.costsFrom !== null && (next.prices || ['vatAmount', 'freightAmount', 'customsAmount'].some((key) => key in (next.header ?? {})))) await productCostsChanged(storeId, current.costsFrom, tx);
       return true;
     });
     return found ? this.find(storeId, id) : null;
+  }
+
+  private async arrive(tx: Tx, storeId: string, purchaseId: string, arrival: PurchaseArrival) {
+    await tx.stockPurchase.updateMany({ where: { id: purchaseId, storeId }, data: { costsFrom: arrival.costsFrom, costsRecordedAt: arrival.recordedAt } });
+    for (const [variantId, stockBefore] of arrival.stockBefore) await tx.stockPurchaseLine.updateMany({ where: { storeId, purchaseId, variantId }, data: { stockBefore } });
+    await productCostsChanged(storeId, arrival.costsFrom, tx);
   }
 
   private async writeLines(tx: Tx, storeId: string, purchaseId: string, lines: PurchaseLineRow[]) {

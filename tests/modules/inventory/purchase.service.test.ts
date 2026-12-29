@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { NewPurchase, PurchaseChange, PurchaseRow } from '../../../src/modules/inventory/purchase.repository.js';
 import { purchaseCreateSchema, purchasePaymentsSchema, purchaseUpdateSchema, supplierTermsSchema } from '../../../src/modules/inventory/purchase.schema.js';
+import { purchaseCostsSchema } from '../../../src/modules/inventory/purchase.schema.js';
 import { countVariantsBySupplier, StockPurchaseService, type PurchaseView } from '../../../src/modules/inventory/purchase.service.js';
 
 const STORE = randomUUID();
@@ -12,6 +13,7 @@ const VARIANT = randomUUID();
 /** The repository's contract in memory: rows are kept per store, and `change` applies what `decide` returns. */
 class FakeRepository {
   full = false;
+  lastArrival: PurchaseChange['arrival'];
   rows = new Map<string, PurchaseRow & { storeId: string; clientRequestId: string | null }>();
   savedTerms = new Map<string, never>();
   async storeInfo() {
@@ -39,7 +41,7 @@ class FakeRepository {
   }
   async create(storeId: string, input: NewPurchase) {
     if (this.full) return null;
-    const row = { ...input, id: randomUUID(), storeId, receivedDate: null, createdAt: new Date(), updatedAt: new Date(), plan: { leftOut: 0, balanceRule: input.balanceRule }, payments: input.payments.map((p) => ({ ...p, id: randomUUID() })) };
+    const row = { ...input, id: randomUUID(), storeId, costsFrom: input.arrival?.costsFrom ?? null, createdAt: new Date(), updatedAt: new Date(), plan: { leftOut: 0, balanceRule: input.balanceRule }, payments: input.payments.map((p) => ({ ...p, id: randomUUID() })) };
     this.rows.set(row.id, row);
     return { row, created: true };
   }
@@ -51,6 +53,9 @@ class FakeRepository {
     Object.assign(row, header);
     if (paymentsLeftOut !== undefined) row.plan = { ...row.plan, leftOut: paymentsLeftOut };
     if (next.lines) row.lines = next.lines;
+    for (const p of next.prices ?? []) row.lines = row.lines.map((l, i) => (i === p.line ? { ...l, unitCost: p.unitCost } : l));
+    if (next.arrival) row.costsFrom = next.arrival.costsFrom;
+    this.lastArrival = next.arrival ?? this.lastArrival;
     if (next.payments) row.payments = next.payments.map((p) => ({ ...p, id: p.id ?? randomUUID() }));
     return row;
   }
@@ -60,7 +65,7 @@ let repository: FakeRepository;
 let service: StockPurchaseService;
 beforeEach(async () => {
   repository = new FakeRepository();
-  service = new StockPurchaseService(repository as never, () => new Date(`${TODAY}T12:00:00.000Z`));
+  service = new StockPurchaseService(repository as never, () => new Date(`${TODAY}T12:00:00.000Z`), async (_store, _zone, ids, date) => new Map(date === '2026-03-09' ? ids.map((id) => [id, 5]) : []));
   await service.saveTerms(STORE, null, supplierTermsSchema.parse({ supplierName: 'Nile Textiles', depositPercent: 30, balanceDue: 'ON_ARRIVAL', balanceDays: null }));
 });
 
@@ -365,5 +370,45 @@ describe('a new total and payments in one save', () => {
     expect([fallen.payments.map((x) => x.amount), fallen.paymentsDifference]).toEqual([[240, 560], 0]);
     const back = await update(p.id, units(10));
     expect([back.payments.map((x) => x.amount), back.paymentsDifference]).toEqual([[240, 560, 200], 0]);
+  });
+});
+
+describe('freight, customs and the cost of a unit', () => {
+  const costs = (id: string, input: object) => service.setCosts(STORE, id, purchaseCostsSchema.parse(input));
+
+  it('adds freight and customs to the total and to one unit, and asks a deposit on the goods alone', async () => {
+    const p = await create({ freightAmount: 60, customsAmount: 40 });
+    expect(p).toMatchObject({ goodsTotal: 1000, total: 1100, freightAmount: 60, customsAmount: 40, setsProductCost: false, lines: [{ unitCost: 100, landedUnitCost: 110 }] });
+    expect(short(p).map((x) => x[2])).toEqual([300, 800]);
+  });
+
+  it('keeps them in an edit that does not send them, and takes them off when asked', async () => {
+    const p = await create({ freightAmount: 60, customsAmount: 40 });
+    expect((await update(p.id)).total).toBe(1100);
+    expect(await update(p.id, { customsAmount: null })).toMatchObject({ total: 1060, customsAmount: null });
+  });
+
+  it('counts from the day it arrived, with the stock of the evening before', async () => {
+    const p = await create();
+    expect(await service.setStatus(STORE, p.id, { status: 'RECEIVED' })).toMatchObject({ setsProductCost: true });
+    expect(repository.lastArrival).toMatchObject({ costsFrom: new Date(`${TODAY}T00:00:00.000Z`), stockBefore: new Map([[VARIANT, 5]]) });
+    expect(await create({ status: 'RECEIVED', orderDate: TODAY, expectedArrivalDate: null })).toMatchObject({ setsProductCost: true });
+  });
+
+  it('takes the bills that come after the goods, and what is left to pay follows', async () => {
+    const p = await create({ lines: [{ ...line, unitCost: null }] });
+    await service.setStatus(STORE, p.id, { status: 'RECEIVED' });
+    expect(await service.get(STORE, p.id)).toMatchObject({ total: null, setsProductCost: false });
+    const after = await costs(p.id, { freightAmount: 50, prices: [{ line: 0, unitCost: 100 }] });
+    expect(after).toMatchObject({ total: 1050, setsProductCost: true, lines: [{ unitCost: 100, landedUnitCost: 105 }] });
+  });
+
+  it('refuses a price of a line that is not there, an empty change, VAT above the total and a cancelled order', async () => {
+    const p = await create({ freightAmount: 100, vatAmount: 1050 });
+    await expect(costs(p.id, { prices: [{ line: 1, unitCost: 5 }] })).rejects.toMatchObject({ code: 'PURCHASE_LINE_NOT_FOUND' });
+    await expect(costs(p.id, { freightAmount: 0 })).rejects.toMatchObject({ statusCode: 400 });
+    for (const input of [{}, { prices: [] }, { freightAmount: -1 }, { prices: [{ line: 0, unitCost: 1 }, { line: 0, unitCost: 2 }] }]) expect(purchaseCostsSchema.safeParse(input).success).toBe(false);
+    await service.setStatus(STORE, p.id, { status: 'CANCELLED' });
+    await expect(costs(p.id, { freightAmount: 120 })).rejects.toMatchObject({ code: 'PURCHASE_CLOSED' });
   });
 });

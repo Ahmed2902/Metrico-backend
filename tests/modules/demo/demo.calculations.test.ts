@@ -41,7 +41,7 @@ async function byHand() {
   // The courier store typed costs with their VAT inside and gets it back; the other typed them before VAT and does not.
   const costRate = 1 + n(unitCostVatPercent) / 100;
   const inProfit = (typed: number) => (getsVatBack && !unitCostVatOnTop ? typed / costRate : !getsVatBack && unitCostVatOnTop ? typed * costRate : typed);
-  const [orders, costs, rules, payments, returnLosses, adRows, rates] = await Promise.all([
+  const [orders, costs, rules, payments, returnLosses, adRows, rates, arrivals] = await Promise.all([
     prisma.order.findMany({ where: { storeId, isTest: false }, include: { lineItems: true, refunds: { include: { lineItems: true } }, paymentGateways: true, courierShipments: true } }),
     prisma.variantCost.findMany({ where: { variant: { product: { storeId } } } }),
     prisma.paymentFeeRule.findMany({ where: { storeId } }),
@@ -49,13 +49,25 @@ async function byHand() {
     prisma.returnLossCost.findMany({ where: { storeId, confirmedAt: { not: null } } }),
     prisma.advertisingDailyMetric.findMany({ where: { level: 'AD' } }),
     prisma.fxRate.findMany(),
+    prisma.stockPurchase.findMany({ where: { storeId, status: 'RECEIVED' }, include: { lines: true } }),
   ]);
   // An account abroad: its spend counts at the rate of the day, or the last one before it on a weekend.
   const rateOn = (currency: string, date: Date) => (currency === 'store' ? 1 : n(rates.filter((r) => r.base === currency && r.rateDate <= date).sort((a, b) => b.rateDate.getTime() - a.rateDate.getTime())[0]!.rate));
   const { currencyCode } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
   const ads = adRows.map((m) => ({ ...m, spend: n(m.spend) * rateOn(m.currency === currencyCode ? 'store' : m.currency!, m.date) }));
+  // What a unit costs since a stock order arrived: its price with freight and customs, averaged with what was left (COST_MODEL). One product has one.
+  const arrived = new Map(
+    arrivals.flatMap((p) => {
+      const line = p.lines[0]!;
+      if (p.lines.length !== 1 || line.variantId === null || line.unitCost === null) return [];
+      const paid = line.units * n(line.unitCost) + n(p.freightAmount) + n(p.customsAmount);
+      const bought = getsVatBack ? paid - n(p.vatAmount) : paid;
+      const old = inProfit(n(costs.find((c) => c.variantId === line.variantId)!.amount));
+      return [[line.variantId, { from: p.receivedDate!, unit: (line.stockBefore! * old + bought) / (line.stockBefore! + line.units), old }] as const];
+    }),
+  );
   return {
-    returnLosses, ads,
+    arrived, returnLosses, ads,
     orders: orders.map((o) => {
       const refunded = o.refunds.flatMap((r) => r.lineItems);
       const vatOf = (lines: unknown) => add((lines as Array<{ priceSet: { shopMoney: { amount: string } } }> | null) ?? [], (t) => n(t.priceSet.shopMoney.amount));
@@ -75,7 +87,7 @@ async function byHand() {
         return rule ? ((g.amount === null ? n(o.currentTotalAmount) + refund : n(g.amount)) * n(rule.percent)) / 100 + n(rule.fixedAmount) : 0;
       });
       return {
-        id: o.id, placed: day(o.shopifyCreatedAt), cancelled: o.cancelledAt !== null, outcome, methods, out, back,
+        id: o.id, variants: o.lineItems.map((l) => l.variantId), placed: day(o.shopifyCreatedAt), cancelled: o.cancelledAt !== null, outcome, methods, out, back,
         counted: outcome === 'PENDING' ? null : day((back ?? last)!.statusOccurredAt!),
         gross: add(o.lineItems, (l) => n(l.originalTotal)),
         discounts: add(o.lineItems, (l) => n(l.originalTotal) - n(l.discountedTotal)),
@@ -87,7 +99,8 @@ async function byHand() {
         cogs: add(o.lineItems, (l) => {
           const cost = costs.find((c) => c.variantId === l.variantId && c.effectiveFrom <= o.shopifyCreatedAt && (c.effectiveUntil === null || o.shopifyCreatedAt < c.effectiveUntil));
           const restocked = add(refunded.filter((r) => r.orderLineItemId === l.id && r.restocked), (r) => r.quantity);
-          return inProfit(n(cost?.amount)) * (l.quantity - restocked);
+          const stock = arrived.get(l.variantId ?? '');
+          return (stock && day(o.shopifyCreatedAt) >= stock.from ? stock.unit : inProfit(n(cost?.amount))) * (l.quantity - restocked);
         }),
         fees,
         shippingCost: add(out, (s) => n(s.shippingFeeAmount)),
@@ -122,6 +135,14 @@ for (const scenario of ['no-courier', 'courier'] as const) {
       const sales = hand.orders.filter((o) => !o.cancelled && (courier ? o.outcome === 'DELIVERED' && inside(o.counted) : inside(o.placed)));
       return { sales, costs: courier ? hand.orders.filter((o) => inside(o.counted) && !(o.cancelled && o.outcome !== 'NOT_DELIVERED')) : sales };
     };
+
+    it('a stock order that arrived changed what a product costs, and the orders since then use it', () => {
+      const [[variantId, stock]] = [...hand.arrived] as [[string, { from: string; unit: number; old: number }]];
+      expect(hand.arrived.size).toBe(1);
+      expect(stock.unit).toBeGreaterThan(stock.old * 1.05);
+      expect(hand.orders.some((o) => o.variants.includes(variantId) && o.placed >= stock.from)).toBe(true);
+      expect(hand.orders.some((o) => o.variants.includes(variantId) && o.placed < stock.from)).toBe(true);
+    });
 
     it('Money: every line of every day of 30 days, and the days add up to the total', async () =>
       demo(async () => {

@@ -42,6 +42,11 @@ export class InventoryRepository {
     return rows;
   }
 
+  /** The inventory items of these variants whose stock Shopify counts. */
+  trackedItems(storeId: string, variantIds: string[]): Promise<Array<{ id: string; variantId: string }>> {
+    return variantIds.length === 0 ? Promise.resolve([]) : prisma.inventoryItem.findMany({ where: { storeId, variantId: { in: variantIds }, tracked: true, deletedAt: null }, select: { id: true, variantId: true } });
+  }
+
   async setLocationSetting(storeId: string, locationId: string, countsTowardStock: boolean | null) {
     const result = await prisma.location.updateMany({ where: { id: locationId, storeId }, data: { countsTowardStock } });
     return result.count > 0;

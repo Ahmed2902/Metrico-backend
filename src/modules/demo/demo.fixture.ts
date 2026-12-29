@@ -201,6 +201,8 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
             currency: s.currencyCode,
             source: 'MANUAL',
             effectiveFrom: start,
+            // Typed long before the stock orders below arrived: one typed after them would correct them.
+            createdAt: start,
           },
         });
       const item = await client.inventoryItem.create({
@@ -286,7 +288,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     const first = variantsOf(index)[0]!;
     return { productId: first.productId, variantId: first.variantId, title: first.title, unitCost: round(first.price * costShareFor(index)) };
   };
-  if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2), scenario });
+  if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2), arrived: purchaseVariant(2), unpriced: purchaseVariant(3), timeZone: s.ianaTimezone, scenario });
   await seedDemoStockHistory(client, { storeId: s.id, today, products: variantsOf(0, 3).map((item, i) => ({ variantId: item.variantId, available: stockFor(i === 0 ? 0 : 3), unitsPerDay: 3 })) });
   await seedDemoBrain(client, { storeId: s.id, today, now, id, averagePrice, heroProductId: (variants[2] ?? variants[0])?.productId ?? null, scenario });
   await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice, courier: scenario === 'courier' });

@@ -90,3 +90,6 @@ export class OrderLineEconomicsRepository {
 }
 
 export const orderLineEconomicsRepository = new OrderLineEconomicsRepository();
+
+/** For whoever changes what a unit costs outside this module: the stock orders. */
+export const productCostsChanged = (storeId: string, from: Date, client?: Pick<typeof prisma, '$executeRaw'>) => orderLineEconomicsRepository.touchCosts(storeId, new Date(), from, client);

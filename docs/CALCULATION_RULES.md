@@ -37,7 +37,7 @@ A figure that cannot be read is Unknown, never 0. That is stricter than any of t
 ## Not known to Metrico
 
 - VAT on the costs entered before expenses and on custom costs per item: they count as they were entered.
-- Freight and customs of a stock purchase, unless they are in the unit cost that was entered. IAS 2 has them in the cost of the goods.
+- Freight and customs of a stock purchase that nobody entered. Entered, they are in the cost of the goods, as IAS 2 has it (docs/COST_MODEL.md, "Stock orders set the unit cost").
 
 ## Sources
 

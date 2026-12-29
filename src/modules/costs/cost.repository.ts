@@ -5,6 +5,7 @@ import { lineTaxSelect, orderTaxSelect } from '../shopify/index.js';
 import { readWithNetTotals } from './net-totals.repository.js';
 import type { CostLine, ItemRow, OverrideRow, ShopifyCostRow } from './cost-resolver.js';
 import { orderLineEconomicsRepository } from './order-line-economics.repository.js';
+import type { ReceivedPurchase } from './purchase-cost.js';
 import { BULK_NOTE_PREFIX, bulkNote, parseBulkNote } from './bulk-cost.js';
 
 const num = (value: { toString(): string }) => Number(value.toString());
@@ -205,7 +206,7 @@ export class CostRepository {
     if (variantIds.length === 0) return [];
     const rows = await prisma.variantCost.findMany({
       where: { variantId: { in: variantIds }, source: { in: ['MANUAL', 'IMPORTED'] } },
-      select: { id: true, variantId: true, amount: true, currency: true, effectiveFrom: true, effectiveUntil: true },
+      select: { id: true, variantId: true, amount: true, currency: true, effectiveFrom: true, effectiveUntil: true, createdAt: true },
     });
     return rows.map((row) => ({
       id: row.id,
@@ -215,6 +216,25 @@ export class CostRepository {
       currencyCode: row.currency,
       effectiveFrom: row.effectiveFrom,
       effectiveUntil: row.effectiveUntil,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  /** Stock orders that arrived with any of these variants, with all their lines: freight and customs are shared over the whole order. */
+  async receivedPurchases(storeId: string, variantIds: string[]): Promise<ReceivedPurchase[]> {
+    if (variantIds.length === 0) return [];
+    const rows = await prisma.stockPurchase.findMany({
+      where: { storeId, status: 'RECEIVED', costsFrom: { not: null }, lines: { some: { variantId: { in: variantIds } } } },
+      select: {
+        id: true, currencyCode: true, costsFrom: true, costsRecordedAt: true, vatAmount: true, freightAmount: true, customsAmount: true,
+        lines: { select: { id: true, variantId: true, units: true, unitCost: true, stockBefore: true, variant: { select: { productId: true } } }, orderBy: [{ position: 'asc' }, { id: 'asc' }] },
+      },
+    });
+    const numOrNull = (value: { toString(): string } | null) => (value === null ? null : num(value));
+    return rows.map((row) => ({
+      id: row.id, currencyCode: row.currencyCode, costsFrom: row.costsFrom!, recordedAt: row.costsRecordedAt ?? row.costsFrom!,
+      vatAmount: numOrNull(row.vatAmount), freightAmount: numOrNull(row.freightAmount), customsAmount: numOrNull(row.customsAmount),
+      lines: row.lines.map((l) => ({ id: l.id, variantId: l.variantId, productId: l.variant?.productId ?? null, units: l.units, unitCost: numOrNull(l.unitCost), stockBefore: l.stockBefore })),
     }));
   }
 
