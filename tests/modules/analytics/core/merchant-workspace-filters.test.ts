@@ -35,7 +35,7 @@ beforeEach(() => {
   mocks.product.findMany.mockResolvedValue([]);
   mocks.ad.count.mockResolvedValue(0);
   mocks.ad.findMany.mockResolvedValue([]);
-  mocks.store.findUnique.mockResolvedValue({ ianaTimezone: 'UTC' });
+  mocks.store.findUnique.mockResolvedValue({ ianaTimezone: 'UTC', currencyCode: 'USD' });
   mocks.resolve.mockResolvedValue({
     accounts: [
       {
@@ -147,6 +147,29 @@ describe('merchant workspace scoped reads', () => {
       }),
     );
     expect(result.points[0]).toMatchObject({ provider: 'TIKTOK', spend: 10, purchaseValue: 30 });
+    expect(result.converted).toBeNull();
     expect(unifiedAdvertisingDailyQuerySchema.parse({}).breakdown).toBe('none');
+  });
+  it('adds the days in the store currency when an account bills in another one', async () => {
+    const day = (currency: string | null, spend: number, value: number | null) => ({
+      date: new Date('2026-10-02T00:00:00.000Z'),
+      currency,
+      _sum: { spend, conversionValue: value, conversions: 1, impressions: 100, clicks: 5 },
+      _count: { _all: 1, conversionValue: value === null ? 0 : 1, conversions: 1 },
+    });
+    const query = { provider: 'TIKTOK' as const, days: 30, from: '2026-10-01', to: '2026-10-24', breakdown: 'none' as const };
+    const halfRate = async <T extends { currency: string | null; spend: number; conversionValue?: number | null }>(rows: readonly T[], to: string) =>
+      rows.map((row) => (row.currency === 'EGP' ? { ...row, currency: to, spend: row.spend / 2, conversionValue: row.conversionValue == null ? null : row.conversionValue / 2 } : row));
+    const service = new AdvertisingDailyReadService(undefined, halfRate as never);
+
+    mocks.daily.groupBy.mockResolvedValueOnce([day('USD', 10, 30), day('EGP', 40, 100), day('KWD', 7, 9)]);
+    const result = await service.read(storeId, query);
+    expect(result.points.map((p) => [p.currency, p.spend])).toEqual([['EGP', 40], ['KWD', 7], ['USD', 10]]);
+    // A currency without a rate is named, never added as it is.
+    expect(result.converted).toEqual({ currency: 'USD', leftOut: ['KWD'], points: [{ date: '2026-10-02', currency: 'USD', spend: 30, purchaseValue: 80, purchases: 2, impressions: 200, clicks: 10 }] });
+
+    // A value that is not known stays not known after the conversion.
+    mocks.daily.groupBy.mockResolvedValueOnce([day('USD', 10, 30), day('EGP', 40, null)]);
+    expect((await service.read(storeId, query)).converted?.points[0]).toMatchObject({ spend: 30, purchaseValue: null });
   });
 });
