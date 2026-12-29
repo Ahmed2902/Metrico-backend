@@ -2,6 +2,8 @@
  * The words of the plain report sections, for the email and the PDF. Pure: one stored section goes in, labelled lines come out.
  * Nothing is worked out here except a share written as a percent. A section with another shape (an old snapshot) gives null.
  */
+import { isSheet, type Sheet, type SheetCell, type SheetTable } from './sheet.js';
+
 type Raw = Record<string, unknown>;
 const isRecord = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 const records = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter(isRecord) : []);
@@ -37,7 +39,13 @@ export interface SectionRow {
 export interface SectionTable {
   title: string;
   columns: string[];
-  rows: Array<{ label: string; cells: string[] }>;
+  rows: Array<{ label: string; cells: string[]; detail?: string | null }>;
+  /** Rows the stored list leaves out already. */
+  more?: number;
+  /** Said when there is no row. */
+  empty?: string;
+  /** Short enough to stand in the email too. */
+  inEmail?: boolean;
 }
 export interface SectionView {
   title: string;
@@ -154,8 +162,27 @@ function qualityView(section: Raw): SectionView | null {
   };
 }
 
+const cellText = (value: SheetCell, unit: SheetTable['columns'][number]['unit'], currency: string | null): string => {
+  if (typeof value === 'string') return value;
+  if (value === null) return 'Unknown';
+  return unit === 'MONEY' ? reportMoney(value, currency) : unit === 'PERCENT' ? `${value.toLocaleString('en-US', { maximumFractionDigits: 1 })}%` : unit === 'RATIO' ? `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}x` : value.toLocaleString('en-US', { maximumFractionDigits: 1 });
+};
+function sheetView(sheet: Sheet): SectionView {
+  const { comparison, currency } = sheet;
+  const compared = comparison !== null && comparison.complete;
+  return {
+    title: sheet.title,
+    rows: sheet.figures.map((f) => ({
+      label: f.label, value: `${f.atLeast ? 'At least ' : ''}${cellText(f.value, f.unit, currency)}`, change: compared && f.unit !== 'PERCENT' ? (changeText(f.changePct) ?? 'no comparison') : null, goodWhen: f.goodWhen, changePct: f.changePct,
+    })),
+    notes: [...sheet.notes, ...(compared ? [`Changes are against ${comparison.from === comparison.to ? comparison.from : `${comparison.from} to ${comparison.to}`}.`] : comparison?.note ? [comparison.note] : [])],
+    tables: sheet.tables.map((t) => ({ title: t.title, columns: t.columns.map((c) => c.label), rows: t.rows.map((r) => ({ label: r.label, detail: r.detail, cells: r.values.map((v, i) => cellText(v, t.columns[i]!.unit, currency)) })), more: t.more, empty: t.empty, inEmail: true })),
+  };
+}
+
 const VIEWS: Record<string, (section: Raw) => SectionView | null> = { money: moneyView, commerce: ordersView, fulfilment: fulfilmentView, courierOutcomes: courierView, dataQuality: qualityView };
 export function sectionView(name: string, section: unknown): SectionView | null {
+  if (isSheet(section)) return sheetView(section);
   return isRecord(section) && Object.hasOwn(VIEWS, name) ? VIEWS[name]!(section) : null;
 }
 

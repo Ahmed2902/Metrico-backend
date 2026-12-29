@@ -43,3 +43,9 @@ headers so mail clients can unsubscribe themselves. It is a POST on purpose: mai
 - **Privacy.** Outside addresses are deleted with their schedule and with the store (cascade, including `shop/redact`).
 
 Migration `20261228000000_report_schedules` is written, not applied. It also replaces `metrico_next_work_deadline` (the old body plus one branch).
+
+## Ready-made reports
+`GET /templates` lists them (`report-templates.ts`), each under a `group`: BUSINESS (daily brief, weekly and monthly review), MONEY (morning profit, monthly profit and loss, month-end pack),
+ADS (weekly ads report), STOCK_AND_PRODUCTS (weekly stock and reorder, weekly product profit), CUSTOMERS (monthly customers), DELIVERY (weekly refusals). `available` is false with an
+`unavailableReason` when a courier, an ad account or the profit and loss is missing; turning one on or asking for a sample then answers 409 (`REPORT_TEMPLATE_NEEDS_COURIER`, `_NEEDS_ADS`,
+`_NEEDS_PROFIT_AND_LOSS`). The lists of a sheet show five rows in the email; the PDF and the page have up to 25.

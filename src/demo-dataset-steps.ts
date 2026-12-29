@@ -97,6 +97,7 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
   const timeZone = reviews[0]!.store.ianaTimezone;
   const daily = { id: demoId(`${storeId}:report-email:daily`), reportType: 'MONEY_SUMMARY', frequency: 'DAILY' as const, weekday: null, dayOfMonth: null, sendHour: 8, sendMinute: 0 };
   const paused = { id: demoId(`${storeId}:report-email:paused`), reportType: 'DELIVERY_SUMMARY', frequency: 'WEEKLY' as const, weekday: 1, dayOfMonth: null, sendHour: 9, sendMinute: 0 };
+  const ads = { id: demoId(`${storeId}:report-email:ads`), reportType: 'ADS_REPORT', frequency: 'WEEKLY' as const, weekday: 7, dayOfMonth: null, sendHour: 9, sendMinute: 0 };
   /** The sends that are behind us, oldest first. */
   const past = (timing: Parameters<typeof nextSendAfter>[0], days: number, count: number) => {
     const out: Date[] = [];
@@ -105,7 +106,7 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
   };
   const make = async (type: string, period: { from: string; to: string }, at: Date, userId: string | null = null) => new ReportService(undefined, () => at).create(storeId, userId, { type, ...period });
   const sends: DemoSend[] = [];
-  const send = async (schedule: typeof daily | typeof paused | (typeof reviews)[number], at: Date, failed = false) => {
+  const send = async (schedule: typeof daily | typeof paused | typeof ads | (typeof reviews)[number], at: Date, failed = false) => {
     const period = periodFor(schedule.frequency, at, timeZone);
     const report = await make(schedule.reportType, period, at);
     sends.push({ scheduleId: schedule.id, dueAt: at, reportId: report.id, period, ...(failed ? { result: 'FAILED' as const, error: 'EMAIL_DELIVERY_FAILED: Email delivery failed' } : { result: report.completeness === 'PARTIAL' ? ('SENT_PARTIAL' as const) : ('SENT' as const) }) });
@@ -118,12 +119,18 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
   await send(monthly, lastMonth);
   const weekReport = await send(weekly, week);
   for (const [i, at] of past(daily, 4, 2).entries()) await send(daily, at, i === 0);
+  await send(ads, past(ads, 14, 1)[0]!);
   const deliverySends = [];
   for (const at of past(paused, 21, 2)) deliverySends.push({ at, report: await send(paused, at) });
   const older = deliverySends[0]!;
   // Made by hand: the statement of the closed month, and a week that was corrected after a cost changed.
   const later = (at: Date, hours: number) => new Date(Math.min(now.getTime(), at.getTime() + hours * 3_600_000));
   await make('PROFIT_AND_LOSS', periodFor('MONTHLY', lastMonth, timeZone), later(lastMonth, 110), owner);
+  await make('PRODUCT_REPORT', periodFor('WEEKLY', week, timeZone), later(week, 6), owner);
+  await make('CUSTOMER_REPORT', periodFor('MONTHLY', lastMonth, timeZone), later(lastMonth, 7), owner);
+  // These two read the stock and the open bills of the moment, so they are made now.
+  await make('STOCK_REPORT', periodFor('WEEKLY', now, timeZone), now, owner);
+  await make('MONTH_END_PACK', periodFor('MONTHLY', now, timeZone), now, owner);
   const first = await make('WEEKLY_BUSINESS_REVIEW', periodFor('WEEKLY', week, timeZone), later(week, 5), owner);
   await new ReportService(undefined, () => later(week, 26)).correct(storeId, owner, first.id, 'The cost of a product was corrected');
 
@@ -144,9 +151,10 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
 
   await seedDemoReportSends(storeId, {
     sends,
-    next: Object.fromEntries([...reviews, daily, paused].map((s) => [s.id, nextSendAfter(s, timeZone, now)])),
+    next: Object.fromEntries([...reviews, daily, ads, paused].map((s) => [s.id, nextSendAfter(s, timeZone, now)])),
     schedules: [
       { id: daily.id, reportType: daily.reportType, frequency: daily.frequency, weekday: null, sendHour: daily.sendHour, enabled: true, recipients: [{ email: 'accountant@example.com', unsubscribedAt: null }, { email: 'partner@example.com', unsubscribedAt: new Date(now.getTime() - 5 * DAY) }] },
+      { id: ads.id, reportType: ads.reportType, frequency: ads.frequency, weekday: ads.weekday, sendHour: ads.sendHour, enabled: true, recipients: [{ email: 'marketing@example.com', unsubscribedAt: null }] },
       { id: paused.id, reportType: paused.reportType, frequency: paused.frequency, weekday: paused.weekday, sendHour: paused.sendHour, enabled: false, recipients: [{ email: 'warehouse@example.com', unsubscribedAt: null }] },
     ],
   });

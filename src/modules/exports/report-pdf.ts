@@ -29,7 +29,7 @@ export interface ReportForPdf {
 const MAX_LIST = 25;
 const MAX_DEPTH = 6;
 const STATUS_COLOR: Record<string, RGB> = { COMPLETE: GOOD, PARTIAL: WARN, BLOCKED: BAD };
-const SECTION_TITLES: Record<string, string> = { review: 'Review', money: 'What you kept', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss' };
+const SECTION_TITLES: Record<string, string> = { review: 'Review', money: 'What you kept', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss', adsReport: 'Ads', stockReport: 'Stock and reorder', productReport: 'Product profit', customerReport: 'Customers', monthCosts: 'Costs and expenses', owedMoney: 'Who owes what' };
 
 /** `averageDeliveryDays` becomes "Average delivery days". */
 export function words(key: string): string {
@@ -158,9 +158,16 @@ function writeSection(doc: PdfDocument, view: SectionView) {
   for (const table of view.tables) {
     doc.space(10);
     doc.text(table.title, { size: 11, bold: true, gapAfter: 2 });
-    doc.row('', table.columns, { color: MUTED, size: 8.5 });
-    for (const row of table.rows.slice(0, MAX_LIST)) doc.row(row.label, row.cells);
-    if (table.rows.length > MAX_LIST) doc.text(`${table.rows.length - MAX_LIST} more not shown.`, { size: 8.5, color: MUTED });
+    if (table.rows.length === 0) doc.text(table.empty ?? 'None', { size: 9.5, color: MUTED });
+    // Four columns or more share the page, so the names keep their room.
+    const width = table.columns.length > 3 ? 68 : undefined;
+    if (table.rows.length > 0 && table.columns.length > 0) doc.row('', table.columns, { color: MUTED, size: 8.5, width });
+    for (const row of table.rows.slice(0, MAX_LIST)) {
+      doc.row(row.label, row.cells, { width });
+      if (row.detail) doc.text(row.detail, { size: 8, indent: 8, color: MUTED });
+    }
+    const more = Math.max(0, table.rows.length - MAX_LIST) + (table.more ?? 0);
+    if (more > 0) doc.text(`${more} more not shown.`, { size: 8.5, color: MUTED });
   }
 }
 

@@ -386,6 +386,63 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(email.text).toContain('This month was closed on');
       }));
 
+    it('the ads, product, customer and stock reports and the month-end pack', async () =>
+      demo(async () => {
+        type Shown = { figures: Array<{ key: string; value: number | null; atLeast: boolean }>; tables: Array<{ key: string; rows: Array<{ label: string; values: Array<number | string | null> }>; more: number }> };
+        const of = (sheet: Shown) => ({
+          figure: (key: string) => sheet.figures.find((f) => f.key === key)!.value!,
+          rows: (key: string) => { const found = sheet.tables.find((t) => t.key === key)!; expect(found.more, `${key} is whole`).toBe(0); return found.rows; },
+        });
+        const cell = (rows: Array<{ values: Array<number | string | null> }>, i: number) => add(rows, (r) => (typeof r.values[i] === 'number' ? r.values[i] : 0));
+        const { from, to } = week();
+        const mine = keptByHand(from, to);
+        const { sales } = counted(from, to);
+
+        const ads = of((await preview<{ adsReport: Shown }>('ADS_REPORT', week())).content.adsReport);
+        expect(ads.figure('spend')).toBeCloseTo(mine.adSpend!, 1);
+        expect(ads.figure('sales')).toBeCloseTo(mine.netRevenue!, 1);
+        expect(ads.figure('salesPerSpend')).toBeCloseTo(mine.netRevenue! / mine.adSpend!, 1);
+        expect(ads.figure('costPerOrder')).toBeCloseTo(mine.adSpend! / sales.length, 1);
+        // The channels and the campaigns are the same money, split in two ways.
+        expect(cell(ads.rows('channels'), 0)).toBeCloseTo(mine.adSpend!, 0);
+        expect(cell(ads.rows('campaigns'), 0)).toBeCloseTo(mine.adSpend!, 0);
+
+        const products = of((await preview<{ productReport: Shown }>('PRODUCT_REPORT', week())).content.productReport);
+        const kept = products.rows('products');
+        expect(products.figure('sales')).toBeCloseTo(mine.netRevenue!, 0);
+        expect(cell(kept, 2)).toBeCloseTo(products.figure('sales'), 0);
+        expect(cell(kept, 0)).toBeCloseTo(products.figure('grossProfit'), 0);
+        expect(products.figure('grossProfit')).toBeCloseTo(add(sales, (o) => add(o.lines, (l) => l.money)) - mine.cogs!, 0);
+
+        const customers = of((await preview<{ customerReport: Shown }>('CUSTOMER_REPORT', month())).content.customerReport);
+        const inMonth = counted(month().from, month().to).sales.length;
+        expect(customers.figure('new') + customers.figure('returning')).toBe(customers.figure('customers'));
+        // Customers count by the day an order was placed, also with a courier.
+        if (!courier) expect(cell(customers.rows('kinds'), 0)).toBe(inMonth);
+
+        const stock = of((await preview<{ stockReport: Shown }>('STOCK_REPORT', week())).content.stockReport);
+        expect(cell(stock.rows('order'), 2)).toBeCloseTo(stock.figure('orderCost'), 0);
+        expect(cell(stock.rows('slow'), 1)).toBeCloseTo(stock.figure('slow'), 0);
+
+        const pack = await preview<{ profitAndLoss: { lines: unknown[] }; monthCosts: Shown; owedMoney: Shown }>('MONTH_END_PACK', month());
+        const costs = of(pack.content.monthCosts), owed = of(pack.content.owedMoney);
+        const inMonthKept = keptByHand(month().from, month().to), expenses = await expensesByHand();
+        const byHandTotal = add(['cogs', 'paymentFees', 'returnLoss', 'adSpend', ...(courier ? ['shippingCost'] : ['adVat'])], (key) => inMonthKept[key]!) + add(expenses, (e) => e.cost);
+        // Two costs the rows do not give by hand: the rate per order without a courier, and what a cost rule adds to an order.
+        const byRule = add(costs.rows('kinds').filter((r) => r.label === 'Other costs of orders' || (!courier && r.label === 'Shipping and courier fees')), (r) => r.values[0] as number);
+        expect(costs.figure('inProfit')).toBeCloseTo(byHandTotal + byRule, 0);
+        expect(cell(costs.rows('kinds'), 0)).toBeCloseTo(costs.figure('inProfit'), 0);
+        expect(cell(owed.rows('youOwe'), 0)).toBeCloseTo(owed.figure('youOwe'), 1);
+        // An amount that is known in part stands in the words under its line.
+        const parts = add(owed.rows('toYou'), (r) => Number(/At least \$([\d,.]+\d)/.exec((r as { detail?: string | null }).detail ?? '')?.[1]?.replace(/,/g, '') ?? 0));
+        expect(cell(owed.rows('toYou'), 0) + parts).toBeCloseTo(owed.figure('owedToYou'), 0);
+        // The accountant sees the statement and what is behind it, and never who earns what.
+        for (const words of ['Net profit', 'Every bill, without salaries', 'Who owes what']) expect(pack.email.text).toContain(words);
+        const salaries = await prisma.expense.findMany({ where: { storeId, kind: 'EXPENSE', salaryId: { not: null } } });
+        expect(salaries.length).toBeGreaterThan(0);
+        for (const { name } of salaries) expect(JSON.stringify(pack.content.monthCosts)).not.toContain(name);
+      }), 60_000);
+
     it('the files: every row and every sum, to the cent', async () =>
       demo(async () => {
         const file = async (dataset: string, query: Record<string, unknown>) => {

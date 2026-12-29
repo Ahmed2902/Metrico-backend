@@ -5,9 +5,10 @@ import { dataQualityService } from '../data-quality/index.js';
 import { courierModeService, deliveryService } from '../delivery/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { syncHealthService } from '../sync-health/index.js';
-import { assessReadiness, REPORT_TYPES, type MissingItem, type ReportSource, type SourceReadiness, type SourceState } from './report-readiness.js';
+import { assessReadiness, isWholeMonthReport, REPORT_TYPES, type MissingItem, type ReportSource, type SourceReadiness, type SourceState } from './report-readiness.js';
 import { ReportRepository } from './report.repository.js';
 import { produceMoney, produceReview } from './review-producer.js';
+import { produceAds, produceCustomers, produceMonthCosts, produceOwed, produceProducts, produceStock } from './sheet-producers.js';
 
 export const REPORT_CONTRACT_VERSION = 1;
 const MAX_PERIOD_DAYS = 366;
@@ -143,15 +144,20 @@ export class ReportService {
     if (request.from > request.to) throw new AppError('The period starts after it ends', 400, 'REPORT_PERIOD_INVALID');
     if (request.to > addDateDays(today, -1)) throw new AppError('A report covers completed days only. Choose an end date before today.', 400, 'REPORT_PERIOD_NOT_COMPLETE');
     if (dayCount(request.from, request.to) > MAX_PERIOD_DAYS) throw new AppError(`A report covers at most ${MAX_PERIOD_DAYS} days`, 400, 'REPORT_PERIOD_TOO_LONG');
-    if (request.type === 'PROFIT_AND_LOSS') {
+    if (isWholeMonthReport(request.type)) {
       const { range } = monthRanges(request.from.slice(0, 7), today);
-      if (request.from !== range.from || request.to !== range.to) throw new AppError('A profit and loss report covers one whole calendar month', 400, 'REPORT_PERIOD_INVALID');
+      if (request.from !== range.from || request.to !== range.to) throw new AppError(`A ${REPORT_TYPES[request.type]!.title.toLowerCase()} report covers one whole calendar month`, 400, 'REPORT_PERIOD_INVALID');
       if (!(await this.flags.isEnabledOrThrow(storeId, PROFIT_AND_LOSS_FLAG))) {
         const reason = 'The profit and loss is not switched on for this store';
         throw new AppError(reason, 409, 'REPORT_BLOCKED', { missing: [{ section: 'profitAndLoss', reason }] });
       }
     }
     return { store, spec };
+  }
+
+  /** An ad account that has been read at least once, so an ads report has something to say. */
+  async adsConnected(storeId: string): Promise<boolean> {
+    return (await this.sources(storeId)).some((s) => ['META', 'TIKTOK', 'GOOGLE_ADS'].includes(s.source) && !['NOT_CONNECTED', 'NEVER_SYNCED'].includes(s.state));
   }
 
   private async sources(storeId: string): Promise<SourceReadiness[]> {
@@ -185,6 +191,12 @@ function defaultProducers(): Record<string, Producer> {
   return {
     review: produceReview,
     money: produceMoney,
+    adsReport: produceAds,
+    stockReport: produceStock,
+    productReport: produceProducts,
+    customerReport: produceCustomers,
+    monthCosts: produceMonthCosts,
+    owedMoney: produceOwed,
     profitAndLoss: (storeId, range) => profitAndLossService.read(storeId, { month: range.from.slice(0, 7) }),
     commerce: (storeId, range) => businessPerformanceService.read(storeId, range),
     fulfilment: async (storeId, range) => (await deliveryService.overview(storeId, range)).shopify,

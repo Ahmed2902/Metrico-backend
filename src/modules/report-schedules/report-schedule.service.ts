@@ -9,7 +9,7 @@ import { PROFIT_AND_LOSS_FLAG } from '../business-performance/index.js';
 import { exportService } from '../exports/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { reportLinkService } from '../report-links/index.js';
-import { REPORT_TYPES, reportService, withoutInternalParts } from '../reports/index.js';
+import { isWholeMonthReport, REPORT_TYPES, reportService, withoutInternalParts } from '../reports/index.js';
 import { courierModeService } from '../delivery/index.js';
 import { canViewMoney, roleFromClaim } from '../stores/index.js';
 import { findReportTemplate, REPORT_TEMPLATES, type ReportTemplate } from './report-templates.js';
@@ -65,6 +65,19 @@ const errorText = (e: unknown) => (e instanceof AppError ? `${e.code}: ${e.messa
 /** A store with the profit and loss switched off gets the money summary instead. */
 const typed = (template: ReportTemplate, profitAndLossOn: boolean): ReportTemplate => (template.reportType === 'PROFIT_AND_LOSS' && !profitAndLossOn ? { ...template, reportType: 'MONEY_SUMMARY' } : template);
 
+interface TemplateNeeds {
+  courier: boolean;
+  ads: boolean;
+  profitAndLoss: boolean;
+}
+/** Why a template cannot be turned on now, or null. */
+function lacking(template: ReportTemplate, have: TemplateNeeds) {
+  if (template.needsCourier && !have.courier) return { reason: 'Needs a courier', message: 'This report needs a courier. Connect one first.', code: 'REPORT_TEMPLATE_NEEDS_COURIER' };
+  if (template.needsAds && !have.ads) return { reason: 'Needs an ad account', message: 'This report needs an ad account. Connect one first.', code: 'REPORT_TEMPLATE_NEEDS_ADS' };
+  if (template.reportType === 'MONTH_END_PACK' && !have.profitAndLoss) return { reason: 'Needs the profit and loss', message: 'This report needs the profit and loss, which is not switched on for this store.', code: 'REPORT_TEMPLATE_NEEDS_PROFIT_AND_LOSS' };
+  return null;
+}
+
 interface Deps {
   reports: { create: typeof reportService.create; get: typeof reportService.get; preview: typeof reportService.preview };
   /** `outside`: the copy for someone who is not in the store. */
@@ -72,9 +85,10 @@ interface Deps {
   links: { create: typeof reportLinkService.create };
   send: typeof sendEmail;
   courierConnected: (storeId: string) => Promise<boolean>;
+  adsConnected: (storeId: string) => Promise<boolean>;
   profitAndLossOn: (storeId: string) => Promise<boolean>;
 }
-const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r, outside) => exportService.reportPdf(s, r, outside), links: reportLinkService, send: sendEmail, courierConnected: async (storeId) => (await courierModeService.get(storeId)) === 'bosta', profitAndLossOn: (storeId) => featureFlagService.isEnabledOrThrow(storeId, PROFIT_AND_LOSS_FLAG) });
+const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r, outside) => exportService.reportPdf(s, r, outside), links: reportLinkService, send: sendEmail, courierConnected: async (storeId) => (await courierModeService.get(storeId)) === 'bosta', adsConnected: (storeId) => reportService.adsConnected(storeId), profitAndLossOn: (storeId) => featureFlagService.isEnabledOrThrow(storeId, PROFIT_AND_LOSS_FLAG) });
 
 export class ReportScheduleService {
   constructor(
@@ -171,7 +185,7 @@ export class ReportScheduleService {
 
   private dataOf(input: ScheduleInput, timeZone: string) {
     if (!REPORT_TYPES[input.reportType]) throw new AppError(`Unknown report type ${input.reportType}`, 400, 'REPORT_TYPE_UNKNOWN');
-    if (input.reportType === 'PROFIT_AND_LOSS' && input.frequency !== 'MONTHLY') throw new AppError('A profit and loss covers a whole month, so it can only be sent monthly', 400, 'REPORT_SCHEDULE_INVALID');
+    if (isWholeMonthReport(input.reportType) && input.frequency !== 'MONTHLY') throw new AppError(`A ${REPORT_TYPES[input.reportType]!.title.toLowerCase()} covers a whole month, so it can only be sent monthly`, 400, 'REPORT_SCHEDULE_INVALID');
     const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(input.sendTime);
     if (!match) throw new AppError('Send time must be HH:MM, 24-hour, in the store time zone', 400, 'REPORT_SCHEDULE_INVALID');
     const weekday = input.frequency === 'WEEKLY' ? (input.weekday ?? null) : null;
@@ -262,21 +276,28 @@ export class ReportScheduleService {
 
   /** The ready-made reports, each with whether it can be turned on now. A template that needs a courier says so when none is connected. */
   async templates(storeId: string) {
-    const [courier, profitAndLoss] = await Promise.all([this.deps.courierConnected(storeId), this.deps.profitAndLossOn(storeId)]);
+    const have = await this.templateNeeds(storeId);
     return {
-      courierConnected: courier,
-      templates: REPORT_TEMPLATES.map((t) => typed(t, profitAndLoss)).map((t) => ({
-        key: t.key, title: t.title, description: t.description, reportType: t.reportType, frequency: t.frequency, weekday: t.weekday, dayOfMonth: t.dayOfMonth, sendTime: t.sendTime, format: t.format,
-        needsCourier: t.needsCourier, available: !t.needsCourier || courier, unavailableReason: t.needsCourier && !courier ? 'Needs a courier' : null,
+      courierConnected: have.courier,
+      templates: REPORT_TEMPLATES.map((t) => typed(t, have.profitAndLoss)).map((t) => ({
+        key: t.key, group: t.group, title: t.title, description: t.description, reportType: t.reportType, frequency: t.frequency, weekday: t.weekday, dayOfMonth: t.dayOfMonth, sendTime: t.sendTime, format: t.format,
+        needsCourier: t.needsCourier, needsAds: t.needsAds ?? false, available: lacking(t, have) === null, unavailableReason: lacking(t, have)?.reason ?? null,
       })),
     };
+  }
+
+  private async templateNeeds(storeId: string): Promise<TemplateNeeds> {
+    const [courier, ads, profitAndLoss] = await Promise.all([this.deps.courierConnected(storeId), this.deps.adsConnected(storeId), this.deps.profitAndLossOn(storeId)]);
+    return { courier, ads, profitAndLoss };
   }
 
   private async template(storeId: string, key: string) {
     const template = findReportTemplate(key);
     if (!template) throw new AppError('Unknown report template', 404, 'REPORT_TEMPLATE_NOT_FOUND');
-    if (template.needsCourier && !(await this.deps.courierConnected(storeId))) throw new AppError('This report needs a courier. Connect one first.', 409, 'REPORT_TEMPLATE_NEEDS_COURIER');
-    return typed(template, await this.deps.profitAndLossOn(storeId));
+    const have = await this.templateNeeds(storeId);
+    const lack = lacking(template, have);
+    if (lack) throw new AppError(lack.message, 409, lack.code);
+    return typed(template, have.profitAndLoss);
   }
 
   /** "Turn on": an ordinary schedule made from the template (same path as a hand-made one), sent to the person who turned it on. The merchant can edit it afterwards. */
