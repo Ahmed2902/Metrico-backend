@@ -47,7 +47,7 @@ export class ReportLinkService {
     const days = input.expiresInDays ?? DEFAULT_EXPIRY_DAYS;
     const expiresAt = input.neverExpires ? null : new Date(now.getTime() + days * DAY);
     const token = randomBytes(32).toString('base64url');
-    const link = await this.repository.create({ storeId, reportId: input.reportId, tokenHash: hashToken(token), expiresAt, createdByUserId: userId });
+    const link = await this.repository.create({ storeId, reportId: input.reportId, tokenHash: hashToken(token), expiresAt, createdByUserId: userId, createdAt: now });
     return { ...this.shape(link), token, url: frontendUrl(`/shared/reports/${token}`) };
   }
 

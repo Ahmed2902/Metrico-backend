@@ -456,7 +456,7 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     expect(new Set(library.items.map((r) => r.type))).toEqual(new Set(['WEEKLY_REVIEW', 'MONTHLY_REVIEW', 'MONEY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'DELIVERY_SUMMARY', 'PROFIT_AND_LOSS']));
     expect(library.items.every((r) => Date.parse(r.createdAt) <= Date.now())).toBe(true);
     // Without a courier the delivery results are missing, and the reports that have them say so.
-    expect(library.items.filter((r) => r.completeness === 'PARTIAL').map((r) => r.type).sort()).toEqual(scenario === 'courier' ? [] : ['DELIVERY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'WEEKLY_BUSINESS_REVIEW']);
+    expect(library.items.filter((r) => r.completeness === 'PARTIAL').map((r) => r.type).sort()).toEqual(scenario === 'courier' ? [] : ['DELIVERY_SUMMARY', 'DELIVERY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'WEEKLY_BUSINESS_REVIEW']);
     const corrected = library.items.find((r) => r.version === 2)!;
     const detail = (await read(`reports/${corrected.id}`)).body;
     expect(detail).toMatchObject({ isLatest: true, correctionReason: 'The cost of a product was corrected' });
@@ -467,8 +467,14 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     expect(pdf.headers['content-disposition']).toContain('filename="demo-');
     expect((await read('exports/profit-and-loss')).text).toContain('Net sales');
 
-    const { links } = (await read('report-links')).body as { links: Array<{ id: string; status: string; viewCount: number }> };
+    const { links } = (await read('report-links')).body as { links: Array<{ id: string; reportId: string; status: string; createdAt: string; revokedAt: string | null; lastViewedAt: string }> };
     expect(links.map((l) => l.status).sort()).toEqual(['ACTIVE', 'EXPIRED', 'REVOKED']);
+    for (const link of links) {
+      expect(Date.parse(link.createdAt)).toBeLessThanOrEqual(Date.parse(link.lastViewedAt));
+      if (link.revokedAt) expect(Date.parse(link.createdAt)).toBeLessThan(Date.parse(link.revokedAt));
+      // A link is made after its report.
+      expect(Date.parse(link.createdAt)).toBeGreaterThanOrEqual(Date.parse(library.items.find((r) => r.id === link.reportId)!.createdAt));
+    }
     const access = (await read(`report-links/${links.find((l) => l.status === 'EXPIRED')!.id}/access`)).body as { accesses: Array<{ event: string }> };
     expect(access.accesses.map((a) => a.event).sort()).toEqual(['EXPIRED', 'VIEWED', 'VIEWED']);
 
