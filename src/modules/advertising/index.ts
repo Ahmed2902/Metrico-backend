@@ -1,6 +1,7 @@
 export type { UnifiedPaidEntityKind } from './paid-entity/paid-entity.repository.js';
 export { unifiedPaidEntityService } from './paid-entity/paid-entity.service.js';
 export type { UnifiedPaidEntityService } from './paid-entity/paid-entity.service.js';
+export { campaignsInStoreCurrency, type StoreCurrencyCampaign } from './paid-entity/campaign-currency.js';
 export { AdvertisingIntelligenceReadRepository } from './read/advertising-intelligence-read.repository.js';
 export { AdvertisingReadRepository } from './read/advertising-read.repository.js';
 export { unifiedAdvertisingIntelligenceService } from './read/advertising-intelligence.service.js';

@@ -2,7 +2,7 @@ import { AppError } from '../../errors/app-error.js';
 import { brainService, type BrainService } from '../business-knowledge/index.js';
 import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { analyticsRangeQuerySchema } from '../analytics-core/index.js';
-import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
+import { campaignsInStoreCurrency, unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
 import { courierOutcomesService, type CourierOutcomesService } from '../shipments/index.js';
 import { moneyService, type MoneyService } from './money.service.js';
 import { CHANNEL_LIMITS, evaluateGuardrails, NO_LIMITS, type GuardrailLimits } from './guardrails.js';
@@ -36,7 +36,7 @@ export class GuardrailsService {
     try {
       for (let page = 1; ; page++) {
         const result = await this.campaigns.list(storeId, 'CAMPAIGN', unifiedAdvertisingListQuerySchema.parse({ from: range.from, to: range.to, page, limit: 100 }), this.now());
-        for (const item of result.items) if (item.currency === currency && (item.current.spend ?? 0) > 0) rows.push({ name: item.entity.name, spend: item.current.spend! });
+        for (const item of await campaignsInStoreCurrency(result.items, currency, { current: range }, new Date())) if (item.currency === currency && (item.current.spend ?? 0) > 0) rows.push({ name: item.entity.name, spend: item.current.spend! });
         if (page * 100 >= result.pagination.total) break;
         if (page >= MAX_CAMPAIGN_PAGES) return null;
       }

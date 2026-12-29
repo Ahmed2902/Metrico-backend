@@ -1,6 +1,6 @@
 import { AppError } from '../../errors/app-error.js';
 import { dateWindow, storeDate } from '../../lib/store-dates.js';
-import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
+import { campaignsInStoreCurrency, unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
 import { AdsRepository } from './ads.repository.js';
 import type { AdsProvider } from './ads-labels.js';
 import { breakEvenService, type BreakEvenService } from './break-even.service.js';
@@ -32,6 +32,7 @@ export class SpendTodayService {
     private readonly entities: Pick<UnifiedPaidEntityService, 'list'> = unifiedPaidEntityService,
     private readonly breakEven: Pick<BreakEvenService, 'forEntities'> = breakEvenService,
     private readonly repository: Pick<AdsRepository, 'storeSettings' | 'firstPartyResults'> = new AdsRepository(),
+    private readonly convert: typeof campaignsInStoreCurrency = campaignsInStoreCurrency,
   ) {}
 
   async read(storeId: string, now = new Date()): Promise<SpendToday> {
@@ -51,7 +52,7 @@ export class SpendTodayService {
       if (error instanceof AppError && error.code === 'PLAN_CHANNEL_SELECTION_REQUIRED') return empty;
       throw error;
     }
-    const spending = items.filter((i) => i.currency === store.currencyCode && (i.current.spend ?? 0) > 0);
+    const spending = (await this.convert(items, store.currencyCode, { current: range }, now)).filter((i) => i.currency === store.currencyCode && (i.current.spend ?? 0) > 0);
     if (spending.length === 0) return empty;
     const totalSpend = spending.reduce((sum, i) => sum + i.current.spend!, 0);
     const window = dateWindow(date, date, store.ianaTimezone);
@@ -62,7 +63,7 @@ export class SpendTodayService {
     const results = await this.breakEven.forEntities(
       storeId,
       'CAMPAIGN',
-      quiet.map((i) => ({ id: i.entity.id, providerEntityId: i.entity.providerEntityId, provider: i.entity.account.provider as AdsProvider, currency: i.currency, spend: i.current.spend, providerRoas: i.current.providerRoas })),
+      quiet.map((i) => ({ id: i.entity.id, providerEntityId: i.entity.providerEntityId, provider: i.entity.account.provider as AdsProvider, currency: i.currency, spend: i.current.spend, accountSpend: i.accountSpend?.current, providerRoas: i.current.providerRoas })),
       range,
     );
     const withoutOrders = quiet.flatMap((i): CampaignSpendToday[] => {

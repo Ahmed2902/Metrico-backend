@@ -450,6 +450,16 @@ export class UnifiedPaidEntityRepository {
     return chunks.flat();
   }
 
+  /** What campaigns spent on each day, per currency, from the same rows as `metrics`. */
+  async campaignDays(campaignIds: string[], from: string, to: string): Promise<Array<{ campaignId: string; date: string; currency: string | null; spend: number }>> {
+    const rows = await prisma.advertisingDailyMetric.groupBy({
+      by: ['campaignId', 'currency', 'date'],
+      where: { level: 'CAMPAIGN', campaignId: { in: campaignIds }, date: { gte: new Date(`${from}T00:00:00.000Z`), lte: new Date(`${to}T00:00:00.000Z`) } },
+      _sum: { spend: true },
+    });
+    return rows.flatMap((row) => (row.campaignId ? [{ campaignId: row.campaignId, date: row.date.toISOString().slice(0, 10), currency: row.currency, spend: decimal(row._sum.spend) ?? 0 }] : []));
+  }
+
   private metric(
     period: UnifiedAdvertisingPeriod,
     entityId: string,

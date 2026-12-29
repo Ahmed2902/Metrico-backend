@@ -75,7 +75,7 @@ describe('unified advertising sync data quality', () => {
     });
     expect(value).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: 'PARTIAL_SYNC', status: 'WARNING', provider: 'META' }),
+        expect.objectContaining({ code: 'PARTIAL_SYNC', status: 'WARNING', provider: 'META', message: 'The last Meta sync read only part of the data.' }),
       ]),
     );
   });
@@ -99,7 +99,7 @@ describe('unified advertising sync data quality', () => {
     });
     expect(value).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: 'FAILED_SYNC', status: 'BLOCKED', provider: 'TIKTOK' }),
+        expect.objectContaining({ code: 'FAILED_SYNC', status: 'BLOCKED', provider: 'TIKTOK', message: 'The last TikTok sync failed.' }),
       ]),
     );
   });

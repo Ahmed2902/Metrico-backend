@@ -29,8 +29,10 @@ export interface BreakEvenEntityInput {
   providerEntityId: string;
   provider: AdsProvider;
   currency: string | null;
-  /** The entity's spend in the window, in its account currency. */
+  /** The entity's spend in the window, in `currency`. */
   spend: number | null;
+  /** The same in the account's own currency, when `spend` was converted: its ads are read in that one. */
+  accountSpend?: number | null;
   providerRoas: number | null;
 }
 
@@ -258,7 +260,8 @@ export class BreakEvenService {
     }
     const anySpendRows = [...adSpend.values()].some((ad) => ad.hasRows);
     const adSum = [...adSpend.values()].reduce((sum, ad) => sum + ad.spend, 0);
-    const total = entity.spend !== null && entity.spend > 0 ? Math.max(entity.spend, adSum) : adSum;
+    const own = entity.accountSpend ?? entity.spend;
+    const total = own !== null && own > 0 ? Math.max(own, adSum) : adSum;
     const coveredSpend = [...adSpend.values()].filter((ad) => ad.mapped).reduce((sum, ad) => sum + ad.spend, 0);
     const spend = adIds.size > 0 && anySpendRows && total > 0 ? { covered: coveredSpend, total } : null;
 

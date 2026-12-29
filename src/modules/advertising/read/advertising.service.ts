@@ -1,4 +1,5 @@
 import { AppError } from '../../../errors/app-error.js';
+import { providerName } from '../../../lib/provider-names.js';
 import { CommerceAnalyticsReadRepository } from '../../analytics-core/index.js';
 import { CommerceAnalyticsService } from '../../analytics-core/index.js';
 import { resolveAnalyticsWindows } from '../../../lib/store-dates.js';
@@ -547,7 +548,7 @@ export class UnifiedAdvertisingService {
           status: 'WARNING',
           surface: 'PAID_MEDIA',
           provider: state.provider,
-          message: `${state.provider} is not connected; no evidence from that provider is included.`,
+          message: `${providerName(state.provider)} is not connected, so nothing from it is included.`,
         });
         continue;
       }
@@ -557,7 +558,7 @@ export class UnifiedAdvertisingService {
           status: 'BLOCKED',
           surface: 'PAID_MEDIA',
           provider: state.provider,
-          message: `${state.provider} connection is ${state.status}.`,
+          message: `The ${providerName(state.provider)} connection does not work right now. Reconnect it to bring its data back.`,
         });
       }
       if (state.selectedExternalIds.length === 0) {
@@ -566,7 +567,7 @@ export class UnifiedAdvertisingService {
           status: 'WARNING',
           surface: 'PAID_MEDIA',
           provider: state.provider,
-          message: `${state.provider} has no selected advertising account.`,
+          message: `No ${providerName(state.provider)} ad account is chosen yet.`,
         });
       }
       const age = ageHours(state.lastSyncedAt, input.now);
@@ -576,7 +577,7 @@ export class UnifiedAdvertisingService {
           status: 'WARNING',
           surface: 'PAID_MEDIA',
           provider: state.provider,
-          message: `${state.provider} advertising evidence is stale.`,
+          message: `${providerName(state.provider)} has not synced recently, so its numbers may be behind.`,
           metrics: { ageHours: age, thresholdHours: STALE_SYNC_HOURS },
         });
       }
@@ -586,7 +587,7 @@ export class UnifiedAdvertisingService {
           status: state.lastSyncStatus === 'FAILED' ? 'BLOCKED' : 'WARNING',
           surface: 'PAID_MEDIA',
           provider: state.provider,
-          message: `${state.provider} latest sync status is ${state.lastSyncStatus}.`,
+          message: state.lastSyncStatus === 'FAILED' ? `The last ${providerName(state.provider)} sync failed.` : `The last ${providerName(state.provider)} sync read only part of the data.`,
         });
       }
       const canonicalExternalIds = new Set(
@@ -603,7 +604,7 @@ export class UnifiedAdvertisingService {
           status: 'BLOCKED',
           surface: 'PAID_MEDIA',
           provider: state.provider,
-          message: 'A selected provider account has no canonical AdvertisingAccount evidence.',
+          message: `A chosen ${providerName(state.provider)} ad account has not been read yet.`,
           metrics: { selectedExternalIds: missingCanonicalAccounts },
         });
       }
