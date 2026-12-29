@@ -80,7 +80,7 @@ export function reviewProducts(items: Raw[], delivered = false): { top: ReviewPr
     else if (row.advice === 'RESTOCK_SOON') {
       const cover = num(row.stock?.daysOfCover);
       watch.push({ title, issue: 'LOW_STOCK', detail: cover === null ? 'Stock is low at the current pace.' : cover < 1 ? 'Less than a day of stock left at the current pace.' : `About ${Math.round(cover)} ${Math.round(cover) === 1 ? 'day' : 'days'} of stock left at the current pace.` });
-    } else if (contribution !== null && contribution < 0) watch.push({ title, issue: 'LOSING_MONEY', detail: 'Contribution before ads is negative.' });
+    } else if (contribution !== null && contribution < 0) watch.push({ title, issue: 'LOSING_MONEY', detail: 'It loses money before ads.' });
     else if (row.advice === 'CHECK_RETURNS') watch.push({ title, issue: 'HIGH_RETURNS', detail: 'Return rate is well above the store’s own.' });
     else if (row.advice === 'REVIEW_STALLED') watch.push({ title, issue: 'STALLED', detail: 'Sold in the period before, nothing in this one.' });
   }

@@ -121,7 +121,7 @@ export function campaignVerdict(input: { spend: number | null; roas: number | nu
 /** Pure rule for a product row of the product list. Exported for tests. */
 export function productVerdict(input: { advice: string | null; contribution: number | null; marginPct: number | null; targetMarginPct: number | null; soldUnits: number }) {
   if (input.advice === 'RESTOCK') return { verdict: 'RESTOCK', rule: 'Out of stock.' };
-  if (input.contribution !== null && input.contribution < 0) return { verdict: 'LOSING_MONEY', rule: 'Contribution before ads is negative.' };
+  if (input.contribution !== null && input.contribution < 0) return { verdict: 'LOSING_MONEY', rule: 'It loses money before ads.' };
   if (input.advice === 'RESTOCK_SOON') return { verdict: 'RESTOCK', rule: 'Stock is low at the current pace.' };
   if (input.advice === 'CHECK_RETURNS') return { verdict: 'FIX_RETURNS', rule: 'Return rate is well above the store’s own.' };
   if (input.advice === 'REVIEW_STALLED') return { verdict: 'REVIEW_STALLED', rule: 'Sold in the period before, nothing in this one.' };
