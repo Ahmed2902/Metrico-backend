@@ -7,12 +7,15 @@ const include = { variant: { select: { title: true, productId: true, product: { 
 type StockLossRecord = NonNullable<Awaited<ReturnType<typeof findRecord>>>;
 const findRecord = (storeId: string, id: string) => prisma.stockLoss.findFirst({ where: { id, storeId }, include });
 
+/** A product without variants has one that is called "Default Title". */
+const named = (title: string | null) => (title && title !== 'Default Title' && title !== 'Default' ? ` · ${title}` : '');
+
 const toLoss = (row: StockLossRecord) => ({
   id: row.id,
   date: row.date,
   variantId: row.variantId,
   productId: row.variant.productId,
-  title: row.variant.title && row.variant.title !== 'Default Title' ? `${row.variant.product.title} · ${row.variant.title}` : row.variant.product.title,
+  title: `${row.variant.product.title}${named(row.variant.title)}`,
   units: row.units,
   reason: row.reason,
   unitCost: num(row.unitCost),

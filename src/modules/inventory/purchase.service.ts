@@ -24,10 +24,13 @@ import { stockAtEndOf } from './stock-at-end.js';
 import { StockPurchaseRepository, type PurchaseArrival, type PurchaseChange, type PurchaseLineRow, type PurchaseRow, type SupplierSources } from './purchase.repository.js';
 import { MAX_PURCHASE_TOTAL, type PurchaseCostsInput, type PurchaseCreateInput, type PurchaseListQuery, type PurchasePaymentsInput, type PurchaseStatusInput, type PurchaseUpdateInput, type SupplierTermsInput } from './purchase.schema.js';
 
-/** A purchase as the API answers it. */
 /** True when it arrived and the cost of at least one product of the shop follows from it. */
 export const setsProductCost = (row: PurchaseRow): boolean => row.costsFrom !== null && landedUnitCosts(row).some((cost, i) => cost !== null && row.lines[i]!.variantId !== null);
 
+/** False when no price can make it set a cost: it was cancelled, arrived before stock orders did this, or has no product of the shop. */
+export const canSetProductCost = (row: PurchaseRow): boolean => row.status !== 'CANCELLED' && (row.status !== 'RECEIVED' || row.costsFrom !== null) && row.lines.some((line) => line.variantId !== null);
+
+/** A purchase as the API answers it. */
 export function purchaseView(row: PurchaseRow) {
   const landed = landedUnitCosts(row);
   return {
@@ -48,6 +51,7 @@ export function purchaseView(row: PurchaseRow) {
     total: purchaseTotal(row.lines, row),
     /** It arrived, and its prices are the product cost from its received date on. */
     setsProductCost: setsProductCost(row),
+    canSetProductCost: canSetProductCost(row),
     payments: row.payments.map((p) => ({ id: p.id, label: p.label, dueDate: p.dueDate, amount: p.amount, paidDate: p.paidDate, fromTerms: p.fromTerms })),
     paymentsDifference: paymentsDifference(row),
     createdAt: row.createdAt.toISOString(),
