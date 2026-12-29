@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { automaticRows, expenseRows, oldCostRows, sortRows, stockName, stockRow, totalsOf, type CostItem, type CostRow } from '../../../src/modules/business-performance/costs-and-expenses.js';
+import { automaticRows, expenseRows, oldCostRows, packagingWarnings, sortRows, stockLossRows, stockName, stockRow, totalsOf, type CostItem, type CostRow } from '../../../src/modules/business-performance/costs-and-expenses.js';
 import { buildMoneyStatement } from '../../../src/modules/business-performance/money-statement.js';
 
 type Due = Parameters<typeof expenseRows>[0][number];
@@ -83,6 +83,28 @@ describe('a stock order in the list', () => {
     expect(unknown).toMatchObject({ name: '2 × A and 1 more', amount: null, knownAmount: 10, state: 'PARTIAL' });
     expect((await stockRow(purchase(), march, TODAY, 100, async () => null))).toMatchObject({ amount: null, state: 'UNKNOWN', month: { total: null, notConverted: 1 } });
     expect(stockName([])).toBe('Stock order');
+  });
+});
+
+describe('lost or damaged stock, and packaging in the wrong place', () => {
+  const row = (over: Partial<CostRow>) => ({ key: 'k', kind: 'OTHER', source: 'EXPENSE', name: 'Boxes', inProfit: { amount: 50, knownAmount: 50 }, stock: null, ...over }) as CostRow;
+  const boxes = row({ key: 'stock:1', kind: 'STOCK', source: 'STOCK_ORDER', name: '100 × Printed boxes', inProfit: { amount: 0, knownAmount: 0 }, stock: { status: 'RECEIVED', lines: [{ variantId: null, title: 'Printed boxes' }] } as never });
+
+  it('a loss is a cost of its day without a payment', () => {
+    const [, loss] = item('l1', 240, { name: '2 × Shirt, damaged', kind: 'ONE_OFF', category: 'STOCK_LOSS', when: '2026-03-05', notes: 'Rain' });
+    expect(stockLossRows([loss, item('rent', 5)[1]])).toEqual([expect.objectContaining({ key: 'loss:l1', kind: 'STOCK_LOSS', source: 'STOCK_LOSS', id: 'l1', date: '2026-03-05', details: 'Rain', amount: 240, inProfit: { amount: 240, knownAmount: 240 }, month: null, payments: [] })]);
+  });
+
+  it('warns when packaging is a cost of each order and an expense', () => {
+    expect(packagingWarnings([row({}), row({ key: 'rent', name: 'Rent' }), row({ key: 'loan', kind: 'NOT_A_COST' })], ['Gift box', 'Embroidery'])).toEqual([{ key: 'PACKAGING_COUNTED_TWICE', items: ['Gift box'], rows: [{ key: 'k', name: 'Boxes' }] }]);
+    expect(packagingWarnings([row({ key: 'rent', name: 'Packing team' })], ['Gift box'])).toEqual([]);
+    expect(packagingWarnings([boxes], ['Gift box'])).toEqual([]);
+  });
+
+  it('warns when boxes were bought as stock and are in no cost', () => {
+    expect(packagingWarnings([boxes], ['Embroidery'])).toEqual([{ key: 'PACKAGING_NOT_IN_PROFIT', items: [], rows: [{ key: 'stock:1', name: '100 × Printed boxes' }] }]);
+    expect(packagingWarnings([boxes, row({})], [])).toEqual([]);
+    expect(packagingWarnings([row({ ...boxes, stock: { ...boxes.stock!, lines: [{ variantId: 'v', title: 'Gift box' }] as never } })], [])).toEqual([]);
   });
 });
 

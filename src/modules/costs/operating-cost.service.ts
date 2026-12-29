@@ -4,6 +4,7 @@ import { convertCost, inStoreCurrency, type CostConverter } from './cost-currenc
 import { expenseReadService, stillCounts, type Bill, type ExpenseReadService } from './expense-read.service.js';
 import { OperatingCostRepository, type FixedCostRow, type OneOffRow } from './operating-cost.repository.js';
 import type { FixedCostChangeInput, FixedCostCreateInput, OneOffCreateInput } from './operating-cost.schema.js';
+import { stockLossService, type StockLossService } from './stock-loss.service.js';
 import { addMonths, chargeGroups, daysInMonth, fixedActiveInMonth, minorDigits, monthOf, monthsBetween, spreadCharges, type Charge } from './operating-costs.js';
 
 /** The part of the money that expenses add to a month: up to today, and in the whole month. Null: an amount could not be converted. */
@@ -26,6 +27,7 @@ export class OperatingCostService {
     private readonly now: () => Date = () => new Date(),
     private readonly convert: CostConverter = convertCost,
     private readonly expenses: Pick<ExpenseReadService, 'enabled' | 'charges' | 'cash' | 'isMoved' | 'bills'> = expenseReadService,
+    private readonly losses: Pick<StockLossService, 'charges'> = stockLossService,
   ) {}
 
   private async store(storeId: string) {
@@ -162,6 +164,12 @@ export class OperatingCostService {
     return charges;
   }
 
+  /** Everything a period has in its profit that is not of an order: old costs, expenses, and stock that was lost or damaged. One place, so every reader has the same. */
+  private async profitCharges(storeId: string, from: string, to: string, currency: string, today: string): Promise<{ charges: Charge[]; usesExpenses: boolean }> {
+    const [added, losses] = await Promise.all([this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) }), this.losses.charges(storeId, { from, to })]);
+    return { charges: [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? []), ...losses], usesExpenses: added !== null };
+  }
+
   /** Every bill of a range, old costs included, for the VAT inside them (docs/VAT.md). An old monthly cost counts whole in each of its months. */
   async bills(storeId: string, range: { from: string; to: string }): Promise<Bill[]> {
     const { store, today, from, to } = await this.window(storeId, { ...range, days: 1 });
@@ -196,9 +204,8 @@ export class OperatingCostService {
   async operating(storeId: string, range: { from?: string; to?: string; days: number }) {
     const { store, today, from, to } = await this.window(storeId, range);
     const currency = store.currencyCode;
-    const added = await this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) });
-    const charges = [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? [])];
-    return { ...this.answer(charges, { from, to }, store), ...(added ? { expenses: chargeGroups(charges, from, to, currency) } : {}) };
+    const { charges, usesExpenses } = await this.profitCharges(storeId, from, to, currency, today);
+    return { ...this.answer(charges, { from, to }, store), ...(usesExpenses ? { expenses: chargeGroups(charges, from, to, currency) } : {}) };
   }
 
   /**
@@ -208,8 +215,7 @@ export class OperatingCostService {
   async groups(storeId: string, range: { from: string; to: string }) {
     const { store, today, from, to } = await this.window(storeId, { from: range.from, to: range.to, days: 1 });
     const currency = store.currencyCode;
-    const added = await this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) });
-    const charges = [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? [])];
+    const { charges } = await this.profitCharges(storeId, from, to, currency, today);
     return chargeGroups(charges, from, to, currency).byGroup;
   }
 
@@ -222,8 +228,7 @@ export class OperatingCostService {
   async items(storeId: string, range: { from: string; to: string }, groupKey?: string) {
     const { store, today, from, to } = await this.window(storeId, { from: range.from, to: range.to, days: 1 });
     const currency = store.currencyCode;
-    const added = await this.expenses.charges(storeId, { from, to }, { currency, today, unit: 10 ** minorDigits(currency) });
-    const charges = [...(await this.oldCharges(storeId, from, to, currency, today, added?.moved ?? new Map())), ...(added?.charges ?? [])].filter(
+    const charges = (await this.profitCharges(storeId, from, to, currency, today)).charges.filter(
       (charge) => groupKey === undefined || (charge.group?.id ?? `OLDER:${charge.category}`) === groupKey,
     );
     const rows = new Map<string, { id: string; name: string; amount: number; notConverted: number; days: Set<string>; charge: Charge }>();

@@ -38,6 +38,8 @@ import {
   oneOffCreateSchema,
 } from './operating-cost.schema.js';
 import { operatingCostService } from './operating-cost.service.js';
+import { stockLossCreateSchema } from './stock-loss.schema.js';
+import { stockLossService } from './stock-loss.service.js';
 
 const allowed = requireCapability('editCosts');
 
@@ -202,6 +204,16 @@ costRouter.post('/one-offs', requireCapability('editCosts'), async (req, res) =>
 costRouter.delete('/one-offs/:id', requireCapability('editCosts'), async (req, res) => {
   const { id } = expenseIdParamsSchema.parse(req.params);
   res.json(await operatingCostService.voidOneOff(req.context.storeId!, req.context.userId ?? null, id));
+});
+// Lost or damaged stock (docs/STOCK_LOSSES.md).
+costRouter.get('/stock-losses', async (req, res) => {
+  res.json(await stockLossService.list(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));
+});
+costRouter.post('/stock-losses', allowed, async (req, res) => {
+  res.status(201).json(await stockLossService.create(req.context.storeId!, req.context.userId ?? null, stockLossCreateSchema.parse(req.body)));
+});
+costRouter.delete('/stock-losses/:id', allowed, async (req, res) => {
+  res.json(await stockLossService.remove(req.context.storeId!, req.context.userId ?? null, idParamsSchema.parse(req.params).id));
 });
 costRouter.get('/operating', async (req, res) => {
   res.json(await operatingCostService.operating(req.context.storeId!, analyticsRangeQuerySchema.parse(req.query)));

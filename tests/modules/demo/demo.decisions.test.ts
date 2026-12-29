@@ -26,6 +26,7 @@ import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
 import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
 import { adFundsService, adsService, breakEvenService, loadCampaignDecisionInputs } from '../../../src/modules/ads/index.js';
+import { stockLossService } from '../../../src/modules/costs/index.js';
 import { costsAndExpensesQuerySchema, costsAndExpensesService } from '../../../src/modules/business-performance/costs-and-expenses.service.js';
 import { moneyQuerySchema, moneyService, monthPaceService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
@@ -120,6 +121,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     const lastMonth = addDateDays(`${thisMonth}-01`, -1).slice(0, 7);
     const read = (query: object) => inDemo(scenario, () => costsAndExpensesService.read(storeId, costsAndExpensesQuerySchema.parse({ limit: 100, ...query })));
     const seen: Awaited<ReturnType<typeof read>>['items'] = [];
+    const warnings = new Set<string>();
     for (const month of [lastMonth, thisMonth]) {
       const costs = await read({ month });
       const { total } = await inDemo(scenario, () => moneyService.read(storeId, moneyQuerySchema.parse({ from: costs.range!.from, to: costs.range!.to, groupBy: 'month', compare: 'false' })));
@@ -128,12 +130,17 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
       expect(costs.totals.byKind.reduce((sum, k) => sum + k.inProfit.knownAmount, 0)).toBeCloseTo(costs.totals.inProfit.knownAmount, 2);
       expect(costs.totals.bills.paid + costs.totals.bills.stillToPay).toBeCloseTo(costs.totals.bills.total!, 2);
       seen.push(...costs.items);
+      for (const w of costs.warnings) warnings.add(w.key);
     }
+    expect([...warnings]).toEqual([scenario === 'courier' ? 'PACKAGING_COUNTED_TWICE' : 'PACKAGING_NOT_IN_PROFIT']);
+    const losses = await inDemo(scenario, () => stockLossService.list(storeId, { days: 30 }));
+    expect(losses.losses.map((l) => [l.units, l.reason, l.costTyped])).toEqual([[2, 'DAMAGED', false], [1, 'LOST', true]]);
+    expect(seen.filter((r) => r.kind === 'STOCK_LOSS').reduce((sum, r) => sum + r.inProfit.amount!, 0)).toBeCloseTo(losses.total, 2);
     const next = await read({ month: addDateDays(`${thisMonth}-01`, 32).slice(0, 7) });
     expect(next).toMatchObject({ range: null, totals: { inProfit: { amount: 0 } } });
     seen.push(...next.items);
     // Every kind of thing a merchant pays for is there to look at.
-    expect(new Set(seen.map((r) => r.kind))).toEqual(new Set(['STOCK', 'SALARY', 'RENT', 'UTILITIES', 'SOFTWARE', 'MARKETING', 'NOT_A_COST', 'PRODUCT_COST', 'ADS', 'SHIPPING', 'PAYMENT_FEES', ...(scenario === 'courier' ? ['RETURNS'] : [])]));
+    expect(new Set(seen.map((r) => r.kind))).toEqual(new Set(['STOCK', 'SALARY', 'RENT', 'UTILITIES', 'SOFTWARE', 'MARKETING', 'NOT_A_COST', 'PRODUCT_COST', 'ADS', 'SHIPPING', 'PAYMENT_FEES', 'STOCK_LOSS', ...(scenario === 'courier' ? ['RETURNS', 'ORDER_COSTS', 'OTHER'] : [])]));
     expect(seen.find((r) => r.name === '60 × Striped jeans')).toMatchObject({ kind: 'STOCK', repeat: 'ONCE', details: expect.stringContaining('20 of each size'), paidTo: 'Cairo Denim', inProfit: { amount: 0 }, month: { stillToPay: 0 }, stock: { units: 60, status: 'RECEIVED' } });
     // Stock of a product of the shop that arrived: one order sets what a unit costs, one still waits for its price (docs/COST_MODEL.md).
     const fromGiza = seen.filter((r) => r.paidTo === 'Giza Trading').map((r) => r.stock!);

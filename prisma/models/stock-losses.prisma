@@ -1,0 +1,34 @@
+enum StockLossReason {
+  LOST
+  DAMAGED
+}
+
+/// Pieces of a product that were lost or damaged in the store's own hands (docs/STOCK_LOSSES.md). A cost of its day and never a payment.
+model StockLoss {
+  id              String          @id @default(uuid()) @db.Uuid
+  storeId         String          @db.Uuid
+  /// The id the client made for this request, so a repeated create returns the first row.
+  clientRequestId String?         @db.Uuid
+  /// Store-local date, `YYYY-MM-DD`.
+  date            String
+  variantId       String          @db.Uuid
+  units           Int
+  reason          StockLossReason
+  /// One piece when it was entered. Unless the merchant typed it, the product cost of that day counts, so a correction of that cost is followed.
+  unitCost        Decimal         @db.Decimal(20, 6)
+  costTyped       Boolean         @default(false)
+  currencyCode    String
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime        @default(now())
+  /// Set when the merchant removes it. The row stays as history and is excluded from every total.
+  voidedAt        DateTime?
+  voidedByUserId  String?
+
+  store   Store          @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, clientRequestId])
+  @@index([storeId, date])
+  @@index([variantId])
+}

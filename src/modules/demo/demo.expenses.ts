@@ -23,6 +23,7 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
     { key: 'SOFTWARE', name: 'Software', category: 'OPERATIONS' as const },
     { key: 'UTILITIES', name: 'Utilities', category: 'OPERATIONS' as const },
     { key: 'AGENCY', name: 'Agency', category: 'MARKETING' as const },
+    { key: 'OTHER', name: 'Other', category: 'OTHER' as const },
   ];
   await client.expenseGroup.createMany({ data: groups.map((g) => ({ id: id(`expense-group:${g.key}`), storeId, name: g.name, nameKey: g.name.toLowerCase(), category: g.category, starterKey: g.key, createdAt: now, updatedAt: now })) });
   const departments = ['Packing', 'Customer care'];
@@ -48,6 +49,8 @@ export async function seedDemoExpenses(client: PrismaClient, input: { storeId: s
     { name: 'Electricity', repeat: 'MONTHLY' as const, payDay: Number(late.slice(8)), share: 0.3, group: 'UTILITIES', department: null, startDate: firstOfMonth(late), tracked: true, vatPercent: scenario === 'courier' ? 14 : null },
     // Late, with VAT on top: what is still to pay is above the amount as entered.
     { name: 'Store app plan', repeat: 'MONTHLY' as const, payDay: Number(late.slice(8)), share: 0.2, group: 'SOFTWARE', department: null, startDate: firstOfMonth(late), tracked: true, vatPercent: 14, vatOnTop: true },
+    // Also a cost of each order there (demo.stock-losses.ts), so the list warns that packaging counts twice.
+    ...(scenario === 'courier' ? [{ name: 'Boxes and tape', paidTo: 'Delta Packaging', notes: null, repeat: 'ONCE' as const, payDay: null, share: 0.1, group: 'OTHER', department: null, startDate: photosOn, endDate: photosOn, vatPercent: 14 }] : []),
     // Paid once, with something to say about it.
     { name: 'Product photos', paidTo: 'Nour Studio', notes: '12 products, 5 photos each. We can use them in ads too.', repeat: 'ONCE' as const, payDay: null, share: 0.8, group: 'AGENCY', department: null, startDate: photosOn, endDate: photosOn, vatPercent: 14 },
   ];

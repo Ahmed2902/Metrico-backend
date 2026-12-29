@@ -64,7 +64,7 @@ Planned amount, real amount, paid date and covered days are kept apart. When mon
 
 **Another currency.** The original amount is kept, with the amount in store currency or null and a reason. One conversion per payment, for profit and cash alike. Not convertible is unknown, never 0.
 
-**Hints** are keys and never stop a save: `ADS_ALREADY_COUNTED`, `COURIER_ALREADY_COUNTED`, `PAYMENT_FEES_ALREADY_COUNTED`, `STOCK_ALREADY_PLANNED`, `SAME_NAME_EXISTS`. The first four need a matching word in the name (English or Arabic) and that source in the store.
+**Hints** are keys and never stop a save: `ADS_ALREADY_COUNTED`, `COURIER_ALREADY_COUNTED`, `PAYMENT_FEES_ALREADY_COUNTED`, `STOCK_ALREADY_PLANNED`, `PACKAGING_ALREADY_COUNTED` (docs/STOCK_LOSSES.md), `SAME_NAME_EXISTS`. The first five need a matching word in the name (English or Arabic) and that source in the store.
 
 **Removing** corrects a mistake. It is allowed at any time while no payment is marked paid by hand; else 409 `EXPENSE_PAYMENT_PAID`, and "paid" is undone first. Payments taken as paid do not stop it. The expense then counts nowhere, also not in past months. The row stays as history (removed, when, by whom) and stored reports stay. `GET /expenses/:id/removal` says before it which past months change and by how much, so the screen can offer "End it instead". Removing an expense that came from an old cost brings that old cost back, and it goes on every month: `restoresOldCost` says so, because a merchant who no longer pays it wants "End it" instead. Old one-off costs are removed as today.
 

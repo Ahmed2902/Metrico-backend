@@ -291,6 +291,7 @@ model Store {
   inventoryForecastSnapshots      InventoryForecastSnapshot[]
   supplierTerms                   SupplierTerms[]
   stockPurchases                  StockPurchase[]
+  stockLosses                     StockLoss[]
   stockPurchaseLines              StockPurchaseLine[]
   stockPurchasePayments           StockPurchasePayment[]
   cashSettings                    CashSettings?

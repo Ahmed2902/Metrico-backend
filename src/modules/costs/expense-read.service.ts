@@ -52,7 +52,7 @@ const notEndedBefore = (date: string) => addDateDays(date, -366);
  */
 export class ExpenseReadService {
   constructor(
-    private readonly repository: Pick<ExpenseRepository, 'storeInfo' | 'between' | 'forCash' | 'tracked' | 'movedCosts' | 'groups' | 'departments'> = new ExpenseRepository(),
+    private readonly repository: Pick<ExpenseRepository, 'storeInfo' | 'between' | 'forCash' | 'tracked' | 'movedCosts' | 'groups' | 'departments' | 'activeCostItems'> = new ExpenseRepository(),
     private readonly flags: Pick<typeof featureFlagService, 'isEnabledOrThrow'> = featureFlagService,
     /** Makes a converter for amounts on days of one range. */
     private readonly converter: (firstDate: string, lastDate: string) => CostConverter = convertCostsBetween,
@@ -212,6 +212,11 @@ export class ExpenseReadService {
     const context = { ...store, today: storeDate(now, store.timeZone) };
     const found = (await this.repository.tracked(storeId)).flatMap((expense) => paymentsUntil(expense, context.today, expense.trackPaymentsFrom ?? '').filter((payment) => paymentStatus(expense, payment, context.today).status === 'LATE').map((payment) => ({ expense, payment })));
     return { currency: context.currency, today: context.today, payments: (await this.value(found, context)).map((p) => ({ date: p.payment.date, amount: p.toPay.storeAmount })) };
+  }
+
+  /** The names of the costs per piece or per order that are on, for the warning about packaging that counts twice. */
+  itemNames(storeId: string): Promise<string[]> {
+    return this.repository.activeCostItems(storeId);
   }
 
   async isMoved(storeId: string, costKey: string): Promise<boolean> {

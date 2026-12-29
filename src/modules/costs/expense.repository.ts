@@ -1,6 +1,7 @@
 import type { CostCategory, Prisma } from '../../generated/prisma/client.js';
 import { Prisma as PrismaNamespace } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { isPackaging } from './expense-hints.js';
 import type { PlanVersion, StoredPayment } from './expense-schedule.js';
 import type { ExpenseRecord } from './expense-views.js';
 import type { SalaryPart } from './salary.js';
@@ -175,14 +176,22 @@ export class ExpenseRepository {
 
   /** What the store already counts in another way. */
   async countedElsewhere(storeId: string) {
-    const [ads, courier, shipping, fees, purchases] = await Promise.all([
+    const [ads, courier, shipping, fees, purchases, items] = await Promise.all([
       prisma.adConnection.count({ where: { storeId, status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } } }),
       prisma.courierConnection.count({ where: { storeId, status: { in: ['ACTIVE', 'REAUTH_REQUIRED'] } } }),
       prisma.shippingCostSetting.count({ where: { storeId } }),
       prisma.paymentFeeRule.count({ where: { storeId, effectiveUntil: null } }),
       prisma.stockPurchase.count({ where: { storeId, status: { not: 'CANCELLED' } } }),
+      this.activeCostItems(storeId),
     ]);
-    return { ads: ads > 0, courier: courier + shipping > 0, paymentFees: fees > 0, stock: purchases > 0 };
+    return { ads: ads > 0, courier: courier + shipping > 0, paymentFees: fees > 0, stock: purchases > 0, packaging: items.some(isPackaging) };
+  }
+
+  /** The names of the costs per piece or per order that are on. */
+  async activeCostItems(storeId: string): Promise<string[]> {
+    const now = new Date();
+    const rows = await prisma.costItem.findMany({ where: { storeId, effectiveFrom: { lte: now }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] }, select: { name: true } });
+    return rows.map((row) => row.name);
   }
 
   // --- groups and departments ---------------------------------------------------------------------------------------

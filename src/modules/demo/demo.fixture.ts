@@ -15,6 +15,7 @@ import { seedDemoStockHistory } from './demo.advice.js';
 import { seedDemoPurchases } from './demo.purchases.js';
 import { demoCardGateway, seedDemoGateways } from './demo.gateways.js';
 import { seedDemoReturns } from './demo.returns.js';
+import { seedDemoStockLosses } from './demo.stock-losses.js';
 import { addDemoVat, DEMO_COST_VAT, demoEnteredCost, demoShareWithoutVat, seedDemoVatInvoices } from './demo.vat.js';
 import { CAMPAIGN_TRAFFIC_DAYS, campaignTrafficTotals, demoUtm, seedDemoCampaignTraffic, seedDemoSessions, type DemoCampaignTraffic, type DemoSessionPurchase } from './demo.sessions.js';
 import { seedDemoVisits } from './demo.visits.js';
@@ -289,6 +290,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     return { productId: first.productId, variantId: first.variantId, title: first.title, unitCost: round(first.price * costShareFor(index)) };
   };
   if (variants.length > 0) await seedDemoPurchases(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, ordered: purchaseVariant(0), planned: purchaseVariant(2), arrived: purchaseVariant(2), unpriced: purchaseVariant(3), timeZone: s.ianaTimezone, scenario });
+  if (variants.length > 0) await seedDemoStockLosses(client, { storeId: s.id, currencyCode: s.currencyCode, today, id, damaged: purchaseVariant(2), lost: purchaseVariant(0), averagePrice, scenario });
   await seedDemoStockHistory(client, { storeId: s.id, today, products: variantsOf(0, 3).map((item, i) => ({ variantId: item.variantId, available: stockFor(i === 0 ? 0 : 3), unitsPerDay: 3 })) });
   await seedDemoBrain(client, { storeId: s.id, today, now, id, averagePrice, heroProductId: (variants[2] ?? variants[0])?.productId ?? null, scenario });
   await seedDemoCash(client, { storeId: s.id, currencyCode: s.currencyCode, today, now, id, averagePrice, courier: scenario === 'courier' });

@@ -3,6 +3,8 @@ export { costService } from './cost.service.js';
 export type { CostService, UnitCost } from './cost.service.js';
 export { activeAt, resolveOrderCosts, summariseCoverage } from './cost-resolver.js';
 export type { CostLine, ItemRow, OverrideRow, ResolvedItem, ResolvedLine, ResolvedOrderCosts, ShopifyCostRow } from './cost-resolver.js';
+export { isPackaging } from './expense-hints.js';
+export { STOCK_LOSS_GROUP, stockLossService } from './stock-loss.service.js';
 export { landedUnitCosts } from './purchase-cost.js';
 export { productCostsChanged } from './order-line-economics.repository.js';
 export { returnsService } from './returns.service.js';
