@@ -1,5 +1,5 @@
 import { customersService, ltvAdjusted, type CustomersService, type RetentionRead } from '../customers/index.js';
-import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
+import { campaignsInStoreCurrency, unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
 import { guardrailsService, type GuardrailsService } from '../business-performance/index.js';
 import type { FindingDraftSource, RecommendationDraft } from '../intelligence/index.js';
 import { logger } from '../../lib/logger.js';
@@ -52,15 +52,16 @@ export async function loadCampaignDecisionInputs(storeId: string, now: Date, dep
   const asOf = new Date(now.getTime() - DAY_MS); // the window ends yesterday so both weeks are complete days
   const config = ADS_DECISION_CONFIG;
 
-  const items: Awaited<ReturnType<UnifiedPaidEntityService['list']>>['items'] = [];
+  const listed: Awaited<ReturnType<UnifiedPaidEntityService['list']>>['items'] = [];
   let window: Awaited<ReturnType<UnifiedPaidEntityService['list']>>['window'] | null = null;
   for (let page = 1; page <= MAX_PAGES; page++) {
     const result = await entities.list(storeId, 'CAMPAIGN', unifiedAdvertisingListQuerySchema.parse({ days: config.windowDays, page, limit: 100 }), asOf);
     window = result.window;
-    items.push(...result.items);
+    listed.push(...result.items);
     if (page * 100 >= result.pagination.total) break;
   }
-  if (!window || items.length === 0) return null;
+  if (!window || listed.length === 0) return null;
+  const items = await campaignsInStoreCurrency(listed, store.currencyCode, { current: window.current, comparison: window.comparison }, now);
 
   const inputsOf = (period: 'current' | 'comparison') =>
     items.map((entry) => ({
@@ -69,6 +70,7 @@ export async function loadCampaignDecisionInputs(storeId: string, now: Date, dep
       provider: entry.entity.account.provider as AdsProvider,
       currency: entry.currency,
       spend: entry[period].spend,
+      accountSpend: entry.accountSpend?.[period],
       providerRoas: entry[period].providerRoas,
     }));
   const [currentBe, previousBe] = await Promise.all([

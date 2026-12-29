@@ -1,4 +1,4 @@
-import { unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
+import { campaignsInStoreCurrency, unifiedAdvertisingListQuerySchema, unifiedPaidEntityService, type UnifiedPaidEntityService } from '../advertising/index.js';
 import type { OutcomeMeasurer, OutcomeSnapshot } from '../intelligence/index.js';
 import { addDateDays } from '../../lib/store-dates.js';
 import type { AdsProvider } from './ads-labels.js';
@@ -23,6 +23,7 @@ export function createAdsOutcomeMeasurer(
     breakEven?: Pick<BreakEvenService, 'forEntities'>;
     stores?: Pick<AdsRepository, 'storeSettings'>;
     lineRule?: typeof lineRuleOf;
+    inStoreCurrency?: typeof campaignsInStoreCurrency;
   } = {},
 ): OutcomeMeasurer {
   const entities = deps.entities ?? unifiedPaidEntityService;
@@ -36,18 +37,20 @@ export function createAdsOutcomeMeasurer(
       const empty = (caveat: string): OutcomeSnapshot => ({ window, currency: store?.currencyCode ?? null, values: {}, caveats: [caveat], ...(withoutTax ? { salesWithoutTax: true as const } : {}) });
       if (!store) return empty('The store could not be found.');
 
-      const items: Awaited<ReturnType<UnifiedPaidEntityService['list']>>['items'] = [];
+      const listed: Awaited<ReturnType<UnifiedPaidEntityService['list']>>['items'] = [];
       for (let page = 1; page <= MAX_PAGES; page++) {
         const result = await entities.list(storeId, 'CAMPAIGN', unifiedAdvertisingListQuerySchema.parse({ from: window.from, to: window.to, page, limit: 100 }));
-        items.push(...result.items);
+        listed.push(...result.items);
         if (page * 100 >= result.pagination.total) break;
       }
+      const items = await (deps.inStoreCurrency ?? campaignsInStoreCurrency)(listed, store.currencyCode, { current: window }, new Date());
       const inputs = items.map((entry) => ({
         id: entry.entity.id,
         providerEntityId: entry.entity.providerEntityId,
         provider: entry.entity.account.provider as AdsProvider,
         currency: entry.currency,
         spend: entry.current.spend,
+        accountSpend: entry.accountSpend?.current,
         providerRoas: entry.current.providerRoas,
       }));
       const results = await breakEven.forEntities(storeId, 'CAMPAIGN', inputs, window);

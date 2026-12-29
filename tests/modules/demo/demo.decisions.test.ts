@@ -25,7 +25,7 @@ import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.j
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
 import type { DemoScenario } from '../../../src/modules/demo/demo.courier.js';
-import { adFundsService, adsService, breakEvenService } from '../../../src/modules/ads/index.js';
+import { adFundsService, adsService, breakEvenService, loadCampaignDecisionInputs } from '../../../src/modules/ads/index.js';
 import { costsAndExpensesQuerySchema, costsAndExpensesService } from '../../../src/modules/business-performance/costs-and-expenses.service.js';
 import { moneyQuerySchema, moneyService, monthPaceService } from '../../../src/modules/business-performance/index.js';
 import { findingsService } from '../../../src/modules/intelligence/index.js';
@@ -77,6 +77,23 @@ const decisionFor = (findings: Stored[], ruleId: string, targetName: string) =>
   findings.find((f) => f.ruleId === ruleId && f.decision?.target?.name === targetName);
 
 describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario) => {
+  it('judges a campaign of an ad account in another currency in the store currency', async () => {
+    const loaded = (await inDemo(scenario, () => loadCampaignDecisionInputs(storeId, now)))!;
+    const abroad = loaded.inputs.find((input) => input.name === 'Brand views, abroad')!;
+    const range = { from: abroad.current.from, to: abroad.current.to };
+    const [rows, money] = await inDemo(scenario, async () => [
+      await prisma.advertisingDailyMetric.findMany({ where: { level: 'CAMPAIGN', campaignId: abroad.id, date: { gte: new Date(range.from), lte: new Date(range.to) } } }),
+      await moneyService.read(storeId, moneyQuerySchema.parse({ ...range, groupBy: 'day', compare: 'false' })),
+    ] as const);
+    const inAccountCurrency = rows.reduce((sum, row) => sum + Number(row.spend), 0);
+    expect(rows[0]!.currency).toBe('EUR');
+    expect(abroad.currency).toBe(money.currency);
+    expect(abroad.current.spend / inAccountCurrency).toBeGreaterThan(1.1);
+    expect(abroad.budget.amount).toBeNull();
+    // Every campaign together is what Money says was spent in these days.
+    expect(loaded.inputs.reduce((sum, input) => sum + input.current.spend, 0)).toBeCloseTo(money.total.adSpend.amount!, 0);
+  });
+
   it('warns that the ad account is about to run out of balance (AHM-298)', async () => {
     const funds = await inDemo(scenario, () => adFundsService.read(storeId, now));
     const account = (provider: string) => funds.accounts.find((a) => a.provider === provider)!;

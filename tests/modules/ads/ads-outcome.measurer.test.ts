@@ -17,7 +17,7 @@ function measurer(items: ReturnType<typeof item>[], results: Record<string, Retu
   const entities = { list: vi.fn(async () => ({ items, pagination: { total: items.length } })) };
   const breakEven = { forEntities: vi.fn(async () => new Map(Object.entries(results))) };
   const stores = { storeSettings: vi.fn(async () => ({ currencyCode: 'EGP', ianaTimezone: 'Africa/Cairo' })) };
-  return { entities, breakEven, instance: createAdsOutcomeMeasurer({ entities: entities as never, breakEven: breakEven as never, stores: stores as never, lineRule: async () => ({ discountNet: false, withoutTax: false }) }) };
+  return { entities, breakEven, instance: createAdsOutcomeMeasurer({ entities: entities as never, breakEven: breakEven as never, stores: stores as never, lineRule: async () => ({ discountNet: false, withoutTax: false }), inStoreCurrency: async (items) => [...items] }) };
 }
 const window = { from: '2026-12-11', to: '2026-12-17' };
 const target = { type: 'CAMPAIGN', id: 'a', name: 'Summer sale' };
@@ -62,7 +62,7 @@ describe('ads outcome measurer', () => {
     expect((await before.instance.snapshot({ storeId: 's', action: 'CUT', target, window: { from: '2026-12-03', to: '2026-12-09' }, doneOn: '2026-12-10', now: new Date() })).caveats).toEqual([]);
   });
 
-  it('leaves out campaigns in another currency from the blended figures', async () => {
+  it('leaves out campaigns in another currency that cannot be converted from the blended figures', async () => {
     const { instance } = measurer([item({ id: 'a', spend: 500 }), item({ id: 'b', spend: 500, currency: 'USD' })], { a: be(2, 0.4), b: be(null, null) });
     const { values } = await instance.snapshot({ storeId: 's', action: 'CUT', target, window, doneOn: '2026-12-10', now: new Date() });
     expect(values.blendedSpend).toBe(500);
