@@ -3,6 +3,8 @@ export { costService } from './cost.service.js';
 export type { CostService, UnitCost } from './cost.service.js';
 export { activeAt, resolveOrderCosts, summariseCoverage } from './cost-resolver.js';
 export type { CostLine, ItemRow, OverrideRow, ResolvedItem, ResolvedLine, ResolvedOrderCosts, ShopifyCostRow } from './cost-resolver.js';
+export { landedUnitCosts } from './purchase-cost.js';
+export { productCostsChanged } from './order-line-economics.repository.js';
 export { returnsService } from './returns.service.js';
 export { courierReturnChargeService, CourierReturnChargeService, courierReturnEventId } from './courier-return-charge.service.js';
 export { resolveReturnLoss } from './return-loss.js';

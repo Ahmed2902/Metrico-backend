@@ -62,6 +62,13 @@ model StockPurchase {
   paymentsLeftOut     Decimal             @default(0) @db.Decimal(20, 6)
   /// The VAT on the supplier's invoice, in the currency of the purchase (docs/VAT.md). It changes no total. Null: not said, never 0.
   vatAmount           Decimal?            @db.Decimal(20, 6)
+  /// Freight and customs of the order, in its currency and part of its total. Null: not said, never 0.
+  freightAmount       Decimal?            @db.Decimal(20, 6)
+  customsAmount       Decimal?            @db.Decimal(20, 6)
+  /// From when its prices are the product cost (docs/COST_MODEL.md): the start of the day it arrived. Null: it sets no cost.
+  costsFrom           DateTime?
+  /// When the arrival was entered. A product cost typed later is a correction and beats the order.
+  costsRecordedAt     DateTime?
   /// When a balance is due, copied from the supplier's terms at creation. Null without terms, or when the deposit is everything.
   balanceDueRule      SupplierBalanceDue?
   balanceDueDays      Int?
@@ -79,16 +86,18 @@ model StockPurchase {
 }
 
 model StockPurchaseLine {
-  id         String   @id @default(uuid()) @db.Uuid
-  storeId    String   @db.Uuid
-  purchaseId String   @db.Uuid
+  id          String   @id @default(uuid()) @db.Uuid
+  storeId     String   @db.Uuid
+  purchaseId  String   @db.Uuid
   /// Null for something bought that is not a Shopify variant (packaging, a new product).
-  variantId  String?  @db.Uuid
-  position   Int
-  title      String
-  units      Int
+  variantId   String?  @db.Uuid
+  position    Int
+  title       String
+  units       Int
   /// Null while the merchant does not know the price. Never 0 for unknown.
-  unitCost   Decimal? @db.Decimal(20, 6)
+  unitCost    Decimal? @db.Decimal(20, 6)
+  /// Units that could still be sold the evening before the order arrived. Null: not known, never 0.
+  stockBefore Int?
 
   store    Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
   purchase StockPurchase   @relation(fields: [purchaseId, storeId], references: [id, storeId], onDelete: Cascade)

@@ -71,7 +71,7 @@ count as they were entered.
 top of them. It holds for Shopify's costs, the merchant's own and those set as a share of the price, on every order, returned and damaged items and the value of the stock. Null: not said,
 and they count as entered. After a change Metrico works out all orders again in the background. The list of costs keeps showing the figure as it was entered (`unitCost`), with what it counts
 as beside it (`costInProfit`). The buying plan and the cash forecast use what the supplier is paid, VAT included, whatever the answer. VAT paid still comes from the invoice of each stock purchase, never from
-this rate. Custom costs per item (packaging, labels) count as entered.
+this rate. A stock order that arrived sets the unit cost without the VAT of its invoice when the business gets it back (docs/COST_MODEL.md). Custom costs per item (packaging, labels) count as entered.
 
 What the courier keeps from a payout (Money flow, Who owes what) always has the VAT. A return fee is
 written as a cost once, by the answer of that day.

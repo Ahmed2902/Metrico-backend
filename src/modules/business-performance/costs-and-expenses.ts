@@ -1,5 +1,5 @@
-import { adBill, effective, vatOfBill, type AdVatRates, type DueExpense, type ValuedPayment } from '../costs/index.js';
-import { lineCost, purchaseTotal, type PurchaseRow } from '../inventory/index.js';
+import { adBill, effective, landedUnitCosts, vatOfBill, type AdVatRates, type DueExpense, type ValuedPayment } from '../costs/index.js';
+import { lineCost, purchaseTotal, setsProductCost, type PurchaseRow } from '../inventory/index.js';
 import { AD_PROVIDERS, type AdProvider, type Line, type Statement, type ValueState } from './money-statement.js';
 import type { VatFees } from './vat.js';
 
@@ -63,7 +63,8 @@ export interface CostRow {
   vat: CostVat | null;
   vatSaid: boolean;
   /** Stock orders only. */
-  stock: { status: string; units: number; lines: Array<{ title: string; units: number; unitCost: number | null; lineCost: number | null; variantId: string | null }>; expectedArrivalDate: string | null; receivedDate: string | null; currency: string } | null;
+  /** `lines`: `landedUnitCost` is one unit with its share of the freight and customs. In the currency of the order, not converted. */
+  stock: { status: string; setsProductCost: boolean; units: number; lines: Array<{ title: string; units: number; unitCost: number | null; lineCost: number | null; landedUnitCost: number | null; variantId: string | null }>; freightAmount: number | null; customsAmount: number | null; expectedArrivalDate: string | null; receivedDate: string | null; currency: string } | null;
 }
 
 export interface CostItem {
@@ -156,6 +157,7 @@ export async function stockRow(purchase: PurchaseRow, range: { from: string; to:
     const converted = amount === null ? null : await convert(amount, date > today ? today : date);
     return converted === null ? null : Math.round(converted * unit) / unit;
   };
+  const landed = landedUnitCosts(purchase);
   const planned = purchase.status === 'PLANNED';
   const payments: CostPayment[] = [];
   for (const p of purchase.payments) {
@@ -165,8 +167,8 @@ export async function stockRow(purchase: PurchaseRow, range: { from: string; to:
     const status: CostPaymentStatus = p.paidDate !== null ? 'PAID' : planned ? 'PLANNED' : date < today ? 'LATE' : daysAhead(today, date) <= 7 ? 'DUE_SOON' : 'UPCOMING';
     payments.push({ expenseId: null, periodStart: null, paymentId: p.id, part: p.label, date, amount: await money(p.amount, date), status, paidAssumed: false, paidDate: p.paidDate });
   }
-  const amount = await money(purchaseTotal(purchase.lines), purchase.orderDate);
-  const known = amount ?? (await money(purchaseTotal(purchase.lines.filter((l) => l.unitCost !== null)), purchase.orderDate)) ?? 0;
+  const amount = await money(purchaseTotal(purchase.lines, purchase), purchase.orderDate);
+  const known = amount ?? (await money(purchaseTotal(purchase.lines.filter((l) => l.unitCost !== null), purchase), purchase.orderDate)) ?? 0;
   const vat = await money(purchase.vatAmount, purchase.receivedDate ?? purchase.orderDate);
   return {
     key: `stock:${purchase.id}`, kind: 'STOCK', source: 'STOCK_ORDER', id: purchase.id, name: stockName(purchase.lines), details: purchase.notes, paidTo: purchase.supplierName, group: null,
@@ -174,7 +176,7 @@ export async function stockRow(purchase: PurchaseRow, range: { from: string; to:
     // It is a cost when the pieces are sold, in the row of the products sold.
     inProfit: { amount: 0, knownAmount: 0 }, month: monthOf(payments, unit), payments: payments.sort((a, b) => a.date.localeCompare(b.date)),
     vat: purchase.vatAmount ? { amount: vat, percent: null, onTop: false } : null, vatSaid: purchase.vatAmount !== null,
-    stock: { status: purchase.status, units: purchase.lines.reduce((n, l) => n + l.units, 0), lines: purchase.lines.map((l) => ({ ...l, lineCost: lineCost(l) })), expectedArrivalDate: purchase.expectedArrivalDate, receivedDate: purchase.receivedDate, currency: purchase.currencyCode },
+    stock: { status: purchase.status, setsProductCost: setsProductCost(purchase), units: purchase.lines.reduce((n, l) => n + l.units, 0), lines: purchase.lines.map((l, i) => ({ ...l, lineCost: lineCost(l), landedUnitCost: landed[i]! })), expectedArrivalDate: purchase.expectedArrivalDate, receivedDate: purchase.receivedDate, freightAmount: purchase.freightAmount, customsAmount: purchase.customsAmount, currency: purchase.currencyCode },
   };
 }
 const daysAhead = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);

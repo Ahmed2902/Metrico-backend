@@ -60,9 +60,16 @@ export function supplierKeyOf(name: string | null | undefined): string | null {
 
 export const lineCost = (line: { units: number; unitCost: number | null }) => (line.unitCost === null ? null : roundMoney(line.units * line.unitCost));
 
-/** Null as soon as one line has no cost: a part of the total is not the total. */
-export function purchaseTotal(lines: ReadonlyArray<{ units: number; unitCost: number | null }>): number | null {
-  let total = 0;
+export interface ExtraCosts {
+  freightAmount?: number | null | undefined;
+  customsAmount?: number | null | undefined;
+}
+/** Freight and customs. They are part of what the order costs, and of what a unit costs (docs/COST_MODEL.md). */
+export const extraCosts = (p: ExtraCosts) => roundMoney((p.freightAmount ?? 0) + (p.customsAmount ?? 0));
+
+/** The goods plus freight and customs. Null as soon as one line has no cost: a part of the total is not the total. */
+export function purchaseTotal(lines: ReadonlyArray<{ units: number; unitCost: number | null }>, extra: ExtraCosts = {}): number | null {
+  let total = extraCosts(extra);
   for (const line of lines) {
     const cost = lineCost(line);
     if (cost === null) return null;
@@ -90,6 +97,8 @@ export interface PaymentPlan {
   leftOut: number;
   /** When a balance is due, copied from the supplier's terms. Null when the payments were not built from terms. */
   balanceRule: { dueRule: BalanceDue; dueOffsetDays: number | null } | null;
+  /** Freight and customs in the total. A deposit is a share of the goods, not of these. */
+  extra?: number;
 }
 export const NO_PLAN: PaymentPlan = { leftOut: 0, balanceRule: null };
 
@@ -110,7 +119,7 @@ export function followPurchase<T extends PaymentValue>(payments: readonly T[], t
   const deposits = new Map<T, number>();
   for (const p of payments) {
     if (left === null || !follows(p) || p.depositPercent === null) continue;
-    const amount = Math.min(left, roundMoney((total! * p.depositPercent) / 100));
+    const amount = Math.min(left, roundMoney((Math.max(0, total! - (plan.extra ?? 0)) * p.depositPercent) / 100));
     deposits.set(p, amount);
     left = roundMoney(left - amount);
   }
@@ -165,14 +174,14 @@ export function leftOutAfterEdit(input: { stored: readonly PaymentValue[]; edite
 }
 
 /** The payments of a new purchase. Empty without terms or a known total: nothing is made up. */
-export function paymentsFromTerms(terms: Omit<SupplierTermsValue, 'supplierName'> | null, total: number | null, dates: PurchaseDates): PaymentValue[] {
+export function paymentsFromTerms(terms: Omit<SupplierTermsValue, 'supplierName'> | null, total: number | null, dates: PurchaseDates, extra = 0): PaymentValue[] {
   if (terms === null || total === null || total <= 0) return [];
   const base = { dueDate: null, amount: 0, paidDate: null, fromTerms: true };
   const built: PaymentValue[] = [];
   const balanceRule = balanceRuleOf(terms);
   if (terms.depositPercent > 0) built.push({ ...base, label: 'DEPOSIT', dueRule: 'ON_ORDER', dueOffsetDays: null, depositPercent: terms.depositPercent });
   if (terms.depositPercent < 100) built.push({ ...base, label: 'BALANCE', ...balanceRule, depositPercent: null });
-  return followPurchase(built, total, dates, { leftOut: 0, balanceRule });
+  return followPurchase(built, total, dates, { leftOut: 0, balanceRule, extra });
 }
 
 /** With everything asked as a deposit there is no balance, but a later rise still needs a date: the order date, like the deposit. */
@@ -214,8 +223,8 @@ export function mergePayments(stored: readonly StoredPayment[], sent: readonly P
  * The total less every payment, paid ones included. Above 0: that much has no payment. Below 0: the payments are more than the
  * total. Null when the total is unknown, or when there are no payments and the merchant has not said there is nothing to pay.
  */
-export function paymentsDifference(p: { lines: ReadonlyArray<{ units: number; unitCost: number | null }>; payments: ReadonlyArray<{ amount: number }>; paymentsDeclined: boolean }): number | null {
-  const total = purchaseTotal(p.lines);
+export function paymentsDifference(p: { lines: ReadonlyArray<{ units: number; unitCost: number | null }>; payments: ReadonlyArray<{ amount: number }>; paymentsDeclined: boolean } & ExtraCosts): number | null {
+  const total = purchaseTotal(p.lines, p);
   if (total === null || (p.payments.length === 0 && !p.paymentsDeclined)) return null;
   return roundMoney(total - p.payments.reduce((sum, payment) => sum + payment.amount, 0));
 }
@@ -233,5 +242,5 @@ export const MAX_OPEN_PURCHASES = 500;
 export const isOpen = (status: PurchaseStatus) => status === 'PLANNED' || status === 'ORDERED';
 
 /** True for a purchase that costs something, or may, with no payment on it and no word from the merchant that there is none. Receiving it does not make that known. */
-export const lacksPaymentPlan = (p: { status: PurchaseStatus; lines: ReadonlyArray<{ units: number; unitCost: number | null }>; payments: readonly unknown[]; paymentsDeclined: boolean }) =>
-  p.status !== 'CANCELLED' && p.payments.length === 0 && !p.paymentsDeclined && purchaseTotal(p.lines) !== 0;
+export const lacksPaymentPlan = (p: { status: PurchaseStatus; lines: ReadonlyArray<{ units: number; unitCost: number | null }>; payments: readonly unknown[]; paymentsDeclined: boolean } & ExtraCosts) =>
+  p.status !== 'CANCELLED' && p.payments.length === 0 && !p.paymentsDeclined && purchaseTotal(p.lines, p) !== 0;

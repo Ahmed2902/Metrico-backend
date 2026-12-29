@@ -29,7 +29,7 @@ Needs `viewMoney`. No month: the current one. A month ahead, up to a year, has t
 | `amount`, `knownAmount`, `state` | The whole thing: a stock order in full, an expense for its payments in the month, an automatic one for the month so far. With VAT that comes on top. `amount` null: not (fully) known, never 0 |
 | `payments[]` | `{ expenseId, periodStart, paymentId, part, date, amount, status, paidAssumed, paidDate }`. `status`: `PAID`, `LATE`, `DUE_SOON` (within 7 days), `UPCOMING`, `SKIPPED`, `PLANNED`. The ids are what the calls that mark it paid need |
 | `vat` | `{ amount, percent, onTop }`, already inside `amount`. Null: none, or not said (`vatSaid` false). On `SHIPPING` it is the VAT on all fees of the courier, cash collection included |
-| `stock` | `{ status, units, lines[], expectedArrivalDate, receivedDate, currency }` on stock orders |
+| `stock` | `{ status, setsProductCost, units, lines[], freightAmount, customsAmount, expectedArrivalDate, receivedDate, currency }` on stock orders, in the currency of the order. `lines[].landedUnitCost` is one unit with its share of the freight and customs, null while it is not known. `setsProductCost`: it arrived and the profit uses its prices (docs/COST_MODEL.md) |
 
 Order: late, due soon, then the newest, then what Metrico works out itself.
 

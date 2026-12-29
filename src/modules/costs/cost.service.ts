@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../errors/app-error.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
-import { resolveOrderCosts, summariseCoverage, type ItemRow, type ResolvedOrderCosts } from './cost-resolver.js';
+import { resolveOrderCosts, summariseCoverage, type CostSource, type ItemRow, type ResolvedOrderCosts } from './cost-resolver.js';
 import {
   CostRepository,
   toCostLine,
   type ItemVersionRow,
 } from './cost.repository.js';
 import { billTotal, expenseCost } from './fee-vat.js';
+import { purchaseCostRows } from './purchase-cost.js';
 import { parseBulkNote, planBulkPercent } from './bulk-cost.js';
 import type { BulkPercentInput, CogsOverrideInput, CostItemCreateInput, CostItemVersionInput } from './cost.schema.js';
 
@@ -33,7 +34,7 @@ export interface UnitCost {
   customCost: number;
   customItems: Array<{ itemKey: string; name: string; amount: number }>;
   currency: string;
-  source: 'SHOPIFY' | 'MANUAL' | null;
+  source: CostSource | null;
   versionId: string | null;
   reason: 'NO_COST' | 'CURRENCY_MISMATCH' | 'NO_REVENUE' | 'NO_VARIANT' | 'CUSTOM_COST_UNKNOWN' | null;
 }
@@ -198,22 +199,34 @@ export class CostService {
 
   /** The cost rows that could apply to these variants and products, loaded once. Orders and stock valuation both resolve from these. */
   private async resolverInputs(storeId: string, variantIds: string[], productIds: string[]) {
-    const [store, collections, shopifyCosts, manualVariant, overrides, items] = await Promise.all([
+    const [store, collections, shopifyCosts, manualVariant, productOverrides, items, purchases] = await Promise.all([
       this.store(storeId),
       this.repository.collectionsByProduct(productIds),
       this.repository.shopifyCosts(variantIds),
       this.repository.manualVariantCosts(variantIds),
       this.repository.overridesFor(storeId, productIds, variantIds),
       this.repository.allItems(storeId),
+      this.repository.receivedPurchases(storeId, variantIds),
     ]);
     const rule = { vatPercent: store.unitCostVatPercent == null ? null : Number(store.unitCostVatPercent), vatOnTop: store.unitCostVatOnTop ?? false };
     // VAT the business gets back is no part of what a product cost, and VAT it does not get back is.
     const cost = <T extends { amount: number }>(row: T): T => ({ ...row, amount: expenseCost(row.amount, rule, store.getsVatBack ?? null, UNIT) });
-    const entered = new Map([...shopifyCosts, ...overrides, ...manualVariant].map((row) => [row.id, row.amount]));
+    const paid = <T extends { amount: number }>(row: T): T => ({ ...row, amount: billTotal(row.amount, rule, UNIT) });
+    const overrides = [...productOverrides, ...manualVariant];
+    const stockOrders = { purchases, currency: store.currencyCode, vatPercent: rule.vatPercent };
+    const entered = new Map([...shopifyCosts, ...overrides].map((row) => [row.id, row.amount]));
+    const paidOf = new Map([...shopifyCosts.map(paid), ...overrides.map(paid)].map((row) => [row.id, row.amount]));
+    // The prices on a stock order are what the supplier is paid, VAT included.
+    for (const row of purchaseCostRows({ ...stockOrders, withoutVat: false, overrides: overrides.map(paid), shopifyCosts: shopifyCosts.map(paid) })) {
+      paidOf.set(row.id, row.amount);
+      entered.set(row.id, rule.vatOnTop && rule.vatPercent ? Math.round((row.amount * UNIT * 100) / (100 + rule.vatPercent)) / UNIT : row.amount);
+    }
+    const counted = { overrides: overrides.map(cost), shopifyCosts: shopifyCosts.map(cost) };
     return {
-      collections, shopifyCosts: shopifyCosts.map(cost), overrides: [...overrides, ...manualVariant].map(cost), items: items as ItemRow[],
+      collections, ...counted, items: items as ItemRow[],
+      purchaseCosts: purchaseCostRows({ ...stockOrders, withoutVat: store.getsVatBack === true, ...counted }),
       entered: (versionId: string | null) => (versionId === null ? null : (entered.get(versionId) ?? null)),
-      paid: (amount: number | null) => (amount === null ? null : billTotal(amount, rule, UNIT)),
+      paid: (versionId: string | null) => (versionId === null ? null : (paidOf.get(versionId) ?? null)),
     };
   }
 
@@ -234,14 +247,15 @@ export class CostService {
         lines: order.lineItems.map((line) => toCostLine(line, inputs.collections)),
         shopifyCosts: inputs.shopifyCosts,
         overrides: inputs.overrides,
+        purchaseCosts: inputs.purchaseCosts,
         items: inputs.items,
       }),
     }));
   }
 
   /**
-   * What one unit of each variant costs today, from the same resolver as order COGS (AHM-200): the unit cost (a variant
-   * override beats a product override, which beats Shopify) plus the custom COGS items charged per unit. A cost that is
+   * What one unit of each variant costs today, from the same resolver as order COGS (AHM-200): the unit cost (the last stock
+   * order that arrived, else a variant override, else a product override, else Shopify) plus the custom COGS items charged per unit. A cost that is
    * missing, in another currency, or has a per-unit custom cost that cannot be priced is Unknown, never 0. Items charged
    * per order or as a share of revenue are not part of what a unit in stock cost, so they are left out.
    */
@@ -256,13 +270,14 @@ export class CostService {
           lines: [{ lineId: v.variantId, variantId: v.variantId, productId: v.productId, collectionIds: inputs.collections.get(v.productId) ?? [], quantity: 1, revenue: null }],
           shopifyCosts: inputs.shopifyCosts,
           overrides: inputs.overrides,
+          purchaseCosts: inputs.purchaseCosts,
           items: inputs.items,
         });
         const line = resolved.lines[0]!;
         const perUnit = line.items.filter((i) => i.category === 'COGS' && i.basis === 'PER_UNIT');
         const customItems = perUnit.filter((i) => i.amount !== null).map((i) => ({ itemKey: i.itemKey, name: i.name, amount: i.amount! }));
         const custom = customItems.reduce((sum, i) => sum + i.amount, 0);
-        const base = { currency: store.currencyCode, customItems, source: line.cogs.source, versionId: line.cogs.versionId, enteredCost: inputs.entered(line.cogs.versionId), paidCost: inputs.paid(inputs.entered(line.cogs.versionId)) };
+        const base = { currency: store.currencyCode, customItems, source: line.cogs.source, versionId: line.cogs.versionId, enteredCost: inputs.entered(line.cogs.versionId), paidCost: inputs.paid(line.cogs.versionId) };
         if (line.cogs.status !== 'KNOWN') return [v.variantId, { ...base, status: 'UNKNOWN' as const, unitCost: null, baseCost: null, customCost: custom, reason: line.cogs.reason ?? ('NO_COST' as const) }];
         if (perUnit.some((i) => i.amount === null)) return [v.variantId, { ...base, status: 'UNKNOWN' as const, unitCost: null, baseCost: line.cogs.unitCost, customCost: custom, reason: 'CUSTOM_COST_UNKNOWN' as const }];
         return [v.variantId, { ...base, status: 'KNOWN' as const, unitCost: line.cogs.unitCost! + custom, baseCost: line.cogs.unitCost, customCost: custom, reason: null }];

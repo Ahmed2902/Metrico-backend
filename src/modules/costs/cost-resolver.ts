@@ -7,8 +7,9 @@ import type { CostBasis, CostCategory, CostScopeType } from '../../generated/pri
  * Rules:
  *  - A cost applies to orders placed on or after its effective-from date and before its effective-until date. A change
  *    adds a new row; it never edits the old one, so an earlier order resolves exactly as it did before.
- *  - Unit COGS: a variant override beats a product override, and either beats the Shopify cost. A missing cost is
- *    Unknown, never zero.
+ *  - Unit COGS: what the last stock order that arrived made the unit cost (purchase-cost.ts), unless the merchant typed a
+ *    product cost after that. Without a stock order the product cost: a variant override beats a product override, and
+ *    either beats the Shopify cost. A missing cost is Unknown, never zero.
  *  - Custom items add on top. Items of different names are additive; items of the same name and scope cannot overlap
  *    in time (the service refuses it), so one item never counts twice.
  *  - A cost in another currency than the order is not converted here: it is Unknown with the reason, never summed.
@@ -41,6 +42,19 @@ export interface OverrideRow {
   currencyCode: string;
   effectiveFrom: Date;
   effectiveUntil: Date | null;
+  /** When it was typed. A cost typed after a stock order arrived corrects that order. */
+  createdAt?: Date;
+}
+
+/** The unit cost a received stock order started. */
+export interface PurchaseCostRow {
+  /** The line of the order. */
+  id: string;
+  variantId: string;
+  amount: number;
+  currency: string;
+  effectiveFrom: Date;
+  recordedAt: Date;
 }
 
 export interface ItemRow {
@@ -58,7 +72,7 @@ export interface ItemRow {
   effectiveUntil: Date | null;
 }
 
-export type CostSource = 'SHOPIFY' | 'MANUAL';
+export type CostSource = 'SHOPIFY' | 'MANUAL' | 'STOCK_ORDER';
 export type UnknownReason = 'NO_COST' | 'CURRENCY_MISMATCH' | 'NO_REVENUE' | 'NO_VARIANT';
 
 export interface ResolvedCogs {
@@ -66,7 +80,7 @@ export interface ResolvedCogs {
   unitCost: number | null;
   total: number | null;
   source: CostSource | null;
-  /** The row that decided it: an override id, or the Shopify cost row id. */
+  /** The row that decided it: an override id, the Shopify cost row id, or the line of a stock order. */
   versionId: string | null;
   reason?: UnknownReason;
 }
@@ -119,6 +133,7 @@ export interface ResolveInput {
   lines: CostLine[];
   shopifyCosts: ShopifyCostRow[];
   overrides: OverrideRow[];
+  purchaseCosts?: readonly PurchaseCostRow[];
   items: ItemRow[];
 }
 
@@ -148,33 +163,49 @@ function inScope(item: ItemRow, line: CostLine): boolean {
   }
 }
 
-function resolveCogs(line: CostLine, input: ResolveInput): ResolvedCogs {
-  const unknown = (reason: UnknownReason): ResolvedCogs => ({ status: 'UNKNOWN', unitCost: null, total: null, source: null, versionId: null, reason });
-  const known = (unitCost: number, source: CostSource, versionId: string): ResolvedCogs => ({
-    status: 'KNOWN',
-    unitCost,
-    total: unitCost * line.quantity,
-    source,
-    versionId,
-  });
+interface CogsInput {
+  at: Date;
+  currency: string;
+  overrides: OverrideRow[];
+  shopifyCosts: ShopifyCostRow[];
+  purchaseCosts?: readonly PurchaseCostRow[] | undefined;
+}
 
+/** What one unit costs at a moment, and which row says so. */
+export function resolveUnitCogs(unit: { variantId: string | null; productId: string | null }, input: CogsInput): Omit<ResolvedCogs, 'total'> {
+  const unknown = (reason: UnknownReason) => ({ status: 'UNKNOWN' as const, unitCost: null, source: null, versionId: null, reason });
+  const known = (unitCost: number, source: CostSource, versionId: string) => ({ status: 'KNOWN' as const, unitCost, source, versionId });
+
+  let order: PurchaseCostRow | null = null;
+  for (const row of unit.variantId === null ? [] : (input.purchaseCosts ?? [])) {
+    if (row.variantId !== unit.variantId || row.effectiveFrom.getTime() > input.at.getTime()) continue;
+    // The rows are oldest first, so of two orders on one day the last one entered counts.
+    if (!order || row.effectiveFrom.getTime() >= order.effectiveFrom.getTime()) order = row;
+  }
+  const overrides = order === null ? input.overrides : input.overrides.filter((o) => o.createdAt !== undefined && o.createdAt.getTime() > order.recordedAt.getTime());
   const pickOverride = (scopeType: 'PRODUCT' | 'VARIANT', scopeId: string | null) =>
     scopeId === null
       ? null
-      : latestActive(input.overrides.filter((o) => o.scopeType === scopeType && o.scopeId === scopeId), input.orderDate);
+      : latestActive(overrides.filter((o) => o.scopeType === scopeType && o.scopeId === scopeId), input.at);
 
   // Variant beats product, either beats Shopify. A foreign-currency row is Unknown rather than silently skipped, so a
   // wrong-currency override cannot hide behind the Shopify cost.
-  const override = pickOverride('VARIANT', line.variantId) ?? pickOverride('PRODUCT', line.productId);
+  const override = pickOverride('VARIANT', unit.variantId) ?? pickOverride('PRODUCT', unit.productId);
   if (override) {
     if (override.currencyCode !== input.currency) return unknown('CURRENCY_MISMATCH');
     return known(override.amount, 'MANUAL', override.id);
   }
-  if (line.variantId === null) return unknown('NO_VARIANT');
-  const shopify = latestActive(input.shopifyCosts.filter((c) => c.variantId === line.variantId), input.orderDate);
+  if (order) return order.currency === input.currency ? known(order.amount, 'STOCK_ORDER', order.id) : unknown('CURRENCY_MISMATCH');
+  if (unit.variantId === null) return unknown('NO_VARIANT');
+  const shopify = latestActive(input.shopifyCosts.filter((c) => c.variantId === unit.variantId), input.at);
   if (!shopify) return unknown('NO_COST');
   if (shopify.currency !== input.currency) return unknown('CURRENCY_MISMATCH');
   return known(shopify.amount, 'SHOPIFY', shopify.id);
+}
+
+function resolveCogs(line: CostLine, input: ResolveInput): ResolvedCogs {
+  const { unitCost, ...unit } = resolveUnitCogs(line, { ...input, at: input.orderDate });
+  return { ...unit, unitCost, total: unitCost === null ? null : unitCost * line.quantity };
 }
 
 function resolvedItem(item: ItemRow, amount: number | null, reason?: UnknownReason): ResolvedItem {

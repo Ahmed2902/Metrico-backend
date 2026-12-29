@@ -98,7 +98,7 @@ export class VatService {
         bills,
         purchases: await Promise.all(received.map(async (p) => ({
           id: p.id, name: p.supplierName, date: p.receivedDate!, said: p.vatAmount !== null,
-          amount: await toStore(purchaseTotal(p.lines), p.currencyCode, p.receivedDate!),
+          amount: await toStore(purchaseTotal(p.lines, p), p.currencyCode, p.receivedDate!),
           vat: await toStore(p.vatAmount, p.currencyCode, p.receivedDate!),
         }))),
         invoices: await Promise.all(invoices.map(async (i) => ({ id: i.id, name: i.name, date: i.date, vat: await toStore(i.vatAmount, i.currencyCode, i.date), covers: i.covers }))),
