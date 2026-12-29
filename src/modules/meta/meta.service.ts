@@ -355,6 +355,8 @@ export class MetaService {
         });
       }
 
+      // The daily sync is this one: it read the hierarchy of every account too, so the connection is up to date.
+      await this.repository.markConnectionSynced(context.connectionId);
       await this.integrationService.completeSyncRun(syncRun.id, { recordsRead, recordsWritten });
       await this.integrationService.recordExternalPayload({
         provider: 'META',

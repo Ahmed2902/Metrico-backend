@@ -7,7 +7,7 @@ Summary of the contract. Rule IDs ADS-01..16, FX-01..06 and GEO-01..06 keep the 
 - Every metric carries provider, account, native entity level, account currency, source/report date, provider timezone, unit, attribution/report-time meaning, correction behavior and availability state.
 - Availability states: Implemented, Unsupported, Unavailable, Partial history, Stale, Incomplete.
 - Provider conversions and value are never Shopify orders or revenue.
-- TikTok conversion rate is not monetary conversion value. `conversionValue` stays null unless a verified amount is supplied.
+- TikTok's `total_complete_payment_rate` counts as the monetary conversion value only when it matches TikTok's own ROAS times the spend of the same row. Otherwise `conversionValue` stays null.
 - Meta's requested `action_report_time` is not the same as the effective mixed action timing; impression-dated off-Meta purchases are not guaranteed.
 - Google Ads asset groups stay a distinct native level, not flattened into Meta/TikTok levels.
 - Amounts keep their source-account currency. Different currencies are summed only through `src/modules/fx/fx-rates.ts` `sumInCurrency`.

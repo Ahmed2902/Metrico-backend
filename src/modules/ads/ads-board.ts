@@ -8,6 +8,7 @@
  *  - A platform with days in another currency is only partly known: nothing is converted, so its figures are Unknown.
  *  - Rates are percentages (0 to 100).
  */
+import { totalSalesValue } from '../../lib/ad-sales-value.js';
 import { alignSeries, buildMetric, dayKeys, type Metric, type MetricGoodWhen, type MetricSeries } from '../analytics-core/index.js';
 import { ADS_PROVIDERS, campaignAimLabel, type AdsProvider } from './ads-labels.js';
 
@@ -68,7 +69,7 @@ function totalsOf(days: BoardTotals[]): BoardTotals | null {
     impressions: days.reduce((t, d) => t + d.impressions, 0),
     clicks: days.reduce((t, d) => t + d.clicks, 0),
     purchases: reported(days.map((d) => d.purchases)),
-    purchaseValue: reported(days.map((d) => d.purchaseValue)),
+    purchaseValue: totalSalesValue(days.map((d) => ({ conversions: d.purchases, conversionValue: d.purchaseValue }))),
   };
 }
 function combine(parts: BoardTotals[]): BoardTotals | null {

@@ -14,6 +14,7 @@
  *  - Meta hook rate = 3-second video plays / impressions; hold rate = ThruPlays / 3-second video plays.
  *  - TikTok hook rate = 2-second views / impressions; hold rate = 6-second views / 2-second views.
  */
+import { totalSalesValue } from '../../lib/ad-sales-value.js';
 
 export type AnalysisProvider = 'META' | 'TIKTOK' | 'GOOGLE_ADS';
 export type MediaType = 'VIDEO' | 'IMAGE' | 'UNKNOWN';
@@ -186,7 +187,6 @@ export function aggregateAdFacts(provider: AnalysisProvider, rows: AdDayRow[]): 
       frequencyImpressions += row.impressions;
     }
     facts.purchases = add(facts.purchases, row.conversions);
-    facts.purchaseValue = add(facts.purchaseValue, row.conversionValue);
     const d = dayFacts(provider, row);
     facts.linkClicks = add(facts.linkClicks, d.linkClicks);
     facts.landingPageViews = add(facts.landingPageViews, d.landingPageViews);
@@ -208,6 +208,7 @@ export function aggregateAdFacts(provider: AnalysisProvider, rows: AdDayRow[]): 
       facts.video.avgWatchSecondsWeighted = w;
     }
   }
+  facts.purchaseValue = totalSalesValue(rows);
   facts.frequency = frequencyImpressions > 0 ? weightedFrequency / frequencyImpressions : null;
   return facts;
 }

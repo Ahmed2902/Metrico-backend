@@ -8,6 +8,8 @@
  *  - Reach and frequency are not additive across days, so they are shown for a single-day range only.
  *  - Conversions and revenue are what the platform attributes to itself, not Shopify revenue.
  */
+import { totalSalesValue } from '../../../lib/ad-sales-value.js';
+
 const round = (n: number, places = 2) => Math.round(n * 10 ** places) / 10 ** places;
 const ratio = (num: number | null, den: number | null, places = 4) => (num !== null && den !== null && den > 0 ? round(num / den, places) : null);
 
@@ -77,7 +79,6 @@ export function sumFacts(facts: DayFact[]): Sums {
     s.impressions += f.impressions;
     s.clicks += f.clicks;
     s.results = addNullable(s.results, f.conversions);
-    s.revenue = addNullable(s.revenue, f.conversionValue);
     s.reach = addNullable(s.reach, f.reach);
     if (f.funnel) {
       s.addToCart = addNullable(s.addToCart, f.funnel.addToCart);
@@ -88,6 +89,7 @@ export function sumFacts(facts: DayFact[]): Sums {
       s.thruplay = addNullable(s.thruplay, f.funnel.thruplay);
     }
   }
+  s.revenue = totalSalesValue(facts);
   s.spend = round(s.spend, 6);
   return s;
 }

@@ -74,7 +74,7 @@ Stored ad-level metrics include:
 
 For Upgraded Smart+, the integration queries the reporting `ad_id_v2` dimension so reporting maps to the actual Smart+ ad/asset-group ID. It aliases that value internally to the common TikTok ad identifier consumed by persistence.
 
-TikTok's reporting field `total_complete_payment_rate` has a misleading API name. In the current reporting schema it represents **total complete-payment value**, not a percentage rate; it is therefore stored as `conversionValue`. The raw metrics payload is retained alongside the normalized value so this semantic remains auditable.
+TikTok's reporting field `total_complete_payment_rate` has a misleading API name. In the current reporting schema it represents **total complete-payment value**, not a percentage rate. It is stored as `conversionValue` only when TikTok's own `complete_payment_roas` times the spend of the same row gives the same amount (`tiktok-payment-value.ts`, decided by the owner on 2026-12-29, AHM-132). Any other row has no value: Unknown, never a guess, and a total with such a row is Unknown too. The raw metrics payload is retained alongside the normalized value so this semantic remains auditable.
 
 ## Mapping to Shopify
 

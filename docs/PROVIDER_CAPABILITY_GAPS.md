@@ -24,7 +24,7 @@ No other Google code gap remains against AHM-92, so no further feature is added 
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | 35-day default, 28-day chunks, 250-page bound | `tiktok-insights.service.ts` `dateChunks`; `tiktok-api.service.ts`                                    | Kept. Chunk is within TikTok's documented 30-day daily-report range.                    |
 | Advertiser currency/timezone provenance       | Stored on the advertiser                                                                              | Kept.                                                                                   |
-| Monetary conversion value                     | Only `total_complete_payment_rate` (a rate) and `complete_payment_roas` are requested                 | Canonical `conversionValue` stays null with reason; a rate is never converted to money. |
+| Monetary conversion value                     | `total_complete_payment_rate` and `complete_payment_roas`                                             | Used only when the two agree on the same row (AHM-132); any other row stays null.       |
 | Creative fields                               | `tiktok-ads.service.ts` maps `video_id`, `image_ids`, `ad_text`, `call_to_action`, `landing_page_url` | Missing values stay null/unavailable; nothing derived from unrelated fields.            |
 | Shared provider-read budget                   | Wired to `tiktok-api.service.ts` in PR #222                                                           | Done.                                                                                   |
 
@@ -46,7 +46,7 @@ available from <provider>"), never 0. Advisor rules skip providers that lack a m
 | `frequency`                 | yes  | yes    | **no**     | Not requested from Google. Creative fatigue (frequency plus CTR) does not run.      |
 | `reach`                     | no   | no     | no         | Period reach cannot be summed across days or entities. Already `UNAVAILABLE_REACH`. |
 | `videoRetention`            | yes  | **no** | **no**     | Retention analysis is built for Meta only.                                          |
-| `conversionValue`           | yes  | **no** | yes        | TikTok reports a rate and ROAS but no monetary value; a rate is never converted.    |
+| `conversionValue`           | yes  | yes    | yes        | TikTok's is kept only where it matches TikTok's own ROAS times the spend.           |
 | `conversionActionBreakdown` | yes  | yes    | **no**     | `segments.conversion_action` is not requested (row multiplication, budget).         |
 | `assetLevelDelivery`        | yes  | yes    | **no**     | Google asset-level delivery is not synced; asset groups stay provider-native.       |
 
