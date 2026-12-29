@@ -41,14 +41,19 @@ async function byHand() {
   // The courier store typed costs with their VAT inside and gets it back; the other typed them before VAT and does not.
   const costRate = 1 + n(unitCostVatPercent) / 100;
   const inProfit = (typed: number) => (getsVatBack && !unitCostVatOnTop ? typed / costRate : !getsVatBack && unitCostVatOnTop ? typed * costRate : typed);
-  const [orders, costs, rules, payments, returnLosses, ads] = await Promise.all([
+  const [orders, costs, rules, payments, returnLosses, adRows, rates] = await Promise.all([
     prisma.order.findMany({ where: { storeId, isTest: false }, include: { lineItems: true, refunds: { include: { lineItems: true } }, paymentGateways: true, courierShipments: true } }),
     prisma.variantCost.findMany({ where: { variant: { product: { storeId } } } }),
     prisma.paymentFeeRule.findMany({ where: { storeId } }),
     prisma.paymentGatewayTransaction.findMany({ where: { storeId, status: 'PAID', kind: 'TRANSACTION' } }),
     prisma.returnLossCost.findMany({ where: { storeId, confirmedAt: { not: null } } }),
     prisma.advertisingDailyMetric.findMany({ where: { level: 'AD' } }),
+    prisma.fxRate.findMany(),
   ]);
+  // An account abroad: its spend counts at the rate of the day, or the last one before it on a weekend.
+  const rateOn = (currency: string, date: Date) => (currency === 'store' ? 1 : n(rates.filter((r) => r.base === currency && r.rateDate <= date).sort((a, b) => b.rateDate.getTime() - a.rateDate.getTime())[0]!.rate));
+  const { currencyCode } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+  const ads = adRows.map((m) => ({ ...m, spend: n(m.spend) * rateOn(m.currency === currencyCode ? 'store' : m.currency!, m.date) }));
   return {
     returnLosses, ads,
     orders: orders.map((o) => {

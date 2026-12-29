@@ -28,6 +28,21 @@ export class FxRepository {
     return [...all];
   }
 
+  /** The first day an ad account spent in this currency, for a store with another one. Null: none did. */
+  async firstForeignAdDay(currency: string): Promise<string | null> {
+    const first = await prisma.advertisingDailyMetric.findFirst({
+      where: { currency, account: { store: { currencyCode: { not: currency } } } },
+      orderBy: { date: 'asc' },
+      select: { date: true },
+    });
+    return first ? first.date.toISOString().slice(0, 10) : null;
+  }
+
+  async firstRateDay(base: string): Promise<string | null> {
+    const first = await prisma.fxRate.aggregate({ where: { source: FX_SOURCE, base }, _min: { rateDate: true } });
+    return first._min.rateDate?.toISOString().slice(0, 10) ?? null;
+  }
+
   async storeTimezones(): Promise<string[]> {
     const rows = await prisma.store.findMany({
       distinct: ['ianaTimezone'],

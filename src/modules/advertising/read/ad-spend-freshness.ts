@@ -29,14 +29,18 @@ export interface AdChannelFreshness {
   knownThrough: string | null;
   /** The first day whose spend was read. Null: none, or not recorded. */
   knownFrom: string | null;
+  /** The other currencies its spend is converted from, at the rate of each day. Absent: none. */
+  convertedFrom?: string[];
 }
 
 export function adChannelFreshness(channels: readonly AdChannelRead[], today: string, timeZone: string): AdChannelFreshness[] {
-  return channels.map(({ provider, connected, readAt, readFrom }) => {
+  return channels.map(({ provider, connected, readAt, readFrom, converted }) => {
     // The day of the read itself was not over yet.
-    const knownThrough = readAt === null ? null : addDateDays(storeDate(readAt, timeZone), -1);
+    const readThrough = readAt === null ? null : addDateDays(storeDate(readAt, timeZone), -1);
+    // Spend in another currency is known once the rate of its day is out.
+    const knownThrough = readThrough !== null && converted && converted.through < readThrough ? converted.through : readThrough;
     const stopped = knownThrough === null || addDateDays(knownThrough, MAX_AD_SYNC_GAP_DAYS + 1) < today;
-    return { provider, state: !connected ? 'DISCONNECTED' : stopped ? 'STOPPED' : 'CURRENT', knownThrough, knownFrom: readFrom ?? null };
+    return { provider, state: !connected ? 'DISCONNECTED' : stopped ? 'STOPPED' : 'CURRENT', knownThrough, knownFrom: readFrom ?? null, ...(converted ? { convertedFrom: converted.currencies } : {}) };
   });
 }
 
@@ -90,7 +94,7 @@ export async function readAdSpend({ advertising, flags }: Readers, storeId: stri
 export async function adSpendState({ advertising, flags }: { advertising: Pick<UnifiedAdvertisingService, 'adChannels'> } & Pick<Readers, 'flags'>, storeId: string, now: Date): Promise<string> {
   if (!(await flags.isEnabled(storeId, AD_SPEND_FRESHNESS_FLAG))) return '';
   const { channels, timeZone } = await advertising.adChannels(storeId);
-  const states = adChannelFreshness(channels, storeDate(now, timeZone), timeZone).map((c) => `${c.provider}=${c.state}${c.state === 'STOPPED' ? `@${c.knownThrough ?? 'never'}` : ''}`);
+  const states = adChannelFreshness(channels, storeDate(now, timeZone), timeZone).map((c) => `${c.provider}=${c.state}${c.state === 'STOPPED' ? `@${c.knownThrough ?? 'never'}` : ''}${c.convertedFrom ? `~${c.knownThrough}` : ''}`);
   return `ads:${states.sort().join(',')}`;
 }
 
@@ -128,5 +132,8 @@ export function adFreshnessNotes(channels: readonly AdChannelFreshness[], from: 
         return { code: 'AD_SPEND_STOPPED', severity: 'WARNING' as const, message: through === null ? `${name} is connected, but its spend was never read, so it is Unknown, not zero.` : `${name} spend was last read for ${through}. The days after it are Unknown, not zero. Check the connection.`, provider: c.provider, date: through };
       return { code: 'AD_CHANNEL_DISCONNECTED', severity: 'WARNING' as const, message: through === null ? `${name} is disconnected, and its spend is not counted.` : `${name} is disconnected. The spend read for every account it had stays counted, up to ${through}. Spend after that is not counted.`, provider: c.provider, date: through };
     });
-  return [...before, ...after];
+  const converted = channels
+    .filter((c) => c.convertedFrom)
+    .map((c) => ({ code: 'AD_SPEND_CONVERTED', severity: 'INFO' as const, message: `${NAMES[c.provider]} spend in ${c.convertedFrom!.join(' and ')} is converted at the exchange rate of the day it was spent. A weekend uses the last rate before it.`, provider: c.provider, date: null }));
+  return [...before, ...after, ...converted];
 }

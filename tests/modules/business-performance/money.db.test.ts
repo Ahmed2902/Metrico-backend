@@ -271,4 +271,27 @@ describeDatabase('Money in & out with a real database (AHM-184)', () => {
     const mixed = await repo.dailySpend([...accounts, { ...accounts[0]!, id: usd.id, provider: 'TIKTOK' }], from, to, 'EGP');
     expect(mixed.find((r) => r.provider === 'TIKTOK')).toMatchObject({ amount: 0, unavailable: 1 });
   });
+
+  it('counts an account in another currency at the rate of each day, the same in the daily spend and the Ads API read', async () => {
+    const s = await setup();
+    const repo = new UnifiedAdvertisingRepository();
+    // Its own pair of codes, so no other test's rates are touched.
+    const [quote, base] = ['XTA', 'XTB'];
+    const account = await prisma.advertisingAccount.create({ data: { storeId: s.storeId, provider: 'TIKTOK', providerEntityId: `tt-${randomUUID()}`, name: 'TT', currency: base } });
+    const day = (date: string) => new Date(`${date}T00:00:00.000Z`);
+    const spend = (date: string, amount: number, conversionValue: number | null) => prisma.advertisingDailyMetric.create({ data: { metricKey: `m-${randomUUID()}`, accountId: account.id, level: 'AD', date: day(date), currency: base, spend: amount, conversions: 1, conversionValue } });
+    await Promise.all([spend('2026-03-05', 100, 300), spend('2026-03-07', 10, 20), spend('2026-03-10', 5, null)]);
+    try {
+      await prisma.fxRate.createMany({ data: [['2026-03-05', '2'], ['2026-03-06', '3']].map(([date, rate]) => ({ source: 'frankfurter-v2', base, quote, rateDate: day(date!), rate: rate!, fetchedAt: new Date() })) });
+      const accounts = [{ ...(await accountsOf(s.account.id, s.storeId)())[0]!, id: account.id, provider: 'TIKTOK' as const, currency: base }];
+      const daily = await repo.dailySpend(accounts, day('2026-03-05'), day('2026-03-10'), quote);
+      // Saturday the 7th uses Friday's rate. Tuesday the 10th has none, so it is unknown.
+      expect(daily.sort((a, b) => a.date.localeCompare(b.date)).map((d) => [d.date, d.amount, d.unavailable])).toEqual([['2026-03-05', 200, 0], ['2026-03-07', 30, 0], ['2026-03-10', 0, 1]]);
+      const rows = await repo.convertedMetricRows(accounts, [{ period: 'CURRENT', from: day('2026-03-05'), to: day('2026-03-08') }, { period: 'COMPARISON', from: day('2026-03-09'), to: day('2026-03-10') }], quote);
+      // The second period has a day that cannot be converted, so it is absent instead of short.
+      expect(rows).toEqual([expect.objectContaining({ period: 'CURRENT', currency: quote, spend: 230, conversions: 2, conversionValue: 660, sourceRows: 2 })]);
+    } finally {
+      await prisma.fxRate.deleteMany({ where: { base } });
+    }
+  });
 });

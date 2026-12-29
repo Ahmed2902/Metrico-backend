@@ -80,7 +80,8 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
   it('warns that the ad account is about to run out of balance (AHM-298)', async () => {
     const funds = await inDemo(scenario, () => adFundsService.read(storeId, now));
     const account = (provider: string) => funds.accounts.find((a) => a.provider === provider)!;
-    expect(funds.accounts).toHaveLength(3);
+    // One per platform, and the account abroad.
+    expect(funds.accounts).toHaveLength(4);
     expect(account('TIKTOK')).toMatchObject({ status: 'LOW', limitedBy: 'BALANCE' });
     expect(account('TIKTOK').daysLeft).toBeGreaterThan(1);
     expect(account('TIKTOK').daysLeft).toBeLessThan(2);

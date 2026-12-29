@@ -13,14 +13,14 @@ export interface DailyAdSpend {
 export type ReadDailyAdSpend = (storeId: string, range: { from: string; to: string; today: string; timeZone: string }) => Promise<DailyAdSpend>;
 
 export interface OverviewAdEvidence {
-  /** The whole spend of the period is known. False when nothing can be known about the days, and when an account bills in another currency. */
+  /** The whole spend of the period is known. False when nothing can be known about the days, and when an account bills in another currency that has no exchange rate. */
   evidenceAvailable: boolean;
   spend: number;
   /** The known part when the whole is not known. */
   knownSpend: number | null;
 }
 
-/** Ad spend of both periods and by day, over every connected platform. The same rule as the money statement: another currency is never converted or left out silently. */
+/** Ad spend of both periods and by day, over every connected platform. The same rule as the money statement: another currency counts at the rate of its day, and is never left out silently. */
 export function overviewAdSpend(read: DailyAdSpend, windows: AnalyticsWindows) {
   // Days a channel was not read for come as unavailable rows, so with a channel on record a period without any row is a known 0: no ads ran.
   const daysChecked = !read.blocked && (read.freshness?.length ?? 0) > 0;

@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/app-error.js';
 import { salesValueMissing } from '../../lib/ad-sales-value.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
-import { adSpendChannels, funnelOf, hasUnreadDays, unifiedAdvertisingScopeService, unifiedAdvertisingService, type UnifiedAdvertisingScopeService, type UnifiedAdvertisingService } from '../advertising/index.js';
+import { adSpendChannels, funnelOf, hasUnreadDays, inStoreCurrency, unifiedAdvertisingScopeService, unifiedAdvertisingService, type UnifiedAdvertisingScopeService, type UnifiedAdvertisingService } from '../advertising/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { creativeFatigueSignals } from '../intelligence/index.js';
 import { buildAdsBoard, type BoardAim, type BoardCredited, type BoardPeriod, type BoardPlatformInput } from './ads-board.js';
@@ -53,6 +53,17 @@ export function countFatiguedAds(current: AdFactRow[], previous: AdFactRow[]): n
   return judged.length === 0 ? null : judged.filter((s) => s === 'SIGNALS').length;
 }
 
+/** Spend and views per campaign aim, in the store currency. */
+async function aimsIn(rows: Awaited<ReturnType<AdsRepository['campaignAims']>>, currency: string, now: Date): Promise<BoardAim[]> {
+  const out = new Map<string | null, BoardAim>();
+  for (const row of await inStoreCurrency(rows, currency, now)) {
+    if (row.currency !== currency) continue;
+    const aim = out.get(row.aim) ?? { aim: row.aim, spend: 0, impressions: 0 };
+    out.set(row.aim, { ...aim, spend: aim.spend + row.spend, impressions: aim.impressions + row.impressions });
+  }
+  return [...out.values()];
+}
+
 export class AdsBoardService {
   constructor(
     private readonly repository: Pick<AdsRepository, 'storeSettings' | 'dailyTrend' | 'adFacts' | 'campaignAims' | 'creditedBaskets' | 'firstPartyResults' | 'deliveredByProvider' | 'courierConnected'> = new AdsRepository(),
@@ -101,10 +112,10 @@ export class AdsBoardService {
       const ids = counted.filter((a) => a.provider === provider).map((a) => a.id);
       if (ids.length === 0) continue;
       const [trend, facts, aims, previousAims] = await Promise.all([
-        this.repository.dailyTrend(ids, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', day(previousFrom), day(to)),
-        this.repository.adFacts(ids, day(previousFrom), day(to)),
-        this.repository.campaignAims(ids, provider, day(from), day(to), currency),
-        this.repository.campaignAims(ids, provider, day(previousFrom), day(previousTo), currency),
+        this.repository.dailyTrend(ids, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', day(previousFrom), day(to)).then((rows) => inStoreCurrency(rows, currency, this.now())),
+        this.repository.adFacts(ids, day(previousFrom), day(to)).then((rows) => inStoreCurrency(rows, currency, this.now())),
+        this.repository.campaignAims(ids, provider, day(from), day(to)).then((rows) => aimsIn(rows, currency, this.now())),
+        this.repository.campaignAims(ids, provider, day(previousFrom), day(previousTo)).then((rows) => aimsIn(rows, currency, this.now())),
       ]);
       const connected = accounts.some((a) => a.provider === provider);
       if (!connected && trend.length === 0) continue;

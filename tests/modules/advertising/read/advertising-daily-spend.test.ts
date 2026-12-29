@@ -15,7 +15,7 @@ describe('when the ad spend was last read', () => {
       { getStoreContext: async () => ({ currencyCode: 'EGP' }) } as never,
       {} as never,
       // The connection's own date is always recent here: it must not be used.
-      { resolve: async () => ({ accounts: channels.map(([provider]) => ({ id: provider, provider })), states: channels.map(([provider]) => ({ provider, lastSyncedAt: recent })) }) } as never,
+      { resolve: async () => ({ accounts: channels.map(([provider]) => ({ id: provider, provider, currency: 'EGP' })), states: channels.map(([provider]) => ({ provider, lastSyncedAt: recent })) }) } as never,
     );
     const { syncedAt } = await service.dailySpend('s1', '2026-03-01', '2026-03-02');
     expect(spendReadAt).toHaveBeenCalledWith('s1', channels.map(([provider]) => provider));

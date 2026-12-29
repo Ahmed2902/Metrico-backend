@@ -10,7 +10,7 @@ Summary of the contract. Rule IDs ADS-01..16, FX-01..06 and GEO-01..06 keep the 
 - TikTok's `total_complete_payment_rate` counts as the monetary conversion value only when it matches TikTok's own ROAS times the spend of the same row. Otherwise `conversionValue` stays null.
 - Meta's requested `action_report_time` is not the same as the effective mixed action timing; impression-dated off-Meta purchases are not guaranteed.
 - Google Ads asset groups stay a distinct native level, not flattened into Meta/TikTok levels.
-- Amounts keep their source-account currency. Different currencies are summed only through `src/modules/fx/fx-rates.ts` `sumInCurrency`.
+- Amounts are stored in their source-account currency. Totals of the store (Money, Profit and loss, the Ads overview, board and trend) convert ad spend when they are read, at the rate of the spend day (`src/modules/advertising/read/ad-currency.ts`). Different currencies are summed only through `src/modules/fx/fx-rates.ts` `sumInCurrency`.
 - User-facing days use the store IANA timezone. Provider timezone is kept as provenance. Daily syncs run at 03:00 store-local (`intelligence.dates.ts`).
 
 ## FX (FX-01..FX-06)

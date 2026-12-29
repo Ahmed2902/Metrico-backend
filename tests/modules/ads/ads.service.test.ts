@@ -5,6 +5,9 @@ import { AdsService, MIN_DELIVERY_SAMPLE } from '../../../src/modules/ads/ads.se
 import { adChannelOfAcquisition, providerLabel } from '../../../src/modules/ads/ads-labels.js';
 import { buildMoneyStatement, type DayMoney } from '../../../src/modules/business-performance/index.js';
 
+const rates = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/modules/fx/index.js', () => ({ fxService: { ratesBetween: rates } }));
+
 const storeId = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-03-20T10:00:00.000Z');
 
@@ -335,14 +338,23 @@ describe('Ads daily trend (AHM-243)', () => {
     expect(res.channels[0]!.daysWithData).toBe(1);
   });
 
-  it('leaves out another currency and counts it, and has no totals when nothing is in the store currency', async () => {
+  it('leaves out another currency without a rate and counts it, and has no totals when nothing is in the store currency', async () => {
     const { service } = make([account('TIKTOK')], { TIKTOK: [row('2026-03-01', { currency: 'USD' })] });
+    rates.mockResolvedValue(() => ({ quality: 'UNAVAILABLE' }));
     const res = await service.trend(storeId, { from: '2026-03-01', to: '2026-03-02', days: 30, provider: 'ALL' });
     expect(res.channels[0]).toMatchObject({ totals: null, daysWithData: 0, daysInOtherCurrency: 1 });
   });
 
+  it('converts another currency at the rate of its day and adds it to the store currency of the same day', async () => {
+    const { service } = make([account('TIKTOK')], { TIKTOK: [row('2026-03-01'), row('2026-03-01', { currency: 'USD', spend: 2, conversionValue: 6 }), row('2026-03-02', { currency: 'USD', spend: 1, conversionValue: null, conversions: null })] });
+    rates.mockResolvedValue((date: string) => ({ quality: 'FRESH', rate: date === '2026-03-01' ? '50' : '40' }));
+    const { channels } = await service.trend(storeId, { from: '2026-03-01', to: '2026-03-02', days: 30, provider: 'ALL' });
+    expect(channels[0]).toMatchObject({ totals: { spend: 240, conversionValue: 1100 }, daysInOtherCurrency: 0 });
+    expect(channels[0]!.days.map((d) => 'spend' in d && d.spend)).toEqual([200, 40]);
+  });
+
   it('splits Google by campaign type, biggest spend first, and states that device is Unknown', async () => {
-    const type = (campaignType: string | null, spend: number, campaigns = 1) => ({ campaignType, currency: 'EGP', spend, impressions: 1000, clicks: 10, conversions: null, conversionValue: null, campaigns });
+    const type = (campaignType: string | null, spend: number, campaigns = 1) => ({ campaignType, currency: 'EGP', spend, impressions: 1000, clicks: 10, conversions: null, conversionValue: null, date: '2026-03-01', campaignIds: Array.from({ length: campaigns }, (_, i) => `${campaignType}-${i}`) });
     const { service } = make([account('GOOGLE_ADS')], { GOOGLE_ADS: [row('2026-03-01')] }, [type('SEARCH', 20), type('PERFORMANCE_MAX', 80, 2), type(null, 5)]);
     const res = await service.trend(storeId, { days: 3, provider: 'ALL' });
     expect(res.googleCampaignTypes!.items.map((i) => [i.campaignType, i.spend, i.campaigns])).toEqual([['PERFORMANCE_MAX', 80, 2], ['SEARCH', 20, 1], ['UNKNOWN', 5, 1]]);

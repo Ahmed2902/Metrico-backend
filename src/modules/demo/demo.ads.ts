@@ -53,9 +53,9 @@ export async function seedDemoAdAccounts(client: PrismaClient, store: Store, now
   return accounts;
 }
 
-export async function seedDemoCampaign(client: PrismaClient, input: { provider: DemoAdProvider; accountId: string; campaignId: string; groupId: string; externalId: string; groupExternalId: string; name: string; groupName: string; dailyBudget: number; start: Date }) {
+export async function seedDemoCampaign(client: PrismaClient, input: { provider: DemoAdProvider; accountId: string; campaignId: string; groupId: string; externalId: string; groupExternalId: string; name: string; groupName: string; dailyBudget: number; start: Date; objective?: string }) {
   const { provider, accountId, campaignId, groupId, externalId, groupExternalId, name, groupName, dailyBudget, start } = input;
-  const platform = PLATFORMS[provider];
+  const platform = { ...PLATFORMS[provider], ...(input.objective ? { objective: input.objective, optimizationGoal: 'REACH' } : {}) };
   const budget = { budgetMode: 'DAILY', budgetAmount: dailyBudget };
   await client.advertisingCampaign.create({
     data: { id: campaignId, accountId, providerEntityId: externalId, name, status: platform.status, effectiveStatus: 'ACTIVE', objective: platform.objective, campaignType: platform.campaignType, ...budget, providerCreatedAt: start },
@@ -78,26 +78,29 @@ export async function seedDemoAd(client: PrismaClient, input: {
   provider: DemoAdProvider; accountId: string; campaignId: string; groupId: string; adId: string; creativeId: string; externalId: string; creativeExternalId: string; videoId: string;
   name: string; landingPageUrl: string; imageUrl: string | null; start: Date;
   product: { productId: string; variantId: string; shopifyProductId: string; shopifyVariantId: string; title: string };
+  /** False: the ad shows the brand, so no product is linked to it. */
+  linked?: boolean;
 }) {
   const { provider, accountId, campaignId, groupId, adId, creativeId, externalId, creativeExternalId, name, landingPageUrl, imageUrl, start, product } = input;
   const platform = PLATFORMS[provider];
   // A shopping ad is made from the product itself: a picture, no video.
   const video = provider === 'GOOGLE_ADS' ? {} : { videoId: input.videoId, providerData: { demo: true, videoLengthSeconds: 21 } };
   const evidence = { demo: true, shopifyProductId: product.shopifyProductId, shopifyVariantId: product.shopifyVariantId };
-  const target = { targetScope: 'VARIANT' as const, targetScopeConfidence: 1, targetScopeEvidence: evidence };
+  const linked = input.linked !== false;
+  const target = linked ? { targetScope: 'VARIANT' as const, targetScopeConfidence: 1, targetScopeEvidence: evidence } : {};
   const mapping = { productId: product.productId, variantId: product.variantId, granularity: 'VARIANT' as const, source: 'MANUAL' as const, confidence: 1, isMerchantConfirmed: true, validFrom: start, evidenceJson: evidence };
   const creative = { name, title: product.title, callToActionType: 'SHOP_NOW', imageUrl, thumbnailUrl: imageUrl };
   await client.advertisingCreative.create({ data: { ...creative, id: creativeId, accountId, providerEntityId: creativeExternalId, ...video, providerCreatedAt: start } });
   await client.advertisingAd.create({ data: { ...target, id: adId, accountId, campaignId, groupId, creativeId, providerEntityId: externalId, name, status: platform.status, effectiveStatus: 'ACTIVE', format: platform.format, landingPageUrl } });
-  await client.advertisingProductMapping.create({ data: { ...mapping, adId, providerProductId: product.shopifyVariantId } });
+  if (linked) await client.advertisingProductMapping.create({ data: { ...mapping, adId, providerProductId: product.shopifyVariantId } });
   if (provider === 'TIKTOK') {
     await client.tikTokAd.create({ data: { ...target, id: adId, advertiserDbId: accountId, campaignId, adGroupId: groupId, tiktokAdId: externalId, name, operationStatus: platform.status, adFormat: platform.format, landingPageUrl } });
-    await client.tikTokAdProductMapping.create({ data: { ...mapping, tiktokAdId: adId } });
+    if (linked) await client.tikTokAdProductMapping.create({ data: { ...mapping, tiktokAdId: adId } });
   }
   if (provider === 'META') {
     await client.metaCreative.create({ data: { ...creative, id: creativeId, adAccountId: accountId, metaCreativeId: creativeExternalId, videoId: input.videoId, linkUrl: landingPageUrl, metaCreatedAt: start } });
     await client.metaAd.create({ data: { ...target, id: adId, adAccountId: accountId, campaignId, adSetId: groupId, creativeId, metaAdId: externalId, name, configuredStatus: platform.status, effectiveStatus: 'ACTIVE' } });
-    await client.adProductMapping.create({ data: { ...mapping, metaAdId: adId, landingUrl: landingPageUrl } });
+    if (linked) await client.adProductMapping.create({ data: { ...mapping, metaAdId: adId, landingUrl: landingPageUrl } });
   }
 }
 

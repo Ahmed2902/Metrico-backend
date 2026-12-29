@@ -1,3 +1,4 @@
+import { seedDemoAdCurrency } from './demo.ad-currency.js';
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
@@ -364,6 +365,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
     }
   }
   const adDays: DemoAdRows = { metrics: [], tiktok: [], meta: [] };
+  await seedDemoAdCurrency(client, { store: s, now, today, id, rows: adDays, spendPerDay: averagePrice * 0.06, product: variants[0]!, imageUrl: catalog.products.find((p) => p.id === variants[0]!.productId)?.imageUrl ?? null });
   const orders: Prisma.OrderCreateManyInput[] = [];
   const lines: Prisma.OrderLineItemCreateManyInput[] = [];
   const behavior: Prisma.StorefrontBehaviorDailyCreateManyInput[] = [];

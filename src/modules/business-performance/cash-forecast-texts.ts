@@ -66,7 +66,7 @@ export function cashMissing(input: CashTextsInput): MissingItem[] {
   if (noShipping > 0) add('shipping_cost', `The shipping cost of ${count(noShipping, 'order', 'orders')} is not known. Set your shipping cost, with a start date before ${noShipping === 1 ? 'this order' : 'these orders'}.`, SHIPPING_PAGE);
   if (noReturnFee > 0) add('courier_return_fee', `There is no usable return shipping fee from the courier in ${currency} for ${count(noReturnFee, 'order that has a return parcel', 'orders that have a return parcel')}. It is not guessed, so shipping and fees are not known until the courier gives it.`);
   if (noOtherCost > 0) add('shipping_and_fees', `The payment fee or another cost of ${count(noOtherCost, 'order', 'orders')} is not known. Add a fee rule for each payment method.`, COSTS_PAGE);
-  if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, an ad account is in another currency, or your ad accounts were not synced in the last days.', CONNECTIONS_PAGE);
+  if (gaps.adSpend) add('ad_spend', 'Ad spend could not be read in full for the last 28 days: an ad channel has to be chosen, an ad account is in another currency without an exchange rate, or your ad accounts were not synced in the last days.', CONNECTIONS_PAGE);
   if (gaps.refunds) add('refunds', 'The refunds of the last 28 days are not known in full, so refunds are not projected.');
   const costsNotConverted = input.bookedCosts.notConverted + (input.expenses?.notConverted ?? 0);
   if (costsNotConverted > 0) add('cost_currency', `${count(costsNotConverted, 'fixed or one-off cost is', 'fixed or one-off costs are')} in a currency without an exchange rate to ${currency}.`, COSTS_PAGE);
