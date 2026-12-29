@@ -8,6 +8,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { MAX_EXPIRY_DAYS, reportLinkService } from './report-link.service.js';
 
 const allowed = requireCapability('shareReports');
@@ -20,7 +21,7 @@ const createSchema = z
 
 // Mounted under /v1/stores/:storeId/report-links. Members see which links exist; owners and admins create, revoke and read access logs.
 export const reportLinkRouter = Router({ mergeParams: true });
-reportLinkRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+reportLinkRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 reportLinkRouter.get('/', async (req, res) => {
   const { reportId } = z.object({ reportId: z.string().uuid().optional() }).parse(req.query);
   res.json(await reportLinkService.list(req.context.storeId!, reportId));

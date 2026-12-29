@@ -51,10 +51,11 @@ describe('publicReportView', () => {
 });
 
 describe('public view and the review report', () => {
-  it('never shows the merchant’s recorded decisions to a link reader', async () => {
+  it('never shows the merchant’s to-do list or recorded decisions to a link reader', async () => {
     const { aggregateOnly } = await import('../../../src/modules/report-links/public-view.js');
-    const out = aggregateOnly({ review: { headline: [{ label: 'Sales', value: 5 }], decisions: { recorded: [{ title: 'Private plan' }] } } }).value as { review: Record<string, unknown> };
+    const out = aggregateOnly({ review: { headline: [{ label: 'Sales', value: 5 }], actions: [{ title: 'Cut a budget' }], decisions: { recorded: [{ title: 'Private plan' }] } } }).value as { review: Record<string, unknown> };
     expect(out.review.decisions).toBeUndefined();
+    expect(out.review.actions).toBeUndefined();
     expect(out.review.headline).toBeDefined();
   });
 });

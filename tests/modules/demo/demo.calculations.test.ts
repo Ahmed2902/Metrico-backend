@@ -11,7 +11,11 @@ import { profitAndLossService, vatService, whoOwesWhatService } from '../../../s
 import { moneyService } from '../../../src/modules/business-performance/money.service.js';
 import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
+import { exportService } from '../../../src/modules/exports/index.js';
 import { orderDetailService } from '../../../src/modules/orders/index.js';
+import { buildReportEmail } from '../../../src/modules/report-schedules/schedule-email.js';
+import { periodFor } from '../../../src/modules/report-schedules/index.js';
+import { reportService } from '../../../src/modules/reports/index.js';
 import { courierOutcomesService, rightNowService } from '../../../src/modules/shipments/index.js';
 
 /**
@@ -80,14 +84,20 @@ async function byHand() {
       const loose = add(o.refunds.filter((r) => r.lineItems.length === 0 && r.shippingSubtotal !== null), (r) => n(r.totalRefunded) - n(r.shippingSubtotal) - n(r.shippingTax));
       const refund = add(refunded, (l) => n(l.subtotal)) + loose;
       const fees = add(o.paymentGateways, (g) => {
-        const paid = payments.filter((p) => p.orderId === o.id);
+        // A payment that came without its fee says nothing about it: the store's own rule is used.
+        const paid = payments.filter((p) => p.orderId === o.id && p.feeAmount !== null);
         if (['paymob', 'kashier'].includes(g.gatewayKey) && paid.length > 0) return add(paid, (p) => n(p.feeAmount) - (getsVatBack ? n(p.feeVatAmount) : 0));
         if (g.gatewayKey === 'cash_on_delivery' && out.length > 0) return add(out, (s) => n(s.codFeeAmount));
         const rule = rules.find((r) => r.gatewayKey === g.gatewayKey);
         return rule ? ((g.amount === null ? n(o.currentTotalAmount) + refund : n(g.amount)) * n(rule.percent)) / 100 + n(rule.fixedAmount) : 0;
       });
       return {
-        id: o.id, variants: o.lineItems.map((l) => l.variantId), placed: day(o.shopifyCreatedAt), cancelled: o.cancelledAt !== null, outcome, methods, out, back,
+        id: o.id, name: o.name, total: n(o.currentTotalAmount), status: o.displayFulfillmentStatus,
+        lines: o.lineItems.map((l) => ({
+          title: l.title, units: l.quantity, back: add(refunded.filter((r) => r.orderLineItemId === l.id), (r) => r.quantity),
+          money: n(l.discountedTotal) - add(refunded.filter((r) => r.orderLineItemId === l.id), (r) => n(r.subtotal)) - (o.taxesIncluded ? vatOf(l.taxLines) : 0) * (getsVatBack ? 1 : 0),
+        })),
+        variants: o.lineItems.map((l) => l.variantId), placed: day(o.shopifyCreatedAt), cancelled: o.cancelledAt !== null, outcome, methods, out, back,
         counted: outcome === 'PENDING' ? null : day((back ?? last)!.statusOccurredAt!),
         gross: add(o.lineItems, (l) => n(l.originalTotal)),
         discounts: add(o.lineItems, (l) => n(l.originalTotal) - n(l.discountedTotal)),
@@ -176,23 +186,34 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(add(money.buckets, (b) => b.statement.netProfit.knownAmount)).toBeCloseTo(money.total.netProfit.knownAmount, 1);
       }));
 
+    /** The expenses of the last whole month, each with what it costs the business. */
+    const expensesByHand = async () => {
+      const month = lastMonth();
+      const { getsVatBack } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+      expect(getsVatBack).toBe(courier);
+      const rows = await prisma.expense.findMany({ where: { storeId, kind: 'EXPENSE', voidedAt: null }, include: { versions: true, payments: true } });
+      // Stock that was lost or damaged is a cost of the month: at the cost that was typed, else at what the product cost that day.
+      const lost = (await prisma.stockLoss.findMany({ where: { storeId, voidedAt: null } })).filter((l) => l.date.slice(0, 7) === month).map((l) => {
+        const stock = hand.arrived.get(l.variantId);
+        return { name: `Lost ${l.id}`, once: true, cost: l.units * (!l.costTyped && stock && l.date >= stock.from ? stock.unit : n(l.unitCost)), vat: 0 };
+      });
+      return lost.concat(rows.flatMap((e) => {
+        const starts = e.startDate.slice(0, 7), covers = e.coversMonth === 'BEFORE' ? addDateDays(`${starts}-01`, -1).slice(0, 7) : starts;
+        if (covers > month || (e.endDate !== null && e.endDate.slice(0, 7) < month) || (e.repeat === 'ONCE' && starts !== month)) return [];
+        const [version] = e.versions;
+        const paid = e.payments.find((p) => p.periodStart.slice(0, 7) === month);
+        if (paid?.skipped) return [];
+        const whole = n(paid?.paidAmount ?? paid?.plannedAmount ?? version!.amount);
+        const rate = 1 + n(e.vatPercent) / 100;
+        const cost = getsVatBack ? (e.vatOnTop ? whole : whole / rate) : e.vatOnTop ? whole * rate : whole;
+        return [{ name: e.name, once: e.repeat === 'ONCE', cost: e.repeat === 'YEARLY' ? cost / 12 : cost, vat: whole - cost }];
+      }));
+    };
+
     it('expenses of the last whole month: spread over the months they cover, and with VAT only where the business does not get it back', async () =>
       demo(async () => {
         const month = lastMonth();
-        const { getsVatBack } = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
-        expect(getsVatBack).toBe(courier);
-        const rows = await prisma.expense.findMany({ where: { storeId, kind: 'EXPENSE', voidedAt: null }, include: { versions: true, payments: true } });
-        const mine = rows.flatMap((e) => {
-          const starts = e.startDate.slice(0, 7), covers = e.coversMonth === 'BEFORE' ? addDateDays(`${starts}-01`, -1).slice(0, 7) : starts;
-          if (covers > month || (e.endDate !== null && e.endDate.slice(0, 7) < month) || (e.repeat === 'ONCE' && starts !== month)) return [];
-          const [version] = e.versions;
-          const paid = e.payments.find((p) => p.periodStart.slice(0, 7) === month);
-          if (paid?.skipped) return [];
-          const whole = n(paid?.paidAmount ?? paid?.plannedAmount ?? version!.amount);
-          const rate = 1 + n(e.vatPercent) / 100;
-          const cost = getsVatBack ? (e.vatOnTop ? whole : whole / rate) : e.vatOnTop ? whole * rate : whole;
-          return [{ name: e.name, cost: e.repeat === 'YEARLY' ? cost / 12 : cost, vat: whole - cost }];
-        });
+        const mine = await expensesByHand();
         expect(mine.length).toBeGreaterThan(4);
         // One store has VAT that comes off, the other VAT that is added.
         expect(mine.some((e) => (courier ? e.vat > 1 : e.vat < -1))).toBe(true);
@@ -233,6 +254,175 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         }
         const cancelled = hand.orders.find((o) => o.cancelled && o.outcome !== 'NOT_DELIVERED');
         if (cancelled) expect((await orderDetailService.read(storeId, cancelled.id)).profit).toMatchObject({ state: 'UNAVAILABLE', code: 'NOT_COUNTED' });
+      }), 60_000);
+
+    // ---- reports and exports: what leaves the app (docs/REPORTS.md, docs/EXPORTS.md) ----
+    type Line = { key: string; label: string; value: number | null; previous: number | null };
+    type Kept = { currency?: string; lines: Line[]; netProfit: Line; marginPct: number | null };
+    const inside = (from: string, to: string) => (date: string) => date >= from && date <= to;
+    /** The lines of "What you kept" that come from orders and ads. */
+    const keptByHand = (from: string, to: string): Record<string, number> => {
+      const { sales, costs } = counted(from, to);
+      const spend = add(hand.ads.filter((m) => inside(from, to)(m.date.toISOString().slice(0, 10))), (m) => m.spend);
+      return {
+        netRevenue: add(sales, (o) => o.gross - o.discounts - o.refunds - (courier ? o.vat : 0)), shippingCharged: add(sales, (o) => o.shipping - (courier ? o.shippingVat : 0)), cogs: add(sales, (o) => o.cogs),
+        paymentFees: add(costs, (o) => o.fees), returnLoss: add(hand.returnLosses.filter((c) => inside(from, to)(day(c.confirmedAt!))), (c) => n(c.amount)),
+        adSpend: spend, ...(courier ? { shippingCost: add(costs, (o) => o.shippingCost) } : { adVat: 0.14 * spend }),
+      };
+    };
+    const checkKept = (kept: Kept, from: string, to: string, before: { from: string; to: string } | null) => {
+      const mine = keptByHand(from, to);
+      const previous = before ? keptByHand(before.from, before.to) : null;
+      for (const [key, value] of Object.entries(mine)) {
+        const line = kept.lines.find((l) => l.key === key);
+        // A cost of 0 in both periods has no line.
+        expect(line?.value ?? 0, `${key} ${from}..${to}`).toBeCloseTo(value, 1);
+        // Two months ago has sales of a product without a cost: that period's product costs are Unknown, not lower.
+        if (previous && line && !(key === 'cogs' && line.previous === null)) expect(line.previous, `${key} before`).toBeCloseTo(previous[key]!, 1);
+      }
+      const value = (key: string) => kept.lines.find((l) => l.key === key)?.value ?? 0;
+      const left = value('netRevenue') + value('shippingCharged') - add(kept.lines.filter((l) => !['netRevenue', 'shippingCharged'].includes(l.key)), (l) => l.value!);
+      expect(kept.netProfit.value).toBeCloseTo(left, 1);
+      expect(kept.marginPct).toBeCloseTo((left / value('netRevenue')) * 100, 0);
+    };
+    const week = () => periodFor('WEEKLY', new Date(), TIME_ZONE);
+    const month = () => ({ from: `${lastMonth()}-01`, to: addDateDays(`${day(new Date()).slice(0, 7)}-01`, -1) });
+    const preview = async <T>(type: string, period: { from: string; to: string }) => {
+      const snapshot = await reportService.preview(storeId, { type, ...period });
+      const email = buildReportEmail({ snapshot, linkUrl: null, pdfAttached: false, unsubscribeUrl: null, openUrl: 'https://app.example' });
+      return { snapshot, email, content: snapshot.content as T };
+    };
+
+    it('the weekly and monthly review: profit, headline, best sellers and delivery', async () =>
+      demo(async () => {
+        for (const [type, period] of [['WEEKLY_REVIEW', week()], ['MONTHLY_REVIEW', month()]] as const) {
+          const { content } = await preview<{ review: { comparison: { from: string; to: string; complete: boolean }; headline: Array<{ key: string; value: number | null }>; profit: Kept; topProducts: Array<{ title: string; unitsSold: number; netRevenue: number }>; delivery: { summary?: string } } }>(type, period);
+          const { comparison, headline, profit, topProducts, delivery } = content.review;
+          checkKept(profit, period.from, period.to, comparison.complete ? comparison : null);
+          if (type === 'WEEKLY_REVIEW') expect(comparison.complete).toBe(true);
+          // How much of the month before the demo has depends on the day. A handful of orders is not compared with.
+          const placedIn = (from: string, to: string) => hand.orders.filter((o) => !o.cancelled && (courier ? o.outcome === 'DELIVERED' && o.counted !== null && inside(from, to)(o.counted) : inside(from, to)(o.placed))).length;
+          if (placedIn(comparison.from, comparison.to) * 10 < placedIn(period.from, period.to)) expect(comparison.complete).toBe(false);
+          if (type === 'MONTHLY_REVIEW') {
+            const expenses = await expensesByHand();
+            const cost = (key: string) => profit.lines.find((l) => l.key === key)?.value ?? 0;
+            expect(cost('oneOffExpenses')).toBeCloseTo(add(expenses.filter((e) => e.once), (e) => e.cost), 1);
+            expect(cost('fixedCosts')).toBeCloseTo(add(expenses.filter((e) => !e.once), (e) => e.cost), 1);
+          }
+          const placed = hand.orders.filter((o) => !o.cancelled && inside(period.from, period.to)(o.placed));
+          const sales = add(placed, (o) => o.gross - o.discounts - o.refunds - (courier ? o.vat : 0));
+          const spend = keptByHand(period.from, period.to).adSpend!;
+          // The average order is before returns, as Shopify counts it.
+          const mine: Record<string, number> = { revenue: sales, orders: placed.length, aov: (sales + add(placed, (o) => o.refunds)) / placed.length, adSpend: spend, blendedRoas: sales / spend };
+          for (const [key, value] of Object.entries(mine)) expect(headline.find((m) => m.key === key)!.value, `${type} ${key}`).toBeCloseTo(value, 1);
+          // Units and money of the same orders: the delivered ones once a courier says which those are.
+          const { sales: rows } = counted(period.from, period.to);
+          const lines = rows.flatMap((o) => o.lines);
+          const titles = [...new Set(lines.map((l) => l.title))];
+          const ranked = titles.map((title) => ({ title, units: add(lines.filter((l) => l.title === title), (l) => l.units - (courier ? l.back : 0)), money: add(lines.filter((l) => l.title === title), (l) => l.money) })).sort((a, b) => b.money - a.money);
+          expect(topProducts).toHaveLength(5);
+          topProducts.forEach((p, i) => {
+            expect(p.title).toBe(ranked[i]!.title);
+            expect(p.unitsSold, `${type} ${p.title} units`).toBe(ranked[i]!.units);
+            expect(p.netRevenue, `${type} ${p.title}`).toBeCloseTo(ranked[i]!.money, 1);
+          });
+          if (courier) {
+            const finished = placed.filter((o) => o.outcome !== 'PENDING');
+            expect(delivery.summary).toContain(`Of ${finished.length} orders with a final result, ${finished.filter((o) => o.outcome === 'DELIVERED').length} (`);
+          }
+        }
+      }), 60_000);
+
+    it('the money summary (the morning brief too): profit first, then the orders and where they stand', async () =>
+      demo(async () => {
+        const yesterday = addDateDays(day(new Date()), -1);
+        for (const period of [week(), { from: yesterday, to: yesterday }]) {
+          const { content, email } = await preview<{ money: Kept & { comparison: { from: string; to: string; complete: boolean } }; commerce: { orders: { total: number }; revenue: { byState: Record<string, { orders: number; amount: number }> } } }>('MONEY_SUMMARY', period);
+          expect(content.money.comparison.complete).toBe(true);
+          checkKept(content.money, period.from, period.to, content.money.comparison);
+          const placed = hand.orders.filter((o) => !o.cancelled && inside(period.from, period.to)(o.placed));
+          const { byState } = content.commerce.revenue;
+          const of = (state: string) => ({ orders: byState[state]?.orders ?? 0, amount: byState[state]?.amount ?? 0 });
+          if (courier) {
+            expect(of('DELIVERED').orders).toBe(placed.filter((o) => o.outcome === 'DELIVERED').length);
+            expect(of('DELIVERED').amount).toBeCloseTo(add(placed.filter((o) => o.outcome === 'DELIVERED'), (o) => o.total), 1);
+            expect(of('PENDING_UNVERIFIED').amount).toBeCloseTo(add(placed.filter((o) => o.outcome === 'PENDING'), (o) => o.total), 1);
+          } else expect(of('ASSUMED')).toEqual({ orders: placed.length, amount: expect.closeTo(add(placed, (o) => o.total), 1) });
+          // What the reader gets says so, and nothing that is only for the program.
+          for (const words of ['What you kept', 'Net sales: $', 'Net profit: ', 'Orders placed']) expect(email.text).toContain(words);
+          expect(email.text).not.toMatch(/Contract version|Demand|Assumed|Timezone/);
+        }
+      }), 60_000);
+
+    it('the delivery summary: the counts in Shopify and the results of the courier', async () =>
+      demo(async () => {
+        const period = week();
+        const { content, email } = await preview<{ fulfilment: { orders: number; fulfilled: number }; courierOutcomes?: { outcomes: { final: number; delivered: number; returnedToOrigin: number; cashAtRisk: { byCurrency: Array<{ amount: number }> } } } }>('DELIVERY_SUMMARY', period);
+        const placed = hand.orders.filter((o) => inside(period.from, period.to)(o.placed));
+        expect(content.fulfilment.orders).toBe(placed.length);
+        expect(content.fulfilment.fulfilled).toBe(placed.filter((o) => !o.cancelled && o.status === 'FULFILLED').length);
+        if (!courier) return void expect(content.courierOutcomes).toBeUndefined();
+        const { outcomes } = content.courierOutcomes!;
+        const live = placed.filter((o) => !(o.cancelled && o.outcome !== 'NOT_DELIVERED'));
+        expect(outcomes.delivered).toBe(live.filter((o) => o.outcome === 'DELIVERED').length);
+        expect(outcomes.final).toBe(live.filter((o) => o.outcome !== 'PENDING').length);
+        expect(email.text).toContain(`Orders with a final result: ${outcomes.final} of ${live.length}`);
+        expect(email.text).toMatch(/Delivered and kept: \d+(\.\d)?% \(\d+ orders\)/);
+      }));
+
+    it('the profit and loss report is the page of that month, closed figures and all', async () =>
+      demo(async () => {
+        const { content, email } = await preview<{ profitAndLoss: { lines: Array<{ key: string; label: string; kind: string; amount: number | null }> } }>('PROFIT_AND_LOSS', month());
+        const page = await profitAndLossService.read(storeId, { month: lastMonth() });
+        const { lines } = content.profitAndLoss;
+        expect(lines.map((l) => [l.key, l.amount])).toEqual(page.lines.map((l) => [l.key, l.amount]));
+        const amount = (key: string) => lines.find((l) => l.key === key)?.amount ?? 0;
+        const mine = keptByHand(month().from, month().to);
+        for (const [line, key] of [['netSales', 'netRevenue'], ['shippingCharged', 'shippingCharged'], ['productCosts', 'cogs'], ['paymentFees', 'paymentFees'], ['returnLosses', 'returnLoss'], ...(courier ? [['shippingCost', 'shippingCost']] : [['adVat', 'adVat']])] as Array<[string, string]>)
+          expect(amount(line), line).toBeCloseTo(mine[key]!, 1);
+        expect(add(lines.filter((l) => l.key.startsWith('ads:')), (l) => l.amount!)).toBeCloseTo(mine.adSpend!, 1);
+        const costs = lines.filter((l) => l.kind !== 'TOTAL' && ['productCosts', 'shippingCost', 'paymentFees', 'returnLosses', 'otherOrderCosts', 'adVat'].includes(l.key) || /^(ads|expense):/.test(l.key));
+        expect(amount('netProfit')).toBeCloseTo(amount('netSales') + amount('shippingCharged') - add(costs, (l) => l.amount!), 1);
+        expect(email.text).toContain('This month was closed on');
+      }));
+
+    it('the files: every row and every sum, to the cent', async () =>
+      demo(async () => {
+        const file = async (dataset: string, query: Record<string, unknown>) => {
+          const { chunks, total } = await exportService.table(storeId, dataset, 'csv', query);
+          const parts: Buffer[] = [];
+          for await (const chunk of chunks()) parts.push(chunk);
+          // None of the demo's names has a comma beside a quote, so a simple reader is enough.
+          const [head, ...rows] = Buffer.concat(parts).toString('utf8').replace(/^\uFEFF/, '').trim().split('\r\n').map((line) => [...line.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => m[1]!.replace(/^"|"$/g, '')));
+          expect(rows).toHaveLength(total);
+          for (const cell of rows.flat()) expect(cell).not.toMatch(/^-?\d+\.\d{3,}$/);
+          const at = (name: string) => head!.indexOf(name);
+          return { rows, cell: (row: string[], name: string) => row[at(name)]!, sum: (name: string) => add(rows, (r) => n(r[at(name)] || 0)) };
+        };
+        const { from, to } = month();
+        const { sales, costs } = counted(from, to);
+
+        const statement = await file('profit-and-loss', { month: lastMonth() });
+        const line = (key: string) => n(statement.cell(statement.rows.find((r) => r[0] === key)!, 'Amount'));
+        expect(line('netSales')).toBeCloseTo(keptByHand(from, to).netRevenue!, 1);
+
+        // Every order of the month: they add up to the lines of the statement.
+        const orders = await file('profit-and-loss-orders', { month: lastMonth(), show: 'all' });
+        expect(new Set(orders.rows.map((r) => r[0]))).toEqual(new Set([...sales, ...costs].map((o) => o.name)));
+        // Each order is rounded to the cent, so a sum may be off by half a cent an order.
+        const near = (name: string, key: string) => expect(Math.abs(orders.sum(name) - line(key)), name).toBeLessThan(0.005 * orders.rows.length + 0.02);
+        for (const [name, key] of [['Gross sales', 'grossSales'], ['Discounts', 'discounts'], ['Net sales', 'netSales'], ['Product costs', 'productCosts'], ['Shipping charged', 'shippingCharged'], ['Shipping cost', 'shippingCost'], ['Payment fees', 'paymentFees']] as const) near(name, key);
+
+        const everyOrder = await file('orders', {});
+        const stored = await prisma.order.findMany({ where: { storeId } });
+        expect(everyOrder.rows).toHaveLength(stored.length);
+        expect(everyOrder.sum('Total')).toBeCloseTo(add(stored, (o) => n(o.currentTotalAmount)), 1);
+
+        const expenses = await file('expenses', {});
+        expect(expenses.sum('Amount per payment')).toBeGreaterThan(0);
+        expect(expenses.rows).toHaveLength(await prisma.expense.count({ where: { storeId, voidedAt: null } }));
+        const products = await file('products', {});
+        expect(products.sum('Available')).toBeCloseTo(add(await prisma.inventoryLevelCurrent.findMany(), (l) => n(l.available)), 0);
       }), 60_000);
 
     if (courier)

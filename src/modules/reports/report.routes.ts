@@ -5,6 +5,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { rateLimit } from '../../middleware/rate-limit.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { REPORT_TYPE_KEYS } from './report-readiness.js';
 import { reportService } from './report.service.js';
 
@@ -16,7 +17,7 @@ const idParam = z.object({ reportId: z.string().uuid() });
 
 // Mounted under /v1/stores/:storeId/reports. Members read; owners and admins make reports and corrections.
 export const reportRouter = Router({ mergeParams: true });
-reportRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+reportRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 
 reportRouter.get('/', async (req, res) => {
   const query = z

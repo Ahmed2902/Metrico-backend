@@ -3,10 +3,10 @@
  * is complete, which sources fed it and in what state, which sections were withheld and why, the courier mode, the period in the
  * store's time zone and the version. The sections follow, read from the stored snapshot only (the PDF never recomputes).
  *
- * Section content has a different shape per report type, so it is written generically: names in words, a missing value as
- * "Unknown", lists capped with a note saying how many were left out. Nothing is rounded or re-derived here.
+ * A section has its own words (`sectionView`, the review, the profit and loss). One without them, such as an old snapshot, is written
+ * generically: names in words, a missing value as "Unknown", lists capped with a note saying how many were left out.
  */
-import { isProfitAndLossSnapshot, PROFIT_AND_LOSS_COLUMNS, profitAndLossView } from '../reports/index.js';
+import { isProfitAndLossSnapshot, PROFIT_AND_LOSS_COLUMNS, profitAndLossView, reportMoney as money, sectionView, type SectionView } from '../reports/index.js';
 import { ACCENT, BAD, GOOD, MUTED, PdfDocument, WARN, type RGB } from './pdf.js';
 
 export interface ReportForPdf {
@@ -29,7 +29,7 @@ export interface ReportForPdf {
 const MAX_LIST = 25;
 const MAX_DEPTH = 6;
 const STATUS_COLOR: Record<string, RGB> = { COMPLETE: GOOD, PARTIAL: WARN, BLOCKED: BAD };
-const SECTION_TITLES: Record<string, string> = { review: 'Review', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss' };
+const SECTION_TITLES: Record<string, string> = { review: 'Review', money: 'What you kept', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss' };
 
 /** `averageDeliveryDays` becomes "Average delivery days". */
 export function words(key: string): string {
@@ -66,14 +66,6 @@ function writeValue(doc: PdfDocument, label: string, value: unknown, indent: num
   doc.field(label || 'Value', scalar(value), indent);
 }
 
-const money = (value: unknown, currency: unknown) => {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 'Unknown';
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: typeof currency === 'string' ? currency : 'USD', maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 }).format(value);
-  } catch {
-    return String(value);
-  }
-};
 const change = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? `${value > 0 ? '+' : ''}${Math.round(value * 10) / 10}%` : 'no comparison');
 
 /** The weekly, monthly and daily review: headline figures with their change, what moved, best sellers, decisions, goals, delivery. */
@@ -158,6 +150,20 @@ function writeProfitAndLoss(doc: PdfDocument, section: Record<string, unknown>) 
   }
 }
 
+/** One plain section: its lines, what to know about them, then its longer lists. */
+function writeSection(doc: PdfDocument, view: SectionView) {
+  for (const row of view.rows) doc.row(row.label, view.rows.some((r) => r.change) ? [row.value, row.change ?? ''] : [row.value], { bold: row.total });
+  if (view.notes.length > 0) doc.space(6);
+  for (const note of view.notes) doc.text(note, { size: 9, color: MUTED });
+  for (const table of view.tables) {
+    doc.space(10);
+    doc.text(table.title, { size: 11, bold: true, gapAfter: 2 });
+    doc.row('', table.columns, { color: MUTED, size: 8.5 });
+    for (const row of table.rows.slice(0, MAX_LIST)) doc.row(row.label, row.cells);
+    if (table.rows.length > MAX_LIST) doc.text(`${table.rows.length - MAX_LIST} more not shown.`, { size: 8.5, color: MUTED });
+  }
+}
+
 export function renderReportPdf(report: ReportForPdf): Buffer {
   const created = new Date(report.createdAt);
   const doc = new PdfDocument(`${report.title} ${report.period.from} to ${report.period.to}  |  Metrico`);
@@ -195,12 +201,18 @@ export function renderReportPdf(report: ReportForPdf): Buffer {
   }
 
   const content = isRecord(report.content) ? report.content : {};
+  let flows = false;
   for (const [section, value] of Object.entries(content)) {
-    doc.newPage();
-    doc.text(SECTION_TITLES[section] ?? words(section), { size: 16, bold: true, gapAfter: 4 });
+    const view = sectionView(section, value);
+    // Short sections follow each other; anything else starts a page.
+    if (flows && view) doc.space(18);
+    else doc.newPage();
+    flows = view !== null;
+    doc.text(view?.title ?? SECTION_TITLES[section] ?? words(section), { size: 16, bold: true, gapAfter: 4 });
     doc.rule();
     if (section === 'review' && isRecord(value)) writeReview(doc, value);
     else if (section === 'profitAndLoss' && isProfitAndLossSnapshot(content) && isRecord(value)) writeProfitAndLoss(doc, value);
+    else if (view) writeSection(doc, view);
     else writeValue(doc, '', value, 0, 0);
   }
   return doc.build();

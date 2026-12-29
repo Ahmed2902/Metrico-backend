@@ -22,6 +22,8 @@ All under `/v1/stores/:storeId/exports`, any member, active subscription, 30 dow
 - **Cap.** One file holds at most 50,000 rows. A bigger result returns 413 `EXPORT_TOO_LARGE` with the count; narrow the filters. A file is never silently cut short.
 - **Values.** A missing value is the text `Unknown`, never 0. A column where blank is meaningful (cancel reason, cancelled date, discount codes) says so
   in its definition and writes an empty cell. Booleans are `Yes`/`No`. Money and counts are numbers in Excel.
+  Money is rounded to the cent in the expenses, lost-and-stuck and profit-and-loss files; a cost shared between units has more decimals than anyone pays.
+- **Demo.** With demo data the files hold the demo store and their names start with `demo-`.
 - **Dates** are text in the store's time zone (`2026-03-03 12:00`), and the file name uses the store's local date. They cannot shift in a spreadsheet.
 - **Safety.** Text that starts with `=`, `+`, `-` or `@` is prefixed with an apostrophe in CSV so a spreadsheet does not run it as a formula.
   CSV starts with a UTF-8 byte order mark so Excel reads Arabic correctly.

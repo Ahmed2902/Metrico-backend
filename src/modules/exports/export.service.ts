@@ -2,7 +2,7 @@ import type { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
 import { storeDate } from '../../lib/store-dates.js';
-import { reportService } from '../reports/index.js';
+import { reportService, withoutInternalParts } from '../reports/index.js';
 import { profitAndLossOrdersQuerySchema, profitAndLossQuerySchema, profitAndLossService } from '../business-performance/index.js';
 import { expenseListQuerySchema, expenseService, type ExpenseAnswer } from '../costs/index.js';
 import { shopifyOrdersQuerySchema, shopifyProductsQuerySchema, shopifyReadService } from '../shopify/index.js';
@@ -153,10 +153,10 @@ export class ExportService {
     };
   }
 
-  /** A report snapshot as PDF, from the stored snapshot only. A superseded version stays downloadable and says so. */
-  async reportPdf(storeId: string, reportId: string) {
+  /** A report snapshot as PDF, from the stored snapshot only. A superseded version stays downloadable and says so. `outside`: for someone who is not in the store. */
+  async reportPdf(storeId: string, reportId: string, outside = false) {
     const report = (await reportService.get(storeId, reportId)) as unknown as ReportForPdf;
-    const body = renderReportPdf(report);
+    const body = renderReportPdf(outside ? { ...report, content: withoutInternalParts(report.content) } : report);
     const filename = `${report.type.toLowerCase().replace(/_/g, '-')}-${report.period.from}-to-${report.period.to}-v${report.version}.pdf`;
     return { filename, contentType: 'application/pdf', body };
   }

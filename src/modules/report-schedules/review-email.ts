@@ -4,20 +4,14 @@
  * lines when the report is partial.
  */
 import { escapeHtml } from '../auth/index.js';
+import { reportMoney } from '../reports/index.js';
 import type { EmailInput } from './schedule-email.js';
 import { missingLines } from './schedule-email.js';
 
 type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const isRecord = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export function money(value: number | null | undefined, currency: string | null): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return 'Unknown';
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency ?? 'USD', maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 }).format(value);
-  } catch {
-    return String(value);
-  }
-}
+export const money = (value: number | null | undefined, currency: string | null): string => reportMoney(value, currency);
 const plain = (value: number | null | undefined, digits = 2) => (value === null || value === undefined || !Number.isFinite(value) ? 'Unknown' : String(Math.round(value * 10 ** digits) / 10 ** digits));
 
 /** "+12.5%" / "-3%" / "n/a". Colour says good or bad using goodWhen; a flat or unknown change has no colour. */

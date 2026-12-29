@@ -7,7 +7,7 @@ Send a report to named people on a schedule. All under `/v1/stores/:storeId/repo
 | GET | `/` | Schedules with `nextSendAt`, `lastRunAt`, `lastResult` (SENT / SENT_PARTIAL / FAILED / SKIPPED_BLOCKED), `lastError`, recipients. |
 | POST | `/` | `{ reportType, frequency, weekday?, dayOfMonth?, sendTime 'HH:MM', format, memberUserIds[], externalEmails[] }` |
 | GET | `/emails` | For Settings: `{ canSend, emails[], unsubscribed[], weekly, monthly }`; `canSend` is false when the server has no Resend key or sender; each switch has `on`, `scheduleId`, `nextSendAt`, `lastResult`. |
-| GET | `/emails/preview?report=weekly` | The next weekly or monthly email as it would look now: `{ report, period, subject, text, html, content }`. Nothing is saved or sent. Needs `viewMoney`. Works with demo data, like `GET /emails`. |
+| GET | `/emails/preview?report=weekly` | The next weekly or monthly email as it would look now: `{ report, period, subject, text, html, content }`. Nothing is saved or sent. Needs `viewMoney`. Every GET here works with demo data. |
 | PUT | `/emails` | `{ emails[1..10], weekly, monthly }`. The switches are the store's own weekly and monthly review schedules: made from the ready-made report when missing, paused when off. The address of a team member is saved as that member. |
 | GET/PATCH/DELETE | `/:scheduleId` | PATCH accepts any field plus `enabled` (pause/resume). Recipient lists are replaced as a set. |
 | POST | `/:scheduleId/run` | Send now (202). Goes through the same queue, retries and history. 10 per hour. |
@@ -25,7 +25,8 @@ headers so mail clients can unsubscribe themselves. It is a POST on purpose: mai
 - **Period.** Whole completed store-local days before the send date: daily is yesterday, weekly the 7 days before, monthly the previous calendar month.
   If a snapshot of that period already exists it is reused rather than duplicated.
 - **Content.** A snapshot is made through the reports module (09.1). The email has headline figures (a missing one reads `Unknown`), then either the PDF
-  attached (`EMAIL_PDF`) or a 30-day public link (`EMAIL_LINK`).
+  attached (`EMAIL_PDF`) or a 30-day public link (`EMAIL_LINK`). The lines of a section and their words come from `reports/section-view.ts`, the same for email and PDF.
+- **Outside addresses** get the report without what the store keeps for itself: what to do next and what was decided, in the email and in the PDF.
 - **Partial.** A partial report is still sent; the subject starts with `Partial:` and the first lines say what is missing and why. Result `SENT_PARTIAL`.
 - **Blocked.** If nothing can be produced, recipients get nothing; the store's owners get an email saying why; result `SKIPPED_BLOCKED` with the reasons.
 - **Retries.** A failed send is retried after 5, 10, 20 and 40 minutes (5 attempts). People already emailed are remembered, so a retry never sends twice to the

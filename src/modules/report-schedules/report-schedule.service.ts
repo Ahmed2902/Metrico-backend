@@ -9,7 +9,7 @@ import { PROFIT_AND_LOSS_FLAG } from '../business-performance/index.js';
 import { exportService } from '../exports/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
 import { reportLinkService } from '../report-links/index.js';
-import { REPORT_TYPES, reportService } from '../reports/index.js';
+import { REPORT_TYPES, reportService, withoutInternalParts } from '../reports/index.js';
 import { courierModeService } from '../delivery/index.js';
 import { canViewMoney, roleFromClaim } from '../stores/index.js';
 import { findReportTemplate, REPORT_TEMPLATES, type ReportTemplate } from './report-templates.js';
@@ -67,13 +67,14 @@ const typed = (template: ReportTemplate, profitAndLossOn: boolean): ReportTempla
 
 interface Deps {
   reports: { create: typeof reportService.create; get: typeof reportService.get; preview: typeof reportService.preview };
-  pdf: (storeId: string, reportId: string) => Promise<{ filename: string; body: Buffer }>;
+  /** `outside`: the copy for someone who is not in the store. */
+  pdf: (storeId: string, reportId: string, outside?: boolean) => Promise<{ filename: string; body: Buffer }>;
   links: { create: typeof reportLinkService.create };
   send: typeof sendEmail;
   courierConnected: (storeId: string) => Promise<boolean>;
   profitAndLossOn: (storeId: string) => Promise<boolean>;
 }
-const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r) => exportService.reportPdf(s, r), links: reportLinkService, send: sendEmail, courierConnected: async (storeId) => (await courierModeService.get(storeId)) === 'bosta', profitAndLossOn: (storeId) => featureFlagService.isEnabledOrThrow(storeId, PROFIT_AND_LOSS_FLAG) });
+const defaultDeps = (): Deps => ({ reports: reportService, pdf: (s, r, outside) => exportService.reportPdf(s, r, outside), links: reportLinkService, send: sendEmail, courierConnected: async (storeId) => (await courierModeService.get(storeId)) === 'bosta', profitAndLossOn: (storeId) => featureFlagService.isEnabledOrThrow(storeId, PROFIT_AND_LOSS_FLAG) });
 
 export class ReportScheduleService {
   constructor(
@@ -362,7 +363,10 @@ export class ReportScheduleService {
       const recipients = await this.eligible(schedule);
       if (recipients.length === 0 && delivered.size === 0) throw new AppError('Nobody on the list can be sent this report: they left the store, unsubscribed, or are Viewers, who cannot see money.', 409, 'REPORT_SCHEDULE_NO_RECIPIENTS');
 
-      const pdf = schedule.format === 'EMAIL_PDF' ? await this.deps.pdf(storeId, reportId) : null;
+      // Someone outside the store never gets what the store keeps for itself, in the email or in the PDF.
+      const outsideSnapshot = { ...snapshot, content: withoutInternalParts(snapshot.content) };
+      const pdfFor = async (outside: boolean) => (schedule.format === 'EMAIL_PDF' && recipients.some((r) => r.external === outside && !delivered.has(r.id)) ? this.deps.pdf(storeId, reportId!, outside) : null);
+      const pdfs = { inside: await pdfFor(false), outside: await pdfFor(true) };
       let linkUrl: string | null = null;
       if (schedule.format === 'EMAIL_LINK' && recipients.some((r) => !delivered.has(r.id))) {
         const link = await this.deps.links.create(storeId, null, { reportId, expiresInDays: 30 });
@@ -374,7 +378,8 @@ export class ReportScheduleService {
       for (const recipient of recipients) {
         if (delivered.has(recipient.id)) continue;
         const token = recipient.external ? unsubscribeToken(recipient.id) : null;
-        const email = buildReportEmail({ snapshot, linkUrl, pdfAttached: pdf !== null, unsubscribeUrl: token ? frontendUrl(`/unsubscribe/reports/${token}`) : null, openUrl: frontendUrl('/reports') });
+        const pdf = recipient.external ? pdfs.outside : pdfs.inside;
+        const email = buildReportEmail({ snapshot: recipient.external ? outsideSnapshot : snapshot, linkUrl, pdfAttached: pdf !== null, unsubscribeUrl: token ? frontendUrl(`/unsubscribe/reports/${token}`) : null, openUrl: frontendUrl('/reports') });
         try {
           await this.deps.send({
             to: recipient.email, ...email, idempotencyKey: `metrico-report/${delivery.id}/${recipient.id}`,

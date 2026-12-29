@@ -3,7 +3,7 @@ import type { RequestHandler } from 'express';
 import { canViewMoney, scrubMoney } from '../modules/stores/money-access.js';
 
 /** A report's money sits in `commerce` and `profitAndLoss`: neither has field names a scrub can rely on. */
-const REPORT_MONEY_SECTIONS: ReadonlySet<string> = new Set(['commerce', 'profitAndLoss']);
+const REPORT_MONEY_SECTIONS: ReadonlySet<string> = new Set(['money', 'commerce', 'profitAndLoss']);
 
 /**
  * Removes money from every JSON answer under a store for a role without `viewMoney` (a Viewer). It decides when the answer is

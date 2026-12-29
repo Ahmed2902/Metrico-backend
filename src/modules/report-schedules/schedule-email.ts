@@ -3,9 +3,9 @@
  * A partial report is sent, and says what is missing in the first lines, never further down. A missing figure reads "Unknown".
  */
 import { escapeHtml } from '../auth/index.js';
-import { isProfitAndLossSnapshot } from '../reports/index.js';
+import { isProfitAndLossSnapshot, sectionView } from '../reports/index.js';
 import { buildProfitAndLossEmail } from './profit-and-loss-email.js';
-import { buildReviewEmail, isReviewSnapshot } from './review-email.js';
+import { buildReviewEmail, changeTone, isReviewSnapshot } from './review-email.js';
 
 export interface EmailSnapshot {
   title: string;
@@ -19,11 +19,15 @@ export interface EmailSnapshot {
 export interface Figure {
   label: string;
   value: string;
+  change?: string | null;
+  tone?: 'good' | 'bad' | 'flat';
+  total?: boolean;
 }
 
 const SKIP_KEYS = new Set(['links', 'fix', 'path', 'id', 'ids', 'sources', 'sample', 'withoutDates']);
 const MAX_PER_SECTION = 8;
-const SECTION_TITLES: Record<string, string> = { commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss' };
+const TONE = { good: '#1a7f4b', bad: '#b42318', flat: '#6b7280' } as const;
+const SECTION_TITLES: Record<string, string> = { money: 'What you kept', commerce: 'Commerce', fulfilment: 'Fulfilment', courierOutcomes: 'Courier outcomes', dataQuality: 'Data quality', profitAndLoss: 'Profit and loss' };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function words(key: string): string {
@@ -84,24 +88,28 @@ export function buildReportEmail(input: EmailInput) {
   const period = `${snapshot.period.from} to ${snapshot.period.to}`;
   const subject = `${partial ? 'Partial: ' : ''}${snapshot.title}, ${period}`;
   const sections = isRecord(snapshot.content) ? Object.entries(snapshot.content) : [];
-  const figures = sections.map(([key, value]) => ({ title: SECTION_TITLES[key] ?? words(key), figures: figuresOf(value) })).filter((s) => s.figures.length > 0);
+  const figures = sections.map(([key, value]): { title: string; figures: Figure[]; notes: string[] } => {
+    const view = sectionView(key, value);
+    if (!view) return { title: SECTION_TITLES[key] ?? words(key), figures: figuresOf(value), notes: [] };
+    return { title: view.title, figures: view.rows.map((r) => ({ label: r.label, value: r.value, change: r.change, tone: changeTone(r.changePct, r.goodWhen ?? 'NONE'), total: r.total })), notes: view.notes };
+  }).filter((s) => s.figures.length > 0);
 
   const text = [
     `${snapshot.title}`,
     `${period} (${snapshot.period.timezone}), version ${snapshot.version}`,
     '',
     ...(partial ? [`PARTIAL REPORT. Missing: ${missing.length ? missing.join(' | ') : 'some sources were not ready'}`, ''] : []),
-    ...figures.flatMap((s) => [s.title, ...s.figures.map((f) => `  ${f.label}: ${f.value}`), '']),
+    ...figures.flatMap((s) => [s.title, ...s.figures.map((f) => `  ${f.label}: ${f.value}${f.change ? ` (${f.change})` : ''}`), ...s.notes.map((n) => `  ${n}`), '']),
     input.pdfAttached ? 'The full report is attached as a PDF.' : '',
     input.linkUrl ? `Open the full report (link valid for 30 days): ${input.linkUrl}` : '',
     `Open Metrico: ${input.openUrl}`,
     ...(input.unsubscribeUrl ? ['', `Stop receiving this report: ${input.unsubscribeUrl}`] : []),
   ].filter((line, i, all) => !(line === '' && all[i - 1] === '')).join('\n');
 
-  const section = (s: { title: string; figures: Figure[] }) =>
+  const section = (s: { title: string; figures: Figure[]; notes: string[] }) =>
     `<h3 style="margin:18px 0 6px;font-size:14px;">${escapeHtml(s.title)}</h3><table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;font-size:14px;">${s.figures
-      .map((f) => `<tr><td style="padding:3px 0;color:#6b7280;">${escapeHtml(f.label)}</td><td style="padding:3px 0;text-align:right;font-weight:600;">${escapeHtml(f.value)}</td></tr>`)
-      .join('')}</table>`;
+      .map((f) => `<tr><td style="padding:3px 0;${f.total ? 'font-weight:700;border-top:1px solid #e7e7e7;' : 'color:#6b7280;'}">${escapeHtml(f.label)}</td><td style="padding:3px 0;text-align:right;font-weight:600;${f.total ? 'border-top:1px solid #e7e7e7;' : ''}">${escapeHtml(f.value)}${f.change ? ` <span style="color:${TONE[f.tone ?? 'flat']};font-size:12px;font-weight:400;margin-left:8px;">${escapeHtml(f.change)}</span>` : ''}</td></tr>`)
+      .join('')}</table>${s.notes.map((n) => `<p style="margin:8px 0 0;font-size:13px;color:#6b7280;">${escapeHtml(n)}</p>`).join('')}`;
   const html = `<!doctype html><html lang="en"><body style="margin:0;background:#f7f6f2;font-family:Inter,ui-sans-serif,-apple-system,'Segoe UI',sans-serif;color:#24282d;line-height:1.5;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 16px;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e7e7e7;border-radius:16px;">

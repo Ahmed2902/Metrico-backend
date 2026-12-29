@@ -20,7 +20,11 @@ import { creativesRouter } from '../../../src/modules/creatives/creatives.routes
 import { deliveryHealthRouter } from '../../../src/modules/delivery-health/delivery-health.routes.js';
 import { brainCoverageRouter } from '../../../src/modules/inventory/brain-coverage.routes.js';
 import { storefrontRouter } from '../../../src/modules/storefront/storefront.routes.js';
+import { dataQualityRouter } from '../../../src/modules/data-quality/index.js';
+import { exportRouter } from '../../../src/modules/exports/index.js';
+import { reportLinkRouter } from '../../../src/modules/report-links/index.js';
 import { reportScheduleRouter, reportScheduleService } from '../../../src/modules/report-schedules/index.js';
+import { reportRouter } from '../../../src/modules/reports/index.js';
 import { rejectDemoMutations } from '../../../src/modules/demo/demo.middleware.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import * as demoService from '../../../src/modules/demo/demo.service.js';
@@ -244,6 +248,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     expect(profit.notes.length > 0).toBe(scenario === 'courier');
     expect(review.actions).toHaveLength(3);
     expect(JSON.stringify(review.actions)).not.toMatch(/[^\d.,]1 (unit|day)s\b/);
+    const saved = await datasets[scenario].client.reportSnapshot.count();
     const email = await inDemo(scenario, () => reportScheduleService.previewEmail(storeId, 'monthly'));
     expect(email).toMatchObject({ report: 'monthly', period: { from, to } });
     expect(email.text).toContain('What to do next');
@@ -256,7 +261,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
       expect(email.text).not.toMatch(/no comparison|, compared with|[+-]\d+(\.\d+)?%/);
     }
     if (scenario === 'courier') expect(email.text).toMatch(/Of \d+ orders with a final result, \d+ \(\d+%\) were delivered and kept, \d+ \(\d+%\) came back undelivered/);
-    expect(await inDemo(scenario, () => datasets[scenario].client.reportSnapshot.count())).toBe(0);
+    expect(await inDemo(scenario, () => datasets[scenario].client.reportSnapshot.count())).toBe(saved);
   });
 
   it('the weekly review says how every number moved, in the review and in the email', async () => {
@@ -406,6 +411,10 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     app.use(rejectDemoMutations);
     app.use('/v1/stores/:storeId/findings', advisorFeedRouter);
     app.use('/v1/stores/:storeId/report-schedules', reportScheduleRouter);
+    app.use('/v1/stores/:storeId/reports', reportRouter);
+    app.use('/v1/stores/:storeId/report-links', reportLinkRouter);
+    app.use('/v1/stores/:storeId/exports', exportRouter);
+    app.use('/v1/stores/:storeId/data-quality', dataQualityRouter);
     app.use('/v1/stores/:storeId/tracking', storefrontRouter);
     app.use('/v1/stores/:storeId/event-delivery', deliveryHealthRouter);
     app.use('/v1/stores/:storeId/creatives', creativesRouter);
@@ -432,7 +441,49 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     expect(preview.body.html).toContain('What to do next');
     expect((await call('VIEWER', '/emails/preview?report=weekly')).status).toBe(403);
-    expect((await call('OWNER', '')).status).toBe(409);
+  });
+
+  it.each(SCENARIOS)('the Reports page of the %s store: every kind of report, link and send is there, and nothing can be changed', async (scenario) => {
+    const { app, token } = await appFor('OWNER');
+    const as = (call: request.Test) => call.set('Authorization', `Bearer ${token}`).set('X-Metrico-Data-Mode', 'demo').set('X-Metrico-Demo-Scenario', scenario);
+    const read = async (path: string) => {
+      const response = await as(request(app).get(`/v1/stores/${storeId}/${path}`));
+      expect(response.status, `${path} ${JSON.stringify(response.body)}`).toBe(200);
+      return response;
+    };
+    const library = (await read('reports?limit=100&includeSuperseded=true')).body as { items: Array<{ id: string; type: string; version: number; completeness: string; createdAt: string; periodTo?: string }>; dataMode: unknown };
+    expect(library.dataMode).toMatchObject({ mode: 'DEMO', scenario });
+    expect(new Set(library.items.map((r) => r.type))).toEqual(new Set(['WEEKLY_REVIEW', 'MONTHLY_REVIEW', 'MONEY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'DELIVERY_SUMMARY', 'PROFIT_AND_LOSS']));
+    expect(library.items.every((r) => Date.parse(r.createdAt) <= Date.now())).toBe(true);
+    // Without a courier the delivery results are missing, and the reports that have them say so.
+    expect(library.items.filter((r) => r.completeness === 'PARTIAL').map((r) => r.type).sort()).toEqual(scenario === 'courier' ? [] : ['DELIVERY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'WEEKLY_BUSINESS_REVIEW']);
+    const corrected = library.items.find((r) => r.version === 2)!;
+    const detail = (await read(`reports/${corrected.id}`)).body;
+    expect(detail).toMatchObject({ isLatest: true, correctionReason: 'The cost of a product was corrected' });
+    expect(detail.versions).toHaveLength(2);
+    expect(detail.content.money.netProfit.value).not.toBeNull();
+    const pdf = await read(`exports/reports/${corrected.id}`);
+    expect(pdf.headers['content-type']).toContain('application/pdf');
+    expect(pdf.headers['content-disposition']).toContain('filename="demo-');
+    expect((await read('exports/profit-and-loss')).text).toContain('Net sales');
+
+    const { links } = (await read('report-links')).body as { links: Array<{ id: string; status: string; viewCount: number }> };
+    expect(links.map((l) => l.status).sort()).toEqual(['ACTIVE', 'EXPIRED', 'REVOKED']);
+    const access = (await read(`report-links/${links.find((l) => l.status === 'EXPIRED')!.id}/access`)).body as { accesses: Array<{ event: string }> };
+    expect(access.accesses.map((a) => a.event).sort()).toEqual(['EXPIRED', 'VIEWED', 'VIEWED']);
+
+    const { schedules } = (await read('report-schedules')).body as { schedules: Array<{ id: string; reportType: string; enabled: boolean; nextSendAt: string | null; lastReportId: string; recipients: Array<{ unsubscribed: boolean }> }> };
+    expect(schedules).toHaveLength(4);
+    expect(schedules.filter((s) => !s.enabled)).toHaveLength(1);
+    expect(schedules.filter((s) => s.enabled).every((s) => Date.parse(s.nextSendAt!) > Date.now())).toBe(true);
+    expect(schedules.flatMap((s) => s.recipients).filter((r) => r.unsubscribed)).toHaveLength(1);
+    expect(schedules.every((s) => library.items.some((r) => r.id === s.lastReportId))).toBe(true);
+    const daily = schedules.find((s) => s.reportType === 'MONEY_SUMMARY')!;
+    expect(((await read(`report-schedules/${daily.id}/deliveries`)).body as { deliveries: Array<{ result: string }> }).deliveries.map((d) => d.result)).toEqual(['SENT', 'FAILED']);
+    await read('report-schedules/templates');
+    for (const days of [7, 30, 90]) await read(`data-quality?days=${days}`);
+
+    for (const path of ['reports', 'report-links', 'report-schedules', `reports/${corrected.id}/corrections`]) expect((await as(request(app).post(`/v1/stores/${storeId}/${path}`)).send({})).body.error?.code ?? 'none', path).toBe('DEMO_READ_ONLY');
   });
 
   it.each(SCENARIOS)('answers the storefront, creative and Business Brain pages of the %s store with demo data, never the real store', async (scenario) => {

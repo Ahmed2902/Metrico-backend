@@ -4,11 +4,14 @@ import { courierReturnChargeService, expenseService, orderLineEconomicsService }
 import { demoId } from './modules/demo/demo.fixture.js';
 import { registerDemoDatasetStep } from './modules/demo/demo.service.js';
 import { DEMO_ADVICE_DONE } from './modules/demo/demo.advice.js';
-import { demoAdviceSubjects } from './modules/demo/demo.repository.js';
+import { demoAdviceSubjects, demoReportSchedules, seedDemoReportSends, type DemoSend } from './modules/demo/demo.repository.js';
 import { FindingOutcomeService, findingRegistry, findingsService, unknownMoney, type DecisionDraft } from './modules/intelligence/index.js';
 import { FindingStatusService } from './modules/intelligence/findings/finding-status.service.js';
 import { FindingOutcomeRepository } from './modules/intelligence/findings/outcome.repository.js';
 import { FindingsRepository } from './modules/intelligence/findings/findings.repository.js';
+import { nextSendAfter, periodFor } from './modules/report-schedules/index.js';
+import { ReportLinkService } from './modules/report-links/index.js';
+import { ReportService } from './modules/reports/index.js';
 import { adsOutcomeMeasurer } from './modules/ads/index.js';
 import { inventoryOutcomeMeasurer } from './modules/inventory/index.js';
 import './finding-sources.js';
@@ -84,4 +87,63 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
   await bill('Extra packing help', 'Packing team', 0.25, lastDay);
   await close(4);
   await bill('Water bill', 'Electricity', 0.5, lastDay);
+});
+// Saved reports, as if the store had been used for a few weeks: what the schedules sent, what the owner made, one corrected, and links
+// that are open, over and switched off. Made by the same services over the demo's own numbers, so a report agrees with the pages.
+registerDemoDatasetStep(async ({ storeId, now }) => {
+  const owner = demoId('demo-owner');
+  const DAY = 86_400_000;
+  const reviews = await demoReportSchedules(storeId);
+  const timeZone = reviews[0]!.store.ianaTimezone;
+  const daily = { id: demoId(`${storeId}:report-email:daily`), reportType: 'MONEY_SUMMARY', frequency: 'DAILY' as const, weekday: null, dayOfMonth: null, sendHour: 8, sendMinute: 0 };
+  const paused = { id: demoId(`${storeId}:report-email:paused`), reportType: 'DELIVERY_SUMMARY', frequency: 'WEEKLY' as const, weekday: 1, dayOfMonth: null, sendHour: 9, sendMinute: 0 };
+  /** The sends that are behind us, oldest first. */
+  const past = (timing: Parameters<typeof nextSendAfter>[0], days: number, count: number) => {
+    const out: Date[] = [];
+    for (let at = nextSendAfter(timing, timeZone, new Date(now.getTime() - days * DAY)); at <= now; at = nextSendAfter(timing, timeZone, at)) out.push(at);
+    return out.slice(-count);
+  };
+  const make = async (type: string, period: { from: string; to: string }, at: Date, userId: string | null = null) => new ReportService(undefined, () => at).create(storeId, userId, { type, ...period });
+  const sends: DemoSend[] = [];
+  const send = async (schedule: typeof daily | typeof paused | (typeof reviews)[number], at: Date, failed = false) => {
+    const period = periodFor(schedule.frequency, at, timeZone);
+    const report = await make(schedule.reportType, period, at);
+    sends.push({ scheduleId: schedule.id, dueAt: at, reportId: report.id, period, ...(failed ? { result: 'FAILED' as const, error: 'EMAIL_DELIVERY_FAILED: Email delivery failed' } : { result: report.completeness === 'PARTIAL' ? ('SENT_PARTIAL' as const) : ('SENT' as const) }) });
+    return report;
+  };
+  const weekly = reviews.find((s) => s.frequency === 'WEEKLY')!, monthly = reviews.find((s) => s.frequency === 'MONTHLY')!;
+  // Few on purpose: every report adds up to a second to filling the demo.
+  const week = past(weekly, 14, 1)[0]!;
+  const lastMonth = past(monthly, 40, 1)[0]!;
+  const review = await send(monthly, lastMonth);
+  await send(weekly, week);
+  for (const [i, at] of past(daily, 4, 2).entries()) await send(daily, at, i === 0);
+  for (const at of past(paused, 14, 1)) await send(paused, at);
+  // Made by hand: the statement of the closed month, and a week that was corrected after a cost changed.
+  const later = (at: Date, hours: number) => new Date(Math.min(now.getTime(), at.getTime() + hours * 3_600_000));
+  const statement = await make('PROFIT_AND_LOSS', periodFor('MONTHLY', lastMonth, timeZone), later(lastMonth, 110), owner);
+  const first = await make('WEEKLY_BUSINESS_REVIEW', periodFor('WEEKLY', week, timeZone), later(week, 5), owner);
+  await new ReportService(undefined, () => later(week, 26)).correct(storeId, owner, first.id, 'The cost of a product was corrected');
+
+  const linksAt = (at: Date) => new ReportLinkService(undefined, () => at);
+  const share = async (reportId: string, at: Date, expiresInDays: number, views: number) => {
+    const link = await linksAt(at).create(storeId, owner, { reportId, expiresInDays });
+    for (let i = 1; i <= views; i++) await linksAt(later(at, i * 5)).publicRead(link.token, i % 3 === 0 ? 'AE' : 'EG');
+    return { link, at };
+  };
+  await share(statement.id, new Date(now.getTime() - 2 * DAY), 30, 4);
+  const over = await share(review.id, new Date(now.getTime() - 9 * DAY), 7, 2);
+  // Opened once more after its time: refused, and the owner can see that it happened.
+  await linksAt(new Date(now.getTime() - DAY)).publicRead(over.link.token, 'EG').catch(() => undefined);
+  const off = await share(statement.id, new Date(now.getTime() - 3 * DAY), 30, 1);
+  await linksAt(later(off.at, 20)).revoke(storeId, owner, off.link.id);
+
+  await seedDemoReportSends(storeId, {
+    sends,
+    next: Object.fromEntries([...reviews, daily, paused].map((s) => [s.id, nextSendAfter(s, timeZone, now)])),
+    schedules: [
+      { id: daily.id, reportType: daily.reportType, frequency: daily.frequency, weekday: null, sendHour: daily.sendHour, enabled: true, recipients: [{ email: 'accountant@example.com', unsubscribedAt: null }, { email: 'partner@example.com', unsubscribedAt: new Date(now.getTime() - 5 * DAY) }] },
+      { id: paused.id, reportType: paused.reportType, frequency: paused.frequency, weekday: paused.weekday, sendHour: paused.sendHour, enabled: false, recipients: [{ email: 'warehouse@example.com', unsubscribedAt: null }] },
+    ],
+  });
 });
