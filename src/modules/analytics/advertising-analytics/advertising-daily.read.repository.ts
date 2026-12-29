@@ -6,10 +6,10 @@ function bucketDate(value: string): Date {
 }
 
 export class AdvertisingDailyReadRepository {
-  findStoreTimezone(storeId: string) {
+  findStore(storeId: string) {
     return prisma.store.findUnique({
       where: { id: storeId },
-      select: { ianaTimezone: true },
+      select: { ianaTimezone: true, currencyCode: true },
     });
   }
 

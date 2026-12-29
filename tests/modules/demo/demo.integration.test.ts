@@ -20,6 +20,7 @@ import { createDemoDataset } from '../../../src/modules/demo/demo.service.js';
 import { demoId } from '../../../src/modules/demo/demo.fixture.js';
 import { unifiedAdvertisingIntelligenceService } from '../../../src/modules/advertising/read/advertising-intelligence.service.js';
 import { unifiedPaidEntityService } from '../../../src/modules/advertising/paid-entity/paid-entity.service.js';
+import { advertisingDailyReadService } from '../../../src/modules/analytics/advertising-analytics/advertising-daily.read.service.js';
 import { adsBoardService } from '../../../src/modules/ads/ads-board.service.js';
 import { adsService } from '../../../src/modules/ads/ads.service.js';
 import { unifiedProductAdsIntelligenceService } from '../../../src/modules/intelligence/product-ads/product-ads-intelligence.service.js';
@@ -386,6 +387,13 @@ describe('demo Ads board (AHM-319)', () => {
       expect(meta.dataQuality.items.map((i) => i.code)).toContain('AD_SPEND_CONVERTED');
       expect(all.platforms.find((p) => p.channel === 'meta')!.spend.value).toBeCloseTo(meta.spend.amount!, 1);
       expect(all.drill.objectives.reduce((sum, o) => sum + o.spend.value!, 0)).toBeCloseTo(all.spend.value!, 1);
+      // The chart by day adds up to the cards, for one platform and for all of them.
+      const chart = (provider: 'META' | 'ALL') => advertisingDailyReadService.read(storeId, { provider, from: '2026-09-23', to: '2026-10-22', days: 30, breakdown: 'none' });
+      const spent = (points: Array<{ spend: number }>) => points.reduce((sum, p) => sum + p.spend, 0);
+      const [metaDays, allDays] = [await chart('META'), await chart('ALL')];
+      expect(metaDays.converted).toMatchObject({ currency: overview.currency, leftOut: [] });
+      expect(spent(metaDays.converted!.points)).toBeCloseTo(meta.spend.amount!, 1);
+      expect(spent(allDays.converted!.points)).toBeCloseTo(all.spend.value!, 1);
       // The money differs from day to day, as it does on a real account.
       expect(new Set(all.spend.series!.current.map((d) => d.value)).size).toBeGreaterThan(20);
     });
