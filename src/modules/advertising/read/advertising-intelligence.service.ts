@@ -71,7 +71,7 @@ export class UnifiedAdvertisingIntelligenceService {
     const foreignCurrencyAccountIds = payload.accounts
       .filter(
         (account) =>
-          account.currency !== null && account.currency !== payload.blendedEconomics.currency,
+          account.currency !== null && account.currency !== payload.blendedEconomics.currency && !payload.convertedAccountIds.includes(account.id),
       )
       .map((account) => account.id);
     const currencyCompletenessBlocked = unknownCurrencyAccountIds.length > 0;
@@ -103,7 +103,7 @@ export class UnifiedAdvertisingIntelligenceService {
               status: 'WARNING' as const,
               surface: 'BLENDED_ECONOMICS',
               message:
-                'Selected advertising accounts with non-store currency are excluded from store-currency blended economics.',
+                'An ad account in another currency has days without an exchange rate, so it is left out of the store’s totals.',
               metrics: {
                 storeCurrency: payload.blendedEconomics.currency,
                 excludedAccountIds: foreignCurrencyAccountIds,
@@ -185,7 +185,7 @@ export class UnifiedAdvertisingIntelligenceService {
             : []),
           ...(foreignCurrencyAccountIds.length > 0
             ? [
-                'Selected advertising accounts whose currency differs from the Shopify store currency are excluded from store-currency blended economics.',
+                'Ad accounts in another currency with days that have no exchange rate are left out of the store’s totals.',
               ]
             : []),
           'Provider-attributed conversion value remains provider evidence and is never substituted for Shopify revenue.',

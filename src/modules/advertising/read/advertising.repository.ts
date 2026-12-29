@@ -3,6 +3,7 @@ import { env } from '../../../config/env.js';
 import { addDateDays } from '../../../lib/store-dates.js';
 import { AD_PROVIDERS, AD_REFRESH_LOOKBACK_DAYS, FULL_AD_HISTORY_DAYS, FULL_AD_READ } from '../../ad-connections/index.js';
 import { prisma } from '../../../lib/prisma.js';
+import { inStoreCurrency } from './ad-currency.js';
 import { anySelectedAccountsSelect, selectedAccountIdsOf } from '../../ad-connections/index.js';
 
 export type UnifiedAdvertisingProvider = 'META' | 'TIKTOK' | 'GOOGLE_ADS';
@@ -265,7 +266,8 @@ export class UnifiedAdvertisingRepository {
 
   /**
    * Daily spend per provider for the selected accounts, read at the same level as `metricRows` (AD for Meta and TikTok,
-   * ACCOUNT for Google) so it matches the Ads API totals. Rows in another currency are counted, not summed.
+   * ACCOUNT for Google) so it matches the Ads API totals. Spend in another currency counts at the rate of its day; without a rate
+   * it is counted as unavailable, not summed.
    */
   async dailySpend(accounts: UnifiedAdvertisingAccountRow[], from: Date, to: Date, storeCurrency: string) {
     const out = new Map<string, { date: string; provider: UnifiedAdvertisingProvider; amount: number; unavailable: number }>();
@@ -278,16 +280,54 @@ export class UnifiedAdvertisingRepository {
         where: { accountId: { in: accountIds }, level, date: { gte: from, lte: to } },
         _sum: { spend: true },
       });
-      for (const row of grouped) {
-        const date = row.date.toISOString().slice(0, 10);
+      const rows = await inStoreCurrency(grouped.map((row) => ({ date: row.date.toISOString().slice(0, 10), currency: row.currency, spend: decimal(row._sum.spend) ?? 0 })), storeCurrency);
+      for (const { date, currency, spend } of rows) {
         const key = `${provider}|${date}`;
         const entry = out.get(key) ?? { date, provider, amount: 0, unavailable: 0 };
-        if (row.currency === storeCurrency) entry.amount += decimal(row._sum.spend) ?? 0;
+        if (currency === storeCurrency) entry.amount += spend;
         else entry.unavailable += 1;
         out.set(key, entry);
       }
     }
     return [...out.values()];
+  }
+
+  /**
+   * `metricRows` of accounts in another currency, in the store currency. Read per day, because each day has its own rate. An account with
+   * a day that cannot be converted is absent for that period: a part of its spend would read as all of it.
+   */
+  async convertedMetricRows(accounts: UnifiedAdvertisingAccountRow[], periods: ReadonlyArray<{ period: UnifiedAdvertisingPeriod; from: Date; to: Date }>, storeCurrency: string): Promise<UnifiedAdvertisingMetricRow[]> {
+    if (accounts.length === 0) return [];
+    const ids = (google: boolean) => accounts.filter((account) => (account.provider === 'GOOGLE_ADS') === google).map((account) => account.id);
+    const out: UnifiedAdvertisingMetricRow[] = [];
+    for (const { period, from, to } of periods) {
+      const grouped = await prisma.advertisingDailyMetric.groupBy({
+        by: ['accountId', 'currency', 'date'],
+        where: { date: { gte: from, lte: to }, OR: [{ accountId: { in: ids(false) }, level: 'AD' }, { accountId: { in: ids(true) }, level: 'ACCOUNT' }] },
+        _count: { _all: true, conversions: true, conversionValue: true },
+        _sum: { spend: true, impressions: true, clicks: true, conversions: true, conversionValue: true },
+        _max: { syncedAt: true },
+      });
+      const rows = await inStoreCurrency(grouped.map((row) => ({ ...row, date: row.date.toISOString().slice(0, 10), spend: decimal(row._sum.spend) ?? 0, conversionValue: decimal(row._sum.conversionValue) })), storeCurrency);
+      for (const { id } of accounts) {
+        const own = rows.filter((row) => row.accountId === id);
+        if (own.length === 0 || own.some((row) => row.currency !== storeCurrency)) continue;
+        const total = (pick: (row: (typeof own)[number]) => number) => own.reduce((sum, row) => sum + pick(row), 0);
+        const sourceRows = total((row) => row._count._all);
+        const conversionRows = total((row) => row._count.conversions);
+        const conversionValueRows = total((row) => row._count.conversionValue);
+        out.push({
+          period, accountId: id, currency: storeCurrency, sourceRows, conversionRows, conversionValueRows,
+          spend: total((row) => row.spend),
+          impressions: total((row) => integer(row._sum.impressions)),
+          clicks: total((row) => integer(row._sum.clicks)),
+          conversions: conversionRows === sourceRows ? total((row) => decimal(row._sum.conversions) ?? 0) : null,
+          conversionValue: conversionValueRows === sourceRows ? total((row) => row.conversionValue ?? 0) : null,
+          latestSyncedAt: own.reduce<Date | null>((latest, { _max: { syncedAt } }) => (syncedAt && (!latest || syncedAt > latest) ? syncedAt : latest), null),
+        });
+      }
+    }
+    return out;
   }
 
   async entityCounts(accountIds: string[]) {

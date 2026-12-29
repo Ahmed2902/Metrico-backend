@@ -38,7 +38,7 @@ Every line is `{ amount, knownAmount, state, coverage, sources, notes }`:
 - **Excluded orders**: cancelled, test, and orders in another currency. They are counted under `orders` and `dataQuality`
   and left out of every amount. Nothing is converted.
 - **Ad spend** comes from the same canonical daily metrics and the same account scope as the Ads API, one level per
-  provider, so the totals match. An account in another currency is counted as unknown for that channel, not summed. With no
+  provider, so the totals match. An account in another currency counts at the exchange rate of each day; a day without a rate is unknown for that channel. With no
   ad channel connected, ad spend is a known zero with the note `NO_AD_CHANNEL_CONNECTED`. If the plan needs an ad channel
   chosen first, ad spend is Unknown (`AD_SPEND_UNAVAILABLE`).
   With the store flag `ad-spend-freshness` (on for every store since 2026-12-25; a store can be switched off) a day an ad account was not read for is not a day without spend:

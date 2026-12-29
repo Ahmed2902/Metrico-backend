@@ -7,6 +7,7 @@ import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { unsupportedMetrics } from '../advertising-store/index.js';
 import {
   adFreshnessNotes,
+  inStoreCurrency,
   unifiedAdvertisingScopeService,
   unifiedAdvertisingService,
   unifiedPaidEntityService,
@@ -230,10 +231,10 @@ export class AdsService {
           freshness: { state: latestSyncedAt === null ? ('NO_DATA' as const) : hours! > STALE_SYNC_HOURS ? ('STALE' as const) : ('FRESH' as const), latestSyncedAt: latestSyncedAt?.toISOString() ?? null, hoursSinceSync: hours === null ? null : round(hours, 1), staleAfterHours: STALE_SYNC_HOURS },
           capabilityGaps: gaps,
           fx: {
-            state: accounts.length === 0 ? ('NO_ACCOUNT' as const) : currencies.includes(null) ? ('UNKNOWN_CURRENCY' as const) : currencies.every((c) => c === store.currencyCode) ? ('SAME_CURRENCY' as const) : ('NOT_CONVERTED' as const),
+            state: accounts.length === 0 ? ('NO_ACCOUNT' as const) : currencies.includes(null) ? ('UNKNOWN_CURRENCY' as const) : currencies.every((c) => c === store.currencyCode) ? ('SAME_CURRENCY' as const) : known.channels?.some((c) => c.provider === provider && c.convertedFrom) ? ('CONVERTED' as const) : ('NOT_CONVERTED' as const),
             storeCurrency: store.currencyCode,
             accountCurrencies: currencies.filter((c): c is string => c !== null),
-            note: 'Spend in another currency is not converted and is left out of spend, never summed at a guessed rate.',
+            note: 'Spend in another currency is converted at the exchange rate of the day it was spent; a weekend uses the last rate before it. A day without a rate is left out of spend, never added at a guessed rate.',
           },
           items: [
             ...(evidence?.dataQuality.items ?? []).filter((i) => i.provider === provider && i.code !== 'METRIC_UNAVAILABLE'), // `capabilityGaps` says these
@@ -265,8 +266,8 @@ export class AdsService {
   /**
    * Daily delivery and platform-reported results for each connected channel, in the same shape for Meta, TikTok and
    * Google Ads (Beta): spend, impressions, clicks, CTR, CPC, CPM, conversions, conversion value, ROAS. Conversions are
-   * the platform's own count, never Shopify orders. A day with no synced row is null, not zero; a currency other than the
-   * store's is left out and counted, never converted. Google also gets a split by campaign type.
+   * the platform's own count, never Shopify orders. A day with no synced row is null, not zero; spend in another
+   * currency is converted at the rate of its day, and a day without a rate is left out and counted. Google also gets a split by campaign type.
    */
   async trend(storeId: string, rawQuery: AdsTrendQuery) {
     const query = adsTrendQuerySchema.parse(rawQuery);
@@ -292,16 +293,16 @@ export class AdsService {
       const providerAccounts = accounts.filter((a) => a.provider === provider);
       if (providerAccounts.length === 0) continue;
       const accountIds = providerAccounts.map((a) => a.id);
-      const rows = await this.repository.dailyTrend(accountIds, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', fromDate, toDate);
-      const inStoreCurrency = rows.filter((r) => r.currency === store.currencyCode);
+      const rows = await inStoreCurrency(await this.repository.dailyTrend(accountIds, provider === 'GOOGLE_ADS' ? 'ACCOUNT' : 'AD', fromDate, toDate), store.currencyCode, this.now());
+      const own = rows.filter((r) => r.currency === store.currencyCode);
       const otherCurrencyDays = new Set(rows.filter((r) => r.currency !== store.currencyCode).map((r) => r.date)).size;
-      const byDay = new Map<string, typeof inStoreCurrency>();
-      for (const r of inStoreCurrency) byDay.set(r.date, [...(byDay.get(r.date) ?? []), r]);
+      const byDay = new Map<string, typeof own>();
+      for (const r of own) byDay.set(r.date, [...(byDay.get(r.date) ?? []), r]);
       channels.push({
         ...providerLabel(provider),
         reportedBy: 'PLATFORM' as const,
         note: 'Conversions and values are the platform’s own counting. They are not Shopify orders or revenue and can overlap across platforms.',
-        totals: inStoreCurrency.length > 0 ? figures(sum(inStoreCurrency)) : null,
+        totals: own.length > 0 ? figures(sum(own)) : null,
         daysWithData: byDay.size,
         daysInOtherCurrency: otherCurrencyDays,
         days: dates.map((date) => {
@@ -316,14 +317,14 @@ export class AdsService {
   }
 
   private async googleCampaignTypes(accountIds: string[], from: Date, to: Date, currency: string) {
-    const rows = (await this.repository.campaignTypeTotals(accountIds, from, to)).filter((r) => r.currency === currency);
+    const rows = (await inStoreCurrency(await this.repository.campaignTypeTotals(accountIds, from, to), currency, this.now())).filter((r) => r.currency === currency);
     const byType = new Map<string, typeof rows>();
     for (const r of rows) byType.set(r.campaignType ?? 'UNKNOWN', [...(byType.get(r.campaignType ?? 'UNKNOWN') ?? []), r]);
     return {
       label: 'Google Ads (Beta) by campaign type',
       note: 'Performance Max reports at asset-group level, not per ad. Search and Shopping campaigns have no creative of their own.',
       items: [...byType.entries()]
-        .map(([campaignType, items]) => ({ campaignType, campaigns: items.reduce((t, r) => t + r.campaigns, 0), ...figures(sum(items)) }))
+        .map(([campaignType, items]) => ({ campaignType, campaigns: new Set(items.flatMap((r) => r.campaignIds)).size, ...figures(sum(items)) }))
         .sort((a, b) => (b.spend as number) - (a.spend as number) || a.campaignType.localeCompare(b.campaignType)),
     };
   }

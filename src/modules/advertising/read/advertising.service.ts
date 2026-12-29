@@ -10,6 +10,7 @@ import {
 } from '../scope/advertising-scope.service.js';
 import type { UnifiedAdvertisingRangeQuery } from './advertising.schema.js';
 import { unsupportedMetrics } from '../../advertising-store/index.js';
+import { ratesKnownThrough } from './ad-currency.js';
 import {
   UnifiedAdvertisingRepository,
   type UnifiedAdvertisingAccountRow,
@@ -153,6 +154,8 @@ export interface AdChannelRead {
   connected: boolean;
   readAt: Date | null;
   readFrom: string | null;
+  /** The other currencies its accounts spend in that are converted, and the last day a rate is out for all of them. Absent: none. */
+  converted?: { currencies: string[]; through: string };
 }
 
 export class UnifiedAdvertisingService {
@@ -205,12 +208,27 @@ export class UnifiedAdvertisingService {
       requestedCurrency: query.currency,
       now,
     });
-    const providerEvidence = this.providerEvidence(scopedAccounts, rows);
+    // Accounts in another currency count in the store currency when every one of their days can be converted, so the totals are the Money line.
+    const foreign = scopedAccounts.filter((account) => account.currency !== null && account.currency !== store.currencyCode);
+    const converted = foreign.length === 0 ? [] : await this.repository.convertedMetricRows(foreign, [
+      { period: 'CURRENT', from: windows.current.metaFrom, to: windows.current.metaTo },
+      { period: 'COMPARISON', from: windows.comparison.metaFrom, to: windows.comparison.metaTo },
+    ], store.currencyCode);
+    const inPeriod = (period: UnifiedAdvertisingPeriod) => new Set(rows.filter((row) => row.period === period).map((row) => row.accountId));
+    const [seenNow, seenBefore] = [inPeriod('CURRENT'), inPeriod('COMPARISON')];
+    const isConverted = (id: string) =>
+      converted.some((row) => row.accountId === id) &&
+      (!seenNow.has(id) || converted.some((row) => row.accountId === id && row.period === 'CURRENT')) &&
+      (!seenBefore.has(id) || converted.some((row) => row.accountId === id && row.period === 'COMPARISON'));
+    const convertedAccountIds = foreign.filter((account) => isConverted(account.id)).map((account) => account.id);
+    const storeAccounts = scopedAccounts.map((account) => (convertedAccountIds.includes(account.id) ? { ...account, currency: store.currencyCode } : account));
+    const storeRows = [...rows.filter((row) => !convertedAccountIds.includes(row.accountId)), ...converted.filter((row) => convertedAccountIds.includes(row.accountId))];
+    const providerEvidence = this.providerEvidence(storeAccounts, storeRows);
     const accountEvidence = this.accountEvidence(scopedAccounts, rows);
     const blendedEconomics = this.blendedEconomics({
       storeCurrency: store.currencyCode,
-      accounts: scopedAccounts,
-      rows,
+      accounts: storeAccounts,
+      rows: storeRows,
       commerce,
       profitabilityBase,
     });
@@ -237,6 +255,8 @@ export class UnifiedAdvertisingService {
         days: windows.days,
       },
       accounts: scopedAccounts,
+      /** Accounts in another currency whose numbers count in the store currency, at the rate of each day. */
+      convertedAccountIds,
       counts,
       providerEvidence,
       accountEvidence,
@@ -287,7 +307,7 @@ export class UnifiedAdvertisingService {
     const { connected, disconnected } = found;
     const [days, channels] = await Promise.all([
       this.repository.dailySpend([...connected, ...disconnected], new Date(`${from}T00:00:00.000Z`), new Date(`${to}T00:00:00.000Z`), store.currencyCode),
-      this.channelReads(storeId, found),
+      this.channelReads(storeId, found, store.currencyCode),
     ]);
     const read = channels.filter((c) => c.connected).map((c) => c.readAt);
     return {
@@ -305,7 +325,7 @@ export class UnifiedAdvertisingService {
     const store = await this.analyticsRepository.getStoreContext(storeId);
     if (!store) throw new AppError('Store not found', 404, 'STORE_NOT_FOUND');
     const found = await this.spendAccounts(storeId, true);
-    const channels = 'blocked' in found ? [] : await this.channelReads(storeId, found);
+    const channels = 'blocked' in found ? [] : await this.channelReads(storeId, found, store.currencyCode);
     return { channels, timeZone: store.ianaTimezone, disconnectedAccounts: 'blocked' in found ? [] : found.disconnected.map(({ id, provider }) => ({ id, provider })) };
   }
 
@@ -324,11 +344,19 @@ export class UnifiedAdvertisingService {
     return { connected: accounts, disconnected };
   }
 
-  private async channelReads(storeId: string, accounts: Record<'connected' | 'disconnected', ReadonlyArray<{ provider: UnifiedAdvertisingProvider }>>): Promise<AdChannelRead[]> {
+  private async channelReads(storeId: string, accounts: Record<'connected' | 'disconnected', ReadonlyArray<{ provider: UnifiedAdvertisingProvider; currency: string | null }>>, storeCurrency: string): Promise<AdChannelRead[]> {
     const channels = (['connected', 'disconnected'] as const).flatMap((key) => [...new Set(accounts[key].map((a) => a.provider))].map((provider) => ({ provider, connected: key === 'connected' })));
     const providers = channels.map((c) => c.provider);
     const [readAt, readFrom] = await Promise.all([this.repository.spendReadAt(storeId, providers), this.repository.spendReadFrom(storeId, providers)]);
-    return channels.map((c, i) => ({ ...c, readAt: readAt[i] ?? null, readFrom: readFrom[i] ?? null }));
+    const all = [...accounts.connected, ...accounts.disconnected];
+    const converted = await Promise.all(
+      channels.map(async ({ provider }) => {
+        const currencies = [...new Set(all.flatMap((a) => (a.provider === provider && a.currency !== null && a.currency !== storeCurrency ? [a.currency] : [])))].sort();
+        const known = (await Promise.all(currencies.map(async (currency) => ({ currency, through: await ratesKnownThrough(currency, storeCurrency) })))).filter((c): c is { currency: string; through: string } => c.through !== null);
+        return known.length > 0 ? { converted: { currencies: known.map((c) => c.currency), through: known.map((c) => c.through).sort()[0]! } } : {};
+      }),
+    );
+    return channels.map((c, i) => ({ ...c, readAt: readAt[i] ?? null, readFrom: readFrom[i] ?? null, ...converted[i] }));
   }
 
   private providerEvidence(

@@ -83,7 +83,8 @@ export interface CampaignTypeRow {
   clicks: number;
   conversions: number | null;
   conversionValue: number | null;
-  campaigns: number;
+  date: string;
+  campaignIds: string[];
 }
 
 /** The orders of a read: those placed between two instants, or the ones handed in (a store whose sales count on delivery). */
@@ -300,33 +301,33 @@ export class AdsRepository {
     }));
   }
 
-  /** Spend and views in the store currency by what each campaign is for: its objective on Meta and TikTok, its type on Google. From the same rows as `dailyTrend`; Google keeps campaign rows for every kind of campaign. */
-  async campaignAims(accountIds: string[], provider: AdsProvider, from: Date, to: Date, currency: string): Promise<Array<{ aim: string | null; spend: number; impressions: number }>> {
+  /** Spend and views of each day and currency by what each campaign is for: its objective on Meta and TikTok, its type on Google. From the same rows as `dailyTrend`; Google keeps campaign rows for every kind of campaign. */
+  async campaignAims(accountIds: string[], provider: AdsProvider, from: Date, to: Date): Promise<Array<{ aim: string | null; date: string; currency: string | null; spend: number; impressions: number }>> {
     if (accountIds.length === 0) return [];
     const google = provider === 'GOOGLE_ADS';
-    const rows = await prisma.$queryRaw<Array<{ aim: string | null; spend: Prisma.Decimal | null; impressions: bigint | null }>>(Prisma.sql`
-      SELECT ${google ? Prisma.sql`c."campaignType"` : Prisma.sql`c."objective"`} AS aim, SUM(m."spend") AS spend, SUM(m."impressions") AS impressions
+    const rows = await prisma.$queryRaw<Array<{ aim: string | null; date: Date; currency: string | null; spend: Prisma.Decimal | null; impressions: bigint | null }>>(Prisma.sql`
+      SELECT ${google ? Prisma.sql`c."campaignType"` : Prisma.sql`c."objective"`} AS aim, m."date", m."currency", SUM(m."spend") AS spend, SUM(m."impressions") AS impressions
       FROM "AdvertisingDailyMetric" m
       LEFT JOIN "AdvertisingCampaign" c ON c."id" = m."campaignId"
-      WHERE m."accountId" = ANY(${accountIds}::uuid[]) AND m."level" = ${google ? 'CAMPAIGN' : 'AD'}::"AdvertisingMetricLevel" AND m."date" BETWEEN ${from} AND ${to} AND m."currency" = ${currency}
-      GROUP BY 1`);
-    return rows.map((r) => ({ aim: r.aim, spend: num(r.spend), impressions: num(r.impressions) }));
+      WHERE m."accountId" = ANY(${accountIds}::uuid[]) AND m."level" = ${google ? 'CAMPAIGN' : 'AD'}::"AdvertisingMetricLevel" AND m."date" BETWEEN ${from} AND ${to}
+      GROUP BY 1, 2, 3`);
+    return rows.map((r) => ({ aim: r.aim, date: r.date.toISOString().slice(0, 10), currency: r.currency, spend: num(r.spend), impressions: num(r.impressions) }));
   }
 
-  /** Campaign-level totals grouped by the platform's campaign type (Google: Search, Shopping, Performance Max, Video...). */
+  /** Campaign-level totals of each day grouped by the platform's campaign type (Google: Search, Shopping, Performance Max, Video...). */
   async campaignTypeTotals(accountIds: string[], from: Date, to: Date): Promise<CampaignTypeRow[]> {
     if (accountIds.length === 0) return [];
     const rows = await prisma.$queryRaw<
-      Array<{ campaign_type: string | null; currency: string | null; spend: Prisma.Decimal | null; impressions: bigint | null; clicks: bigint | null; conversions: Prisma.Decimal | null; conversion_value: Prisma.Decimal | null; campaigns: bigint }>
+      Array<{ campaign_type: string | null; currency: string | null; spend: Prisma.Decimal | null; impressions: bigint | null; clicks: bigint | null; conversions: Prisma.Decimal | null; conversion_value: Prisma.Decimal | null; date: Date; campaigns: string[] | null }>
     >(Prisma.sql`
       SELECT c."campaignType" AS campaign_type, m."currency" AS currency,
              SUM(m."spend") AS spend, SUM(m."impressions") AS impressions, SUM(m."clicks") AS clicks,
              SUM(m."conversions") AS conversions, CASE WHEN COUNT(*) FILTER (WHERE m."conversionValue" IS NULL AND m."conversions" > 0) = 0 THEN SUM(m."conversionValue") END AS conversion_value,
-             COUNT(DISTINCT m."campaignId") AS campaigns
+             m."date", ARRAY_AGG(DISTINCT m."campaignId"::text) FILTER (WHERE m."campaignId" IS NOT NULL) AS campaigns
       FROM "AdvertisingDailyMetric" m
       LEFT JOIN "AdvertisingCampaign" c ON c."id" = m."campaignId"
       WHERE m."accountId" = ANY(${accountIds}::uuid[]) AND m."level" = 'CAMPAIGN' AND m."date" BETWEEN ${from} AND ${to}
-      GROUP BY c."campaignType", m."currency"`);
+      GROUP BY c."campaignType", m."currency", m."date"`);
     return rows.map((r) => ({
       campaignType: r.campaign_type,
       currency: r.currency,
@@ -335,7 +336,8 @@ export class AdsRepository {
       clicks: num(r.clicks),
       conversions: r.conversions === null ? null : num(r.conversions),
       conversionValue: r.conversion_value === null ? null : num(r.conversion_value),
-      campaigns: num(r.campaigns),
+      date: r.date.toISOString().slice(0, 10),
+      campaignIds: r.campaigns ?? [],
     }));
   }
 }

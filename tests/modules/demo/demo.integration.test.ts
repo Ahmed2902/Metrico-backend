@@ -270,7 +270,7 @@ describe('isolated demo through production repositories and rules', () => {
       expect(await prisma.product.count()).toBe(4 + DEMO_STORY_PRODUCTS);
       expect(await prisma.productVariant.count()).toBe(4 + DEMO_STORY_PRODUCTS);
       expect(await prisma.order.count()).toBeGreaterThan(100);
-      expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1500);
+      expect(await prisma.advertisingDailyMetric.count()).toBeLessThanOrEqual(1600);
       expect(await prisma.tikTokInsightDaily.count()).toBeLessThanOrEqual(1500);
       const mappings = await prisma.advertisingProductMapping.findMany({
         include: { variant: true, product: true },
@@ -378,7 +378,13 @@ describe('demo Ads board (AHM-319)', () => {
       expect(all.roas.series!.current).toHaveLength(30);
       expect(all.drill.frequency.value).toBeGreaterThan(1);
       expect(all.drill.unitsPerOrder.value).toBeGreaterThan(0);
-      expect(all.drill.objectives.map((o) => o.label)).toEqual(['Sales', 'Google Shopping']);
+      expect(all.drill.objectives.map((o) => o.label)).toEqual(['Sales', 'Google Shopping', 'Being seen']);
+      // The account abroad counts at the rate of each day, the same here as on Money.
+      const meta = overview.channels.find((c) => c.provider === 'META')!;
+      expect(meta.dataQuality.fx).toMatchObject({ state: 'CONVERTED', accountCurrencies: expect.arrayContaining(['EUR']) });
+      expect(meta.spend).toMatchObject({ state: 'KNOWN' });
+      expect(meta.dataQuality.items.map((i) => i.code)).toContain('AD_SPEND_CONVERTED');
+      expect(all.platforms.find((p) => p.channel === 'meta')!.spend.value).toBeCloseTo(meta.spend.amount!, 1);
       expect(all.drill.objectives.reduce((sum, o) => sum + o.spend.value!, 0)).toBeCloseTo(all.spend.value!, 1);
       // The money differs from day to day, as it does on a real account.
       expect(new Set(all.spend.series!.current.map((d) => d.value)).size).toBeGreaterThan(20);
@@ -604,9 +610,10 @@ describe('demo HTTP boundary across analytics pages', () => {
     try {
       const review = await get('advertising/unified/ads?linkState=NEEDS_REVIEW');
       expect(review.status).toBe(200);
-      expect(review.body.pagination.total).toBe(1);
-      expect(review.body.items[0].entity.id).toBe(mapping.adId);
-      expect(review.body.items[0].entity.metadata.productLinks).toEqual([]);
+      // Its own, and the brand ad of the account abroad, which shows no product.
+      expect(review.body.pagination.total).toBe(2);
+      const expired = review.body.items.find((item: { entity: { id: string } }) => item.entity.id === mapping.adId);
+      expect(expired.entity.metadata.productLinks).toEqual([]);
       const linked = await get('advertising/unified/ads?linkState=LINKED');
       expect(linked.body.pagination.total).toBe(9);
       const catalog = await get('products/catalog?search=product%201&limit=1');

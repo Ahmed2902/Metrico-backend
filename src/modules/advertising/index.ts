@@ -7,6 +7,7 @@ export { unifiedAdvertisingIntelligenceService } from './read/advertising-intell
 export type { UnifiedAdvertisingIntelligenceService } from './read/advertising-intelligence.service.js';
 export type { AdChannelRead } from './read/advertising.service.js';
 export { adChannelFreshness, adFreshnessNotes, adSpendChannels, adSpendState, hasUnreadDays, MAX_AD_SYNC_GAP_DAYS, readAdSpend, startsBeforeFirstRead, withUnreadDays } from './read/ad-spend-freshness.js';
+export { inStoreCurrency } from './read/ad-currency.js';
 export { UnifiedAdvertisingRepository } from './read/advertising.repository.js';
 export type { UnifiedAdvertisingAccountRow, UnifiedAdvertisingMetricRow, UnifiedAdvertisingPeriod, UnifiedAdvertisingProvider } from './read/advertising.repository.js';
 export { unifiedAdvertisingDailyQuerySchema, unifiedAdvertisingListQuerySchema, unifiedAdvertisingRangeQuerySchema } from './read/advertising.schema.js';

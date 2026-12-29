@@ -226,6 +226,7 @@ describe('unified advertising contracts', () => {
     const base = {
       read: vi.fn().mockResolvedValue({
         accounts: [metaAccount, tiktokAccount],
+        convertedAccountIds: [],
         providerEvidence: [],
         accountEvidence: [
           { account: metaAccount, current: metrics(), comparison: metrics(), change: {} },

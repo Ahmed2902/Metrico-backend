@@ -13,6 +13,8 @@ function setup(stored: FxStoredRow[] = [], rows: unknown[] = []) {
       inserted.push(...r);
       return r.length;
     }),
+    firstForeignAdDay: vi.fn().mockResolvedValue(null),
+    firstRateDay: vi.fn().mockResolvedValue(null),
     observationsFor: vi.fn().mockResolvedValue([]),
   } as unknown as FxRepository;
   // The fixture rows are USD-based; the EGP-based request returns nothing.
@@ -60,6 +62,21 @@ describe('FxService.refresh', () => {
     (repository.currenciesInUse as ReturnType<typeof vi.fn>).mockResolvedValue(['EGP']);
     await service.refresh();
     expect(fetchRates).not.toHaveBeenCalled();
+  });
+});
+
+describe('FxService.refresh for older ad spend', () => {
+  it('asks once for the rates back to the first day an account spent in another currency', async () => {
+    const { service, fetchRates, repository } = setup([], []);
+    vi.mocked(repository.firstForeignAdDay).mockImplementation(async (currency: string) => (currency === 'EGP' ? '2026-02-01' : null));
+    vi.mocked(repository.firstRateDay).mockResolvedValue('2026-11-25');
+    await service.refresh();
+    const asked = fetchRates.mock.calls.map(([url]) => url).filter((url) => url.includes('base=EGP')).map((url) => url.slice(url.indexOf('from=')));
+    expect(asked).toEqual(['from=2026-11-25&to=2026-12-02', 'from=2026-05-29&to=2026-11-25', 'from=2026-01-25&to=2026-05-29']);
+    vi.mocked(repository.firstRateDay).mockResolvedValue('2026-01-27');
+    fetchRates.mockClear();
+    await service.refresh();
+    expect(fetchRates).toHaveBeenCalledTimes(2);
   });
 });
 

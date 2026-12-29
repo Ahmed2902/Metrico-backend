@@ -66,7 +66,7 @@ export interface OrderMoney {
 
 export interface DayMoney {
   date: string;
-  /** Ad spend in the store currency per provider. `unavailable` counts accounts in another currency (left out, never summed). */
+  /** Ad spend in the store currency per provider. `unavailable` counts accounts in another currency without an exchange rate that day (left out, never summed). */
   adSpend: Array<{ provider: AdProvider; amount: number; unavailable: number }>;
   fixed: number;
   oneOff: number;
@@ -241,7 +241,7 @@ function accumulate(into: Accumulator, orders: OrderMoney[], days: DayMoney[], a
     for (const key of d.expensesUnavailable?.oneOff ?? []) into.expensesUnknown.oneOff.add(key);
     for (const a of d.adSpend) {
       into.adsSeen[a.provider] = true;
-      // The in-store-currency spend is one known item; each account in another currency is one unknown item.
+      // The in-store-currency spend is one known item; each account in another currency without a rate is one unknown item.
       into.ads[a.provider] = add(into.ads[a.provider], { amount: a.amount, known: 1, total: 1 + a.unavailable });
       const percent = adVat?.get(a.provider);
       if (percent) into.adVat = add(into.adVat, { amount: round((a.amount * percent) / 100), known: 1, total: 1 + a.unavailable });
