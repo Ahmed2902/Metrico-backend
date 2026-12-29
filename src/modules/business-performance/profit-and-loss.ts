@@ -257,7 +257,8 @@ export function compareProfitAndLoss(current: PnlFigure[], previous: PnlFigure[]
       previous: amount,
       previousState: previous === null ? ('NONE' as const) : (was?.state ?? 'KNOWN'),
       change,
-      changePercent: change !== null && amount !== null && amount > 0 ? round((change / amount) * 100) : null,
+      // Against almost nothing the percent is in the thousands and says nothing; the change in money stays.
+      changePercent: change !== null && amount !== null && amount > 0 && Math.abs(change) <= amount * 10 ? round((change / amount) * 100) : null,
       // A group with nothing this month has no expenses to list.
       hasDetail: line.kind === 'LINE' && !gone.some((g) => g.section === 'EXPENSES' && g.key === line.key),
     };

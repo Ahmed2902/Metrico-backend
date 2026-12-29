@@ -144,6 +144,9 @@ describe('the monthly profit and loss (docs/PROFIT_AND_LOSS.md)', () => {
     const lines = new Map(compareProfitAndLoss(profitAndLossFigures(input()), before).map((l) => [l.key, l]));
     expect(lines.get('expense:Rent')).toMatchObject({ previous: 4_000, change: 1_000, changePercent: 25 });
     expect(lines.get('expense:Salaries')).toMatchObject({ previous: 0, change: 10_000, changePercent: null });
+    // Rent of 100 the month before: 4,900% up says nothing, the money does.
+    const small = profitAndLossFigures(input({ groups: [group('Rent', 100)] }));
+    expect(compareProfitAndLoss(profitAndLossFigures(input()), small).find((line) => line.key === 'expense:Rent')).toMatchObject({ previous: 100, change: 4_900, changePercent: null });
     expect(lines.get('expense:Loan office')).toMatchObject({ amount: 0, previous: 700, change: -700 });
     expect([...lines.keys()].indexOf('expense:Loan office')).toBeLessThan([...lines.keys()].indexOf('netProfit'));
     const first = compareProfitAndLoss(profitAndLossFigures(input()), null);

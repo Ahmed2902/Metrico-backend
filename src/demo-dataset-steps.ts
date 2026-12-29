@@ -115,13 +115,15 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
   // Few on purpose: every report adds up to a second to filling the demo.
   const week = past(weekly, 14, 1)[0]!;
   const lastMonth = past(monthly, 40, 1)[0]!;
-  const review = await send(monthly, lastMonth);
-  await send(weekly, week);
+  await send(monthly, lastMonth);
+  const weekReport = await send(weekly, week);
   for (const [i, at] of past(daily, 4, 2).entries()) await send(daily, at, i === 0);
-  for (const at of past(paused, 14, 1)) await send(paused, at);
+  const deliverySends = [];
+  for (const at of past(paused, 21, 2)) deliverySends.push({ at, report: await send(paused, at) });
+  const older = deliverySends[0]!;
   // Made by hand: the statement of the closed month, and a week that was corrected after a cost changed.
   const later = (at: Date, hours: number) => new Date(Math.min(now.getTime(), at.getTime() + hours * 3_600_000));
-  const statement = await make('PROFIT_AND_LOSS', periodFor('MONTHLY', lastMonth, timeZone), later(lastMonth, 110), owner);
+  await make('PROFIT_AND_LOSS', periodFor('MONTHLY', lastMonth, timeZone), later(lastMonth, 110), owner);
   const first = await make('WEEKLY_BUSINESS_REVIEW', periodFor('WEEKLY', week, timeZone), later(week, 5), owner);
   await new ReportService(undefined, () => later(week, 26)).correct(storeId, owner, first.id, 'The cost of a product was corrected');
 
@@ -131,12 +133,14 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
     for (let i = 1; i <= views; i++) await linksAt(later(at, i * 5)).publicRead(link.token, i % 3 === 0 ? 'AE' : 'EG');
     return { link, at };
   };
-  await share(statement.id, new Date(now.getTime() - 2 * DAY), 30, 4);
-  const over = await share(review.id, new Date(now.getTime() - 9 * DAY), 7, 2);
+  const hoursAfter = (at: Date, hours: number) => new Date(at.getTime() + hours * 3_600_000);
+  await share(weekReport.id, later(week, 1), 30, 4);
+  // The older report is always more than a week old, so what happened to its links is behind us on any day of the month.
+  const over = await share(older.report.id, hoursAfter(older.at, 1), 5, 2);
   // Opened once more after its time: refused, and the owner can see that it happened.
-  await linksAt(new Date(now.getTime() - DAY)).publicRead(over.link.token, 'EG').catch(() => undefined);
-  const off = await share(statement.id, new Date(now.getTime() - 3 * DAY), 30, 1);
-  await linksAt(later(off.at, 20)).revoke(storeId, owner, off.link.id);
+  await linksAt(hoursAfter(older.at, 6 * 24)).publicRead(over.link.token, 'EG').catch(() => undefined);
+  const off = await share(older.report.id, hoursAfter(older.at, 30), 30, 1);
+  await linksAt(hoursAfter(off.at, 20)).revoke(storeId, owner, off.link.id);
 
   await seedDemoReportSends(storeId, {
     sends,

@@ -68,7 +68,7 @@ Example, 14% inside all prices: products 114.00, shipping 57.00, the customer pa
   state: 'KNOWN' | 'PARTIAL' | 'UNKNOWN',
   previous: number | null,
   change: number | null,         // amount - previous, null when either is null
-  changePercent: number | null,  // null also when previous is 0 or below
+  changePercent: number | null,  // null also when previous is 0 or below, and when the change is more than ten times it
   missing: [{ code, count, fixPath }],
   notes: [{ code, amount?, date?, count? }],  // true, but nothing is Unknown because of it. VAT_IN_SALES: this much VAT is still inside, `atLeast: true` when some orders' VAT is not read yet
   category: 'OPERATIONS' | 'MARKETING' | 'OTHER' | null,  // expense lines only

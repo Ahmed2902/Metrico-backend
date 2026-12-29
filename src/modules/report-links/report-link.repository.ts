@@ -12,7 +12,7 @@ export class ReportLinkRepository {
     return prisma.reportPublicLink.count({ where: { storeId, reportId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } });
   }
 
-  create(data: { storeId: string; reportId: string; tokenHash: string; expiresAt: Date | null; createdByUserId: string | null }) {
+  create(data: { storeId: string; reportId: string; tokenHash: string; expiresAt: Date | null; createdByUserId: string | null; createdAt: Date }) {
     return prisma.reportPublicLink.create({ data, select: linkSelect });
   }
 
