@@ -7,6 +7,7 @@
  * up to the last read are never touched, however long ago it was. The first import only goes back so far: the days before it
  * are Unknown too, so a period of last year is never compared with a spend of 0 that nobody read.
  */
+import { providerName } from '../../../lib/provider-names.js';
 import { addDateDays, storeDate } from '../../../lib/store-dates.js';
 import type { featureFlagService } from '../../feature-flags/index.js';
 import type { AdChannelRead, UnifiedAdvertisingService } from './advertising.service.js';
@@ -115,17 +116,15 @@ export async function adSpendChannels({ advertising, flags }: { advertising: Pic
   return { freshness: adChannelFreshness(channels, today, timeZone), disconnectedAccounts };
 }
 
-const NAMES: Record<AdChannelRead['provider'], string> = { META: 'Meta', TIKTOK: 'TikTok', GOOGLE_ADS: 'Google Ads' };
-
 /** What to say about a period that starts before the first day known, or ends after the last. Nothing for one in between. */
 export function adFreshnessNotes(channels: readonly AdChannelFreshness[], from: string, to: string) {
   const before = channels
     .filter((c) => startsBeforeFirstRead(c, from))
-    .map((c) => ({ code: 'AD_SPEND_NOT_KNOWN_BEFORE', severity: 'WARNING' as const, message: `${NAMES[c.provider]} spend is known from ${c.knownFrom}. The days before it were never read, so they are Unknown, not zero.`, provider: c.provider, date: c.knownFrom }));
+    .map((c) => ({ code: 'AD_SPEND_NOT_KNOWN_BEFORE', severity: 'WARNING' as const, message: `${providerName(c.provider)} spend is known from ${c.knownFrom}. The days before it were never read, so they are Unknown, not zero.`, provider: c.provider, date: c.knownFrom }));
   const after = channels
     .filter((c) => c.knownThrough === null || to > c.knownThrough)
     .map((c) => {
-      const name = NAMES[c.provider];
+      const name = providerName(c.provider);
       const through = c.knownThrough;
       if (c.state === 'CURRENT') return { code: 'AD_SPEND_NOT_READ_YET', severity: 'INFO' as const, message: `${name} spend is known up to ${through}. Later spend is not in these numbers yet, so profit can still go down.`, provider: c.provider, date: through };
       if (c.state === 'STOPPED')
@@ -134,6 +133,6 @@ export function adFreshnessNotes(channels: readonly AdChannelFreshness[], from: 
     });
   const converted = channels
     .filter((c) => c.convertedFrom)
-    .map((c) => ({ code: 'AD_SPEND_CONVERTED', severity: 'INFO' as const, message: `${NAMES[c.provider]} spend in ${c.convertedFrom!.join(' and ')} is converted at the exchange rate of the day it was spent. A weekend uses the last rate before it.`, provider: c.provider, date: null }));
+    .map((c) => ({ code: 'AD_SPEND_CONVERTED', severity: 'INFO' as const, message: `${providerName(c.provider)} spend in ${c.convertedFrom!.join(' and ')} is converted at the exchange rate of the day it was spent. A weekend uses the last rate before it.`, provider: c.provider, date: null }));
   return [...before, ...after, ...converted];
 }

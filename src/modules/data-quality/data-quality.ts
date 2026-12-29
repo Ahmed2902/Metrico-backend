@@ -9,6 +9,8 @@
  * item, never below 0. INFO items do not change the score. An area with no readable source has no score (null).
  * The overall score is the plain mean of the areas that have one, rounded; it is null when none do.
  */
+import { providerName } from '../../lib/provider-names.js';
+
 export type DqArea = 'COSTS' | 'PAYMENT_FEES' | 'SHIPPING' | 'SYNC' | 'FX' | 'ADVERTISING' | 'DELIVERY' | 'REGIONS';
 export type DqSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
 
@@ -98,8 +100,8 @@ export function syncItems(integrations: Array<{ provider: string; alerts: string
       const text = SYNC_TEXT[alert];
       if (!text) return [];
       return [item({
-        area: 'SYNC', code: `${alert}:${integration.provider}`, severity: text.severity, title: `${integration.provider}: ${text.title}`,
-        message: text.message(integration.provider), count: 1, unit: 'integrations', fix: { label: 'Open integrations', path: '/app/integrations' },
+        area: 'SYNC', code: `${alert}:${integration.provider}`, severity: text.severity, title: `${providerName(integration.provider)}: ${text.title}`,
+        message: text.message(providerName(integration.provider)), count: 1, unit: 'integrations', fix: { label: 'Open integrations', path: '/app/integrations' },
       })];
     }),
   );
