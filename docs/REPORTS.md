@@ -13,7 +13,7 @@ new version that points at the one it replaces; both stay readable.
 | `GET /:id` | The snapshot with `content`, `missing`, `sources`, `versionsInForce`, `versions[]` (every version of this period) and `isLatest`. |
 | `POST /:id/corrections` `{ reason }` | A new version of the latest snapshot. 409 `REPORT_NOT_LATEST` (with `latestReportId`) for an old version. |
 
-Types: `MONEY_SUMMARY`, `PROFIT_AND_LOSS`, `DELIVERY_SUMMARY`, `WEEKLY_BUSINESS_REVIEW`, `WEEKLY_REVIEW`, `MONTHLY_REVIEW`, `DAILY_BRIEF`. A type is a string, so a new one needs no migration.
+Types: `MONEY_SUMMARY`, `PROFIT_AND_LOSS`, `DELIVERY_SUMMARY`, `WEEKLY_BUSINESS_REVIEW`, `WEEKLY_REVIEW`, `MONTHLY_REVIEW`, `DAILY_BRIEF`, `ADS_REPORT`, `STOCK_REPORT`, `PRODUCT_REPORT`, `CUSTOMER_REPORT`, `MONTH_END_PACK`. A type is a string, so a new one needs no migration.
 Periods are store-local calendar dates, completed days only, at most 366 days.
 
 ## Completeness (partial-report readiness, RPT-12)
@@ -36,8 +36,22 @@ Each section names the sources it needs. Rules, from the owner-approved matrix o
 | `DELIVERY_SUMMARY` | `fulfilment`, `courierOutcomes` | Shopify; Bosta for outcomes |
 | `WEEKLY_BUSINESS_REVIEW` | `money`, `commerce`, `fulfilment`, `courierOutcomes`, `dataQuality` | as above; data quality none |
 
-Ad-provider sections (an Ads summary, which needs the relevant provider and FX only for cross-currency claims) are added
-when the advertising reporting endpoints are in the stack; the readiness rules already support them.
+| `ADS_REPORT` | `adsReport` | Shopify and at least one ad account. One that is not connected is not missed; a connected one with a problem is disclosed |
+| `STOCK_REPORT` | `stockReport` | Shopify |
+| `PRODUCT_REPORT` | `productReport` | Shopify |
+| `CUSTOMER_REPORT` | `customerReport` | Shopify |
+| `MONTH_END_PACK` | `profitAndLoss`, `monthCosts`, `owedMoney` | Shopify |
+
+## Sheets
+Every section of the last five types but `profitAndLoss` has one shape (`src/modules/reports/sheet.ts`): figures, lists and notes. The screen, the email, the PDF
+and the public link each draw a sheet once, so a new report needs a builder and a line in `REPORT_TYPES`, not a new screen. `null` is Unknown; a text cell is shown as it is.
+The builders (`sheet-builders.ts`) take the answers of the pages (Ads, Money, Buying plan, Stock value, Products, Customers, Costs and expenses, Who owes what) and work out nothing of their own.
+
+- `stockReport` and `owedMoney` are of the moment the report is made, not of its period: `asOf` and the first note say so.
+- `adsReport`: the linked sales of a channel are whole orders, as platforms count; the return of a campaign counts product sales only, the basis break-even is on.
+- `customerReport`: without customers on the orders every count is Unknown, with the reason. In a public link the first products of fewer than 5 customers are left out.
+- `monthCosts`: salaries are one line. No name, note or payee of a salary is stored in the report. Costs entered after a month was closed are here and not in the closed statement.
+- `MONTH_END_PACK` follows every rule of `PROFIT_AND_LOSS` below: one whole calendar month, monthly schedules only, and `profit-and-loss` switched on.
 
 ## What the sections hold
 - `money`: the profit statement of the period (`{ currency, comparison, lines, netProfit, marginPct, notes }`), the same figures as the Money page and as

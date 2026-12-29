@@ -23,7 +23,7 @@ export function pdfText(value: string): string {
   return value
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
-    .replace(/[–—]/g, '-')
+    .replace(/[–—·•]/g, '-')
     .replace(/…/g, '...')
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/[^\x20-\x7E]/g, '?');
@@ -127,10 +127,10 @@ export class PdfDocument {
   }
 
   /** A label on the left and right-aligned cells. A long label wraps; the cells stay on its first line. */
-  row(label: string, cells: string[], options: { bold?: boolean; color?: RGB; size?: number } = {}) {
+  row(label: string, cells: string[], options: { bold?: boolean; color?: RGB; size?: number; /** The same width for every cell. */ width?: number } = {}) {
     const size = options.size ?? 9.5;
     const lineHeight = size * 1.5;
-    const widths = cells.map((_, i) => [105, 90, 130][i] ?? 90);
+    const widths = cells.map((_, i) => options.width ?? [105, 90, 130][i] ?? 90);
     const labelWidth = this.contentWidth - widths.reduce((a, b) => a + b, 0);
     const font = options.bold ? 'F2' : 'F1';
     const put = (x: number, value: string) => this.op(`BT /${font} ${size} Tf ${color(options.color ?? INK)} rg ${fixed(x)} ${fixed(this.y)} Td (${escapePdf(value)}) Tj ET`);

@@ -66,6 +66,7 @@ describe('PDF writer', () => {
   });
   it('writes non-Latin text as ? and escapes brackets and backslashes', () => {
     expect(pdfText('مرحبا — “hi”')).toBe('????? - "hi"');
+    expect(pdfText('Mug · Blue')).toBe('Mug - Blue');
     expect(renderReportPdf(report({ title: 'A (b) \\ c' })).length).toBeGreaterThan(500);
   });
   it('words and scalars read well', () => {

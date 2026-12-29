@@ -25,6 +25,8 @@ export interface SectionSpec {
   section: string;
   required: ReportSource[];
   optional: ReportSource[];
+  /** One of these is enough. The others are only mentioned when they are connected and have a problem. */
+  anyOf?: ReportSource[];
 }
 
 export type MissingSeverity = 'WITHHELD' | 'DISCLOSED';
@@ -105,6 +107,42 @@ REPORT_TYPES.PROFIT_AND_LOSS = {
   sections: [{ section: 'profitAndLoss', required: ['SHOPIFY'], optional: [] }],
 };
 
+const AD_SOURCES: ReportSource[] = ['META', 'TIKTOK', 'GOOGLE_ADS'];
+/** Sections that are sheets (`sheet.ts`). */
+REPORT_TYPES.ADS_REPORT = {
+  type: 'ADS_REPORT',
+  title: 'Ads report',
+  sections: [{ section: 'adsReport', required: ['SHOPIFY'], optional: [], anyOf: AD_SOURCES }],
+};
+REPORT_TYPES.STOCK_REPORT = {
+  type: 'STOCK_REPORT',
+  title: 'Stock and reorder',
+  sections: [{ section: 'stockReport', required: ['SHOPIFY'], optional: [] }],
+};
+REPORT_TYPES.PRODUCT_REPORT = {
+  type: 'PRODUCT_REPORT',
+  title: 'Product profit',
+  sections: [{ section: 'productReport', required: ['SHOPIFY'], optional: [] }],
+};
+REPORT_TYPES.CUSTOMER_REPORT = {
+  type: 'CUSTOMER_REPORT',
+  title: 'Customers',
+  sections: [{ section: 'customerReport', required: ['SHOPIFY'], optional: [] }],
+};
+/** What an accountant asks for after a month: the statement, the costs behind it and what is still open. */
+REPORT_TYPES.MONTH_END_PACK = {
+  type: 'MONTH_END_PACK',
+  title: 'Month-end pack',
+  sections: [
+    { section: 'profitAndLoss', required: ['SHOPIFY'], optional: [] },
+    { section: 'monthCosts', required: ['SHOPIFY'], optional: [] },
+    { section: 'owedMoney', required: ['SHOPIFY'], optional: [] },
+  ],
+};
+
+/** Reports built on the statement of one whole calendar month. */
+export const isWholeMonthReport = (type: string) => type === 'PROFIT_AND_LOSS' || type === 'MONTH_END_PACK';
+
 export const REPORT_TYPE_KEYS = Object.keys(REPORT_TYPES) as [string, ...string[]];
 
 export interface Readiness {
@@ -128,6 +166,17 @@ export function assessReadiness(spec: ReportTypeSpec, sources: SourceReadiness[]
       const withhold = s !== 'STALE';
       if (withhold) blocked = true;
       missing.push({ section: section.section, source, state: s, severity: withhold ? 'WITHHELD' : 'DISCLOSED', reason: REASONS[s](NAMES[source]) });
+    }
+    const anyOf = section.anyOf ?? [];
+    const connected = anyOf.filter((source) => !['NOT_CONNECTED', 'NEVER_SYNCED'].includes(state.get(source) ?? 'NOT_CONNECTED'));
+    if (anyOf.length > 0 && connected.length === 0) {
+      blocked = true;
+      const waiting = anyOf.find((source) => state.get(source) === 'NEVER_SYNCED');
+      missing.push({ section: section.section, source: waiting ?? anyOf[0]!, state: waiting ? 'NEVER_SYNCED' : 'NOT_CONNECTED', severity: 'WITHHELD', reason: waiting ? REASONS.NEVER_SYNCED(NAMES[waiting]) : 'No ad account is connected' });
+    }
+    for (const source of connected) {
+      const s = state.get(source)!;
+      if (s !== 'READY') missing.push({ section: section.section, source, state: s, severity: 'DISCLOSED', reason: REASONS[s](NAMES[source]) });
     }
     for (const source of section.optional) {
       const s = state.get(source) ?? 'NOT_CONNECTED';

@@ -1,7 +1,7 @@
 /** The email of a saved monthly profit and loss (AHM-325). Pure: a stored snapshot goes in, subject, text and HTML come out. */
 import { escapeHtml } from '../auth/index.js';
 import { PROFIT_AND_LOSS_COLUMNS, profitAndLossView, type ProfitAndLossRow } from '../reports/index.js';
-import { missingLines, type EmailInput } from './schedule-email.js';
+import { emailSections, missingLines, type EmailInput } from './schedule-email.js';
 
 export function buildProfitAndLossEmail(input: EmailInput) {
   const { snapshot } = input;
@@ -12,6 +12,9 @@ export function buildProfitAndLossEmail(input: EmailInput) {
   const subject = `${partial ? 'Partial: ' : ''}${snapshot.title}, ${period}`;
   // Said before the table: an Unknown total must not be found by accident.
   const unknown = view.unknownTotals.length > 0 ? `Unknown this month: ${view.unknownTotals.join(', ')}. The lines below say what is missing.` : null;
+
+  // The month-end pack has more behind the statement.
+  const more = emailSections(Object.fromEntries(Object.entries(snapshot.content as Record<string, unknown>).filter(([key]) => key !== 'profitAndLoss')));
 
   const text = [
     snapshot.title,
@@ -26,6 +29,7 @@ export function buildProfitAndLossEmail(input: EmailInput) {
       '',
     ]),
     ...(view.assumed ? [view.assumed, ''] : []),
+    ...more.text,
     ...(input.pdfAttached ? ['The full report is attached as a PDF.'] : []),
     ...(input.linkUrl ? [`Open the full report (link valid for 30 days): ${input.linkUrl}`] : []),
     `Open Metrico: ${input.openUrl}`,
@@ -49,7 +53,7 @@ export function buildProfitAndLossEmail(input: EmailInput) {
 <p style="margin:0 0 14px;color:#6b7280;font-size:13px;">${escapeHtml(period)} (${escapeHtml(snapshot.period.timezone)}), in ${escapeHtml(view.currency)}, version ${snapshot.version}</p>
 ${partial ? box(`<strong>Partial report.</strong> ${missing.length ? missing.map(escapeHtml).join('<br>') : 'Some sources were not ready.'}`) : ''}${unknown ? box(escapeHtml(unknown)) : ''}${view.closed ? `<p style="margin:0 0 12px;font-size:13px;color:#6b7280;">${escapeHtml(view.closed)}</p>` : ''}
 <table cellspacing="0" cellpadding="0" style="width:100%;font-size:13px;border-collapse:collapse;">${head}${sections}</table>
-${view.assumed ? `<p style="margin:16px 0 0;font-size:12px;color:#6b7280;">${escapeHtml(view.assumed)}</p>` : ''}
+${view.assumed ? `<p style="margin:16px 0 0;font-size:12px;color:#6b7280;">${escapeHtml(view.assumed)}</p>` : ''}${more.html}
 <p style="margin:22px 0 0;font-size:13px;">${input.pdfAttached ? 'The full report is attached as a PDF.' : ''}${input.linkUrl ? `<a href="${escapeHtml(input.linkUrl)}" style="color:#4f56c9;">Open the full report</a> (link valid for 30 days).` : ''}</p>
 <p style="margin:8px 0 0;font-size:13px;"><a href="${escapeHtml(input.openUrl)}" style="color:#4f56c9;">Open Metrico</a></p>
 ${input.unsubscribeUrl ? `<p style="margin:22px 0 0;font-size:12px;color:#6b7280;">You get this because someone at the store added you. <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#6b7280;">Unsubscribe</a></p>` : ''}

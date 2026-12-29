@@ -8,7 +8,7 @@ const NOW = new Date('2026-03-16T06:00:00Z'); // Monday 08:00 in Cairo
 const RID = '11111111-1111-4111-8111-111111111111';
 const snapshot = { title: 'Money summary', period: { from: '2026-03-15', to: '2026-03-15', timezone: 'Africa/Cairo' }, version: 1, completeness: 'COMPLETE', courierMode: 'none', missing: [], content: { commerce: { revenue: 100 } } };
 
-function setup(courier = false, profitAndLoss = true) {
+function setup(courier = false, profitAndLoss = true, ads = true) {
   const created: any[] = [];
   const repository = {
     storeInfo: vi.fn(async () => ({ ianaTimezone: 'Africa/Cairo' })),
@@ -26,20 +26,34 @@ function setup(courier = false, profitAndLoss = true) {
     links: { create: vi.fn(async () => ({ id: 'l1', url: 'https://app.example/shared/reports/tok' })) },
     send: vi.fn(async (mail: any) => { sent.push(mail); }),
     courierConnected: vi.fn(async () => courier),
+    adsConnected: vi.fn(async () => ads),
     profitAndLossOn: vi.fn(async () => profitAndLoss),
   };
   return { service: new ReportScheduleService(repository as never, () => NOW, deps as never), repository, deps, sent, created };
 }
 
 describe('report templates (AHM-294)', () => {
-  it('lists the six templates and marks the courier one unavailable without a courier', async () => {
+  it('lists the templates by heading and marks the courier one unavailable without a courier', async () => {
     const { service } = setup(false);
     const { templates } = await service.templates('store');
-    expect(templates.map((t) => t.key)).toEqual(['DAILY_BRIEF', 'WEEKLY_REVIEW', 'MONTHLY_REVIEW', 'MORNING_PROFIT_BRIEF', 'WEEKLY_REFUSAL_WATCH', 'MONTHLY_PROFIT_AND_LOSS']);
+    expect(templates.map((t) => t.key)).toEqual(['DAILY_BRIEF', 'WEEKLY_REVIEW', 'MONTHLY_REVIEW', 'MORNING_PROFIT_BRIEF', 'MONTHLY_PROFIT_AND_LOSS', 'MONTH_END_PACK', 'ADS_REPORT', 'STOCK_REPORT', 'PRODUCT_REPORT', 'CUSTOMER_REPORT', 'WEEKLY_REFUSAL_WATCH']);
     expect(templates.filter((t) => t.key.endsWith('_REVIEW')).every((t) => t.available)).toBe(true);
     expect(templates.find((t) => t.key === 'WEEKLY_REFUSAL_WATCH')).toMatchObject({ available: false, unavailableReason: 'Needs a courier' });
     expect(templates.find((t) => t.key === 'MORNING_PROFIT_BRIEF')).toMatchObject({ available: true, unavailableReason: null });
     expect((await setup(true).service.templates('store')).templates.every((t) => t.available)).toBe(true);
+  });
+
+  it('every template makes a schedule its report type accepts', async () => {
+    for (const { key } of REPORT_TEMPLATES) await expect(setup(true).service.turnOnTemplate('store', 'u1', key), key).resolves.toMatchObject({ id: 's1' });
+  });
+
+  it('the ads report needs an ad account, the month-end pack the profit and loss', async () => {
+    const { service, repository } = setup(true, false, false);
+    const { templates } = await service.templates('store');
+    expect(templates.filter((t) => !t.available).map((t) => [t.key, t.unavailableReason])).toEqual([['MONTH_END_PACK', 'Needs the profit and loss'], ['ADS_REPORT', 'Needs an ad account']]);
+    await expect(service.turnOnTemplate('store', 'u1', 'ADS_REPORT')).rejects.toMatchObject({ code: 'REPORT_TEMPLATE_NEEDS_ADS' });
+    await expect(service.sendSample('store', 'u1', 'MONTH_END_PACK')).rejects.toMatchObject({ code: 'REPORT_TEMPLATE_NEEDS_PROFIT_AND_LOSS' });
+    expect(repository.create).not.toHaveBeenCalled();
   });
 
   it('cannot turn on the courier template without a courier', async () => {
@@ -92,10 +106,10 @@ describe('report templates (AHM-294)', () => {
     }
   });
 
-  it('a profit and loss can only be scheduled monthly', async () => {
-    const input = { reportType: 'PROFIT_AND_LOSS', sendTime: '09:00', format: 'EMAIL_PDF' as const, memberUserIds: ['u1'], externalEmails: [] };
+  it.each(['PROFIT_AND_LOSS', 'MONTH_END_PACK'])('a %s can only be scheduled monthly', async (reportType) => {
+    const input = { reportType, sendTime: '09:00', format: 'EMAIL_PDF' as const, memberUserIds: ['u1'], externalEmails: [] };
     await expect(setup().service.create('store', 'u1', { ...input, frequency: 'WEEKLY', weekday: 1 })).rejects.toMatchObject({ code: 'REPORT_SCHEDULE_INVALID' });
-    await expect(setup().service.create('store', 'u1', { ...input, frequency: 'MONTHLY', dayOfMonth: 1 })).resolves.toMatchObject({ reportType: 'PROFIT_AND_LOSS' });
+    await expect(setup().service.create('store', 'u1', { ...input, frequency: 'MONTHLY', dayOfMonth: 1 })).resolves.toMatchObject({ reportType });
   });
 });
 

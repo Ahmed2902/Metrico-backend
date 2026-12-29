@@ -453,10 +453,21 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     };
     const library = (await read('reports?limit=100&includeSuperseded=true')).body as { items: Array<{ id: string; type: string; version: number; completeness: string; createdAt: string; periodTo?: string }>; dataMode: unknown };
     expect(library.dataMode).toMatchObject({ mode: 'DEMO', scenario });
-    expect(new Set(library.items.map((r) => r.type))).toEqual(new Set(['WEEKLY_REVIEW', 'MONTHLY_REVIEW', 'MONEY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'DELIVERY_SUMMARY', 'PROFIT_AND_LOSS']));
+    expect(new Set(library.items.map((r) => r.type))).toEqual(new Set(['WEEKLY_REVIEW', 'MONTHLY_REVIEW', 'MONEY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'DELIVERY_SUMMARY', 'PROFIT_AND_LOSS', 'ADS_REPORT', 'STOCK_REPORT', 'PRODUCT_REPORT', 'CUSTOMER_REPORT', 'MONTH_END_PACK']));
     expect(library.items.every((r) => Date.parse(r.createdAt) <= Date.now())).toBe(true);
     // Without a courier the delivery results are missing, and the reports that have them say so.
     expect(library.items.filter((r) => r.completeness === 'PARTIAL').map((r) => r.type).sort()).toEqual(scenario === 'courier' ? [] : ['DELIVERY_SUMMARY', 'DELIVERY_SUMMARY', 'WEEKLY_BUSINESS_REVIEW', 'WEEKLY_BUSINESS_REVIEW']);
+    // The five newer reports hold sheets with something in them, and every one prints.
+    for (const [type, sections] of Object.entries({ ADS_REPORT: ['adsReport'], STOCK_REPORT: ['stockReport'], PRODUCT_REPORT: ['productReport'], CUSTOMER_REPORT: ['customerReport'], MONTH_END_PACK: ['monthCosts', 'owedMoney'] })) {
+      const { id } = library.items.find((r) => r.type === type)!;
+      const { content } = (await read(`reports/${id}`)).body as { content: Record<string, { sheet: number; figures: Array<{ value: number | null }>; tables: Array<{ rows: unknown[] }> }> };
+      for (const section of sections) {
+        expect(content[section], `${type} ${section}`).toMatchObject({ sheet: 1, currency: 'USD' });
+        expect(content[section]!.figures.some((f) => f.value !== null)).toBe(true);
+        expect(content[section]!.tables.every((t) => t.rows.length > 0), `${type} ${section} has empty lists`).toBe(true);
+      }
+      expect((await read(`exports/reports/${id}`)).headers['content-type']).toContain('application/pdf');
+    }
     const corrected = library.items.find((r) => r.version === 2)!;
     const detail = (await read(`reports/${corrected.id}`)).body;
     expect(detail).toMatchObject({ isLatest: true, correctionReason: 'The cost of a product was corrected' });
@@ -479,7 +490,7 @@ describe('the demo store serves the top recommendations over HTTP', () => {
     expect(access.accesses.map((a) => a.event).sort()).toEqual(['EXPIRED', 'VIEWED', 'VIEWED']);
 
     const { schedules } = (await read('report-schedules')).body as { schedules: Array<{ id: string; reportType: string; enabled: boolean; nextSendAt: string | null; lastReportId: string; recipients: Array<{ unsubscribed: boolean }> }> };
-    expect(schedules).toHaveLength(4);
+    expect(schedules).toHaveLength(5);
     expect(schedules.filter((s) => !s.enabled)).toHaveLength(1);
     expect(schedules.filter((s) => s.enabled).every((s) => Date.parse(s.nextSendAt!) > Date.now())).toBe(true);
     expect(schedules.flatMap((s) => s.recipients).filter((r) => r.unsubscribed)).toHaveLength(1);

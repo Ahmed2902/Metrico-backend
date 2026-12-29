@@ -7,7 +7,7 @@ import { addDateDays } from '../../lib/store-dates.js';
 import { reviewActions, reviewCompared, reviewComparison, reviewDecisions, reviewDelivery, reviewDrivers, reviewGoals, reviewMetrics, reviewProducts, reviewProfit, type ReviewPart } from './review-section.js';
 
 const ACTIONS_SHOWN = 3;
-type Range = { from: string; to: string; days: number };
+export type Range = { from: string; to: string; days: number };
 type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 async function part<T>(read: () => Promise<T>): Promise<ReviewPart<T>> {
@@ -31,7 +31,7 @@ async function profit(storeId: string, range: Range) {
   return { currency: current.currency, orders: { current: current.total.orders, previous: previous.total.orders }, statement: reviewProfit(current, previous) };
 }
 
-const frequencyOf = (range: Range) => (range.days >= 28 ? ('MONTHLY' as const) : range.days === 1 ? ('DAILY' as const) : ('WEEKLY' as const));
+export const frequencyOf = (range: Range) => (range.days >= 28 ? ('MONTHLY' as const) : range.days === 1 ? ('DAILY' as const) : ('WEEKLY' as const));
 
 /** The profit statement of the period alone: the Money page's own answer, as the review shows it. */
 export async function produceMoney(storeId: string, range: Range) {

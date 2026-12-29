@@ -25,6 +25,15 @@ describe('report readiness (RPT-12, AHM-215)', () => {
     expect(r).toMatchObject({ completeness: 'COMPLETE', missing: [] });
   });
 
+  it('an ads report needs one ad account: the others are not missed, a connected one with a problem is said', () => {
+    const none = { META: 'NOT_CONNECTED', TIKTOK: 'NOT_CONNECTED', GOOGLE_ADS: 'NOT_CONNECTED' } as const;
+    const of = (over: Parameters<typeof src>[0]) => assessReadiness(REPORT_TYPES.ADS_REPORT!, src(over));
+    expect(of(none)).toMatchObject({ completeness: 'BLOCKED', produce: [], missing: [{ state: 'NOT_CONNECTED', severity: 'WITHHELD', reason: 'No ad account is connected' }] });
+    expect(of({ ...none, TIKTOK: 'READY' })).toMatchObject({ completeness: 'COMPLETE', produce: ['adsReport'], missing: [] });
+    expect(of({ ...none, TIKTOK: 'NEVER_SYNCED' })).toMatchObject({ completeness: 'BLOCKED', missing: [{ source: 'TIKTOK', state: 'NEVER_SYNCED', severity: 'WITHHELD' }] });
+    expect(of({ ...none, META: 'STALE' })).toMatchObject({ completeness: 'PARTIAL', produce: ['adsReport'], missing: [{ source: 'META', state: 'STALE', severity: 'DISCLOSED' }] });
+  });
+
   it('required Shopify missing blocks every Shopify section; the report is BLOCKED when nothing can be produced', () => {
     const r = assessReadiness(REPORT_TYPES.MONEY_SUMMARY!, src({ SHOPIFY: 'NEEDS_ATTENTION' }));
     expect(r.completeness).toBe('BLOCKED');

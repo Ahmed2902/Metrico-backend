@@ -16,7 +16,7 @@ Two layers, so a new field cannot leak by being forgotten.
      `discount*`, `tax`, `valuation`, `budget`, `shipping`, `cod`, `impact` and the like) becomes `null`. Never 0, never an
      error, so the product shows its usual "not available";
    - an evidence row or series that names money (`{ key: "roas", value: 2.1 }`) or carries a currency unit loses its value;
-   - findings about money are left out of lists; a report loses its `money`, `commerce` and `profitAndLoss` sections;
+   - findings about money are left out of lists; a report loses its `money`, `commerce` and `profitAndLoss` sections and every sheet (`docs/REPORTS.md`);
    - the response carries `X-Metrico-Money-Restricted: 1`.
    Hiding too much is the safe error: `costCoverage` and `refundedUnits` are hidden too.
 
