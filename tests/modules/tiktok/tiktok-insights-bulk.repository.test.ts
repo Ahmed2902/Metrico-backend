@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -180,6 +181,20 @@ afterEach(async () => {
 });
 
 describeDatabase('TikTok set-based insight persistence', () => {
+  it('fills the sales value of rows read before, only where it matches TikTok’s own return', async () => {
+    const hierarchy = await fixture({ canonical: true });
+    const sent = (value: string, roas: string) => ({ total_complete_payment_rate: value, complete_payment_roas: roas });
+    const metrics = [sent('420.00', '4.20'), sent('0.25', '4.20'), sent('0', '0'), sent('n/a', '4.20'), {}];
+    await repository.upsertInsights(inputs(hierarchy, metrics.length).map((row, i) => ({ ...row, spend: 100, metricsJson: metrics[i] })));
+    const fill = readFileSync('prisma/migrations/20270120000000_tiktok_sales_value/migration.sql', 'utf8');
+    for (let run = 0; run < 2; run++) await prisma.$executeRawUnsafe(fill);
+    const value = (row: { conversionValue: Prisma.Decimal | null }) => (row.conversionValue === null ? null : Number(row.conversionValue));
+    const native = await prisma.tikTokInsightDaily.findMany({ where: { advertiserDbId: hierarchy.accountId }, orderBy: { insightKey: 'asc' } });
+    const canonical = await prisma.advertisingDailyMetric.findMany({ where: { accountId: hierarchy.accountId }, orderBy: { metricKey: 'asc' } });
+    expect(native.map(value)).toEqual([420, null, 0, null, null]);
+    expect(canonical.map(value)).toEqual([420, null, 0, null, null]);
+  });
+
   it('writes native and canonical facts consistently, idempotently, and preserves null evidence', async () => {
     const hierarchy = await fixture({ canonical: true });
     const batch = inputs(hierarchy, 100);

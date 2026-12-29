@@ -2,6 +2,7 @@ import type { ReadCourierSales } from '../../lib/closed-parcels.js';
 import { z } from 'zod';
 
 import { AppError } from '../../errors/app-error.js';
+import { totalSalesValue } from '../../lib/ad-sales-value.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { unsupportedMetrics } from '../advertising-store/index.js';
 import {
@@ -79,7 +80,7 @@ const sum = (rows: Totals[]): Totals => ({
   impressions: rows.reduce((t, r) => t + r.impressions, 0),
   clicks: rows.reduce((t, r) => t + r.clicks, 0),
   conversions: rows.some((r) => r.conversions !== null) ? rows.reduce((t, r) => t + (r.conversions ?? 0), 0) : null,
-  conversionValue: rows.some((r) => r.conversionValue !== null) ? rows.reduce((t, r) => t + (r.conversionValue ?? 0), 0) : null,
+  conversionValue: totalSalesValue(rows),
 });
 
 export class AdsService {

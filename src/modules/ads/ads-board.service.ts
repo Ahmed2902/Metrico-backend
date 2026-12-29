@@ -1,4 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
+import { salesValueMissing } from '../../lib/ad-sales-value.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { adSpendChannels, funnelOf, hasUnreadDays, unifiedAdvertisingScopeService, unifiedAdvertisingService, type UnifiedAdvertisingScopeService, type UnifiedAdvertisingService } from '../advertising/index.js';
 import { featureFlagService } from '../feature-flags/index.js';
@@ -11,13 +12,14 @@ import { ADS_CONTRACT_VERSION, adsRangeSchema, type AdsRange } from './ads.servi
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const add = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
 
-interface AdTotals { spend: number; impressions: number; clicks: number; purchases: number | null; value: number | null; weighted: number; weightedImpressions: number }
+interface AdTotals { spend: number; impressions: number; clicks: number; purchases: number | null; value: number | null; valueMissing: boolean; weighted: number; weightedImpressions: number }
 const addFact = (t: AdTotals | undefined, r: AdFactRow): AdTotals => ({
   spend: (t?.spend ?? 0) + r.spend,
   impressions: (t?.impressions ?? 0) + r.impressions,
   clicks: (t?.clicks ?? 0) + r.clicks,
   purchases: add(t?.purchases ?? null, r.conversions),
   value: add(t?.value ?? null, r.conversionValue),
+  valueMissing: (t?.valueMissing ?? false) || salesValueMissing(r),
   weighted: (t?.weighted ?? 0) + (r.frequency !== null ? r.frequency * r.impressions : 0),
   weightedImpressions: (t?.weightedImpressions ?? 0) + (r.frequency !== null ? r.impressions : 0),
 });
@@ -27,7 +29,7 @@ const signalsInput = (t: AdTotals) => ({
   frequency: t.weightedImpressions > 0 ? t.weighted / t.weightedImpressions : null,
   ctr: t.impressions > 0 ? t.clicks / t.impressions : null,
   cpa: t.purchases !== null && t.purchases > 0 ? t.spend / t.purchases : null,
-  roas: t.value !== null && t.spend > 0 ? t.value / t.spend : null,
+  roas: t.value !== null && !t.valueMissing && t.spend > 0 ? t.value / t.spend : null,
 });
 
 /** Ads with fatigue symptoms by the rule the findings use. Null when no ad ran enough, or reports the frequency, to judge. */

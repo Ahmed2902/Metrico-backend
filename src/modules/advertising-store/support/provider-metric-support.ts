@@ -45,11 +45,8 @@ export const PROVIDER_METRIC_SUPPORT: Record<AdvertisingPlatform, Record<PaidMed
       reason:
         'The chart of where viewers stop watching is for Meta videos. For TikTok, see the 2-second and 6-second views of each ad.',
     },
-    conversionValue: {
-      supported: false,
-      reason:
-        'TikTok sends its return on ad spend but not the sales value in money, so that value is Unknown.',
-    },
+    // Kept only where it matches TikTok's own return on ad spend (tiktok-payment-value.ts); another row has none.
+    conversionValue: AVAILABLE,
     conversionActionBreakdown: AVAILABLE,
     assetLevelDelivery: AVAILABLE,
   },

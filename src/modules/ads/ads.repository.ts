@@ -279,12 +279,16 @@ export class AdsRepository {
    */
   async dailyTrend(accountIds: string[], level: 'ACCOUNT' | 'AD', from: Date, to: Date): Promise<TrendRow[]> {
     if (accountIds.length === 0) return [];
+    const where = { accountId: { in: accountIds }, level, date: { gte: from, lte: to } };
+    // A sum leaves out the rows without a value. A day with sales whose value was not sent has no known value.
+    const missing = prisma.advertisingDailyMetric.groupBy({ by: ['date', 'currency'], where: { ...where, conversionValue: null, conversions: { gt: 0 } } });
     const rows = await prisma.advertisingDailyMetric.groupBy({
       by: ['date', 'currency'],
-      where: { accountId: { in: accountIds }, level, date: { gte: from, lte: to } },
+      where,
       _sum: { spend: true, impressions: true, clicks: true, conversions: true, conversionValue: true },
       orderBy: { date: 'asc' },
     });
+    const withoutValue = new Set((await missing).map((r) => `${r.date.getTime()}|${r.currency}`));
     return rows.map((r) => ({
       date: r.date.toISOString().slice(0, 10),
       currency: r.currency,
@@ -292,7 +296,7 @@ export class AdsRepository {
       impressions: num(r._sum.impressions),
       clicks: num(r._sum.clicks),
       conversions: r._sum.conversions === null ? null : num(r._sum.conversions),
-      conversionValue: r._sum.conversionValue === null ? null : num(r._sum.conversionValue),
+      conversionValue: r._sum.conversionValue === null || withoutValue.has(`${r.date.getTime()}|${r.currency}`) ? null : num(r._sum.conversionValue),
     }));
   }
 
@@ -317,7 +321,7 @@ export class AdsRepository {
     >(Prisma.sql`
       SELECT c."campaignType" AS campaign_type, m."currency" AS currency,
              SUM(m."spend") AS spend, SUM(m."impressions") AS impressions, SUM(m."clicks") AS clicks,
-             SUM(m."conversions") AS conversions, SUM(m."conversionValue") AS conversion_value,
+             SUM(m."conversions") AS conversions, CASE WHEN COUNT(*) FILTER (WHERE m."conversionValue" IS NULL AND m."conversions" > 0) = 0 THEN SUM(m."conversionValue") END AS conversion_value,
              COUNT(DISTINCT m."campaignId") AS campaigns
       FROM "AdvertisingDailyMetric" m
       LEFT JOIN "AdvertisingCampaign" c ON c."id" = m."campaignId"

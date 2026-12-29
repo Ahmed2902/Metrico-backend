@@ -29,8 +29,8 @@ describe('TikTok insights ingestion contract', () => {
     expect(bulkWriter).toContain('FROM native');
   });
 
-  it('does not treat TikTok complete-payment rate as monetary conversion value', () => {
-    expect(service).toContain('conversionValue: null');
+  it('takes the sales value through the check against TikTok’s own return, and keeps what was sent', () => {
+    expect(service).toContain('conversionValue: completePaymentValue(metrics)');
     expect(service).toContain("'total_complete_payment_rate'");
     expect(bulkWriter).toContain('metrics: input.metricsJson ?? null');
   });

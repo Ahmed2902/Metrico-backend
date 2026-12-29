@@ -228,11 +228,13 @@ describe('MetaService catalog and Insights sync', () => {
   });
 
   it('passes the exact refreshed hierarchy into attribution-aware daily Insights for every account', async () => {
-    const { adsService, insightsService, integrationService, insightHierarchy, service } = build({
+    const { repository, adsService, insightsService, integrationService, insightHierarchy, service } = build({
       selectedAdAccountIds: ['act_101', 'act_202'],
     });
     const result = await service.syncInsights(storeId);
 
+    // The daily sync is this one, so it says when the connection was last read.
+    expect(repository.markConnectionSynced).toHaveBeenCalledWith(connectionId);
     expect(adsService.syncSelectedAccount).toHaveBeenCalledTimes(2);
     expect(insightsService.syncAccount).toHaveBeenCalledTimes(2);
     expect(

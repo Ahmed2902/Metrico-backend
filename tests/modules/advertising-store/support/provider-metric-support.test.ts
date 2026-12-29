@@ -28,8 +28,8 @@ describe('provider metric support (docs/PROVIDER_CAPABILITY_GAPS.md)', () => {
     ] as const) {
       expect(supportsMetric('GOOGLE_ADS', metric), `GOOGLE_ADS ${metric}`).toBe(false);
     }
-    // TikTok: no monetary conversion value (a rate is never converted to money).
-    expect(supportsMetric('TIKTOK', 'conversionValue')).toBe(false);
+    // TikTok: the sales value is read, and kept only where it matches TikTok's own return on ad spend.
+    expect(supportsMetric('TIKTOK', 'conversionValue')).toBe(true);
     // Meta reports frequency, video retention and conversion value.
     for (const metric of ['frequency', 'videoRetention', 'conversionValue'] as const) {
       expect(supportsMetric('META', metric)).toBe(true);

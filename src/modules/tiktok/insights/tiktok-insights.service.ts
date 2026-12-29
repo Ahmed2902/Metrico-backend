@@ -6,6 +6,7 @@ import type { TikTokApiContext } from '../tiktok.types.js';
 import { asNumber, asRecord, asString } from '../tiktok.utils.js';
 import type { TikTokAdsRepository } from '../ads/tiktok-ads.repository.js';
 import type { TikTokInsightsRepository } from './tiktok-insights.repository.js';
+import { completePaymentValue } from './tiktok-payment-value.js';
 
 const REPORT_CHUNK_DAYS = 28;
 const INSIGHT_WRITE_BATCH_SIZE = 100;
@@ -143,10 +144,7 @@ export class TikTokInsightsService {
             cpm: asNumber(metrics.cpm),
             frequency: asNumber(metrics.frequency),
             conversions: asNumber(metrics.complete_payment),
-            // total_complete_payment_rate is a rate, not money. Keep it in metricsJson/provider
-            // evidence below; canonical conversionValue stays unavailable until TikTok supplies a
-            // trustworthy monetary conversion-value field for this reporting contract.
-            conversionValue: null,
+            conversionValue: completePaymentValue(metrics),
             costPerConversion: asNumber(metrics.cost_per_complete_payment),
             roas: asNumber(metrics.complete_payment_roas),
             videoPlayActions: bigintMetric(metrics.video_play_actions),
