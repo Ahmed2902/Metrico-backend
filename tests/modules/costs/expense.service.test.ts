@@ -8,7 +8,7 @@ import { ExpenseService } from '../../../src/modules/costs/expense.service.js';
 import type { DepartmentRow, ExpenseChange, ExpenseRow, GroupRow, NewExpense } from '../../../src/modules/costs/expense.repository.js';
 import type { PlanVersion, StoredPayment } from '../../../src/modules/costs/expense-schedule.js';
 import { OperatingCostService } from '../../../src/modules/costs/operating-cost.service.js';
-import { convert, costRepository, OLD_FIXED, STORE } from './existing-costs.fixture.js';
+import { convert, costRepository, OLD_FIXED, STORE, NO_LOSSES } from './existing-costs.fixture.js';
 
 const SALARIES = starterGroupId(STORE, 'SALARIES');
 const input = (over: Partial<ExpenseCreateInput> = {}): ExpenseCreateInput => {
@@ -17,7 +17,7 @@ const input = (over: Partial<ExpenseCreateInput> = {}): ExpenseCreateInput => {
 };
 
 /** The real services over records in memory. `day` moves the clock. */
-function setup(today = '2026-03-10', sources = { ads: false, courier: false, paymentFees: false, stock: false }) {
+function setup(today = '2026-03-10', sources = { ads: false, courier: false, paymentFees: false, stock: false, packaging: false }) {
   const state = { today, getsVatBack: null as boolean | null, rows: [] as ExpenseRow[], groups: [] as GroupRow[], departments: [{ id: 'd-x', name: 'X', nameKey: 'x', archivedAt: null }] as DepartmentRow[] };
   const now = () => new Date(`${state.today}T10:00:00Z`);
   const live = () => state.rows.filter((r) => r.voidedAt === null);
@@ -62,7 +62,7 @@ function setup(today = '2026-03-10', sources = { ads: false, courier: false, pay
   } as never;
   const reader = new ExpenseReadService(repository, { isEnabledOrThrow: async () => true }, () => convert, now);
   const old = { ...costRepository(), fixedHeads: async () => [...new Map(OLD_FIXED.map((r) => [r.costKey, r])).values()], fixedHistory: async (_s: string, key: string) => OLD_FIXED.filter((r) => r.costKey === key) };
-  const costs = new OperatingCostService(old as never, now, convert, reader);
+  const costs = new OperatingCostService(old as never, now, convert, reader, NO_LOSSES);
   const labels = new ExpenseGroupsService(repository, now);
   const service = new ExpenseService(repository, reader, labels, costs, now);
   const add = async (over: Partial<ExpenseCreateInput> = {}) => (await service.create(STORE, 'u', input(over))).expense;
@@ -180,7 +180,7 @@ describe('creating and previewing', () => {
 
 describe('hints', () => {
   it('need a matching word, in English or Arabic, and that source in the store', async () => {
-    const all = { ads: true, courier: true, paymentFees: true, stock: true };
+    const all = { ads: true, courier: true, paymentFees: true, stock: true, packaging: true };
     const hints = async (name: string, sources = all) => (await setup('2026-03-10', sources).service.preview(STORE, input({ name }))).hints;
     expect(await hints('Facebook ads')).toEqual(['ADS_ALREADY_COUNTED']);
     expect(await hints('إعلانات فيسبوك')).toEqual(['ADS_ALREADY_COUNTED']);
@@ -188,6 +188,10 @@ describe('hints', () => {
     expect(await hints('مصاريف الشحن')).toEqual(['COURIER_ALREADY_COUNTED']);
     expect(await hints('Paymob')).toEqual(['PAYMENT_FEES_ALREADY_COUNTED']);
     expect(await hints('شراء بضاعة')).toEqual(['STOCK_ALREADY_PLANNED']);
+    expect(await hints('Boxes and tape')).toEqual(['PACKAGING_ALREADY_COUNTED']);
+    expect(await hints('كراتين تغليف')).toEqual(['PACKAGING_ALREADY_COUNTED']);
+    expect(await hints('Packing team')).toEqual([]);
+    expect(await hints('Boxes and tape', { ...all, packaging: false })).toEqual([]);
     expect(await hints('Facebook ads', { ...all, ads: false })).toEqual([]);
     expect(await hints('Office rent and leads')).toEqual([]);
     // The old cost `rent` goes on.

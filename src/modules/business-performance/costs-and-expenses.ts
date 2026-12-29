@@ -1,4 +1,4 @@
-import { adBill, effective, landedUnitCosts, vatOfBill, type AdVatRates, type DueExpense, type ValuedPayment } from '../costs/index.js';
+import { adBill, effective, isPackaging, landedUnitCosts, vatOfBill, type AdVatRates, type DueExpense, type ValuedPayment } from '../costs/index.js';
 import { lineCost, purchaseTotal, setsProductCost, type PurchaseRow } from '../inventory/index.js';
 import { AD_PROVIDERS, type AdProvider, type Line, type Statement, type ValueState } from './money-statement.js';
 import type { VatFees } from './vat.js';
@@ -9,10 +9,10 @@ import type { VatFees } from './vat.js';
  * A row has two figures that differ on purpose. `inProfit` is what it puts into the profit of the month, and those add up to the costs
  * of the profit and loss. `month` is the money of its payments in the month. Stock that is bought is money now and a cost when it sells.
  */
-export const COST_KINDS = ['STOCK', 'SALARY', 'RENT', 'UTILITIES', 'SOFTWARE', 'MARKETING', 'OTHER', 'NOT_A_COST', 'PRODUCT_COST', 'ADS', 'SHIPPING', 'PAYMENT_FEES', 'RETURNS', 'ORDER_COSTS'] as const;
+export const COST_KINDS = ['STOCK', 'SALARY', 'RENT', 'UTILITIES', 'SOFTWARE', 'MARKETING', 'OTHER', 'NOT_A_COST', 'PRODUCT_COST', 'ADS', 'SHIPPING', 'PAYMENT_FEES', 'RETURNS', 'ORDER_COSTS', 'STOCK_LOSS'] as const;
 export type CostKind = (typeof COST_KINDS)[number];
 /** AUTOMATIC: Metrico works it out from orders, ads, the courier and the payment companies. Nobody types it. */
-export type CostSource = 'EXPENSE' | 'SALARY' | 'STOCK_ORDER' | 'OLD_COST' | 'AUTOMATIC';
+export type CostSource = 'EXPENSE' | 'SALARY' | 'STOCK_ORDER' | 'OLD_COST' | 'STOCK_LOSS' | 'AUTOMATIC';
 export type CostPaymentStatus = 'PAID' | 'LATE' | 'DUE_SOON' | 'UPCOMING' | 'SKIPPED' | 'PLANNED';
 
 export interface CostPayment {
@@ -143,6 +143,34 @@ export const oldCostRows = (items: readonly CostItem[]): CostRow[] =>
     date: item.kind === 'FIXED' ? null : item.when, repeat: item.kind === 'FIXED' ? 'MONTHLY' : 'ONCE', amount: item.amount, knownAmount: item.knownAmount, state: stateOf(item.amount, item.knownAmount),
     inProfit: { amount: item.amount, knownAmount: item.knownAmount }, month: null, payments: [], vat: null, vatSaid: false, stock: null,
   }));
+
+/** Lost or damaged stock (docs/STOCK_LOSSES.md). It was paid for when it was bought, so it has no payment. */
+export const stockLossRows = (items: readonly CostItem[]): CostRow[] =>
+  items.filter((item) => item.category === 'STOCK_LOSS').map((item) => ({
+    key: `loss:${item.id}`, kind: 'STOCK_LOSS', source: 'STOCK_LOSS', id: item.id, name: item.name, details: item.notes, paidTo: null, group: null, date: item.when, repeat: 'ONCE',
+    amount: item.amount, knownAmount: item.knownAmount, state: stateOf(item.amount, item.knownAmount), inProfit: { amount: item.amount, knownAmount: item.knownAmount }, month: null, payments: [], vat: null, vatSaid: false, stock: null,
+  }));
+
+export interface CostWarning {
+  /**
+   * PACKAGING_COUNTED_TWICE: packaging is a cost of each order and an expense too, so the profit is too low.
+   * PACKAGING_NOT_IN_PROFIT: packaging that was bought as stock is in no cost, so the profit is too high.
+   */
+  key: 'PACKAGING_COUNTED_TWICE' | 'PACKAGING_NOT_IN_PROFIT';
+  /** The costs per piece or per order, and the rows of the list it is about. */
+  items: string[];
+  rows: Array<{ key: string; name: string }>;
+}
+
+/** Packaging is right in one place: a cost per order or per piece, or an expense. Boxes bought as stock are no product, so they never become the cost of one. */
+export function packagingWarnings(rows: readonly CostRow[], itemNames: readonly string[]): CostWarning[] {
+  const items = [...new Set(itemNames.filter(isPackaging))];
+  const short = (list: readonly CostRow[]) => list.map(({ key, name }) => ({ key, name }));
+  const expenses = rows.filter((r) => (r.source === 'EXPENSE' || r.source === 'OLD_COST') && r.kind !== 'NOT_A_COST' && r.inProfit.amount !== 0 && isPackaging(r.name));
+  if (items.length > 0) return expenses.length > 0 ? [{ key: 'PACKAGING_COUNTED_TWICE', items, rows: short(expenses) }] : [];
+  const boxes = rows.filter((r) => r.stock !== null && r.stock.status === 'RECEIVED' && r.stock.lines.some((l) => l.variantId === null && isPackaging(l.title)));
+  return expenses.length === 0 && boxes.length > 0 ? [{ key: 'PACKAGING_NOT_IN_PROFIT', items: [], rows: short(boxes) }] : [];
+}
 
 /** "60 × Striped jeans", or that and how many more. */
 export function stockName(lines: ReadonlyArray<{ title: string; units: number }>): string {

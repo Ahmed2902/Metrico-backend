@@ -56,6 +56,7 @@ export function costRepository(rows: { fixed?: FixedRow[]; oneOffs?: OneOffRow[]
 }
 
 /** The flag `expenses` is off. */
+export const NO_LOSSES = { charges: async () => [] };
 export const NO_EXPENSES = { enabled: async () => false, charges: async () => null, cash: async () => null, isMoved: async () => false };
 
 /** Every reader of costs over one cost service. */
@@ -161,4 +162,4 @@ export function withExpenses(rows: ExpenseRow[], today = TODAY) {
   };
   return new ExpenseReadService(repository, { isEnabledOrThrow: async () => true }, () => convert, () => new Date(`${today}T10:00:00Z`));
 }
-export const serviceWith = (rows: ExpenseRow[], over: Parameters<typeof costRepository>[0] = {}, today = TODAY) => new OperatingCostService(costRepository(over) as never, () => new Date(`${today}T10:00:00Z`), convert, withExpenses(rows, today));
+export const serviceWith = (rows: ExpenseRow[], over: Parameters<typeof costRepository>[0] = {}, today = TODAY) => new OperatingCostService(costRepository(over) as never, () => new Date(`${today}T10:00:00Z`), convert, withExpenses(rows, today), NO_LOSSES);

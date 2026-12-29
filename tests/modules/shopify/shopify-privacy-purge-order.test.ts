@@ -16,7 +16,7 @@ describe('the shop/redact purge and stock purchases', () => {
   it('deletes the store’s purchases and supplier terms before the variants and the store they point at', async () => {
     expect(await new ShopifyPrivacyPurgeRepository().purgeStore('store-1', 'delivery-1')).toBe(true);
     const at = (name: string, method = 'deleteMany') => calls.findIndex((c) => c.model === name && c.method === method);
-    for (const name of ['stockPurchasePayment', 'stockPurchaseLine', 'stockPurchase', 'supplierTerms']) {
+    for (const name of ['stockLoss', 'stockPurchasePayment', 'stockPurchaseLine', 'stockPurchase', 'supplierTerms']) {
       expect(at(name), name).toBeGreaterThan(-1);
       expect(calls[at(name)]!.where, name).toEqual({ storeId: 'store-1' });
       expect(at(name), name).toBeLessThan(at('productVariant'));

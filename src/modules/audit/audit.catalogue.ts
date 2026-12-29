@@ -23,6 +23,7 @@ export const AUDIT_ACTIONS = {
   'cost.expense_changed': { category: 'COSTS', label: 'Changed an expense', owner: 'expense.service' },
   'cost.return_changed': { category: 'COSTS', label: 'Changed a return inspection or return cost', owner: 'returns.service' },
   'cost.supplier_terms_changed': { category: 'COSTS', label: 'Changed a supplier’s payment terms', owner: 'inventory purchase.service' },
+  'cost.stock_loss_changed': { category: 'COSTS', label: 'Changed lost or damaged stock', owner: 'costs stock-loss.service' },
   'cost.stock_purchase_changed': { category: 'COSTS', label: 'Changed a stock purchase', owner: 'inventory purchase.service' },
   'cost.cash_changed': { category: 'COSTS', label: 'Changed the cash forecast settings or balance', owner: 'business-performance cash-settings.service' },
   'cost.month_closing_changed': { category: 'COSTS', label: 'Closed a month or opened it again', owner: 'business-performance month-closing.service' },
@@ -102,6 +103,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.operating_cost_changed', method: 'POST', pattern: /^\/costs\/fixed\/(?<costKey>[^/]+)\/end$/, target: { type: 'fixed_cost', group: 'costKey' }, summary: () => 'Ended a fixed cost' },
   { action: 'cost.operating_cost_changed', method: 'POST', pattern: /^\/costs\/one-offs$/, summary: () => 'Added a one-off cost' },
   { action: 'cost.operating_cost_changed', method: 'DELETE', pattern: /^\/costs\/one-offs\/(?<id>[^/]+)$/, target: { type: 'one_off_cost', group: 'id' }, summary: () => 'Deleted a one-off cost' },
+  { action: 'cost.stock_loss_changed', method: 'POST', pattern: /^\/costs\/stock-losses$/, summary: () => 'Recorded lost or damaged stock' },
+  { action: 'cost.stock_loss_changed', method: 'DELETE', pattern: /^\/costs\/stock-losses\/(?<id>[^/]+)$/, target: { type: 'stock_loss', group: 'id' }, summary: () => 'Removed a record of lost or damaged stock' },
   // Expenses. No name, amount, date or note is copied. The preview saves nothing and has no rule.
   { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/salaries$/, summary: () => 'Added a salary' },
   { action: 'cost.expense_changed', method: 'POST', pattern: /^\/costs\/salaries\/(?<id>[^/]+)\/changes$/, target: { type: 'salary', group: 'id' }, summary: () => 'Changed a salary' },

@@ -40,6 +40,8 @@ The stock buying plan has one supplier, Nile Textiles (30% deposit, the rest on 
 
 The cash forecast has a balance from today and one from last week, payout delays of 7 days (cash on delivery, only with a courier) and 3 days (card), and a lowest level (`src/modules/demo/demo.cash.ts`). The balance stays above the level, so `cash_runs_low` is not raised. No old monthly cost is seeded.
 
+Lost or damaged stock (`src/modules/demo/demo.stock-losses.ts`, docs/STOCK_LOSSES.md): two damaged pieces three days ago at the product cost, and one lost piece twenty days ago with a typed cost. With a courier, a printed box for each order and the expense "Boxes and tape" raise `PACKAGING_COUNTED_TWICE`; without one, the printed boxes that were bought as stock raise `PACKAGING_NOT_IN_PROFIT`.
+
 Expenses (`src/modules/demo/demo.expenses.ts`) are on in the demo, whatever the store's own flag says: the pay of two departments on day 28, rent on day 1, software once a year, a loan that is cash only, and an electricity bill three days late, which raises `expense_payment_late`. They are read only: `POST /costs/expenses/preview` is the one call besides the reads that is allowed, because it saves nothing.
 
 Months of the profit and loss: the last finished month is closed for the second time and has a change since; earlier ones are open (docs/MONTH_CLOSING.md).

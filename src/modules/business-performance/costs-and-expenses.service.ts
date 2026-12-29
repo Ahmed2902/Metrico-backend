@@ -5,7 +5,7 @@ import { addDateDays, storeDate } from '../../lib/store-dates.js';
 import { adVatCostRates, adVatRates, expenseReadService, minorDigits, operatingCostService, type ExpenseReadService, type OperatingCostService } from '../costs/index.js';
 import { convertPurchaseAmount, stockPurchaseService, type PurchaseConverter, type StockPurchaseService } from '../inventory/index.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
-import { automaticRows, COST_KINDS, expenseRows, oldCostRows, sortRows, stockRow, totalsOf } from './costs-and-expenses.js';
+import { automaticRows, COST_KINDS, expenseRows, oldCostRows, packagingWarnings, sortRows, stockLossRows, stockRow, totalsOf } from './costs-and-expenses.js';
 import { moneyService, type MoneyService } from './money.service.js';
 import { monthRanges } from './profit-and-loss.js';
 import { vatService, type VatService } from './vat.service.js';
@@ -29,7 +29,7 @@ export class CostsAndExpensesService {
   constructor(
     private readonly store: Pick<BusinessPerformanceRepository, 'storeSettings' | 'firstOrderAt'> = new BusinessPerformanceRepository(),
     private readonly money: Pick<MoneyService, 'period'> = moneyService,
-    private readonly expenses: Pick<ExpenseReadService, 'due'> = expenseReadService,
+    private readonly expenses: Pick<ExpenseReadService, 'due' | 'itemNames'> = expenseReadService,
     private readonly operating: Pick<OperatingCostService, 'items'> = operatingCostService,
     private readonly purchases: Pick<StockPurchaseService, 'touching'> = stockPurchaseService,
     private readonly vat: Pick<VatService, 'feeVat'> = vatService,
@@ -56,16 +56,18 @@ export class CostsAndExpensesService {
     const late = month === currentMonth;
     const context = { currency, today, unit };
 
-    const [due, items, purchases, period, fees] = await Promise.all([
+    const [due, items, purchases, period, fees, itemNames] = await Promise.all([
       this.expenses.due(storeId, days, late, context),
       range ? this.operating.items(storeId, range) : [],
       this.purchases.touching(storeId, days.from, days.to, late),
       range ? this.money.period(storeId, range.from, range.to, store) : null,
       range ? this.vat.feeVat(storeId, range, store, today) : [],
+      this.expenses.itemNames(storeId),
     ]);
     const all = sortRows([
       ...expenseRows(due?.expenses ?? [], new Map(items.filter((item) => !item.old).map((item) => [item.id, item])), unit),
       ...oldCostRows(items),
+      ...stockLossRows(items),
       ...(await Promise.all(purchases.map((p) => stockRow(p, { ...days, late }, today, unit, (amount, date) => this.convert(amount, p.currencyCode, currency, date))))),
       ...(period ? automaticRows(period.total, { said: adVatRates(store), cost: adVatCostRates(store) }, fees, unit) : []),
     ]);
@@ -79,6 +81,8 @@ export class CostsAndExpensesService {
       getsVatBack: store.getsVatBack ?? null,
       /** Of the whole month, whatever the filters are. `inProfit` is the costs of the profit and loss. */
       totals: totalsOf(all),
+      /** What is probably entered in a wrong place, of the whole month. */
+      warnings: packagingWarnings(all, itemNames),
       items: shown.slice(from, from + query.limit),
       pagination: { page: query.page, limit: query.limit, total: shown.length, pages: Math.ceil(shown.length / query.limit) },
     };

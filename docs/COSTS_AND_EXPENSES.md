@@ -22,8 +22,8 @@ Needs `viewMoney`. No month: the current one. A month ahead, up to a year, has t
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `STOCK`, `SALARY`, `RENT`, `UTILITIES`, `SOFTWARE`, `MARKETING`, `OTHER`, `NOT_A_COST` (a loan, money the owner takes), and worked out by Metrico: `PRODUCT_COST`, `ADS`, `SHIPPING`, `PAYMENT_FEES`, `RETURNS`, `ORDER_COSTS`. A group of the merchant's own is `OTHER`, or `MARKETING` by its category; `group` has its name |
-| `source`, `id` | What to open and change: `EXPENSE` (`/costs/expenses/:id`), `SALARY` (`/costs/salaries/:id`), `STOCK_ORDER` (`/inventory/purchases/:id`), `OLD_COST` (`/costs/fixed`, `/costs/one-offs`), `AUTOMATIC` (nothing: `id` is null) |
+| `kind` | `STOCK`, `SALARY`, `RENT`, `UTILITIES`, `SOFTWARE`, `MARKETING`, `OTHER`, `NOT_A_COST` (a loan, money the owner takes), and worked out by Metrico: `PRODUCT_COST`, `ADS`, `SHIPPING`, `PAYMENT_FEES`, `RETURNS`, `ORDER_COSTS`, `STOCK_LOSS`. A group of the merchant's own is `OTHER`, or `MARKETING` by its category; `group` has its name |
+| `source`, `id` | What to open and change: `EXPENSE` (`/costs/expenses/:id`), `SALARY` (`/costs/salaries/:id`), `STOCK_ORDER` (`/inventory/purchases/:id`), `OLD_COST` (`/costs/fixed`, `/costs/one-offs`), `STOCK_LOSS` (`/costs/stock-losses/:id`, docs/STOCK_LOSSES.md), `AUTOMATIC` (nothing: `id` is null) |
 | `name`, `details`, `paidTo`, `group` | "60 × Striped jeans", the merchant's own words, who gets the money |
 | `date`, `repeat` | The last payment in the month, or the order date. `repeat` is null for `AUTOMATIC` |
 | `amount`, `knownAmount`, `state` | The whole thing: a stock order in full, an expense for its payments in the month, an automatic one for the month so far. With VAT that comes on top. `amount` null: not (fully) known, never 0 |
@@ -36,3 +36,5 @@ Order: late, due soon, then the newest, then what Metrico works out itself.
 ## Adding and changing
 
 There is no new way to write: an expense, a salary and a stock order are saved by their own calls (docs/EXPENSES.md, docs/CASH_PLAN_CONTRACT.md). `notes` is the details field of an expense and a stock order. A salary has none.
+
+`warnings[]` says when packaging looks entered in the wrong place, for the whole month and whatever is filtered: `{ key, items[], rows[{ key, name }] }`. The keys are in docs/STOCK_LOSSES.md.

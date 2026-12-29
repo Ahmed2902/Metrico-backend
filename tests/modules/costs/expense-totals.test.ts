@@ -5,10 +5,10 @@ import { cashPlace } from '../../../src/modules/costs/expense-views.js';
 import { paymentStatus, paymentsUntil } from '../../../src/modules/costs/expense-schedule.js';
 import { addDateDays } from '../../../src/lib/store-dates.js';
 import { OperatingCostService } from '../../../src/modules/costs/operating-cost.service.js';
-import { allAnswers, convert, costReaders, costRepository, expense, NO_EXPENSES, OLD_FIXED, serviceWith, STORE, stored, TODAY } from './existing-costs.fixture.js';
+import { allAnswers, convert, costReaders, costRepository, expense, NO_EXPENSES, OLD_FIXED, serviceWith, STORE, stored, TODAY, NO_LOSSES } from './existing-costs.fixture.js';
 
 const now = () => new Date(`${TODAY}T10:00:00Z`);
-const off = () => costReaders(new OperatingCostService(costRepository() as never, now, convert, NO_EXPENSES));
+const off = () => costReaders(new OperatingCostService(costRepository() as never, now, convert, NO_EXPENSES, NO_LOSSES));
 const on = (...rows: Parameters<typeof serviceWith>[0]) => costReaders(serviceWith(rows));
 /** A store without any old cost. */
 const only = (...rows: Parameters<typeof serviceWith>[0]) => costReaders(serviceWith(rows, { fixed: [], oneOffs: [] }));
