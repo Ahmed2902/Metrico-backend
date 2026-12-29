@@ -134,6 +134,7 @@ describe.each(SCENARIOS)('the %s demo store tells the decision story', (scenario
     }
     expect([...warnings]).toEqual([scenario === 'courier' ? 'PACKAGING_COUNTED_TWICE' : 'PACKAGING_NOT_IN_PROFIT']);
     const losses = await inDemo(scenario, () => stockLossService.list(storeId, { days: 30 }));
+    expect(losses.losses.map((l) => l.title).join()).not.toContain('Default');
     expect(losses.losses.map((l) => [l.units, l.reason, l.costTyped])).toEqual([[2, 'DAMAGED', false], [1, 'LOST', true]]);
     expect(seen.filter((r) => r.kind === 'STOCK_LOSS').reduce((sum, r) => sum + r.inProfit.amount!, 0)).toBeCloseTo(losses.total, 2);
     const next = await read({ month: addDateDays(`${thisMonth}-01`, 32).slice(0, 7) });

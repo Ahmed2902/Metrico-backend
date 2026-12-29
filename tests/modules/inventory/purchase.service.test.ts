@@ -378,7 +378,7 @@ describe('freight, customs and the cost of a unit', () => {
 
   it('adds freight and customs to the total and to one unit, and asks a deposit on the goods alone', async () => {
     const p = await create({ freightAmount: 60, customsAmount: 40 });
-    expect(p).toMatchObject({ goodsTotal: 1000, total: 1100, freightAmount: 60, customsAmount: 40, setsProductCost: false, lines: [{ unitCost: 100, landedUnitCost: 110 }] });
+    expect(p).toMatchObject({ goodsTotal: 1000, total: 1100, freightAmount: 60, customsAmount: 40, setsProductCost: false, canSetProductCost: true, lines: [{ unitCost: 100, landedUnitCost: 110 }] });
     expect(short(p).map((x) => x[2])).toEqual([300, 800]);
   });
 
@@ -398,7 +398,7 @@ describe('freight, customs and the cost of a unit', () => {
   it('takes the bills that come after the goods, and what is left to pay follows', async () => {
     const p = await create({ lines: [{ ...line, unitCost: null }] });
     await service.setStatus(STORE, p.id, { status: 'RECEIVED' });
-    expect(await service.get(STORE, p.id)).toMatchObject({ total: null, setsProductCost: false });
+    expect(await service.get(STORE, p.id)).toMatchObject({ total: null, setsProductCost: false, canSetProductCost: true });
     const after = await costs(p.id, { freightAmount: 50, prices: [{ line: 0, unitCost: 100 }] });
     expect(after).toMatchObject({ total: 1050, setsProductCost: true, lines: [{ unitCost: 100, landedUnitCost: 105 }] });
   });

@@ -97,7 +97,7 @@ describeDatabase('A stock order that arrives sets what a unit costs', () => {
     const s = await setup();
     const { id } = await buy(s, { status: 'RECEIVED', receivedDate: '2026-03-10' });
     await prisma.stockPurchase.update({ where: { id }, data: { costsFrom: null, costsRecordedAt: null } });
-    expect((await service.setCosts(s.storeId, id, { customsAmount: 700 })).setsProductCost).toBe(false);
+    expect((await service.setCosts(s.storeId, id, { customsAmount: 700 }))).toMatchObject({ setsProductCost: false, canSetProductCost: false });
     expect((await costOf(s, '2026-03-10T12:00:00Z')).unitCost).toBe(90);
   });
 });

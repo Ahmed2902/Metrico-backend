@@ -28,7 +28,7 @@ export { inventoryCostCoverage } from './cost-coverage.js';
 export { buyingPlanService, BuyingPlanService, convertPurchaseAmount } from './buying-plan.service.js';
 export type { PurchaseConverter } from './buying-plan.service.js';
 export type { BuyingPlan, PlanItem, PlanSupplier } from './buying-plan.model.js';
-export { setsProductCost, stockPurchaseService, StockPurchaseService } from './purchase.service.js';
+export { canSetProductCost, setsProductCost, stockPurchaseService, StockPurchaseService } from './purchase.service.js';
 export type { PurchaseRow } from './purchase.repository.js';
 export { lacksPaymentPlan, lineCost, paymentsFromTerms, purchaseTotal, supplierKeyOf } from './purchase.model.js';
 export type { PaymentValue, PurchaseDates, PurchaseStatus, StoredPayment, SupplierTermsValue } from './purchase.model.js';
