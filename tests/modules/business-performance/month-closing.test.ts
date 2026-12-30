@@ -112,7 +112,7 @@ describe('closing and opening again', () => {
       const { rule } = matchRule('POST', `/business-performance/profit-and-loss/${path}`)!;
       expect(rule).toMatchObject({ action: 'cost.month_closing_changed', pick: ['month'] });
       const summary = rule.summary({ groups: {}, body: { ...month, reason: 'private' } });
-      expect(summary).toContain('2026-03');
+      expect(summary).toContain('March 2026');
       expect(summary).not.toContain('private');
     }
   });

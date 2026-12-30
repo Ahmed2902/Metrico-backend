@@ -72,6 +72,16 @@ const PROVIDERS = 'meta|tiktok|google-ads|bosta|shopify';
 const PROVIDER_NAMES: Record<string, string> = { meta: 'Meta', tiktok: 'TikTok', 'google-ads': 'Google Ads', bosta: 'Bosta', shopify: 'Shopify', pixel: 'the Shopify pixel' };
 const providerName = (group: string | undefined) => PROVIDER_NAMES[group ?? ''] ?? 'a data source';
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+const SHIPPING_SOURCES: Record<string, string> = {
+  COURIER: 'Set shipping cost to come from the courier’s fees',
+  SHOPIFY_SHIPPING_CHARGE: 'Set shipping cost to what the customer paid for shipping',
+  MERCHANT_RULE: 'Set shipping cost to your own shipping rates',
+};
+/** "2026-11" as "November 2026". */
+const monthName = (value: unknown) => {
+  const month = text(value);
+  return month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'a month';
+};
 const role = (value: unknown) => (text(value) ?? 'a new role').toLowerCase();
 
 export const ROUTE_RULES: readonly RouteRule[] = [
@@ -90,7 +100,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/product-costs$/, pick: ['vatPercent', 'vatOnTop'], summary: () => 'Changed the VAT in product costs' },
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/ad-bills$/, pick: ['provider', 'vatPercent'], summary: () => 'Changed the VAT on ad bills' },
   { action: 'cost.fee_vat_changed', method: 'PUT', pattern: /^\/business-performance\/vat\/gets-vat-back$/, pick: ['getsVatBack'], summary: () => 'Changed whether the business gets VAT back' },
-  { action: 'cost.shipping_source_changed', method: 'PUT', pattern: /^\/costs\/shipping\/setting$/, pick: ['source'], summary: (c) => `Changed the shipping cost source${text(c.body.source) ? ` to ${text(c.body.source)}` : ''}` },
+  { action: 'cost.shipping_source_changed', method: 'PUT', pattern: /^\/costs\/shipping\/setting$/, pick: ['source'], summary: (c) => SHIPPING_SOURCES[text(c.body.source) ?? ''] ?? 'Changed where the shipping cost comes from' },
   { action: 'cost.payment_fee_rule_changed', method: 'PUT', pattern: /^\/costs\/payment-fees\/rules$/, pick: ['gatewayKey'], summary: () => 'Changed a payment fee rule' },
   { action: 'cost.payment_fee_rule_changed', method: 'POST', pattern: /^\/costs\/payment-fees\/rules\/(?<gatewayKey>[^/]+)\/end$/, target: { type: 'gateway', group: 'gatewayKey' }, summary: () => 'Ended a payment fee rule' },
   { action: 'cost.product_cost_changed', method: 'PUT', pattern: /^\/costs\/cogs-overrides$/, summary: () => 'Changed a product cost' },
@@ -141,8 +151,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.cash_changed', method: 'POST', pattern: /^\/business-performance\/cash-balances$/, summary: () => 'Entered a cash balance' },
 
   // Closing a month. The reason for opening it again stays in the closing itself.
-  { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing$/, pick: ['month'], summary: (c) => `Closed the month ${text(c.body.month) ?? ''}`.trim() },
-  { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing\/reopen$/, pick: ['month'], summary: (c) => `Opened the month ${text(c.body.month) ?? ''} again` },
+  { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing$/, pick: ['month'], summary: (c) => `Closed ${monthName(c.body.month)}` },
+  { action: 'cost.month_closing_changed', method: 'POST', pattern: /^\/business-performance\/profit-and-loss\/closing\/reopen$/, pick: ['month'], summary: (c) => `Opened ${monthName(c.body.month)} again` },
 
   // Who owes what. The company and the day are the whole change.
   { action: 'cost.payout_mark_changed', method: 'PUT', pattern: /^\/business-performance\/who-owes-what\/paid-up-to$/, pick: ['party', 'paidUpTo'], summary: (c) => (c.body.paidUpTo === null ? 'Removed a “paid up to” day' : 'Said up to which day a courier or payment company has paid') },
@@ -152,7 +162,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { action: 'cost.vat_invoice_changed', method: 'DELETE', pattern: /^\/business-performance\/vat\/invoices\/(?<id>[^/]+)$/, target: { type: 'vat_invoice', group: 'id' }, summary: () => 'Removed a VAT invoice' },
 
   // Business Brain
-  { action: 'brain.edited', method: 'PUT', pattern: /^\/business-brain\/(?<section>[^/]+)$/, target: { type: 'brain_section', group: 'section' }, summary: (c) => `Edited the Brain section ${c.groups.section?.toLowerCase().replace(/[-_]/g, ' ')}` },
+  { action: 'brain.edited', method: 'PUT', pattern: /^\/business-brain\/(?<section>[^/]+)$/, target: { type: 'brain_section', group: 'section' }, summary: (c) => `Changed the ${c.groups.section?.toLowerCase().replace(/[-_]/g, ' ')} in the Business Brain` },
 
   // Team
   { action: 'team.member_invited', method: 'POST', pattern: /^\/team\/invitations$/, pick: ['role'], summary: (c) => `Invited someone as ${role(c.body.role)}` },

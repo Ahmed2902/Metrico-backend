@@ -190,7 +190,7 @@ describeDatabase('audit recording from requests (AHM-228)', () => {
     expect(JSON.stringify(rows)).not.toContain('leak');
     const shipping = rows.find((r) => r.action === 'cost.shipping_source_changed')!;
     expect(shipping.metadata).toEqual({ source: 'COURIER' });
-    expect(shipping.summary).toBe('Changed the shipping cost source to COURIER');
+    expect(shipping.summary).toBe('Set shipping cost to come from the courier’s fees');
   });
 
   it('writes nothing for a read, a refused write or a failed write', async () => {
