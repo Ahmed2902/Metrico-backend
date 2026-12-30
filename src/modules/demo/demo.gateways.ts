@@ -14,7 +14,9 @@ export async function seedDemoGateways(client: PrismaClient, input: { storeId: s
   const { storeId, now, id } = input;
   const { provider, key } = demoCardGateway(input.scenario);
   const connectionId = id('gateway-connection');
-  await client.paymentGatewayConnection.create({ data: { id: connectionId, storeId, provider, status: 'ACTIVE', credentialCiphertext: 'demo', webhookToken: `demo-${connectionId}`, apiKeyCiphertext: provider === 'PAYMOB' ? 'demo' : null } });
+  // Connected two days before the first order, because it has the payments of all of them.
+  const firstOrder = Math.min(now.getTime(), ...input.orders.map((o) => new Date(o.processedAt ?? o.shopifyCreatedAt).getTime()));
+  await client.paymentGatewayConnection.create({ data: { id: connectionId, storeId, provider, status: 'ACTIVE', credentialCiphertext: 'demo', webhookToken: `demo-${connectionId}`, apiKeyCiphertext: provider === 'PAYMOB' ? 'demo' : null, createdAt: new Date(firstOrder - 2 * DAY_MS) } });
   const orders = new Map(input.orders.map((o) => [o.id, o]));
   const paid = input.gateways.filter((g) => g.gatewayKey === key);
   const rows = paid.map((g, index): Prisma.PaymentGatewayTransactionCreateManyInput => {

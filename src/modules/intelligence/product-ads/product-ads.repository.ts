@@ -3,7 +3,7 @@ import { prisma } from '../../../lib/prisma.js';
 import { lineRefundSql, lineValueSql, refundReadabilitySql } from '../../shopify/index.js';
 import type { UnifiedAdvertisingAccountRow } from '../../advertising/index.js';
 import type { RawAccountingRow, RawCandidateRow, RawResolutionRow, UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow} from './product-ads.queries.js';
-import { decimal, integer, mappingClassificationCtes, productByKey, uuidList } from './product-ads.queries.js';
+import { decimal, integer, linesOfOrder, mappingClassificationCtes, productByKey, uuidList } from './product-ads.queries.js';
 export type { UnifiedMappingAccountingRow, UnifiedMappingResolutionRow, UnifiedProductAdMetricRow, UnifiedProductMappingRow } from './product-ads.queries.js';
 
 export interface ExactProductSpend {
@@ -92,13 +92,16 @@ export class UnifiedProductAdsRepository {
         ? Prisma.sql`metric."accountId" IN (${uuidList(input.accountIds)})`
         : Prisma.sql`FALSE`;
 
-    const rows = await prisma.$queryRaw<RawCandidateRow[]>(Prisma.sql`
+    // Compiling the query takes seconds and running it a fraction of one, so Postgres is told not to, for this query only.
+    const [, rows] = await prisma.$transaction([
+      prisma.$executeRaw`SET LOCAL jit = off`,
+      prisma.$queryRaw<RawCandidateRow[]>(Prisma.sql`
       WITH
       ${mappingClassificationCtes(input)},
       commerce_products AS (
         SELECT DISTINCT line_item."productId" AS product_id
-        FROM "OrderLineItem" line_item
-        INNER JOIN "Order" orders ON orders."id" = line_item."orderId"
+        FROM "Order" orders
+        CROSS JOIN ${linesOfOrder(Prisma.sql`orders."id"`)} line_item
         WHERE line_item."productId" IS NOT NULL
           AND orders."storeId" = ${input.storeId}::uuid
           AND orders."isTest" = FALSE
@@ -115,8 +118,8 @@ export class UnifiedProductAdsRepository {
           line_item."productId" AS product_id,
           line_item."quantity", line_item."currentQuantity",
           ${lineValueSql({ storeId: input.storeId, line: Prisma.sql`line_item`, currencyCode: Prisma.sql`orders."currencyCode"`, before: Prisma.sql`COALESCE(line_item."discountedTotal", 0)` })} AS revenue
-        FROM "OrderLineItem" line_item
-        INNER JOIN "Order" orders ON orders."id" = line_item."orderId"
+        FROM "Order" orders
+        CROSS JOIN ${linesOfOrder(Prisma.sql`orders."id"`)} line_item
         WHERE line_item."productId" IS NOT NULL
           AND orders."storeId" = ${input.storeId}::uuid
           AND orders."isTest" = FALSE
@@ -130,21 +133,35 @@ export class UnifiedProductAdsRepository {
           COALESCE(SUM(refund_line."subtotal"), 0) AS refunds,
           COALESCE(SUM(refund_line."quantity"), 0) AS refunded_units,
           ${refundReadabilitySql(input.storeId, Prisma.sql`refund_line`)}
-        FROM "RefundLineItem" refund_line
-        INNER JOIN current_lines current_line ON current_line."id" = refund_line."orderLineItemId"
+        FROM current_lines current_line
+        CROSS JOIN LATERAL (SELECT by_line.* FROM "RefundLineItem" by_line WHERE by_line."orderLineItemId" = current_line."id" OFFSET 0) refund_line
         GROUP BY refund_line."orderLineItemId"
+      ),
+      -- One row per line by grouping, for the reason given at candidate_figures. The refund columns are null for a line without a refund.
+      line_figures AS (
+        SELECT
+          MAX(product_id::text)::uuid AS product_id, MAX("quantity") AS "quantity", MAX("currentQuantity") AS "currentQuantity", MAX(revenue) AS revenue,
+          MAX(refunds) AS refunds, MAX(refunded_units) AS refunded_units, MAX(refund_rows) AS refund_rows, MAX(refund_unread_rows) AS refund_unread_rows, MAX(refund_tax) AS refund_tax
+        FROM (
+          SELECT "id", product_id, "quantity", "currentQuantity", revenue,
+            NULL::numeric AS refunds, NULL::numeric AS refunded_units, NULL::bigint AS refund_rows, NULL::bigint AS refund_unread_rows, NULL::numeric AS refund_tax
+          FROM current_lines
+          UNION ALL
+          SELECT line_item_id, NULL::uuid, NULL::int, NULL::int, NULL::numeric, refunds, refunded_units, refund_rows, refund_unread_rows, refund_tax
+          FROM current_refunds
+        ) figures
+        GROUP BY "id"
       ),
       current_nets AS (
         SELECT
-          current_line.product_id,
-          current_line.revenue - ${lineRefundSql({
-            storeId: input.storeId, value: Prisma.sql`current_line.revenue`, quantity: Prisma.sql`current_line."quantity"`, currentQuantity: Prisma.sql`current_line."currentQuantity"`,
-            refundedUnits: Prisma.sql`current_refunds.refunded_units`, refundedValue: Prisma.sql`current_refunds.refunds`, refunds: Prisma.sql`current_refunds`,
-            before: Prisma.sql`LEAST(current_line.revenue, GREATEST(COALESCE(current_refunds.refunds, 0),
-              current_line.revenue * GREATEST(current_line."quantity" - current_line."currentQuantity", 0) / NULLIF(current_line."quantity", 0), 0))`,
+          line.product_id,
+          line.revenue - ${lineRefundSql({
+            storeId: input.storeId, value: Prisma.sql`line.revenue`, quantity: Prisma.sql`line."quantity"`, currentQuantity: Prisma.sql`line."currentQuantity"`,
+            refundedUnits: Prisma.sql`line.refunded_units`, refundedValue: Prisma.sql`line.refunds`, refunds: Prisma.sql`line`,
+            before: Prisma.sql`LEAST(line.revenue, GREATEST(COALESCE(line.refunds, 0),
+              line.revenue * GREATEST(line."quantity" - line."currentQuantity", 0) / NULLIF(line."quantity", 0), 0))`,
           })} AS net
-        FROM current_lines current_line
-        LEFT JOIN current_refunds ON current_refunds.line_item_id = current_line."id"
+        FROM line_figures line
       ),
       current_commerce AS (
         -- A product with a line that cannot be read has no known revenue, and ranks after every product that has one.
@@ -208,7 +225,8 @@ export class UnifiedProductAdsRepository {
       WHERE TRUE ${productFilter}
       ORDER BY candidate.spend DESC NULLS LAST, candidate.net_revenue DESC NULLS LAST, candidate.title ASC, candidate.product_id ASC
       LIMIT ${limit} OFFSET ${offset}
-    `);
+    `),
+    ]);
 
     return {
       productIds: rows.map((row) => row.product_id),

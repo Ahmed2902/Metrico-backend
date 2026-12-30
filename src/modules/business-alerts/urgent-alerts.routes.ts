@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { canViewMoney } from '../stores/index.js';
 import { urgentAlertsService } from './urgent-alerts.service.js';
 
@@ -16,7 +17,7 @@ const settingsSchema = z
 
 // Mounted under /v1/stores/:storeId/urgent-alerts. The switch for all business alerts is the `business-alerts` flag; these are the choices behind it.
 export const urgentAlertsRouter = Router({ mergeParams: true });
-urgentAlertsRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription);
+urgentAlertsRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, demoDataMiddleware);
 
 urgentAlertsRouter.get('/', async (req, res) => {
   const result = await urgentAlertsService.read(req.context.storeId!);

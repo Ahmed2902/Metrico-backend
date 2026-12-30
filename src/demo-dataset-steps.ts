@@ -14,6 +14,7 @@ import { ReportLinkService } from './modules/report-links/index.js';
 import { ReportService } from './modules/reports/index.js';
 import { adsOutcomeMeasurer } from './modules/ads/index.js';
 import { inventoryOutcomeMeasurer } from './modules/inventory/index.js';
+import { seedDemoStoreRecords } from './demo-records.js';
 import './finding-sources.js';
 
 // The demo database has no worker, so a returned parcel's courier fee becomes its return-shipping cost here (AHM-266).
@@ -159,3 +160,5 @@ registerDemoDatasetStep(async ({ storeId, now }) => {
     ],
   });
 });
+// Memory, the history of changes and the alerts that went out. After the reports, whose links are in the history.
+registerDemoDatasetStep(seedDemoStoreRecords);
