@@ -119,6 +119,12 @@ export const productByKey = (id: Prisma.Sql) => Prisma.sql`LATERAL (
   SELECT by_key."id", by_key."storeId", by_key."deletedAt", by_key."title" FROM "Product" by_key WHERE by_key."id" = ${id} OFFSET 0
 )`;
 
+/**
+ * The lines of one order, always looked up by the order. Joined freely, a line table that was counted while it was empty (its count is
+ * refreshed only now and then) is read from start to end for every order: over 40 seconds for 20,000 orders instead of a tenth of one.
+ */
+export const linesOfOrder = (orderId: Prisma.Sql) => Prisma.sql`LATERAL (SELECT by_order.* FROM "OrderLineItem" by_order WHERE by_order."orderId" = ${orderId} ORDER BY by_order."shopifyLineItemId" OFFSET 0)`;
+
 /** Ads the platform no longer returns are left out unless `includeDeletedAds`: a read of past spend needs them, a read of what runs now does not. */
 export function mappingClassificationCtes(input: { storeId: string; accountIds: string[]; includeDeletedAds?: boolean }) {
   const accountScope =

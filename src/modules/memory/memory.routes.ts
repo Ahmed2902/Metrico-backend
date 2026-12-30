@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireCapability, requireStoreMembership } from '../../middleware/store.middleware.js';
 import { requireActiveSubscription } from '../billing/index.js';
+import { demoDataMiddleware } from '../demo/index.js';
 import { memoryCreateSchema, memoryListSchema, memoryUpdateSchema, MEMORY_KINDS } from './memory.schema.js';
 import { memoryService } from './memory.service.js';
 
@@ -19,7 +20,7 @@ const listQuery = z.object({
 // Mounted under /v1/stores/:storeId/memory. Reading is open to members who may see money (a memory can mention figures); writing
 // follows who may change Brain settings, so the page and a connected AI never reach further than the owner or an admin.
 export const memoryRouter = Router({ mergeParams: true });
-memoryRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, requireCapability('viewMoney'));
+memoryRouter.use(requireAuth, requireStoreMembership, requireActiveSubscription, requireCapability('viewMoney'), demoDataMiddleware);
 
 memoryRouter.get('/', async (req, res) => {
   res.json(await memoryService.list(req.context.storeId!, memoryListSchema.parse(listQuery.parse(req.query))));

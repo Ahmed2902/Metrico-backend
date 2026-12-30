@@ -4,6 +4,8 @@
  * ROAS = purchaseValue / spend = (1000 / CPM) × click rate × click-to-purchase rate × order value, where
  *   click rate = clicks / impressions, click-to-purchase = purchases / clicks, order value = purchaseValue / purchases.
  * Taking logs turns the product into a sum, so each factor's share of ln(ROAS now / ROAS before) adds up to 100%.
+ * When factors pull against each other the shares grow without bound (+800% and -700%), so `effectPercent`, what a factor would have done
+ * alone, is the one to show; and a ROAS that barely moved is said to be unchanged instead of being split.
  * A factor the platform does not report, or a period with no spend, is never 0: the result says why there is no split.
  */
 export type RoasDriverKey = 'cpm' | 'clickRate' | 'clickToPurchase' | 'orderValue';
@@ -17,11 +19,18 @@ export interface RoasDriver {
   contribution: number;
   /** Share of the total change, in percent. Adds up to 100 (within rounding). Negative when it worked against the move. */
   sharePercent: number;
+  /** How much this factor alone would have changed ROAS, in percent: -20 when it would have taken a fifth off. Never below -100. */
+  effectPercent: number;
 }
+
+/** ROAS is not split when it moved less than this share of what it was: that is ordinary noise, not something with a cause. */
+export const ROAS_CHANGE_WORTH_SPLITTING = 0.03;
+type RoasUnchanged = { status: 'NOTHING_TO_COMPARE'; reason: 'NO_CHANGE'; roas: { current: number; previous: number } };
 
 export type RoasDriversResult =
   | { status: 'OK'; roas: { current: number; previous: number }; roasChange: number; drivers: RoasDriver[]; biggest: RoasDriverKey }
-  | { status: 'NOTHING_TO_COMPARE'; reason: 'NO_PREVIOUS_SPEND' | 'NO_CURRENT_SPEND' | 'NO_CHANGE' }
+  | { status: 'NOTHING_TO_COMPARE'; reason: 'NO_PREVIOUS_SPEND' | 'NO_CURRENT_SPEND' }
+  | RoasUnchanged
   | { status: 'NOT_AVAILABLE'; reason: 'PURCHASES_NOT_REPORTED' | 'NO_CLICKS' | 'NO_PURCHASES' };
 
 /** What a platform reports for one period. Fields it does not report are null, never 0. */
@@ -68,15 +77,18 @@ export function roasDrivers(current: RoasInputs, previous: RoasInputs): RoasDriv
 
 /** Shares the change of a product of factors out over them. Cost per 1000 impressions is the one factor that works against ROAS. */
 function split<K extends string>(keys: readonly K[], now: Record<K | 'roas', number>, before: Record<K | 'roas', number>) {
-  const totalLog = Math.log(now.roas / before.roas);
-  if (Math.abs(totalLog) < 1e-9) return { status: 'NOTHING_TO_COMPARE' as const, reason: 'NO_CHANGE' as const };
+  const roas = { current: now.roas, previous: before.roas };
   const roasChange = now.roas - before.roas;
+  if (Math.abs(roasChange) < before.roas * ROAS_CHANGE_WORTH_SPLITTING) return { status: 'NOTHING_TO_COMPARE' as const, reason: 'NO_CHANGE' as const, roas };
+  const totalLog = Math.log(now.roas / before.roas);
   const drivers = keys.map((key) => {
-    const share = ((key === 'cpm' ? -1 : 1) * Math.log(now[key] / before[key])) / totalLog;
-    return { key, current: now[key], previous: before[key], contribution: share * roasChange, sharePercent: share * 100 };
+    const effect = (key === 'cpm' ? -1 : 1) * Math.log(now[key] / before[key]);
+    const share = effect / totalLog;
+    return { key, current: now[key], previous: before[key], contribution: share * roasChange, sharePercent: share * 100, effectPercent: (Math.exp(effect) - 1) * 100 };
   });
-  const biggest = [...drivers].sort((a, b) => Math.abs(b.sharePercent) - Math.abs(a.sharePercent))[0]!.key;
-  return { status: 'OK' as const, roas: { current: now.roas, previous: before.roas }, roasChange, drivers, biggest };
+  // The one that moved ROAS the way it went. One that pulled the other way, however strongly, is never "why it rose".
+  const biggest = [...drivers].sort((a, b) => b.sharePercent - a.sharePercent)[0]!.key;
+  return { status: 'OK' as const, roas, roasChange, drivers, biggest };
 }
 
 /**
@@ -98,7 +110,8 @@ export interface DeliveredRoasInputs {
 }
 export type DeliveredRoasDriversResult =
   | { status: 'OK'; roas: { current: number; previous: number }; roasChange: number; drivers: Array<Omit<RoasDriver, 'key'> & { key: DeliveredRoasDriverKey }>; biggest: DeliveredRoasDriverKey }
-  | { status: 'NOTHING_TO_COMPARE'; reason: 'NO_PREVIOUS_SPEND' | 'NO_CURRENT_SPEND' | 'NO_CHANGE' }
+  | { status: 'NOTHING_TO_COMPARE'; reason: 'NO_PREVIOUS_SPEND' | 'NO_CURRENT_SPEND' }
+  | RoasUnchanged
   | { status: 'NOT_AVAILABLE'; reason: 'NO_CLICKS' | 'NO_CREDITED_ORDERS' | 'NO_DELIVERED_ORDERS' };
 
 export function deliveredRoasDrivers(current: DeliveredRoasInputs, previous: DeliveredRoasInputs): DeliveredRoasDriversResult {

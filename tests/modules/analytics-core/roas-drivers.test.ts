@@ -70,7 +70,36 @@ describe('roasDrivers', () => {
   });
 
   it('reports no change when ROAS is identical', () => {
-    expect(roasDrivers(base, base)).toEqual({ status: 'NOTHING_TO_COMPARE', reason: 'NO_CHANGE' });
+    expect(roasDrivers(base, base)).toEqual({ status: 'NOTHING_TO_COMPARE', reason: 'NO_CHANGE', roas: { current: 4, previous: 4 } });
+  });
+
+  it('does not split a ROAS that barely moved, however much its factors did', () => {
+    // Half as many clicks that buy twice as often: 4.0 to 4.05. The shares would be thousands of percent.
+    const result = roasDrivers({ ...base, clicks: 1000, purchaseValue: 4050 }, base);
+    expect(result).toEqual({ status: 'NOTHING_TO_COMPARE', reason: 'NO_CHANGE', roas: { current: 4.05, previous: 4 } });
+    expect(roasDrivers({ ...base, clicks: 1000, purchaseValue: 4120 }, base).status).toBe('OK');
+    expect(roasDrivers({ ...base, purchaseValue: 3870 }, base).status).toBe('OK');
+  });
+
+  it('says what each factor would have done alone, and names one that went the same way as ROAS', () => {
+    // Click rate halved, buying more than doubled: ROAS 4.0 to 4.8.
+    const result = roasDrivers({ ...base, clicks: 1000, purchases: 48, purchaseValue: 4800 }, base);
+    if (result.status !== 'OK') throw new Error('expected OK');
+    const effect = (key: string) => result.drivers.find((d) => d.key === key)!.effectPercent;
+    expect(effect('clickRate')).toBeCloseTo(-50, 6);
+    expect(effect('clickToPurchase')).toBeCloseTo(140, 6);
+    expect(effect('orderValue')).toBeCloseTo(0, 6);
+    expect(result.biggest).toBe('clickToPurchase');
+    // Together they are the whole change.
+    expect(result.drivers.reduce((product, d) => product * (1 + d.effectPercent / 100), 1)).toBeCloseTo(4.8 / 4, 9);
+
+    // The strongest factor of a small rise pulled it down: it is not the reason for the rise.
+    const mixed = roasDrivers({ ...base, impressions: 200_000, clicks: 1600, purchases: 40, purchaseValue: 4400 }, base);
+    if (mixed.status !== 'OK') throw new Error('expected OK');
+    expect(mixed.roasChange).toBeGreaterThan(0);
+    expect(mixed.drivers.find((d) => d.key === 'clickRate')!.sharePercent).toBeLessThan(-800);
+    expect(mixed.biggest).toBe('cpm');
+    expect(mixed.drivers.find((d) => d.key === 'cpm')!.effectPercent).toBeCloseTo(100, 6);
   });
 });
 

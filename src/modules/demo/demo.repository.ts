@@ -1,3 +1,4 @@
+import type { Prisma } from '../../generated/prisma/client.js';
 import { livePrisma, prisma } from '../../lib/prisma.js';
 import { DEMO_PRODUCT_LIMIT } from './demo.config.js';
 
@@ -90,4 +91,37 @@ export async function demoAdviceSubjects(storeId: string) {
   ]);
   const products = stock.map(({ variant }) => ({ id: variant.id, name: variant.product.title }));
   return { campaign, restocked: products[0] ?? null, waiting: products[1] ?? null };
+}
+
+/** What the notes, the history and the alerts of the demo are about, so they name the products, campaigns and links that are really in it. */
+export async function demoRecordSubjects(storeId: string) {
+  const adProduct = (ad: string) =>
+    prisma.advertisingProductMapping.findFirst({ where: { ad: { providerEntityId: ad, account: { storeId } }, validUntil: null }, select: { product: { select: { id: true, title: true } } } }).then((m) => m?.product ?? null);
+  const [store, advice, raised, cut, failing, tiktok, links, courier] = await Promise.all([
+    prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { ianaTimezone: true, currencyCode: true } }),
+    demoAdviceSubjects(storeId),
+    // The first two products are the ones whose price changed (demo.fixture.ts); the first campaign advertises both.
+    adProduct('demo-ad-0-0-0'),
+    adProduct('demo-ad-0-0-1'),
+    prisma.advertisingCampaign.findFirst({ where: { account: { storeId }, providerEntityId: 'demo-campaign-4' }, select: { id: true, name: true } }),
+    prisma.advertisingAccount.findFirst({ where: { storeId, provider: 'TIKTOK' }, select: { id: true, providerEntityId: true, name: true, currency: true } }),
+    prisma.reportPublicLink.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' }, select: { id: true, createdAt: true, revokedAt: true } }),
+    prisma.courierConnection.findFirst({ where: { storeId }, select: { id: true } }),
+  ]);
+  const spendOn = async (where: Prisma.AdvertisingDailyMetricWhereInput, day: string) =>
+    Number((await prisma.advertisingDailyMetric.aggregate({ where: { ...where, date: new Date(`${day}T00:00:00Z`) }, _sum: { spend: true } }))._sum.spend ?? 0);
+  return {
+    store, raised, cut: cut && cut.id !== raised?.id ? cut : null, campaign: advice.campaign, waiting: advice.waiting, failing, tiktok, links, courier: courier !== null,
+    failingSpend: (day: string) => (failing ? spendOn({ campaignId: failing.id, level: 'CAMPAIGN' }, day) : Promise.resolve(0)),
+    tiktokSpend: (day: string) => (tiktok ? spendOn({ accountId: tiktok.id, level: 'ACCOUNT' }, day) : Promise.resolve(0)),
+  };
+}
+
+/** Notes, history and alerts as they would have been written on their day. The switch for all alerts is on, as it is for a store that uses them. */
+export async function seedDemoRecords(storeId: string, rows: { memories: Prisma.StoreMemoryCreateManyInput[]; audit: Prisma.AuditEntryCreateManyInput[]; alerts: Prisma.UrgentAlertCreateManyInput[] }) {
+  await prisma.storeMemory.createMany({ data: rows.memories });
+  await prisma.auditEntry.createMany({ data: rows.audit });
+  await prisma.urgentAlert.createMany({ data: rows.alerts });
+  await prisma.urgentAlertSettings.create({ data: { storeId, quietFromHour: 22, quietToHour: 9 } });
+  await prisma.storeFeatureFlag.create({ data: { storeId, key: 'business-alerts', enabled: true } });
 }

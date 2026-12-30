@@ -26,7 +26,9 @@ A second Meta account bills in another currency (EUR, or USD for a store in EUR)
 
 The demo store earns about 12% of its sales with a courier, and less without one, where the VAT on ads is a cost. Products 1 and 4 also sell every day without an ad (more of them with a courier, where parcels come back and sales are counted without VAT); two in three of those orders are credited to a Google search or a direct visit and the pixel saw nothing before the rest.
 
-The storefront pages (`/tracking/*`), event delivery, creatives and the Business Brain answer in demo mode too. Sync health, setup status and conversion destinations describe the real account and answer 409 `DEMO_UNSUPPORTED_SURFACE`.
+The storefront pages (`/tracking/*`), event delivery, creatives and the Business Brain answer in demo mode too. Setup status, team, billing, AI connections, feature flags and conversion destinations describe the real account and answer 409 `DEMO_UNSUPPORTED_SURFACE`.
+
+Memory, the history of changes, urgent alerts and sync health (`src/demo-records.ts`): nine notes of every kind about products and campaigns that are in the demo, one with a result that is due and one archived; about thirty lines of history whose wording comes from the audit catalogue, by the owner, an admin and Shopify; and alerts worded by the alert rules, of which one waits, some were sent and one came too late. The switch for business alerts is on in the demo store. No email is ever sent from here. `tests/modules/demo/demo.records.test.ts` checks that the notes agree with the pages they are about.
 
 What an ordinary store has around its orders is in `src/modules/demo/demo.everyday.ts`: four customers in five pay for shipping, about a fifth more than a parcel's basic fee; one order in six uses the code WELCOME10 (10%); every order has a region, with a courier the one its parcel went to; and event delivery shows purchases sent to TikTok, where a few were refused, a few buyers did not agree to share, and the newest is on its way. Meta and Google are not set up there. Nothing is ever sent: the destination holds no credential and no sender reads this database.
 
@@ -57,6 +59,7 @@ Who owes what (docs/WHO_OWES_WHAT.md): with a courier, Bosta is marked as having
 - 70% of orders are cash on delivery (the courier charges a collection fee on the parcel); the rest paid by card.
 - Each parcel has its own timeline of events (created, in transit, out for delivery, then delivered or delivery failed). Recent orders are still moving, so the "in progress" states exist.
 - About one parcel in seven is refused or never reached and comes back as a return-to-sender parcel. Product 2 is refused far more often than the rest, and Assiut costs more and fails more often. A few delivered parcels are later returned by the customer.
+- Three parcels went wrong, for the lost and stuck list: one lost and one without news for almost two weeks, both with cash to collect, and one damaged that was paid by card.
 - Shipping cost is the courier's reported fee on each parcel (the store's shipping source is `COURIER`), so the Money statement and every break-even read real parcel fees.
 - Returned goods are inspected for most refused parcels.
 
