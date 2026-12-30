@@ -59,6 +59,7 @@ Who owes what (docs/WHO_OWES_WHAT.md): with a courier, Bosta is marked as having
 - 70% of orders are cash on delivery (the courier charges a collection fee on the parcel); the rest paid by card.
 - Each parcel has its own timeline of events (created, in transit, out for delivery, then delivered or delivery failed). Recent orders are still moving, so the "in progress" states exist.
 - About one parcel in seven is refused or never reached and comes back as a return-to-sender parcel. Product 2 is refused far more often than the rest, and Assiut costs more and fails more often. A few delivered parcels are later returned by the customer.
+- Bosta was connected 54 days ago and an import of past shipments brought in the parcels before that.
 - Three parcels went wrong, for the lost and stuck list: one lost and one without news for almost two weeks, both with cash to collect, and one damaged that was paid by card.
 - Shipping cost is the courier's reported fee on each parcel (the store's shipping source is `COURIER`), so the Money statement and every break-even read real parcel fees.
 - Returned goods are inspected for most refused parcels.

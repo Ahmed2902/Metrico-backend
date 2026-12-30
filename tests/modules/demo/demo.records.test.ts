@@ -8,6 +8,7 @@ import { demoContext } from '../../../src/lib/data-mode.js';
 import { prisma } from '../../../src/lib/prisma.js';
 import { addDateDays, storeDate } from '../../../src/lib/store-dates.js';
 import { errorHandler } from '../../../src/middleware/error-handler.js';
+import { bostaHistoryImportService } from '../../../src/modules/bosta/index.js';
 import { AUDIT_ACTIONS, AUDIT_CATEGORIES, redactMetadata } from '../../../src/modules/audit/index.js';
 import { auditRouter } from '../../../src/modules/audit/audit.routes.js';
 import { issueAccessToken } from '../../../src/modules/auth/auth.utils.js';
@@ -176,6 +177,20 @@ describe.each(SCENARIOS)('the records of the %s demo store', (scenario) => {
       expect(response.status).toBe(409);
       expect(response.body.error?.code ?? response.body.code).toBe('DEMO_READ_ONLY');
     }
+  });
+
+  it('was connected to its courier and payment company before what they brought in', async () => {
+    const [bosta, gateway, payment, parcels] = await inDemo(scenario, () => Promise.all([
+      bostaHistoryImportService.progress(storeId),
+      prisma.paymentGatewayConnection.findFirstOrThrow({ where: { storeId } }),
+      prisma.paymentGatewayTransaction.findFirstOrThrow({ where: { storeId }, orderBy: { occurredAt: 'asc' } }),
+      prisma.courierShipment.findMany({ where: { storeId }, select: { providerCreatedAt: true } }),
+    ]));
+    expect(gateway.createdAt.getTime()).toBeLessThan(payment.occurredAt.getTime());
+    if (scenario === 'no-courier') return void expect(bosta).toBeNull();
+    expect(bosta).toMatchObject({ kind: 'HISTORY', status: 'COMPLETED' });
+    expect(bosta!.imported).toBeGreaterThan(10);
+    expect(bosta!.imported).toBe(parcels.filter((p) => p.providerCreatedAt!.toISOString() < bosta!.startedAt).length);
   });
 
   it('has one lost, one damaged and one stuck parcel with a courier', async () => {

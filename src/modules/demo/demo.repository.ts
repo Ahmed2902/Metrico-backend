@@ -97,7 +97,7 @@ export async function demoAdviceSubjects(storeId: string) {
 export async function demoRecordSubjects(storeId: string) {
   const adProduct = (ad: string) =>
     prisma.advertisingProductMapping.findFirst({ where: { ad: { providerEntityId: ad, account: { storeId } }, validUntil: null }, select: { product: { select: { id: true, title: true } } } }).then((m) => m?.product ?? null);
-  const [store, advice, raised, cut, failing, tiktok, links, courier] = await Promise.all([
+  const [store, advice, raised, cut, failing, tiktok, links, courier, gateway] = await Promise.all([
     prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { ianaTimezone: true, currencyCode: true } }),
     demoAdviceSubjects(storeId),
     // The first two products are the ones whose price changed (demo.fixture.ts); the first campaign advertises both.
@@ -106,12 +106,13 @@ export async function demoRecordSubjects(storeId: string) {
     prisma.advertisingCampaign.findFirst({ where: { account: { storeId }, providerEntityId: 'demo-campaign-4' }, select: { id: true, name: true } }),
     prisma.advertisingAccount.findFirst({ where: { storeId, provider: 'TIKTOK' }, select: { id: true, providerEntityId: true, name: true, currency: true } }),
     prisma.reportPublicLink.findMany({ where: { storeId }, orderBy: { createdAt: 'asc' }, select: { id: true, createdAt: true, revokedAt: true } }),
-    prisma.courierConnection.findFirst({ where: { storeId }, select: { id: true } }),
+    prisma.courierConnection.findFirst({ where: { storeId }, select: { createdAt: true } }),
+    prisma.paymentGatewayConnection.findFirst({ where: { storeId }, select: { provider: true, createdAt: true } }),
   ]);
   const spendOn = async (where: Prisma.AdvertisingDailyMetricWhereInput, day: string) =>
     Number((await prisma.advertisingDailyMetric.aggregate({ where: { ...where, date: new Date(`${day}T00:00:00Z`) }, _sum: { spend: true } }))._sum.spend ?? 0);
   return {
-    store, raised, cut: cut && cut.id !== raised?.id ? cut : null, campaign: advice.campaign, waiting: advice.waiting, failing, tiktok, links, courier: courier !== null,
+    store, raised, cut: cut && cut.id !== raised?.id ? cut : null, campaign: advice.campaign, waiting: advice.waiting, failing, tiktok, links, courier, gateway,
     failingSpend: (day: string) => (failing ? spendOn({ campaignId: failing.id, level: 'CAMPAIGN' }, day) : Promise.resolve(0)),
     tiktokSpend: (day: string) => (tiktok ? spendOn({ accountId: tiktok.id, level: 'ACCOUNT' }, day) : Promise.resolve(0)),
   };

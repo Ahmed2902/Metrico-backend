@@ -68,13 +68,16 @@ export async function seedDemoStoreRecords({ storeId, now }: { storeId: string; 
     entry(at(58, 10, minute), 'owner', 'connection.connected', `Connected ${name}`, { type: 'provider', id: provider });
     change(at(58, 10, minute + 3), 'owner', 'POST', `/integrations/${provider}/configure`);
   }
+  if (subjects.gateway?.provider === 'PAYMOB') change(subjects.gateway.createdAt, 'owner', 'PUT', '/integrations/payment-gateways/paymob/api-key', { apiKey: 'saved' });
   change(at(57, 12), 'owner', 'PATCH', '/billing/plan', { plan: 'PRO' });
   entry(at(57, 12, 6), null, 'billing.subscription_updated', 'Shopify subscription is now pro, active', { type: 'subscription', id: null }, { plan: 'PRO', status: 'ACTIVE' });
   change(at(56, 9), 'owner', 'POST', '/team/invitations', { role: 'ADMIN' });
   if (subjects.courier) {
-    change(at(54, 11), 'admin', 'POST', '/integrations/bosta/connect');
-    change(at(54, 11, 8), 'admin', 'PUT', '/integrations/bosta/fees', { vat: 'ON_TOP' });
-    change(at(54, 11, 15), 'admin', 'PUT', '/costs/shipping/setting', { source: 'COURIER' });
+    const connected = subjects.courier.createdAt;
+    const after = (minutes: number) => new Date(connected.getTime() + minutes * 60_000);
+    change(connected, 'admin', 'POST', '/integrations/bosta/connect');
+    change(after(8), 'admin', 'PUT', '/integrations/bosta/fees', { vat: 'ON_TOP' });
+    change(after(15), 'admin', 'PUT', '/costs/shipping/setting', { source: 'COURIER' });
   }
   change(at(50, 14), 'admin', 'PUT', '/costs/payment-fees/rules');
   change(at(49, 14), 'admin', 'POST', '/costs/salaries');

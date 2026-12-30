@@ -88,6 +88,9 @@ function timeline(pathway: Pathway, jitter: number): { forward: Step[]; back: St
   return { forward: delivered, back: [], kind: null };
 }
 
+/** Days ago Bosta was connected. */
+const DEMO_COURIER_CONNECTED_DAYS = 54;
+
 /**
  * Three parcels that went wrong, one of each kind, for the lost and stuck list: one lost and one with no news for almost two weeks, both
  * with cash to collect, and one damaged that was paid by card. The last word of the courier is all that says so, as with a real one.
@@ -124,6 +127,8 @@ export async function seedDemoCourier(
   id: (key: string) => string,
   flatFee: number,
 ) {
+  // Connected while the store was already selling: the parcels before that day came in with the import of past shipments.
+  const connectedAt = new Date(Math.max(start.getTime(), now.getTime() - DEMO_COURIER_CONNECTED_DAYS * 24 * HOUR));
   const connection = await client.courierConnection.create({
     data: {
       id: id('courier'),
@@ -134,7 +139,7 @@ export async function seedDemoCourier(
       externalAccountId: 'demo-bosta-account',
       lastSyncedAt: now,
       lastSyncStatus: 'SUCCEEDED',
-      createdAt: start,
+      createdAt: connectedAt,
       // Bosta's VAT is added on top of its fees, and it takes the cash collection fee separately.
       feeVat: 'ON_TOP',
       feeVatPercent: 14,
@@ -233,6 +238,12 @@ export async function seedDemoCourier(
     }
   }
   await batches(shipments, (data) => client.courierShipment.createMany({ data }));
+  const imported = shipments.filter((s) => new Date(s.providerCreatedAt!) < connectedAt).length;
+  const importedAt = new Date(connectedAt.getTime() + 4 * 60_000).toISOString();
+  await client.courierConnection.update({
+    where: { id: connection.id },
+    data: { settings: { historyImport: { kind: 'HISTORY', status: 'COMPLETED', from: start.toISOString(), to: connectedAt.toISOString(), nextPage: 0, imported, skipped: 0, pages: Math.ceil(imported / 50), startedAt: connectedAt.toISOString(), updatedAt: importedAt, completedAt: importedAt, failures: 0 } } },
+  });
   await batches(events, (data) => client.courierShipmentEvent.createMany({ data }));
   await batches(links, (data) => client.courierShipmentOrderLink.createMany({ data }));
   await batches(inspections, (data) => client.returnInspection.createMany({ data }));
