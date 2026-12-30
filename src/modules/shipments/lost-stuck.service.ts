@@ -27,7 +27,7 @@ export class LostStuckService {
     return {
       courierConnected: true as const,
       checkedAt: now.toISOString(),
-      label: 'Built against mocked courier data until a Bosta account confirms the status wording.',
+      label: 'Read from the courier’s own status text. Check with the courier before you make a claim.',
       totals,
       coverage: { mayBeIncomplete: candidates.length >= HEALTH_ROW_LIMIT },
       items: rows.slice(start, start + limit),
