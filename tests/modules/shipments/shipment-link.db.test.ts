@@ -48,6 +48,21 @@ describeDatabase('shipment matching and linking (AHM-208)', () => {
     expect(row).toMatchObject({ action: 'LINKED', method: 'AUTO_EXACT', actorUserId: null, evidence: { reference: '1042', matchedOn: 'name' } });
   });
 
+  it('links the reference of the Bosta Shopify app, and only for this shop', async () => {
+    const s = await store();
+    const handle = (await prisma.store.findUniqueOrThrow({ where: { id: s.storeId } })).myshopifyDomain.replace('.myshopify.com', '');
+    const o = await order(s.storeId, '#1042');
+    const sh = await shipment(s, `${handle}:#1042`);
+    expect(await shipmentLinkService.autoMatch(s.storeId, (await shipment(s, 'another-shop:#1042')).id)).toBe('NO_ORDER');
+    const twin = await shipment(s, '1042');
+    expect(await shipmentLinkService.autoMatch(s.storeId, sh.id)).toBe('AMBIGUOUS_SHIPMENT');
+    expect(await shipmentLinkService.autoMatch(s.storeId, twin.id)).toBe('AMBIGUOUS_SHIPMENT');
+    await prisma.courierShipment.delete({ where: { id: twin.id } });
+    expect(await shipmentLinkService.autoMatch(s.storeId, sh.id)).toBe('LINK');
+    expect((await prisma.courierShipment.findUniqueOrThrow({ where: { id: sh.id } })).linkedOrderId).toBe(o.id);
+    expect((await shipmentLinkService.history(s.storeId, sh.id))[0]).toMatchObject({ evidence: { reference: '1042', matchedOn: 'name' } });
+  });
+
   it('matches the numeric Shopify order id too', async () => {
     const s = await store();
     const o = await order(s.storeId, '#7', '555001');

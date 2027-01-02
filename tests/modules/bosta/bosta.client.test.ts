@@ -70,6 +70,8 @@ describe('BostaClient', () => {
     });
     const bare = make(vi.fn(async () => json(200, { _id: 'x', state: '24', type: { code: 30 } })));
     expect(await bare.getDelivery(auth, 'x')).toMatchObject({ state: 24, type: 'EXCHANGE' });
+    const other = make(vi.fn(async () => json(200, { _id: 'y', businessReference: ' ', uniqueBusinessReference: '#1002' })));
+    expect((await other.getDelivery(auth, 'y')).businessReference).toBe('#1002');
   });
 
   it('reads the fee and the attempts of the documented answer, and never a price it cannot read', async () => {

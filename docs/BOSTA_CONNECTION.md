@@ -1,6 +1,6 @@
 # Bosta connection (API key + webhooks)
 
-Status: API-key connection, key validation, webhook ingestion and by-id reconciliation are implemented (AHM-206/207). They are tested with **mocked responses only**; nothing has run against a real Bosta account (AHM-204). Each Bosta fact below is labelled **Docs** (official page), **SDK** (official Bosta SDK source), **Staging** (observed unauthenticated behaviour of Bosta's staging host) or **Unconfirmed**. OAuth and partner access are not available: Bosta documents only a merchant-created API key. When Bosta grants partner access, only the connect step changes; the webhook receiver, shipment model and mapping stay.
+Status: API-key connection, key validation, webhook ingestion and by-id reconciliation are implemented (AHM-206/207). First run on a real account: 2027-01-02, a key, the history import and the fee read, over two delivered parcels from 2023. No webhook and no other status has been seen live yet (AHM-204). Each Bosta fact below is labelled **Docs** (official page), **SDK** (official Bosta SDK source), **Staging** (observed unauthenticated behaviour of Bosta's staging host) or **Unconfirmed**. OAuth and partner access are not available: Bosta documents only a merchant-created API key. When Bosta grants partner access, only the connect step changes; the webhook receiver, shipment model and mapping stay.
 
 ## What the merchant does (copy for the Connections page)
 
@@ -46,7 +46,7 @@ Bosta is open to every store, like the other integrations (no store flag). `conn
 | `GET /pickup-locations`, `GET /pickups?page=` | Docs (`api.yaml`; `page` is required on `/pickups`), both named as Read Only examples. Live host: every wrong key gets 401, code 1028, before the parameters are looked at | key validation. Response body not interpreted |
 | `GET /deliveries/business/{trackingNumber}` | Docs (`docs.bosta.co/api/api.yaml`, "Business view delivery"), with an example answer | re-reading one known shipment, and its fee (`shipmentFees`). Parsed tolerantly (state as number or `{code}`, type as string or code, optional fields). Not tried on a real account |
 | `GET /deliveries` (list) | SDK: exists on API v0/v1. Staging: **404 on v2** | not usable |
-| `POST /deliveries/search` | Third-party evidence; Staging: 401 without a key (route exists) | the history import (AHM-207). It is a POST and Docs say Read Only keys are GET-only, so **whether a Read Only key may call it, and the exact request and response, are Unconfirmed**. It changes nothing at Bosta. If Bosta refuses it (403/404) the import says `UNSUPPORTED` |
+| `POST /deliveries/search` | Third-party evidence; Staging: 401 without a key (route exists) | the history import (AHM-207). It is a POST and Docs say Read Only keys are GET-only, but it **worked on a real account on 2027-01-02** (the key's access level was not recorded). Its date filter did not hold: parcels from 2023 came back for a 12-month window. It changes nothing at Bosta. If Bosta refuses it (403/404) the import says `UNSUPPORTED` |
 
 ### What reconciliation can and cannot do
 - It re-reads shipments Metrico already knows (created by a webhook) that are still open and silent for 6 hours, in the hourly worker (`courierSync`) or on "Sync now". It repairs a missed webhook; history shows the change as a `POLL` event.
@@ -67,7 +67,7 @@ A webhook carries no fee, so Metrico reads every parcel once more after it ended
 - Also saved per parcel: `deliveryAttempts`, `providerCreatedAt`, `providerUpdatedAt`.
 
 ## History import (AHM-207)
-Reads past shipments through `POST /deliveries/search` (Unconfirmed, see above), 50 per page, newest window first by Bosta's own order. **Built and tested with mocks only**; whether it works needs a real key (AHM-204).
+Reads past shipments through `POST /deliveries/search` (Unconfirmed, see above), 50 per page, newest window first by Bosta's own order. Worked on one real account on 2027-01-02.
 
 - **Start:** connecting for the first time starts a 12 month import. "Import history" (`POST .../history-import`, `months` 1 to 36) starts or continues one. The merchant's call reads 5 pages so progress is visible; the hourly worker reads up to 40 pages per connection after that.
 - **Progress** is stored in `CourierConnection.settings.historyImport` (no migration) and returned as `historyImport` on `GET .../status`: `kind` (`HISTORY` first backfill, `GAP` catching up), `status`, `from`, `to`, `imported`, `skipped`, `pages`, `startedAt`, `completedAt`, `pausedUntil`, `pauseReason`. `status` is one of `RUNNING`, `PAUSED` (`BUDGET` or `PROVIDER`), `COMPLETED`, `UNSUPPORTED`, `FAILED`, `STOPPED`.

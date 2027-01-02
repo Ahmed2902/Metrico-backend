@@ -14,9 +14,10 @@ import type { BostaAuth } from './bosta.auth.js';
  *    wrong key gets 401 with error code 1028 on the live host.
  *  - There is no GET list-shipments route on v2 (staging answers 404 "Cannot GET /deliveries").
  *  - `searchDeliveries` is the one POST. It is the only way to list past shipments, it is third-party evidence
- *    only, and whether a Read Only key may call it is Unconfirmed. It reads, never changes anything at Bosta,
+ *    only, but it answered with parcels on a real account (2027-01-02). It reads, never changes anything at Bosta,
  *    and a refusal is reported as `FORBIDDEN`/`NOT_FOUND` so the import can say "not available" honestly.
- * None of this has run against a real account (AHM-204).
+ * Seen on one real account (2027-01-02, two delivered parcels): the search, the delivery read and the fee. That
+ * search also returned parcels created years before the asked window, so the date filter cannot be relied on.
  */
 export type BostaApiErrorKind =
   | 'INVALID_KEY'
@@ -63,6 +64,7 @@ const deliverySchema = z.looseObject({
   type: codeOrValue.optional(),
   cod: z.union([z.number(), z.string()]).nullish(),
   businessReference: z.string().nullish(),
+  uniqueBusinessReference: z.string().nullish().catch(undefined),
   updatedAt: z.string().nullish(),
   createdAt: z.string().nullish(),
   shipmentFees: z.unknown().optional(),
@@ -252,7 +254,8 @@ function parseDelivery(record: unknown): BostaDelivery | null {
     state: stateCode(d.state),
     type: typeName(d.type),
     cod: cod !== undefined && Number.isFinite(cod) ? cod : undefined,
-    businessReference: d.businessReference?.trim() || undefined,
+    // The second field is documented as "a unique identifier for your order"; used only when the first is empty.
+    businessReference: d.businessReference?.trim() || d.uniqueBusinessReference?.trim() || undefined,
     updatedAt: date(d.updatedAt),
     createdAt: date(d.createdAt),
     fee: feeOf(d.shipmentFees),

@@ -127,9 +127,9 @@ The Bosta webhook receiver, connection endpoints and the status mapping in code 
 
 Code: `src/modules/shipments`. Rules (SHP-02..SHP-06):
 
-- The only identifier is the courier's merchant reference (Bosta `businessReference`). It matches an order when it equals the order name (`#1042`), the name without `#`, or the numeric Shopify order id, after trimming whitespace and one leading `#`. Nothing else is ever used: no name, phone, amount or area.
+- The only identifier is the courier's merchant reference (Bosta `businessReference`). It matches an order when it equals the order name (`#1042`), the name without `#`, or the numeric Shopify order id, after trimming whitespace and one leading `#`. The Bosta Shopify app puts the shop's handle in front (`my-shop:#1042`); it is removed only when it is exactly this store's `myshopify.com` handle. Nothing else is ever used: no name, phone, amount or area.
 - Automatic link only when exactly one order **and** exactly one live shipment (not replaced by a successor) carry the reference. Several orders, or several shipments, with the same reference stay unmatched for a person (SHP-04). A split order therefore needs manual links, one per shipment.
-- Which reference Bosta merchants actually send is **Unconfirmed** until a real account is used (AHM-204).
+- Evidence for the references: the `my-shop:#1042` form is third-party (two unrelated public integrations), not yet seen on an account of ours. On the first real account (2027-01-02) both parcels, from 2023, had **no** reference, so they wait for a manual link.
 - A shipment a person has linked or unlinked is never touched by automation again.
 - Automatic matching runs when a shipment changes (webhook or sync), and daily for waiting shipments (an order may sync after its shipment).
 - API under `/v1/stores/:storeId/shipments`: `GET /unmatched` (with why each waits), `GET /:id/links` (history), `POST /:id/link {orderId, reason}`, `POST /:id/unlink {reason}`. The two writes are OWNER/ADMIN; every write appends an audit row with actor and reason; the latest row is the current link, and unlinking is reversible by linking again.
