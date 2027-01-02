@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { bostaWebhookUrl } from '../../../config/public-urls.js';
 import { AppError } from '../../../errors/app-error.js';
+import { logger } from '../../../lib/logger.js';
 import { encryptSecret } from '../../integrations/index.js';
 import { apiKeyAuth } from '../bosta.auth.js';
 import { BOSTA_CURRENCIES, type BostaFeeSettings } from '../bosta.fees.js';
@@ -43,6 +44,9 @@ export class BostaConnectionService {
       await this.client.validateKey(apiKeyAuth(apiKey));
     } catch (error) {
       const kind = error instanceof BostaApiError ? error.kind : 'UNEXPECTED';
+      const answer = error instanceof BostaApiError ? error.status : undefined;
+      // The kind and the HTTP status only: enough to find the cause, nothing of the key or of Bosta's reply.
+      logger.warn({ kind, status: answer }, 'Bosta key check failed');
       if (kind === 'INVALID_KEY') {
         throw new AppError(
           'Bosta did not accept this API key. Check that you copied the whole key, and that it has not been disabled or deleted.',
@@ -61,7 +65,7 @@ export class BostaConnectionService {
         throw new AppError('Bosta could not be reached just now. Please try again in a few minutes.', 503, 'BOSTA_UNAVAILABLE');
       }
       throw new AppError(
-        'Bosta answered in a way Metrico did not expect, so the key could not be checked. Please try again, and contact support if it keeps happening.',
+        `Bosta answered in a way Metrico did not expect, so the key could not be checked. Please try again, and contact support if it keeps happening.${answer ? ` (Bosta answer ${answer})` : ''}`,
         502,
         'BOSTA_UNEXPECTED',
       );

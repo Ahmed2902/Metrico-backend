@@ -18,7 +18,8 @@ describe('BostaClient', () => {
     const fetchMock = vi.fn(async () => json(200, { data: [] }));
     await make(fetchMock).validateKey(auth);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://app.bosta.test/api/v2/pickups');
+    expect(url).toBe('https://app.bosta.test/api/v2/pickup-locations');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(init.method).toBe('GET');
     expect((init.headers as Record<string, string>).Authorization).toBe('KEY-12345678');
     expect(init.redirect).toBe('error');
@@ -38,6 +39,21 @@ describe('BostaClient', () => {
     expect((error as BostaApiError).kind).toBe(kind);
     expect((error as BostaApiError).message).not.toContain('KEY-12345678');
     expect((error as BostaApiError).message).not.toContain('secret detail');
+  });
+
+  it('asks a second documented read, with its required page, when the first answer says nothing about the key', async () => {
+    for (const first of [400, 403, 404]) {
+      const fetchMock = vi.fn().mockResolvedValueOnce(json(first, {})).mockResolvedValueOnce(json(200, { data: { list: [] } }));
+      await make(fetchMock).validateKey(auth);
+      expect(fetchMock.mock.calls[1]![0]).toBe('https://app.bosta.test/api/v2/pickups?page=1&limit=1');
+    }
+  });
+
+  it('does not ask twice about a wrong key, and tells a wrong key from a key without the right', async () => {
+    const wrong = vi.fn(async () => json(401, { success: false, errorCode: 1028 }));
+    await expect(make(wrong).validateKey(auth)).rejects.toMatchObject({ kind: 'INVALID_KEY' });
+    expect(wrong).toHaveBeenCalledTimes(1);
+    await expect(make(vi.fn(async () => json(401, { success: false, errorCode: 1007 }))).validateKey(auth)).rejects.toMatchObject({ kind: 'FORBIDDEN' });
   });
 
   it('treats a network failure as unavailable', async () => {
@@ -100,6 +116,7 @@ describe('BostaClient', () => {
     it.each([
       ['a bare array', [{ _id: 'x', state: 24 }]],
       ['data as an array', { data: [{ _id: 'x', state: 24 }] }],
+      ['data.list, as in the documented lists', { data: { list: [{ _id: 'x', state: 24 }] } }],
       ['deliveries at the top', { deliveries: [{ _id: 'x', state: 24 }] }],
     ])('reads %s', async (_name, body) => {
       const page = await make(vi.fn(async () => json(200, body))).searchDeliveries(auth, request);

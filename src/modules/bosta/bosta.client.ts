@@ -9,10 +9,9 @@ import type { BostaAuth } from './bosta.auth.js';
  * Evidence for each call (see docs/BOSTA_CONNECTION.md):
  *  - Authorization header and "Read Only keys call GET endpoints only": official docs.
  *  - GET /deliveries/business/{trackingNumber}: documented with an example answer (docs.bosta.co, api.yaml).
- *  - GET /pickups and GET /deliveries/business: named as Read Only examples in the docs ("Returns a list
- *    of pickup requests", "Business view delivery"); the routes exist on Bosta's staging host (an
- *    unauthenticated request answers 401, not 404). Their response bodies are NOT documented in a form we could
- *    read, so parsing is tolerant and every field is optional.
+ *  - GET /pickup-locations (no parameters) and GET /pickups (`page` is required): documented in api.yaml and
+ *    named as Read Only examples. Used only to check a key. Bosta looks at the key before the parameters: every
+ *    wrong key gets 401 with error code 1028 on the live host.
  *  - There is no GET list-shipments route on v2 (staging answers 404 "Cannot GET /deliveries").
  *  - `searchDeliveries` is the one POST. It is the only way to list past shipments, it is third-party evidence
  *    only, and whether a Read Only key may call it is Unconfirmed. It reads, never changes anything at Bosta,
@@ -39,6 +38,10 @@ export class BostaApiError extends Error {
 }
 
 const TIMEOUT_MS = 15_000;
+/** Documented with a 401: "User is not authorized!". The key is known but may not do this. A wrong key is 1028. */
+const NOT_AUTHORIZED_CODE = 1007;
+/** Cheap documented reads, each of which proves a key. The second is asked only when the first cannot tell. */
+const KEY_CHECKS = ['/pickup-locations', '/pickups?page=1&limit=1'];
 const TYPE_BY_CODE: Record<number, string> = { 10: 'SEND', 15: 'CASH_COLLECTION', 25: 'CUSTOMER_RETURN_PICKUP', 30: 'EXCHANGE' };
 
 const codeOrValue = z.union([
@@ -139,7 +142,7 @@ export class BostaClient {
     } catch {
       throw new BostaApiError('UNAVAILABLE');
     }
-    if (response.status === 401) throw new BostaApiError('INVALID_KEY', 401);
+    if (response.status === 401) throw new BostaApiError((await errorCode(response)) === NOT_AUTHORIZED_CODE ? 'FORBIDDEN' : 'INVALID_KEY', 401);
     if (response.status === 403) throw new BostaApiError('FORBIDDEN', 403);
     if (response.status === 404) throw new BostaApiError('NOT_FOUND', 404);
     if (response.status === 429) throw new BostaApiError('RATE_LIMITED', 429);
@@ -155,7 +158,15 @@ export class BostaClient {
 
   /** A successful GET of a Read Only endpoint proves the key is valid; the body is not interpreted. */
   async validateKey(auth: BostaAuth): Promise<void> {
-    await this.get('/pickups', auth);
+    for (const [index, path] of KEY_CHECKS.entries()) {
+      try {
+        await this.get(path, auth);
+        return;
+      } catch (error) {
+        const unclear = error instanceof BostaApiError && ['FORBIDDEN', 'NOT_FOUND', 'UNEXPECTED'].includes(error.kind);
+        if (!unclear || index === KEY_CHECKS.length - 1) throw error;
+      }
+    }
   }
 
   /** Current state and fee of one shipment Metrico already knows about. The documented parameter is the tracking number. */
@@ -192,6 +203,13 @@ export class BostaClient {
   }
 }
 
+/** Bosta's own number for a refusal; the message next to it is never read. */
+async function errorCode(response: Response): Promise<number | undefined> {
+  const body = (await response.json().catch(() => null)) as { errorCode?: unknown } | null;
+  const code = Number(body?.errorCode ?? NaN);
+  return Number.isInteger(code) ? code : undefined;
+}
+
 function extractList(body: unknown): unknown[] | null {
   if (Array.isArray(body)) return body;
   if (!body || typeof body !== 'object') return null;
@@ -200,7 +218,9 @@ function extractList(body: unknown): unknown[] | null {
   if (Array.isArray(data)) return data;
   for (const holder of [data, record]) {
     if (holder && typeof holder === 'object') {
-      const list = (holder as Record<string, unknown>).deliveries;
+      const { deliveries, list } = holder as Record<string, unknown>;
+      if (Array.isArray(deliveries)) return deliveries;
+      // The name every documented Bosta list uses.
       if (Array.isArray(list)) return list;
     }
   }
