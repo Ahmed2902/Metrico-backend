@@ -3,6 +3,7 @@
  * of the Money statement or the expense groups behind its cost lines, so the two screens cannot differ. The only new figure is
  * gross profit, net sales less product costs.
  */
+import { adsBlockedGap, adSpendGap } from '../../lib/ad-spend-gap.js';
 import { addDateDays } from '../../lib/store-dates.js';
 import { AD_PROVIDERS, type AdProvider, type BucketStatement, type Line, type Measure, type OrderMoney, type Statement, type ValueState } from './money-statement.js';
 
@@ -66,8 +67,32 @@ export interface PnlAdChannel {
   knownFrom?: string | null;
 }
 
+/** One counted order, as far as its gaps go. */
+interface GapRow {
+  money: Pick<OrderMoney, 'paymentFeesActual' | 'paymentFeesEstimated' | 'shippingCost'>;
+  returnLossUnknown: boolean;
+  gaps: { unitsWithoutCost: number; unreadableLines: number; refundsWithoutProduct: number };
+}
+
+/** How many of each thing the orders of a period miss. */
+export function profitAndLossGaps(rows: readonly GapRow[], ordersTaxNotRead: number): PnlInput['gaps'] {
+  const count = (pick: (row: GapRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  const incomplete = (m: { known: number; total: number }) => (m.total === 0 || m.known < m.total ? 1 : 0);
+  return {
+    unitsWithoutCost: count((r) => r.gaps.unitsWithoutCost),
+    ordersWithoutFee: count((r) => incomplete({ known: r.money.paymentFeesActual.known + r.money.paymentFeesEstimated.known, total: r.money.paymentFeesActual.total + r.money.paymentFeesEstimated.total })),
+    ordersWithoutShippingCost: count((r) => incomplete(r.money.shippingCost)),
+    returnedOrdersNotChecked: count((r) => (r.returnLossUnknown ? 1 : 0)),
+    refundsWithoutProduct: count((r) => r.gaps.refundsWithoutProduct),
+    unreadableLines: count((r) => r.gaps.unreadableLines),
+    ordersTaxNotRead,
+  };
+}
+
 export interface PnlInput {
   month: string;
+  /** The first day, when it is not the first of `month`. */
+  from?: string;
   to: string;
   total: Statement;
   groups: PnlExpenseGroup[];
@@ -97,7 +122,6 @@ const CATEGORY_LABEL: Record<string, string> = {
   RENT: 'Rent', SALARIES: 'Salaries', SOFTWARE: 'Software', SHOPIFY: 'Shopify', OPERATIONS: 'Operations', MARKETING: 'Marketing', PACKAGING: 'Packaging', OTHER: 'Other',
 };
 const AD_LABEL = { META: 'Meta ads', TIKTOK: 'TikTok ads', GOOGLE_ADS: 'Google ads' } as const;
-const AD_SETTINGS = { META: 'meta', TIKTOK: 'tiktok', GOOGLE_ADS: 'google-ads' } as const;
 const INTEGRATIONS = '/app/integrations#shopify-integration';
 
 const categoryOf = (category: string): PnlCategory => (category === 'OPERATIONS' || category === 'MARKETING' ? category : 'OTHER');
@@ -186,10 +210,7 @@ export function profitAndLossFigures(input: PnlInput): PnlFigure[] {
     if (channel?.state === 'DISCONNECTED' && channel.knownThrough !== null && channel.knownThrough < input.to) notes.push({ code: 'ADS_DISCONNECTED', date: channel.knownThrough });
     // A disconnected channel is said on its own line; the totals only say up to which day spend is read.
     adNotes.push(...notes.filter((note) => note.code === 'ADS_KNOWN_UP_TO'));
-    // Spend of a day is unknown for one of three reasons only: the channel stopped, the day is before its first import, or the account is in another currency.
-    const missing = input.adsBlocked
-      ? gap('ADS_NOT_AVAILABLE', null, '/app/settings?tab=billing')
-      : gap(channel?.state === 'STOPPED' && (channel.knownThrough === null || channel.knownThrough < input.to) ? 'ADS_STOPPED' : channel?.knownFrom && channel.knownFrom > `${input.month}-01` ? 'ADS_BEFORE_FIRST_READ' : 'ADS_OTHER_CURRENCY', null, `/app/integrations#${AD_SETTINGS[provider]}-integration`);
+    const missing: PnlMissing[] = [input.adsBlocked ? adsBlockedGap() : adSpendGap(provider, channel, { from: input.from ?? `${input.month}-01`, to: input.to })];
     adLines.push(figure({ key: `ads:${provider}`, id: provider, label: AD_LABEL[provider], section: 'ADS', ...ofLine(line), missing: why(line, missing), notes }));
   }
   if (total.adVat && (total.adVat.state !== 'KNOWN' || total.adVat.knownAmount !== 0))

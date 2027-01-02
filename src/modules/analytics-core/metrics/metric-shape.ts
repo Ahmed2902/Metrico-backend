@@ -21,6 +21,17 @@ export interface MetricSeriesPoint {
   /** `YYYY-MM-DD` store-local day of the current period. */
   date: string;
   value: number | null;
+  /** Only when `value` is null because part of the day is missing: the part that is known. Absent when nothing is. */
+  knownValue?: number;
+}
+
+/** One thing a figure waits for, in the codes of the profit and loss page. */
+export interface MetricMissing {
+  code: string;
+  /** How many of it. Null when that is not known. */
+  count: number | null;
+  /** The page that fixes it. */
+  fixPath: string | null;
 }
 
 export interface MetricSeries {
@@ -47,6 +58,8 @@ export interface Metric {
   sources: string[];
   /** How complete the inputs are, for example 8 of 10 variants have a cost. */
   coverage: { known: number; total: number } | null;
+  /** What the figure lacks. Absent when it lacks nothing. */
+  missing?: MetricMissing[];
 }
 
 const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
@@ -76,11 +89,15 @@ export function alignSeries(input: {
   values: ReadonlyMap<string, number | null>;
   previousDates?: string[] | null;
   previousValues?: ReadonlyMap<string, number | null> | null;
+  /** The known part of the days whose value is null. */
+  known?: ReadonlyMap<string, number | null> | null;
+  previousKnown?: ReadonlyMap<string, number | null> | null;
 }): MetricSeries {
-  const current = input.dates.map((date) => ({ date, value: input.values.get(date) ?? null }));
+  const point = (date: string, value: number | null, known: number | null): MetricSeriesPoint => (value === null && known !== null ? { date, value, knownValue: known } : { date, value });
+  const current = input.dates.map((date) => point(date, input.values.get(date) ?? null, input.known?.get(date) ?? null));
   const previous = input.dates.map((date, i) => {
     const previousDate = input.previousDates?.[i];
-    return { date: previousDate ?? date, value: previousDate ? (input.previousValues?.get(previousDate) ?? null) : null };
+    return previousDate ? point(previousDate, input.previousValues?.get(previousDate) ?? null, input.previousKnown?.get(previousDate) ?? null) : { date, value: null };
   });
   return { current, previous };
 }
@@ -97,6 +114,7 @@ export interface MetricInput {
   shareOf?: number | null;
   sources?: string[];
   coverage?: { known: number; total: number } | null;
+  missing?: MetricMissing[];
 }
 
 /** Build one metric. A null value is always UNKNOWN. */
@@ -115,7 +133,15 @@ export function buildMetric(input: MetricInput): Metric {
     share,
     sources: input.sources ?? [],
     coverage: input.coverage ?? null,
+    ...(input.missing?.length ? { missing: input.missing } : {}),
   };
+}
+
+/** The gaps of several inputs as one list, each named once. */
+export function unionMissing(...lists: Array<readonly MetricMissing[] | undefined>): MetricMissing[] {
+  const seen = new Map<string, MetricMissing>();
+  for (const item of lists.flatMap((list) => list ?? [])) if (!seen.has(`${item.code} ${item.fixPath}`)) seen.set(`${item.code} ${item.fixPath}`, item);
+  return [...seen.values()];
 }
 
 /** Every `YYYY-MM-DD` from `from` to `to`, inclusive. */
@@ -138,13 +164,17 @@ export function dailyMetricSeries<T>(
   current: { dates: string[]; byDay: ReadonlyMap<string, T> },
   previous: { dates: string[]; byDay: ReadonlyMap<string, T> } | null,
   pick: (day: T) => number | null,
+  /** The known part of a day `pick` gives null for. */
+  pickKnown: (day: T) => number | null = () => null,
 ): MetricSeries {
-  const values = (days: ReadonlyMap<string, T>) =>
-    new Map([...days.entries()].map(([date, day]) => [date, pick(day)] as const));
+  const values = (days: ReadonlyMap<string, T>, of = pick) =>
+    new Map([...days.entries()].map(([date, day]) => [date, of(day)] as const));
   return alignSeries({
     dates: current.dates,
     values: values(current.byDay),
     previousDates: previous?.dates ?? null,
     previousValues: previous ? values(previous.byDay) : null,
+    known: values(current.byDay, pickKnown),
+    previousKnown: previous ? values(previous.byDay, pickKnown) : null,
   });
 }

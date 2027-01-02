@@ -1,4 +1,5 @@
 import { AppError } from '../../errors/app-error.js';
+import { adSpendGap, type SpendGap } from '../../lib/ad-spend-gap.js';
 import { salesValueMissing } from '../../lib/ad-sales-value.js';
 import { addDateDays, dateWindow, storeDate } from '../../lib/store-dates.js';
 import { adSpendChannels, funnelOf, hasUnreadDays, inStoreCurrency, unifiedAdvertisingScopeService, unifiedAdvertisingService, type UnifiedAdvertisingScopeService, type UnifiedAdvertisingService } from '../advertising/index.js';
@@ -125,8 +126,8 @@ export class AdsBoardService {
       const inPrevious = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date < from);
       platforms.push({
         provider,
-        current: period(inCurrent(trend), inCurrent(own), aims, baskets.current, provider, currency, hasUnreadDays(channel, from, to, today)),
-        previous: period(inPrevious(trend), inPrevious(own), previousAims, baskets.previous, provider, currency, hasUnreadDays(channel, previousFrom, previousTo, today)),
+        current: period(inCurrent(trend), inCurrent(own), aims, baskets.current, provider, currency, hasUnreadDays(channel, from, to, today), adSpendGap(provider, channel, { from, to })),
+        previous: period(inPrevious(trend), inPrevious(own), previousAims, baskets.previous, provider, currency, hasUnreadDays(channel, previousFrom, previousTo, today), adSpendGap(provider, channel, { from: previousFrom, to: previousTo })),
         // Nothing can be done about the ads of a channel that is gone.
         fatiguedAds: !connected ? null : countFatiguedAds(inCurrent(own), inPrevious(own)),
       });
@@ -145,14 +146,16 @@ export class AdsBoardService {
   }
 }
 
-function period(trend: TrendRow[], facts: AdFactRow[], aims: BoardAim[], baskets: CreditedBasketRow[], provider: AdsProvider, currency: string, unread: boolean): BoardPeriod {
+function period(trend: TrendRow[], facts: AdFactRow[], aims: BoardAim[], baskets: CreditedBasketRow[], provider: AdsProvider, currency: string, unread: boolean, gap: SpendGap): BoardPeriod {
+  const partial = unread || trend.some((r) => r.currency !== currency);
   const funnels = facts.map((f) => funnelOf(f.providerMetrics));
   const withFrequency = facts.filter((f) => f.frequency !== null && f.impressions > 0);
   const credited = baskets.filter((b) => adChannelOfAcquisition(b.provider) === provider);
   const all = (pick: (b: CreditedBasketRow) => number | null) => (credited.some((b) => pick(b) === null) ? null : credited.reduce((t, b) => t + pick(b)!, 0));
   return {
     days: trend.filter((r) => r.currency === currency).map((r) => ({ date: r.date, spend: r.spend, impressions: r.impressions, clicks: r.clicks, purchases: r.conversions, purchaseValue: r.conversionValue })),
-    partial: unread || trend.some((r) => r.currency !== currency),
+    partial,
+    ...(partial ? { missing: [gap] } : {}),
     landingPageViews: funnels.reduce<number | null>((t, f) => add(t, f?.landingPageViews ?? null), null),
     addToCart: funnels.reduce<number | null>((t, f) => add(t, f?.addToCart ?? null), null),
     frequency: withFrequency.length ? { weighted: withFrequency.reduce((t, f) => t + f.frequency! * f.impressions, 0), impressions: withFrequency.reduce((t, f) => t + f.impressions, 0) } : null,
