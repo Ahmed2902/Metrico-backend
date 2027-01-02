@@ -24,7 +24,7 @@ const page = (from: number, count: number) => {
   return { deliveries, returned: count, bytes: 1000 };
 };
 
-function setup(initial: Partial<Fake> = {}, searchImpl?: (n: number) => Promise<unknown>) {
+function setup(initial: Partial<Fake> = {}, searchImpl?: (n: number) => Promise<unknown>, validateKey: () => Promise<void> = async () => undefined) {
   const row: Fake = {
     id: 'c1', storeId: 's1', status: 'ACTIVE', credentialCiphertext: encryptSecret('KEY-12345678'), lastSyncedAt: null,
     historyImport: running(), ...initial,
@@ -44,7 +44,7 @@ function setup(initial: Partial<Fake> = {}, searchImpl?: (n: number) => Promise<
     markReauthRequired: vi.fn(async () => { row.status = 'REAUTH_REQUIRED'; }),
   };
   let calls = 0;
-  const client = { searchDeliveries: vi.fn(async () => (searchImpl ? searchImpl(calls++) : { deliveries: [], returned: 0, bytes: 10 })) };
+  const client = { searchDeliveries: vi.fn(async () => (searchImpl ? searchImpl(calls++) : { deliveries: [], returned: 0, bytes: 10 })), validateKey: vi.fn(validateKey) };
   const applier = { applyUpdate: vi.fn(async () => ({ shipmentId: 'sh', status: 'DELIVERED' })) };
   const budget = { assertAdmitted: vi.fn(async () => undefined), record: vi.fn(async () => undefined) };
   const service = new BostaHistoryImportService(repository as never, applier as never, client as never, budget as never, () => NOW);
@@ -126,11 +126,23 @@ describe('BostaHistoryImportService', () => {
   });
 
   it('stops and asks for a new key when Bosta rejects the key', async () => {
-    const { service, row, repository } = setup({}, async () => { throw new BostaApiError('INVALID_KEY', 401); });
+    const { service, row, repository } = setup(
+      {},
+      async () => { throw new BostaApiError('INVALID_KEY', 401); },
+      async () => { throw new BostaApiError('INVALID_KEY', 401); },
+    );
     await service.runDue();
     expect(repository.markReauthRequired).toHaveBeenCalledWith('c1');
     expect(row.historyImport).toMatchObject({ status: 'STOPPED' });
     expect(row.status).toBe('REAUTH_REQUIRED');
+  });
+
+  it('keeps the connection when only the search is refused and the key still works', async () => {
+    const { service, row, repository } = setup({}, async () => { throw new BostaApiError('INVALID_KEY', 401); });
+    await service.runDue();
+    expect(repository.markReauthRequired).not.toHaveBeenCalled();
+    expect(row.historyImport).toMatchObject({ status: 'UNSUPPORTED' });
+    expect(row.status).toBe('ACTIVE');
   });
 
   it.each(['RATE_LIMITED', 'UNAVAILABLE'] as const)('pauses 15 minutes on %s without counting a failure', async (kind) => {

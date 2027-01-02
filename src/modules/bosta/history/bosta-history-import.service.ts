@@ -2,7 +2,7 @@ import { AppError } from '../../../errors/app-error.js';
 import { logger } from '../../../lib/logger.js';
 import { decryptSecret, notifyShipmentChanged } from '../../integrations/index.js';
 import { budgetPauseResumeAt, usageBudgetService } from '../../usage-budget/index.js';
-import { apiKeyAuth } from '../bosta.auth.js';
+import { apiKeyAuth, type BostaAuth } from '../bosta.auth.js';
 import { BostaApiError, bostaClient, type BostaClient, type BostaDelivery } from '../bosta.client.js';
 import { bostaKind, mapBostaState } from '../bosta.status.js';
 import { bostaWebhookRepository, type BostaWebhookRepository } from '../webhook/bosta-webhook.repository.js';
@@ -26,7 +26,7 @@ const GAP_MARGIN_MS = 24 * 3_600_000;
 const MIN_GAP_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-type Client = Pick<BostaClient, 'searchDeliveries'>;
+type Client = Pick<BostaClient, 'searchDeliveries' | 'validateKey'>;
 type Budget = Pick<typeof usageBudgetService, 'assertAdmitted' | 'record'>;
 
 const iso = (date: Date) => date.toISOString();
@@ -175,7 +175,7 @@ export class BostaHistoryImportService {
         try {
           result = await this.client.searchDeliveries(auth, { page: state.nextPage, limit: PAGE_SIZE, from: new Date(state.from), to: new Date(state.to) });
         } catch (error) {
-          state = await this.onSearchError(connection, state, error);
+          state = await this.onSearchError(connection, state, await this.refusal(auth, error));
           return;
         }
         await this.budget.record(connection.storeId, 'BOSTA', new Uint8Array(result.bytes)).catch(() => undefined);
@@ -233,6 +233,20 @@ export class BostaHistoryImportService {
       return { ...this.newState('GAP', new Date(state.queuedGapFrom), now), imported: state.imported, skipped: state.skipped, pages: state.pages, startedAt: state.startedAt };
     }
     return { ...state, status: 'COMPLETED', completedAt: iso(now), updatedAt: iso(now), pausedUntil: undefined, pauseReason: undefined };
+  }
+
+  /**
+   * The search is a POST, which a Read Only key may not do. If Bosta answers that with "wrong key", the key is asked
+   * about once more on a plain read, so a good connection is not turned into "create a new key".
+   */
+  private async refusal(auth: BostaAuth, error: unknown): Promise<unknown> {
+    if (!(error instanceof BostaApiError) || error.kind !== 'INVALID_KEY') return error;
+    try {
+      await this.client.validateKey(auth);
+      return new BostaApiError('FORBIDDEN', error.status);
+    } catch (check) {
+      return check;
+    }
   }
 
   private async onSearchError(connection: DueConnection, state: HistoryImportState, error: unknown): Promise<HistoryImportState> {
