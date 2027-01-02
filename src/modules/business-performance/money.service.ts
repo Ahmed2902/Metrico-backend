@@ -5,7 +5,7 @@ import { addDateDays, comparisonRange, dateWindow, storeDate, type CompareWith }
 import type { CourierSales, OrderTrips } from '../../lib/closed-parcels.js';
 import { profitWhy } from './profit-why.js';
 import { adFreshnessNotes, unifiedAdvertisingService, type UnifiedAdvertisingService } from '../advertising/index.js';
-import { analyticsRangeQuerySchema, compareWithSchema } from '../analytics-core/index.js';
+import { analyticsRangeQuerySchema, compareWithSchema, dayKeys } from '../analytics-core/index.js';
 import { adBill, adVatCostRates, adVatRates, operatingCostService, paymentFeeService, returnsService, shippingCostService } from '../costs/index.js';
 import type { StoreAdVat, OperatingCostService, PaymentFeeService, ReturnsService, ShippingCostService } from '../costs/index.js';
 import { COURIER_PROFIT, featureFlagService } from '../feature-flags/index.js';
@@ -13,10 +13,11 @@ import { courierOutcomesService, type CourierOutcomesService } from '../shipment
 import { adSpendDays } from './ad-spend-days.js';
 import { BusinessPerformanceRepository } from './business-performance.repository.js';
 import { orderCashCosts, orderMoney, recordedReturnShipping, unknownCashCosts } from './money-inputs.js';
-import { buildMoneyFlow, courierCash } from './money-flow.js';
+import { buildMoneyFlow, courierCash, courierCashByDay, type CourierCashRow } from './money-flow.js';
 import { profitAndLossOrder } from './profit-and-loss-pages.js';
+import { profitAndLossGaps } from './profit-and-loss.js';
 import { applyDeliveredBasis, BASIS_UNAVAILABLE, DELIVERED_LOOKBACK_DAYS, REVENUE_BASES, type BasisOrder, type OrderDelivery, type RevenueBasis } from './revenue-basis.js';
-import { buildCourierMetrics, buildMoneyMetrics, totalCostsOf } from './money-metrics.js';
+import { buildCourierMetrics, buildMoneyMetrics, knownTotalCostsOf, missingOfLines, totalCostsOf, type CourierDays } from './money-metrics.js';
 import { AD_PROVIDERS, buildMoneyStatement, lineChange, type AdProvider, type DayMoney, type Line, type OrderMoney, type Statement } from './money-statement.js';
 
 export const MONEY_CONTRACT_VERSION = 1;
@@ -92,6 +93,8 @@ export interface OrderGaps {
   /** Refunds without a product whose amount cannot be counted: how much of it was shipping is not read. */
   refundsWithoutProduct: number;
 }
+
+interface CourierPeriod { from: string; to: string; rows: CourierCashRow[] }
 
 export class MoneyService {
   constructor(
@@ -403,6 +406,9 @@ export class MoneyService {
       ...(expensesUnavailable.has(date) ? { expensesUnavailable: expensesUnavailable.get(date)! } : {}),
     }));
 
+    const fixedNotConverted = operating.unavailable.filter((u) => u.kind === 'FIXED').length;
+    const notConverted = { fixed: fixedNotConverted, oneOff: operating.unavailable.length - fixedNotConverted };
+
     if (adChannels) quality.push(...adFreshnessNotes(adChannels, from, to));
     if (cancelled > 0) quality.push({ code: 'ORDERS_CANCELLED_EXCLUDED', severity: 'INFO', message: 'Cancelled orders are left out of every line.', count: cancelled });
     if (otherCurrency > 0) quality.push({ code: 'ORDERS_OTHER_CURRENCY', severity: 'WARNING', message: 'Orders in another currency are not converted and are left out of every amount.', count: otherCurrency });
@@ -416,7 +422,7 @@ export class MoneyService {
     if (delivered && delivered.counted.withoutDeliveryDate > 0) quality.push({ code: 'DELIVERY_DATE_MISSING', severity: 'WARNING', message: 'The courier confirmed these deliveries without a date, so they are counted on the day the order was placed.', count: delivered.counted.withoutDeliveryDate });
     if (ads.blocked) quality.push({ code: 'AD_SPEND_UNAVAILABLE', severity: 'WARNING', message: 'Ad spend could not be read for this plan until an ad channel is chosen, so it is Unknown, not zero.' });
     if (returnLoss.pending !== 0) quality.push({ code: 'RETURN_LOSS_PENDING', severity: 'INFO', message: 'Some return-loss costs are recorded but not confirmed yet. They are shown apart and not in net profit.' });
-    return { moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, adVat: adVatCostRates(store), shipping, quality, counts, returnsBySetting, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses, rows: level.rows, truncated: level.truncated, taxNotRead, basis };
+    return { notConverted, moneyOrders, days, ads, adChannels, noAdChannels: spend.noAdChannels, connectedChannels: spend.connectedChannels, adVat: adVatCostRates(store), shipping, quality, counts, returnsBySetting, withoutTax: level.withoutTax, pendingReturnLoss: returnLoss.pending, delivered, expenses: operating.expenses, rows: level.rows, truncated: level.truncated, taxNotRead, basis };
   }
 
   /** `VatInSales` of a period's sales. A parcel that came back is no sale. */
@@ -467,6 +473,18 @@ export class MoneyService {
     return first !== null && storeDate(first, timeZone) <= range.from ? range : null;
   }
 
+  /** What the courier closed on each day of a period and of the one it is compared with. A day before the courier was connected, and before the first parcel it told us about, is not known. */
+  private async courierDays(
+    storeId: string, store: { currencyCode: string; ianaTimezone: string },
+    ...[current, previous]: [CourierPeriod, CourierPeriod | null]
+  ): Promise<{ current: CourierDays; previous: CourierDays | null }> {
+    const dayOf = (at: Date) => storeDate(at, store.ianaTimezone);
+    const since = await this.outcomes.connectedSince(storeId);
+    const readFrom = [...(since ? [dayOf(since)] : []), ...[...current.rows, ...(previous?.rows ?? [])].flatMap((row) => (row.at ? [dayOf(row.at)] : []))].sort()[0] ?? null;
+    const daysOf = ({ from, to, rows }: CourierPeriod): CourierDays => ({ dates: dayKeys(from, to), byDay: courierCashByDay(rows, store.currencyCode, dayOf), readFrom });
+    return { current: daysOf(current), previous: previous && daysOf(previous) };
+  }
+
   async read(storeId: string, query: MoneyReadQuery) {
     const basis: RevenueBasis = query.basis ?? (await this.defaultBasis(storeId));
     const unavailable = BASIS_UNAVAILABLE[basis];
@@ -484,6 +502,7 @@ export class MoneyService {
         : buildMoneyStatement({ from, to, groupBy: 'day', orders: current.moneyOrders, days: current.days, noAdChannels, connectedChannels, withoutTax: current.withoutTax, adVat: current.adVat }).buckets;
     let previousForMetrics: { total: Statement; days: Array<{ from: string; statement: Statement }>; hasData: boolean } | null = null;
     let previousCourier: ReturnType<typeof courierCash> | null = null;
+    let previousCourierRows: Awaited<ReturnType<BusinessPerformanceRepository['courierCash']>> | null = null;
 
     let comparison: { range: { from: string; to: string }; total: StatementWithExpenses; changes: Record<string, { absolute: number; percent: number | null } | null>; why: string[] } | null = null;
     const compared = query.compare ? await this.comparisonPeriod(storeId, from, to, store.ianaTimezone, query.compareWith) : null;
@@ -500,7 +519,8 @@ export class MoneyService {
       const prevTotal = prevBuilt.total;
       if (current.shipping.courierConnected) {
         const prevWindow = dateWindow(prevFrom, prevTo, store.ianaTimezone);
-        previousCourier = courierCash(await this.repository.courierCash(storeId, prevWindow.instantFrom, prevWindow.instantTo), store.currencyCode);
+        previousCourierRows = await this.repository.courierCash(storeId, prevWindow.instantFrom, prevWindow.instantTo);
+        previousCourier = courierCash(previousCourierRows, store.currencyCode);
       }
       previousForMetrics = { total: prevTotal, days: prevBuilt.buckets.map((b) => ({ from: b.from, statement: b.statement })), hasData: previous.moneyOrders.length > 0 };
       comparison = {
@@ -526,6 +546,7 @@ export class MoneyService {
       courier: { connected: courierConnected, rows: courierRows },
       gateways: gatewayCash,
     });
+    const courierDays = courierConnected ? await this.courierDays(storeId, store, { from, to, rows: courierRows }, compared && previousCourierRows && { ...compared, rows: previousCourierRows }) : null;
     const onDelivered = basis !== 'ORDER_PLACED';
     const deliveredAssumed = onDelivered && (current.delivered?.counted.assumed ?? 0) > 0;
     const deliveredConfirmed = onDelivered && (current.delivered?.counted.courierConfirmed ?? 0) > 0;
@@ -576,8 +597,8 @@ export class MoneyService {
       /** Per ad channel, the last day whose spend is known. A day after it in the daily list is not a day without spend. Null while the store's `ad-spend-freshness` flag is off. */
       adChannels: current.adChannels,
       moneyFlow,
-      /** Each period with its own total costs, so no screen adds the parts up again. Null when a part is Unknown. */
-      buckets: buckets.map((bucket) => ({ ...bucket, totalCosts: totalCostsOf(bucket.statement) })),
+      /** Each period with its own total costs, so no screen adds the parts up again. Null when a part is Unknown; `knownTotalCosts` is then the part that is known. */
+      buckets: buckets.map((bucket) => ({ ...bucket, totalCosts: totalCostsOf(bucket.statement), knownTotalCosts: knownTotalCostsOf(bucket.statement) })),
       total: withExpenses(total, current.expenses),
       comparison,
       /** Every line in the shared metric shape (AHM-315): previous period, change, goodWhen, daily series and share. */
@@ -587,9 +608,13 @@ export class MoneyService {
           previous: previousForMetrics,
           revenueState: onDelivered && deliveredConfirmed && !deliveredAssumed ? 'COURIER_CONFIRMED' : 'ASSUMED',
           deliveredBasis: onDelivered,
+          missing: missingOfLines({
+            from, to, total, gaps: profitAndLossGaps(current.rows, current.taxNotRead), truncated: current.truncated,
+            adsBlocked: current.ads.blocked !== null, adChannels: current.adChannels, notConverted: current.notConverted,
+          }),
         }),
         // Courier cash cards exist only with a courier connected; without one the screen shows the connect-a-courier state.
-        ...(moneyFlow.courier?.connected ? buildCourierMetrics(moneyFlow.courier, previousCourier) : {}),
+        ...(moneyFlow.courier?.connected ? buildCourierMetrics(moneyFlow.courier, previousCourier, courierDays) : {}),
       },
       dataQuality: current.quality,
     };

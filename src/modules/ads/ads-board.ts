@@ -9,7 +9,7 @@
  *  - Rates are percentages (0 to 100).
  */
 import { totalSalesValue } from '../../lib/ad-sales-value.js';
-import { alignSeries, buildMetric, dayKeys, type Metric, type MetricGoodWhen, type MetricSeries } from '../analytics-core/index.js';
+import { alignSeries, buildMetric, dayKeys, unionMissing, type Metric, type MetricGoodWhen, type MetricMissing, type MetricSeries } from '../analytics-core/index.js';
 import { ADS_PROVIDERS, campaignAimLabel, type AdsProvider } from './ads-labels.js';
 
 export interface BoardTotals {
@@ -26,6 +26,8 @@ export interface BoardPeriod {
   days: BoardDay[];
   /** Some days are in another currency and were left out, so no total is fully known. */
   partial: boolean;
+  /** Why it is partial. */
+  missing?: MetricMissing[];
   landingPageViews: number | null;
   addToCart: number | null;
   /** Impression-weighted mean of the daily frequency; null when the platform reports none. */
@@ -106,13 +108,16 @@ function viewOf(input: BoardInput, platforms: BoardPlatformInput[], all: boolean
   const totals = { current: known('current'), previous: known('previous') };
   const partial = { current: isPartial('current'), previous: isPartial('previous') };
 
-  const daily = (side: Side, pick: Pick) => {
+  const lacks = unionMissing(...ran('current').map((p) => (p.current.partial ? p.current.missing : [])));
+
+  /** `partly`: the days of a period that is not whole, which have no value of their own. */
+  const daily = (side: Side, pick: Pick, partly: boolean) => {
     const byDate = new Map<string, BoardTotals[]>();
-    if (!partial[side]) for (const p of ran(side)) for (const d of p[side].days) byDate.set(d.date, [...(byDate.get(d.date) ?? []), d]);
+    if (partial[side] === partly) for (const p of ran(side)) for (const d of p[side].days) byDate.set(d.date, [...(byDate.get(d.date) ?? []), d]);
     return new Map([...byDate].map(([date, rows]) => [date, pick(combine(rows)!)]));
   };
   const series = (pick: Pick): MetricSeries =>
-    alignSeries({ dates: dayKeys(input.from, input.to), values: daily('current', pick), previousDates: dayKeys(input.previousFrom, input.previousTo), previousValues: daily('previous', pick) });
+    alignSeries({ dates: dayKeys(input.from, input.to), values: daily('current', pick, false), previousDates: dayKeys(input.previousFrom, input.previousTo), previousValues: daily('previous', pick, false), known: daily('current', pick, true), previousKnown: daily('previous', pick, true) });
   const metric = (pick: Pick, goodWhen: MetricGoodWhen, withSeries = true, over = platforms): Metric => {
     const value = (side: Side) => (partial[side] || totals[side] === null ? null : pick(totals[side]));
     return buildMetric({
@@ -123,6 +128,7 @@ function viewOf(input: BoardInput, platforms: BoardPlatformInput[], all: boolean
       goodWhen,
       series: withSeries ? series(pick) : null,
       sources: over.map((p) => p.provider),
+      missing: lacks,
     });
   };
   const summed = (pick: (p: BoardPeriod) => number | null, goodWhen: MetricGoodWhen) =>
@@ -157,6 +163,7 @@ function viewOf(input: BoardInput, platforms: BoardPlatformInput[], all: boolean
         value: partial.current || !sides.current ? null : pick(sides.current),
         knownValue: atLeast && partial.current && sides.current ? pick(sides.current) : null,
         previous: partial.previous || !sides.previous ? null : pick(sides.previous),
+        missing: lacks,
         goodWhen,
         sources: platforms.map((p) => p.provider),
       });
@@ -181,7 +188,7 @@ function viewOf(input: BoardInput, platforms: BoardPlatformInput[], all: boolean
     roas: metric(PICK.roas, 'up'),
     roasDelivered:
       all && input.delivered
-        ? buildMetric({ value: ratio(input.delivered.current, spendOf('current')), previous: ratio(input.delivered.previous, spendOf('previous')), goodWhen: 'up', state: 'COURIER_CONFIRMED', sources: ['SHOPIFY', 'BOSTA', ...platforms.map((p) => p.provider)] })
+        ? buildMetric({ value: ratio(input.delivered.current, spendOf('current')), previous: ratio(input.delivered.previous, spendOf('previous')), goodWhen: 'up', state: 'COURIER_CONFIRMED', missing: lacks, sources: ['SHOPIFY', 'BOSTA', ...platforms.map((p) => p.provider)] })
         : null,
     tiles: {
       costPerSale: metric(PICK.costPerSale, 'down'),

@@ -11,7 +11,7 @@ import { buildMoneyStatement } from './money-statement.js';
 import { moneyService, type MoneyService } from './money.service.js';
 import { orderTotals, PNL_ORDER_FILTERS, PNL_ORDER_SORTS, profitAndLossMonths, profitAndLossOrder, selectOrders } from './profit-and-loss-pages.js';
 import type { RevenueBasis } from './revenue-basis.js';
-import { capDetail, compareProfitAndLoss, monthRanges, profitAndLossDetail, PROFIT_AND_LOSS_CONTRACT_VERSION, profitAndLossFigures, type PnlFigure } from './profit-and-loss.js';
+import { capDetail, compareProfitAndLoss, monthRanges, profitAndLossDetail, PROFIT_AND_LOSS_CONTRACT_VERSION, profitAndLossFigures, profitAndLossGaps, type PnlFigure } from './profit-and-loss.js';
 
 export const PROFIT_AND_LOSS_FLAG = 'profit-and-loss';
 
@@ -266,24 +266,13 @@ export class ProfitAndLossService {
       this.operating.groups(storeId, range),
       this.expenses.cashOnly(storeId, range, { currency: store.currencyCode, today, unit }),
     ]);
-    const orders = period.rows;
-    const count = (pick: (row: (typeof orders)[number]) => number) => orders.reduce((sum, row) => sum + pick(row), 0);
-    const incomplete = (...measures: Array<{ known: number; total: number }>) => (measures.some((m) => m.total === 0 || m.known < m.total) ? 1 : 0);
     const lines: PnlFigure[] = profitAndLossFigures({
       month,
       to: range.to,
       total: period.total,
       groups,
       cashOnly,
-      gaps: {
-        unitsWithoutCost: count((r) => r.gaps.unitsWithoutCost),
-        ordersWithoutFee: count((r) => incomplete({ known: r.money.paymentFeesActual.known + r.money.paymentFeesEstimated.known, total: r.money.paymentFeesActual.total + r.money.paymentFeesEstimated.total })),
-        ordersWithoutShippingCost: count((r) => incomplete(r.money.shippingCost)),
-        returnedOrdersNotChecked: count((r) => (r.returnLossUnknown ? 1 : 0)),
-        refundsWithoutProduct: count((r) => r.gaps.refundsWithoutProduct),
-        unreadableLines: count((r) => r.gaps.unreadableLines),
-        ordersTaxNotRead: period.taxNotRead,
-      },
+      gaps: profitAndLossGaps(period.rows, period.taxNotRead),
       truncated: period.truncated,
       adsBlocked: period.ads.blocked !== null,
       adChannels: period.adChannels,

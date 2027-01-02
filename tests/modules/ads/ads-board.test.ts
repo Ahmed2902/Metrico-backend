@@ -42,6 +42,18 @@ describe('Ads board (AHM-319)', () => {
     expect(series!.previous).toEqual([{ date: '2026-03-01', value: 2 }, { date: '2026-03-02', value: null }]);
   });
 
+  it('a period that is not whole draws each day with what was read of it, and says why', () => {
+    const stopped = { code: 'ADS_STOPPED', count: null, fixPath: '/app/integrations#meta-integration' };
+    const view = buildAdsBoard({ ...window, platforms: [{ ...meta, current: { ...meta.current, partial: true, missing: [stopped] } }] }).views.meta!;
+    expect(view.spend).toMatchObject({ value: null, knownValue: 200, missing: [stopped] });
+    expect(view.spend.series!.current).toEqual([{ date: '2026-03-03', value: null, knownValue: 100 }, { date: '2026-03-04', value: null, knownValue: 100 }]);
+    expect(view.roas.series!.current).toEqual([{ date: '2026-03-03', value: null, knownValue: 3 }, { date: '2026-03-04', value: null }]);
+    expect(view.roas).toMatchObject({ value: null, knownValue: null });
+    // The period before is whole.
+    expect(view.spend.series!.previous[0]).toEqual({ date: '2026-03-01', value: 100 });
+    expect(buildAdsBoard({ ...window, platforms: [meta] }).views.meta!.spend).not.toHaveProperty('missing');
+  });
+
   it('a platform that ran without reporting value makes the All ROAS Unknown, not smaller', () => {
     const tiktok: BoardPlatformInput = { provider: 'TIKTOK', current: period({ days: [oneDay('2026-03-03', 100, 3, null)] }), previous: period(), fatiguedAds: null };
     const all = buildAdsBoard({ ...window, platforms: [tiktok, meta] }).views.all!;

@@ -107,6 +107,8 @@ const TROUBLE = [
  * so no sale of the demo is counted or lost because of them.
  */
 const DEMO_WAITING = 4;
+/** One delivered parcel of about six weeks ago came without its cash amount, so a longer period has a day that is only partly known. */
+const NO_AMOUNT_DAYS = { from: 40, to: 50 };
 /** One parcel in nine has no reference either, and was linked by the tracking number on the Shopify order. */
 const TRACKED_ONLY = 9;
 
@@ -170,6 +172,7 @@ export async function seedDemoCourier(
   const troubled = troubledOrders(orders, now);
   const waiting = waitingOrders(orders, troubled, now);
   const tracking: Prisma.OrderTrackingCreateManyInput[] = [];
+  let withoutAmount: string | null = null;
   for (const order of orders) {
     const trouble = troubled.get(order.orderId);
     const place = demoPick(DEMO_CITIES, demoUnit(order.sequence, 1));
@@ -191,6 +194,8 @@ export async function seedDemoCourier(
       const trackingNumber = `${8_000_000 + order.sequence * 3 + (leg === 'forward' ? 0 : 1)}`;
       const position = waiting.get(order.orderId);
       const waits = position !== undefined;
+      const age = (now.getTime() - at(last).getTime()) / (24 * HOUR);
+      if (withoutAmount === null && order.cod && last.status === 'DELIVERED' && age >= NO_AMOUNT_DAYS.from && age <= NO_AMOUNT_DAYS.to) withoutAmount = shipmentId;
       const number = order.name.replace(/^#/, '');
       const trackedOnly = !waits && leg === 'forward' && order.sequence % TRACKED_ONLY === 0;
       if (leg === 'forward') tracking.push({ storeId: store.id, orderId: order.orderId, numbers: waits ? [] : [trackingNumber], readAt: now });
@@ -210,7 +215,7 @@ export async function seedDemoCourier(
         rawState: last.status,
         rawStatusLabel: trouble ? (trouble.label ?? 'In transit') : null,
         statusOccurredAt: at(last),
-        codAmount: kind === 'FORWARD' && order.cod ? order.price : null,
+        codAmount: kind === 'FORWARD' && order.cod && shipmentId !== withoutAmount ? order.price : null,
         currencyCode: store.currencyCode,
         shippingFeeAmount: fee,
         codFeeAmount: kind === 'FORWARD' ? codFee : 0,

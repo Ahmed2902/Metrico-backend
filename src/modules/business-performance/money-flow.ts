@@ -25,6 +25,8 @@ export interface CourierCashRow {
   codFee: number | null;
   /** The shipment's currency, or null when the courier did not say. */
   currencyCode: string | null;
+  /** When the courier closed it. */
+  at?: Date | null;
 }
 
 export interface GatewayCashRow {
@@ -119,6 +121,36 @@ export function courierCash(rows: CourierCashRow[], currency: string) {
     withoutAmount,
     otherCurrency,
   };
+}
+
+/** One store day of what the courier closed, with how many parcels have no amount to add. */
+export interface CourierCashDay {
+  codCollected: number;
+  codMissing: number;
+  fees: number;
+  feesMissing: number;
+  delivered: number;
+  returned: number;
+}
+
+/** `courierCash` by the store day the courier closed each parcel. A day with no closed parcel is absent. */
+export function courierCashByDay(rows: CourierCashRow[], currency: string, dayOf: (at: Date) => string): Map<string, CourierCashDay> {
+  const byDay = new Map<string, CourierCashRow[]>();
+  for (const row of rows) {
+    if (!row.at || (row.currencyCode !== null && row.currencyCode !== currency)) continue;
+    const day = dayOf(row.at);
+    byDay.set(day, [...(byDay.get(day) ?? []), row]);
+  }
+  return new Map(
+    [...byDay].map(([day, closed]) => {
+      const { codCollected, fees, delivered, returned } = courierCash(closed, currency);
+      return [day, {
+        codCollected, fees, delivered, returned,
+        codMissing: closed.filter((row) => row.status === 'DELIVERED' && row.codAmount === null).length,
+        feesMissing: closed.filter((row) => row.shippingFee === null && row.codFee === null).length,
+      }];
+    }),
+  );
 }
 
 export function gatewayCash(rows: GatewayCashRow[], currency: string) {

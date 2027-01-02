@@ -17,7 +17,7 @@ import { readAdSpend, unifiedAdvertisingService } from '../../advertising/index.
 import { featureFlagService } from '../../feature-flags/index.js';
 import { orderLineEconomicsService } from '../../costs/index.js';
 import { overviewAdSpend, type ReadDailyAdSpend } from './overview-ad-spend.js';
-import { buildOverviewMetrics } from './overview-metrics.js';
+import { buildOverviewMetrics, overviewMissing } from './overview-metrics.js';
 import { readOverviewSeries } from './overview-series.js';
 import { logger } from '../../../lib/logger.js';
 import {
@@ -75,7 +75,7 @@ export class AnalyticsWorkspace {
     const allAds = dailyAdSpend ? overviewAdSpend(dailyAdSpend, windows) : null;
 
     // Daily series are an add-on: if they cannot be read the numbers still come back, without sparklines.
-    const series = await readOverviewSeries(this.repository, this.advertisingRepository, store, windows, allAds?.byDay).catch(
+    const series = await readOverviewSeries(this.repository, this.advertisingRepository, store, windows, allAds?.byDay, allAds?.knownByDay).catch(
       (error: unknown) => {
         logger.warn({ storeId, error }, 'overview series unavailable');
         return undefined;
@@ -146,6 +146,7 @@ export class AnalyticsWorkspace {
         comparison: headline(commerce.comparison, comparisonProfitability, allAds?.comparison ?? adEvidence.comparison),
         series,
         adSources: allAds?.sources,
+        missing: { adSpend: allAds?.current.missing ?? [], ...overviewMissing(commerce.current.netSales, currentProfitability) },
       }),
       profitability: {
         current: currentProfitability,

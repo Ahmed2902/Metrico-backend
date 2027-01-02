@@ -95,10 +95,11 @@ export class BusinessPerformanceRepository {
   async courierCash(storeId: string, from: Date, to: Date) {
     const rows = await prisma.courierShipment.findMany({
       where: { storeId, provider: 'BOSTA', status: { in: ['DELIVERED', 'RETURNED'] }, statusOccurredAt: { gte: from, lte: to } },
-      select: { status: true, kind: true, codAmount: true, shippingFeeAmount: true, codFeeAmount: true, currencyCode: true, connection: { select: { feeVat: true, feeVatPercent: true } }, linkedOrder: { select: parcelOrderSelect } },
+      select: { status: true, kind: true, codAmount: true, shippingFeeAmount: true, codFeeAmount: true, currencyCode: true, statusOccurredAt: true, connection: { select: { feeVat: true, feeVatPercent: true } }, linkedOrder: { select: parcelOrderSelect } },
     });
     return rows.map((r) => ({
       status: r.status as 'DELIVERED' | 'RETURNED',
+      at: r.statusOccurredAt,
       codAmount: parcelCash({ kind: r.kind, codAmount: r.codAmount === null ? null : Number(r.codAmount), payment: parcelPayment(r.linkedOrder) }),
       shippingFee: courierKeeps(r.shippingFeeAmount, r.connection),
       codFee: courierKeeps(r.codFeeAmount, r.connection),

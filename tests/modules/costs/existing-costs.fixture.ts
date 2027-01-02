@@ -83,7 +83,7 @@ export function costReaders(operating: OperatingCostService) {
     for (let date = from; date <= to; date = addDateDays(date, 1)) {
       if (date > TODAY) break;
       const gross = 3000 + Number(date.slice(8)) * 10;
-      rows.push({ orderId: date, date, returnLossUnknown: false, returnLossRecognised: 0, returnShipping: undefined, money: { date, grossSales: { amount: gross, known: 1, total: 1 }, discounts: zero, refunds: zero, shippingCharged: zero, shippingCost: { amount: 45, known: 1, total: 1 }, shippingSource: 'MERCHANT_RULE', paymentFeesActual: { amount: 0, known: 0, total: 0 }, paymentFeesEstimated: { amount: 12.5, known: 1, total: 1 }, cogsUnit: { amount: 900, known: 1, total: 1 }, cogsCustom: { amount: 0, known: 0, total: 0 }, otherCosts: {}, otherCostsUnknown: 0, otherCostsTotal: 0 } });
+      rows.push({ orderId: date, date, gaps: { unitsWithoutCost: 0, unreadableLines: 0, refundsWithoutProduct: 0 }, returnLossUnknown: false, returnLossRecognised: 0, returnShipping: undefined, money: { date, grossSales: { amount: gross, known: 1, total: 1 }, discounts: zero, refunds: zero, shippingCharged: zero, shippingCost: { amount: 45, known: 1, total: 1 }, shippingSource: 'MERCHANT_RULE', paymentFeesActual: { amount: 0, known: 0, total: 0 }, paymentFeesEstimated: { amount: 12.5, known: 1, total: 1 }, cogsUnit: { amount: 900, known: 1, total: 1 }, cogsCustom: { amount: 0, known: 0, total: 0 }, otherCosts: {}, otherCostsUnknown: 0, otherCostsTotal: 0 } });
     }
     return { rows, shipping: { courierConnected: false, rows: [] }, counts: { total: rows.length, cancelled: 0, otherCurrency: 0, counted: rows.length }, truncated: false } as never;
   });

@@ -67,7 +67,7 @@ describe('the profit statement and the month pace', () => {
     );
     vi.spyOn(service, 'orderLevel').mockImplementation(async (_store, from, to) => {
       const rows = [];
-      for (let date = from; date <= to; date = addDateDays(date, 1)) rows.push({ orderId: date, date, returnLossUnknown: false, returnLossRecognised: 0, returnShipping: undefined, money: { date, grossSales: { amount: 100, known: 1, total: 1 }, discounts: zero, refunds: zero, shippingCharged: zero, shippingCost: zero, shippingSource: 'MERCHANT_RULE', paymentFeesActual: { amount: 0, known: 0, total: 0 }, paymentFeesEstimated: zero, cogsUnit: zero, cogsCustom: { amount: 0, known: 0, total: 0 }, otherCosts: {}, otherCostsUnknown: 0, otherCostsTotal: 0 } });
+      for (let date = from; date <= to; date = addDateDays(date, 1)) rows.push({ orderId: date, date, gaps: { unitsWithoutCost: 0, unreadableLines: 0, refundsWithoutProduct: 0 }, returnLossUnknown: false, returnLossRecognised: 0, returnShipping: undefined, money: { date, grossSales: { amount: 100, known: 1, total: 1 }, discounts: zero, refunds: zero, shippingCharged: zero, shippingCost: zero, shippingSource: 'MERCHANT_RULE', paymentFeesActual: { amount: 0, known: 0, total: 0 }, paymentFeesEstimated: zero, cogsUnit: zero, cogsCustom: { amount: 0, known: 0, total: 0 }, otherCosts: {}, otherCostsUnknown: 0, otherCostsTotal: 0 } });
       return { rows, shipping: { courierConnected: false, rows: [] }, counts: { total: rows.length, cancelled: 0, otherCurrency: 0, counted: rows.length }, truncated: false } as never;
     });
     const read = (from: string, to: string) => service.read('s1', moneyQuerySchema.parse({ from, to, groupBy: 'day', compare: 'false' }));
@@ -209,6 +209,14 @@ describe('the profit statement and the month pace', () => {
     expect(await byDay([channel('META', readOn(TODAY))])).toEqual([20, 0, 0, null]);
     // TikTok has never been read, so nothing can be said about any day.
     expect(await byDay([channel('META', readOn(TODAY)), channel('TIKTOK', null)])).toEqual([null, null, null, null]);
+  });
+
+  it('the overview by day keeps what was read of a day that is not whole, and says which channel stopped', async () => {
+    const channels = [channel('META', readOn(TODAY)), channel('TIKTOK', null)];
+    const read = await readAdSpend({ advertising: { dailySpend: setup(true, channels, spent('META', '2026-03-11', '2026-03-12')).dailySpend } as never, flags: { isEnabled: async () => true } }, 's1', { from: '2026-03-11', to: '2026-03-14', today: TODAY, timeZone: CAIRO });
+    const overview = overviewAdSpend(read, { current: { fromDate: '2026-03-11', toDate: '2026-03-14' }, comparison: { fromDate: '2026-03-07', toDate: '2026-03-10' } } as never);
+    expect([overview.byDay.get('2026-03-11'), overview.knownByDay.get('2026-03-11'), overview.knownByDay.get('2026-03-14')]).toEqual([null, 20, 0]);
+    expect(overview.current.missing).toEqual([{ code: 'ADS_STOPPED', count: null, fixPath: '/app/integrations#tiktok-integration' }]);
   });
 
   it('a stored answer gets a new key when a channel stops, and none while the flag is off', async () => {
