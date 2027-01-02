@@ -166,13 +166,14 @@ For a small form in the app, the detail of `returnLosses` lists the open ones: `
   revenue: { basis: 'ORDER_PLACED' | 'DELIVERED', assumed: boolean },  // each month has its own `pending`
   lines: [{
     key, label, section, kind, sign, id, category,                // as in the statement, in its order
-    cells: [{ amount, state, shareOfNetSales, missing }],         // one per month, same order as `months`
-    total: { amount, state, shareOfNetSales }
+    cells: [{ amount, knownAmount, state, shareOfNetSales, missing }],         // one per month, same order as `months`
+    total: { amount, knownAmount, state, shareOfNetSales }
   }]
 }
 ```
 - Each month is the statement of that month, worked out now with the rules in force now.
 - `total` is null when one month is not known. A screen shows Unknown, never the sum of the others.
+- `knownAmount` is the part that is known when `amount` is null, so a graph can still draw the month and say what it lacks. Null when nothing is known. In `total` it adds up the known parts of the months.
 - `shareOfNetSales` is percent of the net sales of the same month (or of all months, in `total`). Null when net sales are not known, 0 or below.
 - A channel or group that a month did not have was 0 that month. The current month counts up to today (`complete: false`).
 

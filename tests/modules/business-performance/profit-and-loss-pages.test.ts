@@ -88,6 +88,15 @@ describe('months beside each other', () => {
     expect(net.cells[0]!.missing.map((m) => m.code)).toEqual(['PRODUCT_COST']);
   });
 
+  it('gives the known part of a month beside its Unknown amount, and never 0 for a month nothing is known of', () => {
+    const read = (first: Partial<OrderMoney>, key: string) => profitAndLossMonths([figures(statement([money(first)])), figures(statement([money()]))]).find((l) => l.key === key)!;
+    const net = read({ cogsUnit: { amount: 1, known: 1, total: 2 } }, 'netProfit');
+    expect([net.cells.map((c) => [c.amount, c.knownAmount]), net.total.amount, net.total.knownAmount]).toEqual([[[null, 80], [47, 47]], null, 127]);
+    const costs = read({ cogsUnit: unknown }, 'productCosts');
+    expect([costs.cells.map((c) => [c.amount, c.knownAmount]), costs.total.amount, costs.total.knownAmount]).toEqual([[[null, null], [34, 34]], null, 34]);
+    expect(profitAndLossMonths([figures(statement([money({ cogsUnit: unknown })]))]).find((l) => l.key === 'productCosts')!.total.knownAmount).toBeNull();
+  });
+
   it('a month with no net sales has no shares', () => {
     expect(profitAndLossMonths([figures(statement([], false, { fixed: 10 }), [group('Rent', 10)])]).find((l) => l.key === 'netProfit')).toMatchObject({ cells: [{ amount: -10, shareOfNetSales: null }] });
   });

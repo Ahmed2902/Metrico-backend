@@ -10,6 +10,8 @@ const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
 
 export interface PnlCell {
   amount: number | null;
+  /** The part that is known, for a month whose `amount` is null. Null when nothing of it is known: never 0 in place of Unknown. */
+  knownAmount: number | null;
   state: ValueState;
   /** The amount as a share of net sales, in percent. Null when either is not known or there were no net sales. */
   shareOfNetSales: number | null;
@@ -42,12 +44,13 @@ export function profitAndLossMonths(months: PnlFigure[][]): PnlMonthsLine[] {
     const cells = byKey.map((lines, i): PnlCell => {
       const at = lines.get(line.key);
       const amount = at ? at.amount : 0;
-      return { amount, state: at?.state ?? 'KNOWN', shareOfNetSales: share(amount, netSales[i]!), missing: at?.missing ?? [] };
+      return { amount, knownAmount: amount ?? (at!.state === 'UNKNOWN' ? null : at!.knownAmount), state: at?.state ?? 'KNOWN', shareOfNetSales: share(amount, netSales[i]!), missing: at?.missing ?? [] };
     });
+    const parts = cells.flatMap((c) => c.knownAmount ?? []);
     return {
       key: line.key, label: line.label, section: line.section, kind: line.kind, sign: line.sign, id: line.id, category: line.category,
       cells,
-      total: { amount: total, state: stateOf(cells.map((c) => c.state)), shareOfNetSales: share(total, netSalesTotal) },
+      total: { amount: total, knownAmount: total ?? (parts.length ? sum(parts) : null), state: stateOf(cells.map((c) => c.state)), shareOfNetSales: share(total, netSalesTotal) },
     };
   });
 
