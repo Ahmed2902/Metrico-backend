@@ -577,14 +577,17 @@ describe('the courier demo store has real-like parcels, and the money numbers re
     expect(await db['no-courier'].client.courierShipment.count()).toBe(0);
   });
 
-  it('gives every order a linked shipment with a fee and a believable mix of outcomes', async () => {
+  it('gives every order a shipment with a fee, all linked but the few that wait for a person, and a believable mix of outcomes', async () => {
     const client = db['courier'].client;
     // The returned orders of three months ago are from before the past shipments that were imported.
     const { historyImport } = (await client.courierConnection.findFirstOrThrow()).settings as { historyImport: { from: string } };
     const orders = await client.order.count({ where: { shopifyCreatedAt: { gte: historyImport.from } } });
     const forward = await client.courierShipment.findMany({ where: { kind: 'FORWARD' }, select: { status: true, linkedOrderId: true, shippingFeeAmount: true, codAmount: true } });
     expect(forward.length).toBe(orders);
-    expect(forward.every((shipment) => shipment.linkedOrderId !== null && shipment.shippingFeeAmount !== null)).toBe(true);
+    expect(forward.every((shipment) => shipment.shippingFeeAmount !== null)).toBe(true);
+    const waiting = forward.filter((shipment) => shipment.linkedOrderId === null);
+    expect(waiting).toHaveLength(4);
+    expect(waiting.every((shipment) => ['CREATED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(shipment.status))).toBe(true);
     const share = (status: string) => forward.filter((shipment) => shipment.status === status).length / orders;
     expect(share('DELIVERED')).toBeGreaterThan(0.7);
     expect(share('DELIVERY_FAILED')).toBeGreaterThan(0.05);

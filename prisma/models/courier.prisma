@@ -51,10 +51,12 @@ enum ShipmentEventSource {
 enum ShipmentLinkAction {
   LINKED
   UNLINKED
+  /// A person said a suggested order is not this parcel's. Changes no link; the order is not offered again.
+  REJECTED
 }
 
 enum ShipmentLinkMethod {
-  /// Exact, unique match on the Shopify order reference (SHP-02).
+  /// Exact, unique match on the Shopify order reference (SHP-02) or on the tracking number of the order's fulfilment.
   AUTO_EXACT
   /// A person linked, unlinked or corrected it (SHP-05).
   MANUAL
@@ -138,6 +140,10 @@ model CourierShipment {
   feeDetails          Json?
   destinationCity     String?
   destinationZone     String?
+  /// Items in the parcel, as the merchant typed it at the courier. Only a clue for a suggested order.
+  packageItems        Int?
+  /// Order numbers written in the parcel's description or note. Only the numbers are kept, never the text.
+  orderMentions       String[]        @default([])
   providerCreatedAt   DateTime?
   providerUpdatedAt   DateTime?
   /// A recreated shipment replaces this one; the old row is kept (SHP-08).
@@ -191,7 +197,7 @@ model CourierShipmentEvent {
 }
 
 /// Who linked which shipment to which order, when and how. Append-only like the events table. The latest
-/// row for a shipment is its current link; an `UNLINKED` row has no order (SHP-04, SHP-05).
+/// LINKED or UNLINKED row for a shipment is its current link; an `UNLINKED` row has no order (SHP-04, SHP-05).
 model CourierShipmentOrderLink {
   id          String             @id @default(uuid()) @db.Uuid
   storeId     String             @db.Uuid
@@ -212,4 +218,21 @@ model CourierShipmentOrderLink {
 
   @@index([storeId, shipmentId, createdAt])
   @@index([storeId, orderId])
+}
+
+/// The tracking numbers Shopify has on an order's fulfilments, to match a parcel exactly. A row means they were read;
+/// an empty list means the order has none. Apart from `Order`, so reading them never marks the order as changed.
+model OrderTracking {
+  orderId String   @id @db.Uuid
+  storeId String   @db.Uuid
+  /// Normalised (see `trackingKey`), without doubles.
+  numbers String[] @default([])
+  readAt  DateTime @default(now())
+
+  order Order @relation(fields: [orderId, storeId], references: [id, storeId], onDelete: Cascade)
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, storeId])
+  @@index([storeId])
+  @@index([numbers], type: Gin)
 }

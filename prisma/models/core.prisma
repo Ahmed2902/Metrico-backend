@@ -305,6 +305,7 @@ model Store {
   variantPriceChanges             VariantPriceChange[]
   variantPriceRecording           VariantPriceRecording?
   courierShipmentLinks            CourierShipmentOrderLink[]
+  orderTracking                   OrderTracking[]
   advertisingAccounts             AdvertisingAccount[]
   advertisingReconciliationStates AdvertisingReconciliationState[]
   conversionDestinations          ConversionDestination[]

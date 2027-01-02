@@ -4,6 +4,7 @@ import { withoutOrderCustomerFields } from './shopify-order.customer-fields.js';
 import { withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
 import { withoutOrderRegionFields } from './shopify-order.region-fields.js';
 import { ORDER_TAX_FIELDS, withoutOrderTaxFields, withoutSelection } from './shopify-order.tax-fields.js';
+import { withoutOrderTracking } from './shopify-order.tracking-fields.js';
 
 const withoutPurchasingEntity = (query: string) => query.replace(/\s*purchasingEntity\s*\{\s*__typename\s*\}/g, '');
 export const withoutOrderVisits = (query: string) => query.replace(/\s*(?:firstVisit|lastVisit)\s*\{[^}]+\{[^}]+\}\s*\}/g, '');
@@ -13,17 +14,20 @@ const OPTIONAL_PARTS: Array<{ fields: string; without: (query: string) => string
   { fields: 'paymentGatewayNames', without: withoutOrderPaymentGateways },
   { fields: 'customer', without: withoutOrderCustomerFields },
   { fields: 'shippingAddress', without: withoutOrderRegionFields },
+  { fields: 'fulfillments|trackingInfo', without: withoutOrderTracking },
   { fields: 'purchasingEntity', without: withoutPurchasingEntity },
   { fields: 'firstVisit|lastVisit', without: withoutOrderVisits },
   ...ORDER_TAX_FIELDS.map((field) => ({ fields: field, without: (query: string) => withoutSelection(query, field) })),
 ];
 
-/** Shopify's limit for one query. The tax fields are the newest part of it, so they go first: an order must still import. */
+/** Shopify's limit for one query. Tracking numbers go first (the daily read has them too), then the tax: an order must still import. */
 const TOO_EXPENSIVE = /exceeds the single query max cost limit/i;
 
 /** The query without every optional field Shopify's message says is denied or unknown. The same query when it names none. */
 export function queryWithoutDeniedFields(query: string, message: string): string {
   if (TOO_EXPENSIVE.test(message)) {
+    const withoutTracking = withoutOrderTracking(query);
+    if (withoutTracking !== query) return withoutTracking;
     const smaller = withoutOrderTaxFields(query);
     // Said out loud: these orders are stored with their tax as "not read".
     if (smaller !== query) logger.warn('Shopify finds the order query too expensive; reading orders without their tax');

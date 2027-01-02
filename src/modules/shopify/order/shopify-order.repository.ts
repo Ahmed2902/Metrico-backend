@@ -7,6 +7,7 @@ import { normaliseRegion } from '../../regions/index.js';
 import { gatewayKeyOf } from '../../../lib/payment-gateway-key.js';
 import { prisma } from '../../../lib/prisma.js';
 import { currentShippingTax } from './shopify-order.tax-fields.js';
+import { orderTrackingNumbers } from './shopify-order.tracking-fields.js';
 import type {
   ShopifyOrderLineItem,
   ShopifyRefund,
@@ -25,6 +26,9 @@ function moneyAmount(value: { shopMoney: { amount: string } } | null | undefined
 function asJson(value: unknown): Prisma.InputJsonValue {
   return value as Prisma.InputJsonValue;
 }
+
+/** Parcels older than this are not worth reading orders for. */
+const TRACKING_MAX_DAYS = 370;
 
 export class ShopifyOrderRepository {
   /** A full order history was read: the VAT rule of the store can be decided. A minute later, once the run is marked as finished. */
@@ -82,6 +86,12 @@ export class ShopifyOrderRepository {
 
       // Only when Shopify sent the list: an order synced without the field leaves any earlier gateways alone.
       if (order.paymentGatewayNames) await this.saveGateways(tx, storeId, savedOrder.id, order.paymentGatewayNames);
+
+      // The same rule: without the field, numbers read earlier stay.
+      if (order.fulfillments) {
+        const numbers = orderTrackingNumbers(order.fulfillments);
+        await tx.orderTracking.upsert({ where: { orderId: savedOrder.id }, create: { storeId, orderId: savedOrder.id, numbers }, update: { numbers, readAt: new Date() } });
+      }
 
       // Upgrade existing orders once. A later reconcile never changes frozen facts.
       const facts = canonicalPurchaseFacts(order);
@@ -163,6 +173,50 @@ export class ShopifyOrderRepository {
 
       return { id: savedOrder.id, lineItems: persistedLineItems };
     });
+  }
+
+  /**
+   * Which orders are read for their tracking numbers, or null when no parcel waits for an order. First the orders of the time the waiting
+   * parcels cover that were never read, newest first, over several syncs when there are many; then the last month again, for a number
+   * added without a webhook.
+   */
+  async trackingWindow(storeId: string, now = new Date()): Promise<{ from: Date; to: Date | null } | null> {
+    const ago = (days: number) => new Date(now.getTime() - days * 86400_000);
+    const waiting = { storeId, linkedOrderId: null, successorShipmentId: null, trackingNumber: { not: null }, kind: { in: ['FORWARD' as const, 'EXCHANGE' as const, 'UNKNOWN' as const] } };
+    const oldest = await prisma.courierShipment.findFirst({
+      where: { ...waiting, OR: [{ providerCreatedAt: { gte: ago(TRACKING_MAX_DAYS) } }, { providerCreatedAt: null, createdAt: { gte: ago(TRACKING_MAX_DAYS) } }] },
+      orderBy: { createdAt: 'asc' }, select: { id: true },
+    });
+    if (!oldest) return null;
+    const { _min } = await prisma.courierShipment.aggregate({ where: { ...waiting, providerCreatedAt: { gte: ago(TRACKING_MAX_DAYS) } }, _min: { providerCreatedAt: true } });
+    // An order is placed before its parcel is made, sometimes weeks before.
+    const from = new Date(Math.max(ago(TRACKING_MAX_DAYS).getTime(), (_min.providerCreatedAt ?? ago(30)).getTime() - 30 * 86400_000));
+    const { _min: first, _max: last } = await prisma.order.aggregate({ where: { storeId, shopifyCreatedAt: { gte: from }, tracking: null }, _min: { shopifyCreatedAt: true }, _max: { shopifyCreatedAt: true } });
+    if (!first.shopifyCreatedAt || !last.shopifyCreatedAt) return { from: new Date(Math.max(from.getTime(), ago(30).getTime())), to: null };
+    return { from: first.shopifyCreatedAt, to: last.shopifyCreatedAt };
+  }
+
+  /** Saves the numbers of orders Metrico has. Returns the orders whose numbers are new, so their parcels can be matched. */
+  async saveTracking(storeId: string, read: Array<{ shopifyOrderId: string; numbers: string[] }>) {
+    const orders = await prisma.order.findMany({
+      where: { storeId, shopifyOrderId: { in: read.map((r) => r.shopifyOrderId) } },
+      select: { id: true, name: true, shopifyOrderId: true, tracking: { select: { numbers: true } } },
+    });
+    const numbersOf = new Map(read.map((r) => [r.shopifyOrderId, r.numbers]));
+    const changed: Array<{ name: string; shopifyOrderId: string; trackingNumbers: string[] }> = [];
+    for (const order of orders) {
+      const numbers = numbersOf.get(order.shopifyOrderId) ?? [];
+      if (order.tracking && order.tracking.numbers.join() === numbers.join()) continue;
+      await prisma.orderTracking.upsert({ where: { orderId: order.id }, create: { storeId, orderId: order.id, numbers }, update: { numbers, readAt: new Date() } });
+      if (numbers.length > 0) changed.push({ name: order.name, shopifyOrderId: order.shopifyOrderId, trackingNumbers: numbers });
+    }
+    return changed;
+  }
+
+  /** After a read of this time: an order Shopify did not return is not asked for again on every sync. */
+  async markTrackingRead(storeId: string, from: Date, to: Date | null): Promise<void> {
+    const unread = await prisma.order.findMany({ where: { storeId, shopifyCreatedAt: { gte: from, ...(to ? { lte: to } : {}) }, tracking: null }, select: { id: true }, take: 10_000 });
+    if (unread.length > 0) await prisma.orderTracking.createMany({ data: unread.map(({ id }) => ({ storeId, orderId: id })), skipDuplicates: true });
   }
 
   /** The shipping tax of an order with refunds, once all of them are read. */
@@ -360,7 +414,7 @@ export class ShopifyOrderRepository {
           utmCampaign: sanitizeAttributionValue(u?.campaign) ?? landing.utmCampaign, utmContent: sanitizeAttributionValue(u?.content) ?? landing.utmContent,
           landingPageUrl: sanitizeStorefrontUrl(v.landingPage), referrerUrl: sanitizeStorefrontUrl(v.referrerUrl) }];
       })) } : {}),
-      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary', 'shippingAddress', 'customer'].includes(key)))),
+      rawJson: asJson(Object.fromEntries(Object.entries(order).filter(([key]) => !['checkoutToken', 'cartToken', 'customAttributes', 'customerJourneySummary', 'shippingAddress', 'customer', 'fulfillments'].includes(key)))),
     };
   }
 

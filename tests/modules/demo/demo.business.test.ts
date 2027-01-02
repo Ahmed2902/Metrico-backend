@@ -31,7 +31,7 @@ import { cashSettingsService } from '../../../src/modules/business-performance/c
 import { monthPaceService } from '../../../src/modules/business-performance/month-pace.service.js';
 import { costPerDeliveredOrderService } from '../../../src/modules/business-performance/cost-per-delivered-order.service.js';
 import { deliveryService } from '../../../src/modules/delivery/index.js';
-import { returnsService, rightNowService } from '../../../src/modules/shipments/index.js';
+import { returnsService, rightNowService, shipmentLinkService } from '../../../src/modules/shipments/index.js';
 import { expenseService, operatingCostService, paymentFeeService, returnsService as returnedOrders, salaryService } from '../../../src/modules/costs/index.js';
 
 const storeId = demoId('biz-store');
@@ -319,6 +319,22 @@ for (const scenario of ['no-courier', 'courier'] as const) {
         expect(tiktok.purchases.acceptanceRate).toBeGreaterThan(0.9);
         expect(delivery.find((p) => p.provider === 'META')!.state).toBe('NO_DESTINATION');
       }), 60_000);
+
+    if (scenario === 'courier')
+      it('parcels without an order wait with the right order suggested, and confirming it gives the order its parcel', async () => {
+        const { items, total } = await demo(() => shipmentLinkService.unmatched(storeId, 50));
+        expect(total).toBe(4);
+        const shown = items.flatMap((item) => item.suggestions);
+        expect(shown.find((s) => s.strength === 'LIKELY' && s.reasons.includes('ORDER_NUMBER_IN_NOTE'))).toBeDefined();
+        // The parcel without a city can only be a possible match.
+        expect(items.find((item) => item.destinationCity === null)!.suggestions.every((s) => s.strength === 'POSSIBLE')).toBe(true);
+        for (const item of items) {
+          const own = (await dataset.client.order.findMany({ where: { storeId } })).find((o) => demoId(`${storeId}:shipment:${o.id}:forward`) === item.id)!;
+          expect(item.suggestions.map((s) => s.orderId)).toContain(own.id);
+          await dataset.client.courierShipment.update({ where: { id: item.id }, data: { linkedOrderId: own.id } });
+        }
+        expect((await demo(() => shipmentLinkService.unmatched(storeId, 50))).total).toBe(0);
+      }, 60_000);
 
     it('the cash forecast has a balance, settings, stock payments and every week worked out', async () =>
       demo(async () => {

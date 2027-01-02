@@ -169,6 +169,7 @@ export class ShopifyPrivacyPurgeRepository {
         // First-party attribution evidence holds a visitor's touches for an order. It cascades; deleted first for clarity.
         await tx.orderAttributionEvidence.deleteMany({ where: { storeId } });
 
+        await tx.orderTracking.deleteMany({ where: { storeId } });
         const orders = await tx.order.findMany({ where: { storeId }, select: { id: true } });
         const orderIds = orders.map((order) => order.id);
         if (orderIds.length > 0) {

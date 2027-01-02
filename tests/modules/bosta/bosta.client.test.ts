@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { apiKeyAuth } from '../../../src/modules/bosta/bosta.auth.js';
-import { BostaApiError, BostaClient } from '../../../src/modules/bosta/bosta.client.js';
+import { BostaApiError, BostaClient, orderMentionsIn } from '../../../src/modules/bosta/bosta.client.js';
 
 // Mocked responses only. No real Bosta account has been used (AHM-204); response bodies are guesses of the
 // shape the official SDKs show, not Bosta's published schema.
@@ -130,5 +130,16 @@ describe('BostaClient', () => {
       await expect(make(vi.fn(async () => json(403, { message: 'KEY-12345678' }))).searchDeliveries(auth, request)).rejects.toMatchObject({ kind: 'FORBIDDEN' });
       await expect(make(vi.fn(async () => json(404, {}))).searchDeliveries(auth, request)).rejects.toMatchObject({ kind: 'NOT_FOUND' });
     });
+  });
+});
+
+describe('order numbers in a parcel\'s own text', () => {
+  it('takes numbers that are written as an order, in English or Arabic', () => {
+    expect(orderMentionsIn('2 shirts, order #1042')).toEqual(['1042']);
+    expect(orderMentionsIn('Order no. EG-1042', '#1043 and #1042')).toEqual(['EG-1042', '1043', '1042']);
+    expect(orderMentionsIn('طلب رقم ١٠٤٢')).toEqual(['1042']);
+  });
+  it('never takes a phone, a price, a size or an address', () => {
+    for (const text of ['call 01001234567', '#01001234567', 'order 01001234567', '570 EGP', 'size 42, flat 1042', 'border 1042', null, 5, '']) expect(orderMentionsIn(text)).toEqual([]);
   });
 });

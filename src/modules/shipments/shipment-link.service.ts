@@ -1,42 +1,62 @@
 import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
-import { registerShipmentObserver } from '../integrations/index.js';
+import { trackingKey } from '../../lib/tracking-key.js';
+import { featureFlagService, TRACKING_NUMBER_MATCH } from '../feature-flags/index.js';
+import { registerOrderObserver, registerShipmentObserver, type SavedOrder } from '../integrations/index.js';
 import { deriveOrderOutcome } from './order-outcome.js';
-import { decideMatch, normalizeReference, shopHandleOf, type MatchDecision } from './shipment-matching.js';
+import { decideMatch, normalizeReference, shipmentReferenceForms, shopHandleOf, type MatchDecision } from './shipment-matching.js';
 import { shipmentLinkRepository, type ShipmentLinkRepository } from './shipment-link.repository.js';
+import { shipmentSuggestionService, type ShipmentSuggestionService } from './shipment-suggestion.service.js';
 
 export type MatchResult = MatchDecision['outcome'] | 'ALREADY_LINKED' | 'MANUAL_HISTORY' | 'NOT_FOUND' | 'RACE';
 
 export class ShipmentLinkService {
-  constructor(private readonly repository: ShipmentLinkRepository = shipmentLinkRepository) {}
+  constructor(
+    private readonly repository: ShipmentLinkRepository = shipmentLinkRepository,
+    private readonly suggestions: Pick<ShipmentSuggestionService, 'forShipments'> = shipmentSuggestionService,
+    private readonly flags: Pick<typeof featureFlagService, 'isEnabled'> = featureFlagService,
+  ) {}
 
   /** Read-only decision, so a person can see why a shipment is waiting. */
   async explain(storeId: string, shipmentId: string): Promise<MatchResult> {
-    const shipment = await this.repository.findShipment(storeId, shipmentId);
-    if (!shipment) return 'NOT_FOUND';
-    if (shipment.linkedOrderId) return 'ALREADY_LINKED';
-    if (await this.repository.hasManualHistory(shipmentId)) return 'MANUAL_HISTORY';
-    return (await this.decide(storeId, shipment)).decision.outcome;
+    const result = await this.consider(storeId, shipmentId);
+    return typeof result === 'string' ? result : result.decision.outcome;
   }
 
-  private async decide(storeId: string, shipment: { id: string; merchantReference: string | null }) {
+  /** The decision for a shipment automation may link, or the reason it may not. */
+  private async consider(storeId: string, shipmentId: string) {
+    const shipment = await this.repository.findShipment(storeId, shipmentId);
+    if (!shipment) return 'NOT_FOUND' as const;
+    if (shipment.linkedOrderId) return 'ALREADY_LINKED' as const;
+    const { handled, refusedOrderIds } = await this.repository.personDecisions(shipmentId);
+    if (handled) return 'MANUAL_HISTORY' as const;
+
+    const key = trackingKey(shipment.trackingNumber);
     const shopHandle = shipment.merchantReference ? shopHandleOf(await this.repository.myshopifyDomain(storeId)) : null;
     const reference = normalizeReference(shipment.merchantReference, shopHandle);
-    if (!reference) return { reference, decision: decideMatch({ reference: null, orders: [], otherShipmentsWithReference: 0 }) };
-    const [orders, others] = await Promise.all([
-      this.repository.ordersByReference(storeId, reference),
-      this.repository.otherShipmentsWithReference(storeId, shipment.id, reference, shopHandle),
+    const [orders, others, tracking] = await Promise.all([
+      reference ? this.repository.ordersByReference(storeId, reference) : [],
+      reference ? this.repository.otherShipmentsWithReference(storeId, shipment.id, reference, shopHandle) : 0,
+      key ? this.byTracking(storeId, shipment.id, shipment.trackingNumber!, key) : undefined,
     ]);
-    return { reference, decision: decideMatch({ reference, orders, otherShipmentsWithReference: others }) };
+    const decision = decideMatch({
+      reference, orders, otherShipmentsWithReference: others, tracking, refusedOrderIds,
+      parcelAt: shipment.providerCreatedAt ?? shipment.statusOccurredAt,
+    });
+    return { decision, evidence: { ...(reference ? { reference } : {}), ...(tracking?.orders.length ? { trackingNumber: key! } : {}) } };
   }
 
-  /** Automatic link, only on an exact unique reference. Never relinks a shipment a person has handled. */
+  private async byTracking(storeId: string, shipmentId: string, trackingNumber: string, key: string) {
+    const orders = await this.repository.ordersByTracking(storeId, key);
+    if (orders.length === 0 || !(await this.flags.isEnabled(storeId, TRACKING_NUMBER_MATCH))) return undefined;
+    return { orders, otherShipments: await this.repository.otherShipmentsWithTracking(storeId, shipmentId, trackingNumber, key) };
+  }
+
+  /** Automatic link, only on an exact unique identifier. Never relinks a shipment a person has handled. */
   async autoMatch(storeId: string, shipmentId: string): Promise<MatchResult> {
-    const shipment = await this.repository.findShipment(storeId, shipmentId);
-    if (!shipment) return 'NOT_FOUND';
-    if (shipment.linkedOrderId) return 'ALREADY_LINKED';
-    if (await this.repository.hasManualHistory(shipmentId)) return 'MANUAL_HISTORY';
-    const { reference, decision } = await this.decide(storeId, shipment);
+    const result = await this.consider(storeId, shipmentId);
+    if (typeof result === 'string') return result;
+    const { decision, evidence } = result;
     if (decision.outcome !== 'LINK') return decision.outcome;
     const written = await this.repository.writeLink({
       storeId,
@@ -46,13 +66,27 @@ export class ShipmentLinkService {
       method: 'AUTO_EXACT',
       actorUserId: null,
       reason: null,
-      evidence: { reference, matchedOn: decision.field },
+      evidence: { ...evidence, matchedOn: decision.field },
     });
     return written ? 'LINK' : 'RACE';
   }
 
+  /** An order was saved: its parcel may be here already, or its tracking number is new. */
+  async matchOrder(storeId: string, order: SavedOrder): Promise<number> {
+    const store = await this.repository.courierStore(storeId);
+    if (!store) return 0;
+    const handle = shopHandleOf(store.myshopifyDomain);
+    const reference = normalizeReference(order.name);
+    const numericId = /(\d+)$/.exec(order.shopifyOrderId)?.[1];
+    const references = [reference, numericId].flatMap((value) => (value ? shipmentReferenceForms(value, handle) : []));
+    const pending = await this.repository.pendingForOrder(storeId, references, order.trackingNumbers);
+    let linked = 0;
+    for (const { id } of pending) if ((await this.autoMatch(storeId, id)) === 'LINK') linked += 1;
+    return linked;
+  }
+
   /** Retries shipments that were waiting, for example because their order had not synced yet. */
-  async matchPending(storeId: string, limit = 100) {
+  async matchPending(storeId: string, limit = 1000) {
     const pending = await this.repository.pendingForMatching(storeId, limit);
     let linked = 0;
     for (const { id } of pending) if ((await this.autoMatch(storeId, id)) === 'LINK') linked += 1;
@@ -98,6 +132,7 @@ export class ShipmentLinkService {
 
   async unmatched(storeId: string, limit: number, cursor?: string) {
     const [page, total] = await Promise.all([this.repository.listUnmatched(storeId, limit, cursor), this.repository.countUnmatched(storeId)]);
+    const suggested = await this.suggestions.forShipments(storeId, page.rows);
     const items = await Promise.all(
       page.rows.map(async (row) => ({
         id: row.id,
@@ -109,6 +144,12 @@ export class ShipmentLinkService {
         statusOccurredAt: row.statusOccurredAt,
         // Why it is waiting, so the merchant knows whether to link it or wait for the order to sync.
         waitingBecause: await this.explain(storeId, row.id),
+        codAmount: row.codAmount === null ? null : Number(row.codAmount),
+        currencyCode: row.currencyCode,
+        destinationCity: row.destinationCity,
+        createdAtCourier: row.providerCreatedAt,
+        // Orders that look right but are not proven. They count nowhere until a person confirms one.
+        suggestions: suggested.get(row.id) ?? [],
       })),
     );
     return { items, nextCursor: page.nextCursor, total };
@@ -138,4 +179,9 @@ registerShipmentObserver(async (storeId, shipmentId) => {
   } catch (error) {
     logger.warn({ message: error instanceof Error ? error.message : 'auto-match failed' }, 'Shipment auto-match failed');
   }
+});
+
+// Shopify saved an order; link a parcel that was waiting for it. A failure never reaches the import.
+registerOrderObserver(async (storeId, order) => {
+  await shipmentLinkService.matchOrder(storeId, order);
 });

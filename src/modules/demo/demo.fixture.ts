@@ -748,7 +748,7 @@ export async function seedDemo(client: PrismaClient, catalog: DemoCatalog, now =
   await batches(credits, (data) => client.orderAttributionEvidence.createMany({ data }));
   await seedDemoSessions(client, s, sessionPurchases, now, id);
   await seedDemoCampaignTraffic(client, s, campaignTraffic, trafficDates, now, id);
-  await seedDemoCustomersAndRegions(client, s.id);
+  await seedDemoCustomersAndRegions(client, s.id, (orderId) => id(`shipment:${orderId}:forward`));
   await seedDemoEventDelivery(client, { storeId: s.id, currencyCode: s.currencyCode, now, id });
   await batches(behavior, (data) => client.storefrontBehaviorDaily.createMany({ data }));
   await batches(attribution, (data) => client.storefrontAttributionDaily.createMany({ data }));

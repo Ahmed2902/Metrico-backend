@@ -101,6 +101,22 @@ const TROUBLE = [
   { key: 'damaged', minDays: 6, cod: false, steps: [{ status: 'CREATED', afterHours: 0 }, { status: 'IN_TRANSIT', afterHours: 26 }, { status: 'EXCEPTION', afterHours: 72 }], label: 'Damaged' },
 ] as const satisfies ReadonlyArray<{ key: string; minDays: number; cod: boolean; steps: Step[]; label: string | null }>;
 
+/**
+ * Parcels typed by hand at the courier, so no order number came with them: the matching screen has something to confirm. The first has the
+ * order number in its note, the second not even a city, the rest the cash, the city and the day. All are still on their way,
+ * so no sale of the demo is counted or lost because of them.
+ */
+const DEMO_WAITING = 4;
+/** One parcel in nine has no reference either, and was linked by the tracking number on the Shopify order. */
+const TRACKED_ONLY = 9;
+
+function waitingOrders(orders: DemoCourierOrder[], troubled: ReadonlyMap<string, unknown>, now: Date) {
+  const onTheWay = [...orders]
+    .filter((o) => o.cod && !troubled.has(o.orderId) && now.getTime() - o.processedAt.getTime() < 48 * HOUR && o.processedAt <= now)
+    .sort((a, b) => b.processedAt.getTime() - a.processedAt.getTime());
+  return new Map(onTheWay.slice(0, DEMO_WAITING).map((order, position) => [order.orderId, position]));
+}
+
 /** Orders of the product that sells every day without an ad, so one parcel less changes no story of the demo. */
 function troubledOrders(orders: DemoCourierOrder[], now: Date) {
   const taken = new Map<string, (typeof TROUBLE)[number]>();
@@ -152,6 +168,8 @@ export async function seedDemoCourier(
   const inspections: Prisma.ReturnInspectionCreateManyInput[] = [];
 
   const troubled = troubledOrders(orders, now);
+  const waiting = waitingOrders(orders, troubled, now);
+  const tracking: Prisma.OrderTrackingCreateManyInput[] = [];
   for (const order of orders) {
     const trouble = troubled.get(order.orderId);
     const place = demoPick(DEMO_CITIES, demoUnit(order.sequence, 1));
@@ -170,14 +188,22 @@ export async function seedDemoCourier(
       if (happened.length === 0) return null;
       const last = happened.at(-1)!;
       const shipmentId = id(`shipment:${order.orderId}:${leg}`);
+      const trackingNumber = `${8_000_000 + order.sequence * 3 + (leg === 'forward' ? 0 : 1)}`;
+      const position = waiting.get(order.orderId);
+      const waits = position !== undefined;
+      const number = order.name.replace(/^#/, '');
+      const trackedOnly = !waits && leg === 'forward' && order.sequence % TRACKED_ONLY === 0;
+      if (leg === 'forward') tracking.push({ storeId: store.id, orderId: order.orderId, numbers: waits ? [] : [trackingNumber], readAt: now });
       shipments.push({
         id: shipmentId,
         storeId: store.id,
         courierConnectionId: connection.id,
         provider: 'BOSTA',
         providerShipmentId: `demo-bosta-${order.sequence}-${leg}`,
-        trackingNumber: `${8_000_000 + order.sequence * 3 + (leg === 'forward' ? 0 : 1)}`,
-        merchantReference: order.name,
+        trackingNumber,
+        merchantReference: waits || trackedOnly ? null : order.name,
+        packageItems: 1,
+        orderMentions: position === 0 ? [number] : [],
         kind,
         rawType: kind === 'FORWARD' ? 'SEND' : kind === 'RETURN_TO_SENDER' ? 'RTO' : 'CRP',
         status: last.status,
@@ -191,11 +217,11 @@ export async function seedDemoCourier(
         feeFinal: FINAL.has(last.status),
         feeCheckedAt: FINAL.has(last.status) ? at(last) : null,
         deliveryAttempts: happened.filter((step) => step.status === 'OUT_FOR_DELIVERY').length,
-        destinationCity: place.city,
+        destinationCity: position === 1 ? null : place.city,
         destinationZone: place.zone,
         providerCreatedAt: order.processedAt,
         providerUpdatedAt: at(last),
-        linkedOrderId: order.orderId,
+        linkedOrderId: waits ? null : order.orderId,
         lastSeenAt: now,
       });
       for (const step of happened)
@@ -209,14 +235,14 @@ export async function seedDemoCourier(
           source: 'WEBHOOK',
           evidence: {},
         });
-      if (leg === 'forward')
+      if (leg === 'forward' && !waits)
         links.push({
           storeId: store.id,
           shipmentId,
           orderId: order.orderId,
           action: 'LINKED',
           method: 'AUTO_EXACT',
-          evidence: { reference: order.name },
+          evidence: trackedOnly ? { trackingNumber, matchedOn: 'trackingNumber' } : { reference: number, trackingNumber, matchedOn: 'trackingNumber' },
           createdAt: order.processedAt,
         });
       return last.status;
@@ -244,6 +270,7 @@ export async function seedDemoCourier(
     where: { id: connection.id },
     data: { settings: { historyImport: { kind: 'HISTORY', status: 'COMPLETED', from: start.toISOString(), to: connectedAt.toISOString(), nextPage: 0, imported, skipped: 0, pages: Math.ceil(imported / 50), startedAt: connectedAt.toISOString(), updatedAt: importedAt, completedAt: importedAt, failures: 0 } } },
   });
+  await batches(tracking, (data) => client.orderTracking.createMany({ data }));
   await batches(events, (data) => client.courierShipmentEvent.createMany({ data }));
   await batches(links, (data) => client.courierShipmentOrderLink.createMany({ data }));
   await batches(inspections, (data) => client.returnInspection.createMany({ data }));

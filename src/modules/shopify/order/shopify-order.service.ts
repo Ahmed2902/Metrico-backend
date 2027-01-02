@@ -1,6 +1,7 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../errors/app-error.js';
 import { logger } from '../../../lib/logger.js';
+import { notifyOrderSaved } from '../../integrations/index.js';
 import type { ShopifyBulkService } from '../bulk/shopify-bulk.service.js';
 import type { ShopifyApiService } from '../shared/shopify-api.service.js';
 import type { ShopifyRequestContext, ShopifySyncContext } from '../shopify.types.js';
@@ -8,6 +9,7 @@ import { paginateShopifyConnection } from '../shopify.utils.js';
 import {
   ORDER_DETAILS_QUERY,
   ORDER_HISTORY_BULK_QUERY,
+  ORDER_TRACKING_QUERY,
   REFUND_DETAILS_QUERY,
   REFUND_TRANSACTIONS_QUERY,
   UPDATED_ORDERS_QUERY,
@@ -17,6 +19,7 @@ import { queryWithoutDeniedFields, runWithoutDeniedFields, withoutOrderVisits } 
 import { withoutOrderPaymentGateways } from './shopify-order.payment-fields.js';
 import { withOrderRegionFields } from './shopify-order.region-fields.js';
 import { currentShippingTax, refundedShippingOf, forApiVersion } from './shopify-order.tax-fields.js';
+import { orderTrackingNumbers } from './shopify-order.tracking-fields.js';
 
 import type { ShopifyOrderRepository } from './shopify-order.repository.js';
 import {
@@ -24,6 +27,7 @@ import {
   shopifyBulkShippingLineSchema,
   shopifyOrderDetailsSchema,
   shopifyOrderHeaderSchema,
+  shopifyOrderTrackingConnectionSchema,
   shopifyRefundQuerySchema,
   shopifyRefundTransactionsQuerySchema,
   shopifyUpdatedOrderConnectionSchema,
@@ -50,6 +54,8 @@ const regionQuery = (query: string, withoutAddress = false) => {
 /** Shopify accepts the order query with its tax fields at this size. A larger one could be too expensive, and the tax would never be read. */
 const DETAIL_PAGE_SIZE = 100;
 const UPDATED_ORDER_PAGE_SIZE = 100;
+/** At most this many pages of orders are read for their tracking numbers in one pass, newest first. */
+const TRACKING_MAX_PAGES = 50;
 const RECONCILIATION_OVERLAP_MS = 5 * 60_000;
 
 export class ShopifyOrderService {
@@ -182,7 +188,44 @@ export class ShopifyOrderService {
         result.breakdown[key] += reconciled.result.breakdown[key];
     }
 
+    await this.readTracking(input);
     return result;
+  }
+
+  /** Tracking numbers for stores with parcels that wait for an order. Only a help for matching: it never fails a sync. */
+  private async readTracking(input: ShopifyRequestContext): Promise<void> {
+    try {
+      const window = await this.repository.trackingWindow?.(input.storeId);
+      if (!window) return;
+      const filter = [`created_at:>='${window.from.toISOString()}'`, ...(window.to ? [`created_at:<='${window.to.toISOString()}'`] : [])].join(' ');
+      const pages = paginateShopifyConnection(async (cursor) => {
+        const data = await this.apiService.requestAdminGraphql<ShopifyUpdatedOrdersQueryData>({
+          shop: input.shop, accessToken: input.accessToken, apiVersion: input.apiVersion, connectionId: input.connectionId, storeId: input.storeId,
+          query: ORDER_TRACKING_QUERY,
+          variables: { first: UPDATED_ORDER_PAGE_SIZE, after: cursor, query: filter },
+        });
+        return shopifyOrderTrackingConnectionSchema.parse(data.orders);
+      });
+      let read = 0;
+      for await (const orders of pages) {
+        const changed = await this.repository.saveTracking(input.storeId, orders.map((o) => ({ shopifyOrderId: o.id, numbers: orderTrackingNumbers(o.fulfillments) })));
+        for (const order of changed) await this.announce(input.storeId, order);
+        read += 1;
+        if (read >= TRACKING_MAX_PAGES) {
+          // The rest is older; the next sync goes on from there.
+          const oldest = orders.at(-1);
+          if (oldest) await this.repository.markTrackingRead(input.storeId, new Date(oldest.createdAt), window.to);
+          return;
+        }
+      }
+      await this.repository.markTrackingRead(input.storeId, window.from, window.to);
+    } catch (err) {
+      logger.warn({ err, storeId: input.storeId }, 'Tracking numbers could not be read; parcels match by order number until the next sync');
+    }
+  }
+
+  private announce(storeId: string, order: { name: string; shopifyOrderId: string; trackingNumbers: string[] }) {
+    return notifyOrderSaved(storeId, order, (err) => logger.warn({ err, storeId }, 'Parcels could not be matched to a saved order; the daily pass covers it'));
   }
 
   async reconcileOrder(
@@ -363,6 +406,8 @@ export class ShopifyOrderService {
       });
       if (tax !== null) await this.repository.saveShippingTax(input.storeId, persistedOrder.id, tax);
     }
+
+    await this.announce(input.storeId, { name: order.name, shopifyOrderId: order.id, trackingNumbers: orderTrackingNumbers(order.fulfillments ?? []) });
   }
 
   private async saveRefundedShipping(storeId: string, refund: Pick<ShopifyRefund, 'id' | 'totalRefundedSet'>, lines: ShopifyRefund['refundShippingLines']) {
