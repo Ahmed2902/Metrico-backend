@@ -488,13 +488,16 @@ for (const scenario of ['no-courier', 'courier'] as const) {
           const live = hand.orders.filter((o) => !o.cancelled && o.methods.includes('cash_on_delivery') && o.out.at(-1) && o.out.at(-1)!.status !== 'DELIVERED');
           const comingBack = (o: (typeof live)[number]) => o.out.at(-1)!.status === 'DELIVERY_FAILED' && (o.back !== undefined || returning.has(o.id));
           const returning = new Set((await prisma.courierShipment.findMany({ where: { storeId, kind: 'RETURN_TO_SENDER', status: { not: 'CANCELLED' } } })).map((s) => s.linkedOrderId));
-          const waiting = add(live.filter((o) => !comingBack(o)), (o) => add(o.out, (s) => n(s.codAmount)));
+          // A parcel without its order is cash the courier still has to collect as well.
+          const withoutOrder = add(await prisma.courierShipment.findMany({ where: { storeId, linkedOrderId: null, kind: 'FORWARD' } }), (s) => n(s.codAmount));
+          expect(withoutOrder).toBeGreaterThan(0);
+          const waiting = withoutOrder + add(live.filter((o) => !comingBack(o)), (o) => add(o.out, (s) => n(s.codAmount)));
           const owed = await whoOwesWhatService.read(storeId);
           expect(owed.owedToYou.payouts.find((p) => p.key === 'cod')!.notCollectedYet!.knownAmount).toBeCloseTo(waiting, 1);
           const { groups } = await rightNowService.read(storeId) as { groups: Array<{ group: string; cashToCollect: { amount: number; shipmentsWithoutAmount: number } }> };
           expect(add(groups, (g) => g.cashToCollect.shipmentsWithoutAmount)).toBe(0);
           expect(groups.find((g) => g.group === 'COMING_BACK')!.cashToCollect.amount).toBe(0);
-          expect(add(groups, (g) => g.cashToCollect.amount)).toBeCloseTo(add(live.filter((o) => o.out.at(-1)!.status !== 'DELIVERY_FAILED'), (o) => add(o.out, (s) => n(s.codAmount))), 1);
+          expect(add(groups, (g) => g.cashToCollect.amount)).toBeCloseTo(add(live.filter((o) => o.out.at(-1)!.status !== 'DELIVERY_FAILED'), (o) => add(o.out, (s) => n(s.codAmount))) + withoutOrder, 1);
 
           const range = { days: 30 };
           const outcomes = await courierOutcomesService.read(storeId, range);

@@ -71,9 +71,14 @@ export function demoCustomers(orders: Array<{ id: string; processedAt: Date | nu
 }
 
 /** Customers and regions for every order in the demo database, whichever story made it. After the courier: an order's region is where its parcel went. */
-export async function seedDemoCustomersAndRegions(client: PrismaClient, storeId: string) {
+export async function seedDemoCustomersAndRegions(client: PrismaClient, storeId: string, parcelId: (orderId: string) => string) {
   const orders = await client.order.findMany({ where: { storeId }, select: { id: true, processedAt: true } });
   const parcels = new Map((await client.courierShipment.findMany({ where: { storeId, kind: 'FORWARD' }, select: { linkedOrderId: true, destinationCity: true } })).map((s) => [s.linkedOrderId, s.destinationCity]));
+  // A parcel that still waits for its order goes to the city of that order too, or no order could be suggested for it.
+  for (const s of await client.courierShipment.findMany({ where: { storeId, kind: 'FORWARD', linkedOrderId: null }, select: { id: true, destinationCity: true } })) {
+    const order = orders.find((o) => parcelId(o.id) === s.id);
+    if (order) parcels.set(order.id, s.destinationCity);
+  }
   const rows = demoCustomers(orders);
   const regions = orders.map(({ id }): Prisma.OrderRegionCreateManyInput => {
     const place = DEMO_CITIES.find((c) => c.city === parcels.get(id)) ?? demoPick(DEMO_CITIES, demoUnit(hash(id), 1));

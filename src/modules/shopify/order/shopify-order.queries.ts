@@ -19,6 +19,7 @@ export const ORDER_HISTORY_BULK_QUERY = `#graphql
           taxesIncluded
           displayFinancialStatus
           displayFulfillmentStatus
+          fulfillments { status trackingInfo { number } }
           paymentGatewayNames
           currentSubtotalLineItemsQuantity
           currentSubtotalPriceSet { ...MoneyBagFields }
@@ -104,6 +105,20 @@ export const UPDATED_ORDERS_QUERY = `#graphql
   }
 `;
 
+/** Only the tracking numbers, newest orders first: for orders read before Metrico asked for them, and for a number added without a webhook. */
+export const ORDER_TRACKING_QUERY = `#graphql
+  query OrderTracking($first: Int!, $after: String, $query: String!) {
+    orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
+      nodes {
+        id
+        createdAt
+        fulfillments(first: 10) { status trackingInfo(first: 5) { number } }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`;
+
 export const ORDER_DETAILS_QUERY = `#graphql
   query WebhookOrder($id: ID!, $first: Int!, $after: String) {
     order(id: $id) {
@@ -124,6 +139,7 @@ export const ORDER_DETAILS_QUERY = `#graphql
       taxesIncluded
       displayFinancialStatus
       displayFulfillmentStatus
+      fulfillments(first: 10) { status trackingInfo(first: 5) { number } }
       paymentGatewayNames
       currentSubtotalLineItemsQuantity
       currentSubtotalPriceSet { ...MoneyBagFields }

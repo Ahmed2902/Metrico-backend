@@ -159,6 +159,12 @@ export const shopifyCustomerJourneySummarySchema = z.object({
       term: z.string().nullable().optional() }).nullable().optional() }).nullable().optional(),
 });
 
+/** Status and tracking numbers only. z.object drops any other key. */
+export const shopifyFulfillmentSchema = z.object({
+  status: z.string().nullable().optional(),
+  trackingInfo: z.array(z.object({ number: z.string().nullable().optional() })).default([]),
+});
+
 export const shopifyOrderHeaderSchema = z.object({
   checkoutToken: z.string().max(255).nullable().optional(),
   cartToken: z.string().max(1024).nullable().optional(),
@@ -189,6 +195,8 @@ export const shopifyOrderHeaderSchema = z.object({
   taxesIncluded: z.boolean().nullable().optional(),
   displayFinancialStatus: z.string().nullable().optional(),
   displayFulfillmentStatus: z.string().nullable().optional(),
+  /** Absent: not asked for, or not readable. The numbers already known then stay. */
+  fulfillments: z.array(shopifyFulfillmentSchema).optional().catch(undefined),
   /** Every gateway used for the order, as Shopify names it. Names only: Shopify gives no split here. */
   paymentGatewayNames: z.array(z.string()).nullable().optional(),
   currentSubtotalLineItemsQuantity: z.number().int().nullable().optional(),
@@ -220,10 +228,16 @@ export const shopifyUpdatedOrderConnectionSchema = z.object({
   pageInfo: pageInfoSchema,
 });
 
+export const shopifyOrderTrackingConnectionSchema = z.object({
+  nodes: z.array(z.object({ id: z.string().min(1), createdAt: z.string().datetime({ offset: true }), fulfillments: z.array(shopifyFulfillmentSchema) })),
+  pageInfo: pageInfoSchema,
+});
+
 export const shopifyOrderBackfillParamsSchema = z.object({
   syncRunId: z.string().uuid(),
 });
 
+export type ShopifyFulfillment = z.infer<typeof shopifyFulfillmentSchema>;
 export type ShopifyOrderHeader = z.infer<typeof shopifyOrderHeaderSchema>;
 export type ShopifyOrderLineItem = z.infer<typeof shopifyOrderLineItemSchema>;
 export type ShopifyBulkOrderLineItem = z.infer<typeof shopifyBulkOrderLineItemSchema>;

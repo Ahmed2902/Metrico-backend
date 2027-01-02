@@ -13,6 +13,7 @@ export const ROLLOUT_KEYS = [
   'who-owes-what',
   'vat-report',
   'courier-profit',
+  'tracking-number-match',
 ] as const;
 
 /** Line value after all discounts (docs/ORDER_DISCOUNTS.md). Every reader of that value follows this one key. */
@@ -33,10 +34,13 @@ export const NOT_READY: Partial<Record<(typeof ROLLOUT_KEYS)[number], string>> =
 /** With a courier connected, sales count on confirmed delivery and shipping costs what the courier charged (REV-01, REV-16, docs/COURIER_PROFIT.md). */
 export const COURIER_PROFIT = 'courier-profit' satisfies (typeof ROLLOUT_KEYS)[number];
 
+/** A parcel is linked to the order whose fulfilment holds its tracking number (docs/COURIER_DATA_CONTRACT.md). On for every store (approved 2027-01-02). */
+export const TRACKING_NUMBER_MATCH = 'tracking-number-match' satisfies (typeof ROLLOUT_KEYS)[number];
+
 export type RolloutKey = (typeof ROLLOUT_KEYS)[number];
 
-/** Keys that are on for every store (decided 2026-12-25). `month-closing` changes nothing until someone closes a month, `who-owes-what` and `vat-report` are pages of their own, `courier-profit` changes nothing without a courier. A store's own row still wins, so one store can be switched off. */
-const ON_BY_DEFAULT: ReadonlySet<RolloutKey> = new Set(['ad-spend-freshness', 'profit-and-loss', 'month-closing', 'who-owes-what', 'vat-report', 'courier-profit']);
+/** Keys that are on for every store (decided 2026-12-25). `month-closing` changes nothing until someone closes a month, `who-owes-what` and `vat-report` are pages of their own, `courier-profit` and `tracking-number-match` change nothing without a courier. A store's own row still wins, so one store can be switched off. */
+const ON_BY_DEFAULT: ReadonlySet<RolloutKey> = new Set(['ad-spend-freshness', 'profit-and-loss', 'month-closing', 'who-owes-what', 'vat-report', 'courier-profit', 'tracking-number-match']);
 
 export function isRolloutKey(key: string): key is RolloutKey {
   return (ROLLOUT_KEYS as readonly string[]).includes(key);

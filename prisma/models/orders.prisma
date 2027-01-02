@@ -17,6 +17,7 @@ model Order {
   attributionEvidence              OrderAttributionEvidence[]
   courierShipments                 CourierShipment[]                @relation("CourierShipmentCurrentOrder")
   courierShipmentLinks             CourierShipmentOrderLink[]       @relation("CourierShipmentLinkOrder")
+  tracking                         OrderTracking?
   id                               String                  @id @default(uuid()) @db.Uuid
   storeId                          String                  @db.Uuid
   shopifyOrderId                   String

@@ -7,3 +7,5 @@ export { disconnectAdvertisingProvider } from './provider-disconnect.service.js'
 export { withProviderReturnShop } from './provider-return.js';
 export { notifyShipmentChanged, registerShipmentObserver } from './shipment-port.js';
 export type { ShipmentObserver } from './shipment-port.js';
+export { notifyOrderSaved, registerOrderObserver } from './order-port.js';
+export type { OrderObserver, SavedOrder } from './order-port.js';

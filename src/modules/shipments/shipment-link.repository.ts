@@ -2,6 +2,12 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
 import { orderLookupForms, shipmentReferenceForms } from './shipment-matching.js';
 
+/** When the customer ordered: an order brought over from another system has a later creation date in Shopify. */
+export const placedAt = (order: { shopifyCreatedAt: Date; processedAt: Date | null }) => (order.processedAt && order.processedAt < order.shopifyCreatedAt ? order.processedAt : order.shopifyCreatedAt);
+
+/** A link or unlink a person made. A refused suggestion is not one: an exact match with another order may still link. */
+const BY_HAND = { method: 'MANUAL' as const, action: { in: ['LINKED' as const, 'UNLINKED' as const] } };
+
 const shipmentSelect = {
   id: true,
   storeId: true,
@@ -13,6 +19,14 @@ const shipmentSelect = {
   statusOccurredAt: true,
   linkedOrderId: true,
   successorShipmentId: true,
+  codAmount: true,
+  currencyCode: true,
+  destinationCity: true,
+  destinationZone: true,
+  packageItems: true,
+  orderMentions: true,
+  providerCreatedAt: true,
+  createdAt: true,
 } as const;
 
 export class ShipmentLinkRepository {
@@ -28,9 +42,14 @@ export class ShipmentLinkRepository {
     return (await prisma.store.findUnique({ where: { id: storeId }, select: { myshopifyDomain: true } }))?.myshopifyDomain ?? null;
   }
 
-  /** A person has touched this shipment's link, so automation must leave it alone. */
-  async hasManualHistory(shipmentId: string) {
-    return (await prisma.courierShipmentOrderLink.count({ where: { shipmentId, method: 'MANUAL' } })) > 0;
+  /** What people said about this shipment: whether one linked or unlinked it, and the orders they said it does not belong to. */
+  async personDecisions(shipmentId: string) {
+    const rows = await prisma.courierShipmentOrderLink.findMany({ where: { shipmentId, method: 'MANUAL' }, select: { action: true, orderId: true } });
+    return {
+      // A person has touched the link, so automation must leave it alone.
+      handled: rows.some((row) => row.action !== 'REJECTED'),
+      refusedOrderIds: new Set(rows.flatMap((row) => (row.action === 'REJECTED' && row.orderId ? [row.orderId] : []))),
+    };
   }
 
   async ordersByReference(storeId: string, reference: string) {
@@ -40,11 +59,12 @@ export class ShipmentLinkRepository {
         storeId,
         OR: [{ name: { in: forms.names } }, ...(forms.shopifyOrderId ? [{ shopifyOrderId: forms.shopifyOrderId }] : [])],
       },
-      select: { id: true, name: true, shopifyOrderId: true },
+      select: { id: true, name: true, shopifyOrderId: true, shopifyCreatedAt: true, processedAt: true },
       take: 5,
     });
     return rows.map((row) => ({
       id: row.id,
+      placedAt: placedAt(row),
       field: forms.names.includes(row.name) ? ('name' as const) : ('shopifyOrderId' as const),
     }));
   }
@@ -56,13 +76,41 @@ export class ShipmentLinkRepository {
     });
   }
 
-  /** Unlinked shipments that carry a reference, newest first, that nobody has handled by hand. */
-  pendingForMatching(storeId: string, limit: number) {
+  /** Orders whose fulfilment holds this tracking number (`trackingKey` form). */
+  async ordersByTracking(storeId: string, key: string) {
+    const rows = await prisma.orderTracking.findMany({ where: { storeId, numbers: { has: key } }, select: { order: { select: { id: true, shopifyCreatedAt: true, processedAt: true } } }, take: 5 });
+    return rows.map(({ order }) => ({ id: order.id, placedAt: placedAt(order) }));
+  }
+
+  otherShipmentsWithTracking(storeId: string, shipmentId: string, trackingNumber: string, key: string) {
+    return prisma.courierShipment.count({ where: { storeId, id: { not: shipmentId }, successorShipmentId: null, trackingNumber: { in: [trackingNumber, key] } } });
+  }
+
+  /** Unlinked shipments an exact match could still link, newest first, that nobody has handled by hand. */
+  async pendingForMatching(storeId: string, limit: number) {
+    return prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s."id" FROM "CourierShipment" s
+      WHERE s."storeId" = ${storeId}::uuid AND s."linkedOrderId" IS NULL AND s."successorShipmentId" IS NULL
+        AND (s."merchantReference" IS NOT NULL OR EXISTS (SELECT 1 FROM "OrderTracking" t WHERE t."storeId" = s."storeId" AND t."numbers" @> ARRAY[UPPER(s."trackingNumber")]))
+        AND NOT EXISTS (SELECT 1 FROM "CourierShipmentOrderLink" l WHERE l."shipmentId" = s."id" AND l."method" = 'MANUAL' AND l."action" <> 'REJECTED')
+      ORDER BY s."lastSeenAt" DESC, s."id" LIMIT ${limit}`;
+  }
+
+  /** The store's own domain when it has a courier, else null: most stores have none and need nothing more. */
+  async courierStore(storeId: string) {
+    const store = await prisma.store.findUnique({ where: { id: storeId }, select: { myshopifyDomain: true, courierConnections: { select: { id: true }, take: 1 } } });
+    return store && store.courierConnections.length > 0 ? { myshopifyDomain: store.myshopifyDomain } : null;
+  }
+
+  /** Waiting shipments that may belong to an order that was just saved. */
+  pendingForOrder(storeId: string, references: string[], trackingNumbers: string[]) {
     return prisma.courierShipment.findMany({
-      where: { storeId, linkedOrderId: null, successorShipmentId: null, merchantReference: { not: null }, orderLinks: { none: { method: 'MANUAL' } } },
-      orderBy: { lastSeenAt: 'desc' },
+      where: {
+        storeId, linkedOrderId: null, successorShipmentId: null, orderLinks: { none: BY_HAND },
+        OR: [{ merchantReference: { in: references } }, ...(trackingNumbers.length > 0 ? [{ trackingNumber: { in: trackingNumbers } }] : [])],
+      },
       select: { id: true },
-      take: limit,
+      take: 20,
     });
   }
 
@@ -103,6 +151,11 @@ export class ShipmentLinkRepository {
     const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
     const names = new Map(users.map((u) => [u.id, u.name?.trim() || null]));
     return rows.map((r) => ({ ...r, actorName: r.actorUserId ? (names.get(r.actorUserId) ?? null) : null }));
+  }
+
+  /** A person says a suggested order is not this shipment's. One history row; the link does not change. */
+  async refuseOrder(input: { storeId: string; shipmentId: string; orderId: string; actorUserId: string; evidence: Prisma.InputJsonObject }) {
+    await prisma.courierShipmentOrderLink.create({ data: { ...input, action: 'REJECTED', method: 'MANUAL', reason: null } });
   }
 
   /**

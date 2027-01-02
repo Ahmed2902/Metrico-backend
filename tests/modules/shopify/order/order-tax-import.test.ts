@@ -126,8 +126,12 @@ describe('what the order queries ask for', () => {
     expect(withoutSelection(REFUND_DETAILS_QUERY, 'shippingLines')).toBe(REFUND_DETAILS_QUERY);
   });
 
-  it('drops only the tax fields when Shopify finds the query too expensive', () => {
-    const cheaper = queryWithoutDeniedFields(ORDER_DETAILS_QUERY, 'Query cost is 1302, which exceeds the single query max cost limit (1000).');
+  it('drops the tracking numbers, then only the tax fields, when Shopify finds the query too expensive', () => {
+    const tooExpensive = 'Query cost is 1302, which exceeds the single query max cost limit (1000).';
+    const first = queryWithoutDeniedFields(ORDER_DETAILS_QUERY, tooExpensive);
+    expect(first).toBe(withoutSelection(ORDER_DETAILS_QUERY, 'fulfillments'));
+    for (const field of ORDER_TAX_FIELDS.filter((f) => f !== 'refundShippingLines')) expect(first).toMatch(new RegExp(`\\b${field}\\b`));
+    const cheaper = queryWithoutDeniedFields(first, tooExpensive);
     for (const field of ORDER_TAX_FIELDS) expect(cheaper).not.toMatch(new RegExp(`\\b${field}\\b`));
     for (const field of ['discountAllocations', 'paymentGatewayNames', 'firstVisit']) expect(cheaper).toContain(field);
     expect(balanced(cheaper)).toBe(true);

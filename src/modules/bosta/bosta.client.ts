@@ -69,6 +69,9 @@ const deliverySchema = z.looseObject({
   createdAt: z.string().nullish(),
   shipmentFees: z.unknown().optional(),
   deliveryAttemptsLength: z.unknown().optional(),
+  // Documented for a new parcel: `specs.packageDetails.{itemsCount, description}` and `notes`. Free text, so only order numbers are taken from it.
+  specs: z.looseObject({ packageDetails: z.looseObject({ itemsCount: z.unknown().optional(), description: z.unknown().optional() }).nullish().catch(undefined) }).nullish().catch(undefined),
+  notes: z.unknown().optional(),
 });
 
 export type BostaDelivery = {
@@ -85,6 +88,10 @@ export type BostaDelivery = {
   /** What Bosta charges for the parcel. Bosta does not say whether VAT is inside, nor the currency. */
   fee?: number;
   attempts?: number;
+  /** Items in the parcel, as typed by the merchant. */
+  items?: number;
+  /** Order numbers written in the description or the note. The text itself is dropped here. */
+  orderMentions?: string[];
   /** Where the parcel goes, as names only: the city, and the district (or zone) inside it. */
   city?: string;
   district?: string;
@@ -238,12 +245,23 @@ function feeOf(value: unknown): number | undefined {
   return typeof fee === 'number' && Number.isFinite(fee) && fee >= 0 && fee < 1_000_000 ? fee : undefined;
 }
 
+/** `#1042`, `order 1042`, `order no. EG-1042`, `طلب رقم 1042`. Never a longer number: that is a phone. */
+const ORDER_MENTION = /(?:#|\border(?:\s*(?:no\.?|number|id))?|(?:طلب|أوردر|اوردر)(?:\s*رقم)?)\s*[:#]?\s*([a-z]{0,6}-?\d{3,7})(?![\d\p{L}])/giu;
+
+export function orderMentionsIn(...texts: unknown[]): string[] {
+  const found = texts.flatMap((text) => (typeof text === 'string' ? [...text.slice(0, 2000).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).matchAll(ORDER_MENTION)].map((m) => m[1]!.toUpperCase()) : []));
+  return [...new Set(found)].slice(0, 5);
+}
+
 function parseDelivery(record: unknown): BostaDelivery | null {
   const parsed = deliverySchema.safeParse(record);
   if (!parsed.success) return null;
   const d = parsed.data;
   const cod = d.cod === null || d.cod === undefined || d.cod === '' ? undefined : Number(d.cod);
   const count = Number(d.deliveryAttemptsLength ?? NaN);
+  const details = d.specs?.packageDetails;
+  const items = Number(details?.itemsCount ?? NaN);
+  const mentions = orderMentionsIn(details?.description, d.notes);
   const date = (value: string | null | undefined) => {
     const at = value ? new Date(value) : undefined;
     return at && !Number.isNaN(at.getTime()) ? at : undefined;
@@ -260,6 +278,8 @@ function parseDelivery(record: unknown): BostaDelivery | null {
     createdAt: date(d.createdAt),
     fee: feeOf(d.shipmentFees),
     attempts: Number.isInteger(count) && count >= 0 && count < 1000 ? count : undefined,
+    ...(Number.isInteger(items) && items > 0 && items < 10_000 ? { items } : {}),
+    ...(mentions.length > 0 ? { orderMentions: mentions } : {}),
     city: place(d.dropOffAddress?.city),
     district: place(d.dropOffAddress?.districtName) ?? place(d.dropOffAddress?.district) ?? place(d.dropOffAddress?.zoneName) ?? place(d.dropOffAddress?.zone),
   };

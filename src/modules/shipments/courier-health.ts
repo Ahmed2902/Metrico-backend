@@ -101,7 +101,7 @@ export function shipmentsWithoutOrder(shipments: readonly ShipmentFact[], now: D
     'SHIPMENT_NO_ORDER',
     'WARNING',
     'Courier shipments with no order',
-    `These shipments were not matched to a Shopify order after ${COURIER_HEALTH_THRESHOLDS.unlinkedDays} days, so their outcome and fees cannot count toward any order. Link them by hand.`,
+    `These shipments were not matched to a Shopify order after ${COURIER_HEALTH_THRESHOLDS.unlinkedDays} days, so their outcome and fees cannot count toward any order. Confirm the order Metrico suggests, or link them by hand.`,
     due.map((s) => ({ type: 'SHIPMENT' as const, id: s.id, label: s.trackingNumber ?? s.id, detail: `Seen ${days(s.createdAt, now)} days ago` })),
   );
 }

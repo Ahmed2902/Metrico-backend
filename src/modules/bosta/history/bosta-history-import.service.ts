@@ -284,6 +284,8 @@ export class BostaHistoryImportService {
       merchantReference: delivery.businessReference,
       destinationCity: delivery.city,
       destinationZone: delivery.district,
+      packageItems: delivery.items,
+      orderMentions: delivery.orderMentions,
       rawType: type,
       rawState: String(delivery.state),
       source: 'IMPORT',

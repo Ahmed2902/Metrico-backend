@@ -63,7 +63,7 @@ export class BostaSyncRepository {
   }
 
   /** Remember that Bosta was asked, so an unchanged shipment moves to the back of the queue. */
-  async markChecked(shipmentId: string, place: { city?: string; district?: string; fee?: number; attempts?: number; createdAt?: Date; updatedAt?: Date } = {}) {
+  async markChecked(shipmentId: string, place: { city?: string; district?: string; fee?: number; attempts?: number; items?: number; orderMentions?: string[]; createdAt?: Date; updatedAt?: Date } = {}) {
     const now = new Date();
     const { status, connection } = await prisma.courierShipment.update({ where: { id: shipmentId }, data: { lastSeenAt: now }, select: { status: true, connection: { select: { codFeeIncluded: true } } } });
     const finished = FINISHED.includes(status);
@@ -74,6 +74,8 @@ export class BostaSyncRepository {
         ...(finished ? { feeCheckedAt: now } : {}),
         ...feeColumns(place.fee, finished, now, connection.codFeeIncluded),
         ...(place.attempts !== undefined ? { deliveryAttempts: place.attempts } : {}),
+        ...(place.items !== undefined ? { packageItems: place.items } : {}),
+        ...(place.orderMentions?.length ? { orderMentions: place.orderMentions } : {}),
         ...(place.createdAt ? { providerCreatedAt: place.createdAt } : {}),
         ...(place.updatedAt ? { providerUpdatedAt: place.updatedAt } : {}),
       },

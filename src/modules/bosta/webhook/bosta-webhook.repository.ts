@@ -18,6 +18,9 @@ export type ShipmentUpdate = {
   /** Place names from the delivery API. The webhook body has none. */
   destinationCity?: string;
   destinationZone?: string;
+  /** Clues for a suggested order, from the delivery API only. */
+  packageItems?: number;
+  orderMentions?: string[];
   rawType?: string;
   rawState: string;
   source?: 'WEBHOOK' | 'POLL' | 'IMPORT';
@@ -198,6 +201,8 @@ export class BostaWebhookRepository {
       const money = (finished: boolean) => ({
         currencyCode: bostaCurrency(connection),
         ...feeColumns(update.fee, finished, now, connection.codFeeIncluded),
+        ...(update.packageItems !== undefined ? { packageItems: update.packageItems } : {}),
+        ...(update.orderMentions?.length ? { orderMentions: update.orderMentions } : {}),
         ...(update.deliveryAttempts !== undefined ? { deliveryAttempts: update.deliveryAttempts } : {}),
         ...(update.providerCreatedAt ? { providerCreatedAt: update.providerCreatedAt } : {}),
         ...(update.providerUpdatedAt ? { providerUpdatedAt: update.providerUpdatedAt } : {}),
