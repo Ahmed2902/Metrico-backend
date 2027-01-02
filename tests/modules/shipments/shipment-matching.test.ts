@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { decideMatch, normalizeReference, orderLookupForms } from '../../../src/modules/shipments/shipment-matching.js';
+import { decideMatch, normalizeReference, orderLookupForms, shipmentReferenceForms, shopHandleOf } from '../../../src/modules/shipments/shipment-matching.js';
 
 describe('normalizeReference', () => {
   it('trims and drops one leading #, nothing else', () => {
@@ -11,6 +11,27 @@ describe('normalizeReference', () => {
     expect(normalizeReference('   ')).toBeNull();
     expect(normalizeReference(null)).toBeNull();
     expect(normalizeReference('x'.repeat(301))).toBeNull();
+  });
+});
+
+describe('the reference written by the Bosta Shopify app', () => {
+  const handle = shopHandleOf('My-Shop.myshopify.com');
+  it('reads the order name after this shop\'s own handle', () => {
+    expect(handle).toBe('my-shop');
+    expect(normalizeReference('my-shop:#1042', handle)).toBe('1042');
+    expect(normalizeReference(' my-shop: #1042 ', handle)).toBe('1042');
+    expect(normalizeReference('my-shop.myshopify.com:#1042', handle)).toBe('1042');
+    expect(normalizeReference('my-shop:#EG-1042#', handle)).toBe('EG-1042#');
+    expect(normalizeReference('my-shop:', handle)).toBeNull();
+  });
+  it('keeps the whole text for another shop, so it can never match an order here', () => {
+    expect(normalizeReference('other-shop:#1042', handle)).toBe('other-shop:#1042');
+    expect(normalizeReference('not-my-shop:#1042', handle)).toBe('not-my-shop:#1042');
+    expect(normalizeReference('my-shop:#1042')).toBe('my-shop:#1042');
+  });
+  it('finds parcels that share the order in any of the forms', () => {
+    expect(shipmentReferenceForms('1042', 'my-shop')).toEqual(['1042', '#1042', 'my-shop:1042', 'my-shop:#1042', 'my-shop.myshopify.com:1042', 'my-shop.myshopify.com:#1042']);
+    expect(shipmentReferenceForms('1042', null)).toEqual(['1042', '#1042']);
   });
 });
 

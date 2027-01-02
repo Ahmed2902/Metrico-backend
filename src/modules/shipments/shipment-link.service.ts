@@ -2,7 +2,7 @@ import { AppError } from '../../errors/app-error.js';
 import { logger } from '../../lib/logger.js';
 import { registerShipmentObserver } from '../integrations/index.js';
 import { deriveOrderOutcome } from './order-outcome.js';
-import { decideMatch, normalizeReference, type MatchDecision } from './shipment-matching.js';
+import { decideMatch, normalizeReference, shopHandleOf, type MatchDecision } from './shipment-matching.js';
 import { shipmentLinkRepository, type ShipmentLinkRepository } from './shipment-link.repository.js';
 
 export type MatchResult = MatchDecision['outcome'] | 'ALREADY_LINKED' | 'MANUAL_HISTORY' | 'NOT_FOUND' | 'RACE';
@@ -16,17 +16,18 @@ export class ShipmentLinkService {
     if (!shipment) return 'NOT_FOUND';
     if (shipment.linkedOrderId) return 'ALREADY_LINKED';
     if (await this.repository.hasManualHistory(shipmentId)) return 'MANUAL_HISTORY';
-    return (await this.decide(storeId, shipment)).outcome;
+    return (await this.decide(storeId, shipment)).decision.outcome;
   }
 
   private async decide(storeId: string, shipment: { id: string; merchantReference: string | null }) {
-    const reference = normalizeReference(shipment.merchantReference);
-    if (!reference) return decideMatch({ reference: null, orders: [], otherShipmentsWithReference: 0 });
+    const shopHandle = shipment.merchantReference ? shopHandleOf(await this.repository.myshopifyDomain(storeId)) : null;
+    const reference = normalizeReference(shipment.merchantReference, shopHandle);
+    if (!reference) return { reference, decision: decideMatch({ reference: null, orders: [], otherShipmentsWithReference: 0 }) };
     const [orders, others] = await Promise.all([
       this.repository.ordersByReference(storeId, reference),
-      this.repository.otherShipmentsWithReference(storeId, shipment.id, reference),
+      this.repository.otherShipmentsWithReference(storeId, shipment.id, reference, shopHandle),
     ]);
-    return decideMatch({ reference, orders, otherShipmentsWithReference: others });
+    return { reference, decision: decideMatch({ reference, orders, otherShipmentsWithReference: others }) };
   }
 
   /** Automatic link, only on an exact unique reference. Never relinks a shipment a person has handled. */
@@ -35,7 +36,7 @@ export class ShipmentLinkService {
     if (!shipment) return 'NOT_FOUND';
     if (shipment.linkedOrderId) return 'ALREADY_LINKED';
     if (await this.repository.hasManualHistory(shipmentId)) return 'MANUAL_HISTORY';
-    const decision = await this.decide(storeId, shipment);
+    const { reference, decision } = await this.decide(storeId, shipment);
     if (decision.outcome !== 'LINK') return decision.outcome;
     const written = await this.repository.writeLink({
       storeId,
@@ -45,7 +46,7 @@ export class ShipmentLinkService {
       method: 'AUTO_EXACT',
       actorUserId: null,
       reason: null,
-      evidence: { reference: normalizeReference(shipment.merchantReference), matchedOn: decision.field },
+      evidence: { reference, matchedOn: decision.field },
     });
     return written ? 'LINK' : 'RACE';
   }

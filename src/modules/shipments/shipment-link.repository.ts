@@ -1,6 +1,6 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { orderLookupForms } from './shipment-matching.js';
+import { orderLookupForms, shipmentReferenceForms } from './shipment-matching.js';
 
 const shipmentSelect = {
   id: true,
@@ -22,6 +22,10 @@ export class ShipmentLinkRepository {
 
   findOrder(storeId: string, orderId: string) {
     return prisma.order.findFirst({ where: { id: orderId, storeId }, select: { id: true, name: true } });
+  }
+
+  async myshopifyDomain(storeId: string) {
+    return (await prisma.store.findUnique({ where: { id: storeId }, select: { myshopifyDomain: true } }))?.myshopifyDomain ?? null;
   }
 
   /** A person has touched this shipment's link, so automation must leave it alone. */
@@ -46,10 +50,9 @@ export class ShipmentLinkRepository {
   }
 
   /** Other shipments of the store, not replaced by a successor, whose reference is the same. */
-  otherShipmentsWithReference(storeId: string, shipmentId: string, reference: string) {
-    const forms = orderLookupForms(reference);
+  otherShipmentsWithReference(storeId: string, shipmentId: string, reference: string, shopHandle: string | null) {
     return prisma.courierShipment.count({
-      where: { storeId, id: { not: shipmentId }, successorShipmentId: null, merchantReference: { in: forms.names } },
+      where: { storeId, id: { not: shipmentId }, successorShipmentId: null, merchantReference: { in: shipmentReferenceForms(reference, shopHandle) } },
     });
   }
 
